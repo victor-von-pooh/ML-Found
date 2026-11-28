@@ -15,6 +15,7 @@ from ml_found.config.source import save_source
 from ml_found.experiment.env_info import (
     collect_env_info, get_git_diff, log_env_info
 )
+from ml_found.experiment.dataset_mark import read_dataset_mark
 from ml_found.experiment.logger import get_logger
 from ml_found.experiment.model_spec import (
     copied_spec_path, copied_spec_source, copy_model_spec,
@@ -583,8 +584,10 @@ def start_experiment(
     task = config_task(cfg, project_root)
 
     # 学習を始めるときのモデルの定義 (config に model.spec があれば) を,
-    # 出力先を作る前に読み込み (写せない場合は理由を記録に残して続行)
+    # 出力先を作る前に読み込み (写せない場合は理由を記録に残して続行).
+    # 学習に使うデータセットの印 (config に data.dataset があれば) も同時に求める
     model_spec = read_model_spec(cfg, project_root)
+    dataset_mark = read_dataset_mark(cfg, project_root)
 
     # 出力先を作ると未コミットの変更として数えられるので, 先に環境の情報の収集
     env_info = collect_env_info(str(project_root))
@@ -604,7 +607,9 @@ def start_experiment(
     # 写しの記録), config に task があれば何の実験か (task.yaml) を保存
     save_config(cfg, diff, str(run_dir))
     spec_record = copy_model_spec(model_spec, run_dir)
-    save_source(cfg, str(run_dir), project_root, spec_record)
+    save_source(
+        cfg, str(run_dir), project_root, spec_record, dataset_mark
+    )
     if task is not None:
         save_task(run_dir, task)
 

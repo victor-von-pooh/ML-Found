@@ -177,6 +177,13 @@ print([(param["name"], param["default"]) for param in adam["params"]])
 - `trainer.resume_from` で再開する学習でも写す (再開でも今の定義から組み立て, 再開元の重みを strict に読むので, 学習が動いた時点で今の定義がその実験の定義). 再開かどうかは `config.yaml` の `trainer.resume_from` で分かる. 同じ `Trainer` で `fit` を呼び直す場合は同じ実験なので, 最初に写したものが残る
 - 写したファイルは `config.yaml` と同じ権限 (umask に従う) で作る. 学習のスクリプトが学習の後に同じ名前で写し直しても上書きできる (そのときの中身は `sha256` と合わないことがある)
 
+**データセットの印**: config の `data.dataset` (相対パスはプロジェクトから辿る) の場所を, `start_experiment` が出力先を作る前に読み, 場所, 読めたか, 中身の sha256 を `source.yaml` の `dataset` に書く (学習・評価の段階が, データセットを書き出し直した後に実験が古いと出せるように. モデルの定義の sha256 と同じく, 実験がどのデータセットで学習したかの印). 場所がディレクトリなら中の `dataset.yaml` の sha256, `dataset.yaml` を持たないファイル 1 つのデータセット (表など) はそのファイルの sha256 にする. 形は `model_spec` と同じ `path`, `status`, `sha256` (FORMAT.md の「source.yaml」).
+
+- `data.dataset` が無い, 空, 文字でない, 解決できない参照の場合は何もしない (`dataset` は null). `data` はプロジェクトの項目なので, ML-Found は `data.dataset` の場所の他は読まず, `dataset.yaml` の中身の形も確かめない (`task.dataset` の読み方と別で, 印を残すだけ)
+- 求められない場合は理由を `status` に残して学習は続ける (例外で止めない). 場所が無い, ディレクトリに `dataset.yaml` が無い場合は `missing`, 普通のファイルでない場合は `not_file`, 読めない場合は `unreadable`, 場所として読めない書き方は `invalid`
+- 写さずに sha256 だけを求めるので, モデルの定義と違い, プロジェクトの外とリンクも辿る (データセットは外やリンクに置くことがあるため). FIFO などの普通でないファイルは開かない. 表の大きさに上限は置かず, 一定の大きさずつ読む
+- `trainer.resume_from` で再開する学習でも求める. 同じ実験のディレクトリに既に `dataset` があれば, 最初の値が残る (`model_spec` と同じ)
+
 **モデルは定義の写しから組み立てる (推奨)**: 学習のスクリプトは, `model.spec` の場所でなく `Experiment` の `model_spec_path` (写した `model_spec.yaml`) からモデルを組み立てる. 写しの中身は `source.yaml` の `sha256` と同じなので, 記録した定義と学習に使った定義がそろう. `sha256` は `start_experiment` が読んだ時点の中身なので, `model.spec` の場所 (か別の場所) から組み立てると, 別の時点 (`start_experiment` の前や後) に書き換えた定義を使い, 記録と一致しないことがある. `None` の場合 (写さなかった場合. 理由は `source.yaml` の `status` と `train.log`) は, 記録に `sha256` が無いので, プロジェクトの定義から組み立てても記録との食い違いは起きない.
 
 - 定義の中の相対の参照 (外部の重みのファイルなど) は, 写しのある `run_dir` でなく元の定義の場所から辿る. 組み立てる関数には, 相対の参照の起点として `model_spec_source.parent` を渡す (渡さずに写しのディレクトリから辿ると, 参照したファイルが見つからない). ML-Found が写すのは定義のファイルだけで, 定義が参照するファイルは写さない
@@ -1438,7 +1445,7 @@ ReduceLROnPlateau は `trainer.monitor` の値で学習率を下げる.
 | --- | --- |
 | `config.yaml` | 学習に使った config 全体, default として読み込めば同じ条件で学習できる. 再開した実験の場合は `trainer.resume_from` も残っているので, 最初から学習し直す場合は消す |
 | `diff.yaml` | default から変えた項目 |
-| `source.yaml` | 実験の起動のしかた. 形式の版 (`format_version`), 実行したスクリプト (`script`), default と experiment の config (`default`, `experiment`), 「項目=値」の上書き (`overrides`), モデルの定義の写し (`model_spec`. 場所 `path`, 写したか `status`, 中身の `sha256`). パスはプロジェクトの中ならプロジェクトからの相対パス. `load_config`, `load_project_config`, `load_config_from_args` で作った config を `start_experiment` に渡すと記録され, 別の方法で作った config (写したものを含む) では `default`, `experiment`, `overrides` が `null`. ノートブックの中と `python -c` では `script` が `null`. コマンドラインの他の引数は, 秘密の値を含み得るので記録しない |
+| `source.yaml` | 実験の起動のしかた. 形式の版 (`format_version`), 実行したスクリプト (`script`), default と experiment の config (`default`, `experiment`), 「項目=値」の上書き (`overrides`), モデルの定義の写し (`model_spec`. 場所 `path`, 写したか `status`, 中身の `sha256`), データセットの印 (`dataset`. 場所 `path`, 求めたか `status`, 中身の `sha256`. 「データセットの印」). パスはプロジェクトの中ならプロジェクトからの相対パス. `load_config`, `load_project_config`, `load_config_from_args` で作った config を `start_experiment` に渡すと記録され, 別の方法で作った config (写したものを含む) では `default`, `experiment`, `overrides` が `null`. ノートブックの中と `python -c` では `script` が `null`. コマンドラインの他の引数は, 秘密の値を含み得るので記録しない |
 | `train.log` | 差分, 環境の情報, モデルの構造, エポックごとの指標, 結果 |
 | `model_summary.csv` | モデルのパラメータとバッファの一覧 (名前, 種類, 持っている層のクラス名, 形, 型, 要素数, 学習するか, 共有している場合は最初の名前 `same_as`. 要素数の合計では共有したものを 1 回だけ数える) |
 | `model_spec.yaml` | config の `model.spec` の場所にプロジェクトの中の普通のファイルがあり, 写せた場合のみ. 学習を始めたときのモデルの定義の写し (「モデルの定義の写し」). 同じモデルで起動し直すときは, これをプロジェクトの定義の場所に写す |
@@ -1529,6 +1536,7 @@ echo now > outputs/wine/2026-11-12/10-00-00/STOP   # エポックの途中でも
 - 評価の軌跡の表を読む側 (ML-EDA, 画面, ML-Found の `estimate_policy_value`) は, 普通のファイルだけを, リンクを辿らずに, 表は 64 MiB (`MAX_TRAJECTORY_BYTES`), 説明は 1 MiB (`MAX_TRAJECTORY_INFO_BYTES`) までだけ読む (FORMAT.md の「trajectories」)
 - `source.yaml` には, コマンドラインの他の引数を残さない (秘密の値を含み得るため)
 - config の参照の誤りの文には, 解決した値と OmegaConf の文を入れない (環境変数の値などの秘密を出さないため). ただし `config.yaml` は解決した値で保存するので, 環境変数の参照 (`${oc.env:...}`) で config に秘密の値 (トークンなど) を入れない. 秘密の値は学習のスクリプトで環境変数から読む
+- データセットの印は, 普通のファイルだけを読み (FIFO などは開かない), 中身を `source.yaml` に残さず sha256 だけを残す
 - モデルの定義の写し (`model_spec.yaml`) は, プロジェクトの中の普通のファイル (16 MiB まで) だけを, リンク (途中のディレクトリ, リンクの後の `..`, Windows のジャンクションを含む) を辿らずに読む. プロジェクトの外とリンクは写さない. `train.log` には場所を `repr` で書く (改行で偽の行を作らないため)
 - 実験のディレクトリのファイルは, 普通のファイルだけを, リンクを辿らずに大きさの上限までだけ読む. FIFO などの普通でないファイルは開かない. 対象と上限は, `load_evaluations` の `evaluations/*.json` (20 MiB), `load_samples` と `save_sample` の `samples/index.json` (20 MiB), `load_task` の `task.yaml` (1 MiB), 処理されなかったエラーの記録の `run.json` (1 MiB), 学習中の `STOP` の中身 (1 KiB. `STOP` があるかはリンクを辿らずに開かずに調べる). `evaluations/` と `samples/` 自体がリンク (Windows のジャンクションを含む) なら中を読まず, `samples/` には見本を書かない
 - ML-Found はネットワークを使わない. 追加の依存の入れ方は, コマンドと公式の手順の URL を示すだけで, 自分では入れない

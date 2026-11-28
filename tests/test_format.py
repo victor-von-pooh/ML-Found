@@ -427,6 +427,50 @@ def test_optional_files_match_format(
     assert (run_dir / "samples" / "note" / "epoch_0005.txt").is_file()
 
 
+def test_task_dataset_version_matches_format(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    task.yaml の dataset.format_version に, 文書のとおり版 1 (列の正解の
+    データセット) を書けることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        sys.argv の差し替えに使う
+
+    Returns
+    ----------
+    None
+    """
+    # 文書の dataset の行は版 1, 2, 3 を書けると言う
+    text = FORMAT_DOC.read_text(encoding="utf-8")
+    body = text.split("### task.yaml\n", 1)[1].split("\n#", 1)[0]
+    row = next(
+        line for line in body.splitlines() if line.startswith("| `dataset`")
+    )
+    assert "1 以上の整数" in row
+    assert "版 1" in row and "2, 3" in row
+
+    # config の task に辞書で書いた版 1 をそのまま書く
+    run_dir = run_project(
+        tmp_path / "project", monkeypatch,
+        extra=(
+            "task:\n  role: generate\n  output: image\n"
+            "  target: {kind: image, origin: {type: self}}\n"
+            "  dataset: {path: outputs/faces, name: faces, "
+            "format_version: 1}\n"
+        )
+    )
+    task = load_task(run_dir)
+    assert task["format_version"] == TASK_FORMAT_VERSION == 1
+    assert task["dataset"] == {
+        "path": "outputs/faces", "name": "faces", "format_version": 1
+    }
+
+
 def test_trajectory_files_match_format(tmp_path: Path) -> None:
     """
     軌跡の表と説明 (trajectories/) が docs/FORMAT.md の形と合うことを

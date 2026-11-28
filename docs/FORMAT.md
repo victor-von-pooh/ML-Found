@@ -217,7 +217,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 | `target` | 辞書 | 正解. `kind` (正解の種類. `mask`, `point_cloud`, `column` など. 方策は `reward` (環境の報酬) を推奨. 文字か null), `origin` (正解の出どころ. 下) |
 | `method` | 文字か null | 作り方. `rule` (規則), `pretrained` (既製のモデルをそのまま), `head` (既製の特徴の上に頭だけ学習), `partial` (一部を微調整), `finetune` (全体を微調整), `scratch` (一から学習) |
 | `base` | 辞書 | 元にしたもの. `experiment` (元にした実験のディレクトリ), `weights` (元にした重みの名前か場所. Hugging Face のモデルの名前など, 書いた文字のまま). どちらも文字か null. `scratch` では両方 null |
-| `dataset` | 辞書 | 学習に使ったデータセット. `path` (ML-EDA が書き出したディレクトリ), `name`, `format_version` (その `dataset.yaml` の版. 2 か 3). どれも null がありうる |
+| `dataset` | 辞書 | 学習に使ったデータセット. `path` (ML-EDA が書き出したディレクトリ), `name`, `format_version` (その `dataset.yaml` の版. 1 以上の整数. 版 1 (列の正解), 2, 3). どれも null がありうる |
 
 `target.origin` の欄 (ML-EDA の `dataset.yaml` の版 2 と 3 の `target.origin` と同じ).
 
@@ -235,6 +235,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 - 書くのは `start_experiment` (config の `task` がある場合) と `write_task`. 後から書いた方で置き換える
 - 読む側は, シンボリックリンク, 普通でないファイル (FIFO など), 1 MiB を超える `task.yaml` を読まず, 無いものとして扱う (ML-Found の `load_task`)
 - `dataset.yaml` から埋めた `target.origin` は, 上の 3 つの欄だけを写す (ML-EDA が足した知らない欄は写さない)
+- `dataset.yaml` から埋められるのは版 2 と 3 だけ. 版 1 の `dataset.yaml` (列の正解) は受け持ちと正解の出どころを持たないので, `role` と `target` を直接書き, `dataset` は辞書 (`path`, `name`, `format_version: 1`) で書く. 書くだけの `dataset.format_version` は `dataset.yaml` を読まないので, 1 以上の整数なら版を問わない. 整数でない値 (文字, 小数, 真偽値) と 1 未満の整数は誤り. `dataset.format_version` は `dataset.yaml` の版を写す項目なので, 書ける版が増えても項目の意味と型は変わらず, `task.yaml` の版は変えない
 
 ### evaluations
 

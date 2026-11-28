@@ -585,7 +585,8 @@ def start_experiment(
 
     # 学習を始めるときのモデルの定義 (config に model.spec があれば) を,
     # 出力先を作る前に読み込み (写せない場合は理由を記録に残して続行).
-    # 学習に使うデータセットの印 (config に data.dataset があれば) も同時に求める
+    # 学習に使うデータセットの印 (config に data.dataset があれば) も
+    # 同じ時点で取得
     model_spec = read_model_spec(cfg, project_root)
     dataset_mark = read_dataset_mark(cfg, project_root)
 

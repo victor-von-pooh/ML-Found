@@ -180,7 +180,7 @@ print([(param["name"], param["default"]) for param in adam["params"]])
 **データセットの印**: config の `data.dataset` (相対パスはプロジェクトから辿る) の場所を, `start_experiment` が出力先を作る前に読み, 場所, 読めたか, 中身の sha256 を `source.yaml` の `dataset` に書く (学習・評価の段階が, データセットを書き出し直した後に実験が古いと出せるように. モデルの定義の sha256 と同じく, 実験がどのデータセットで学習したかの印). 場所がディレクトリなら中の `dataset.yaml` の sha256, `dataset.yaml` を持たないファイル 1 つのデータセット (表など) はそのファイルの sha256 にする. 形は `model_spec` と同じ `path`, `status`, `sha256` (FORMAT.md の「source.yaml」).
 
 - `data.dataset` が無い, 空, 文字でない, 解決できない参照の場合は何もしない (`dataset` は null). `data` はプロジェクトの項目なので, ML-Found は `data.dataset` の場所の他は読まず, `dataset.yaml` の中身の形も確かめない (`task.dataset` の読み方と別で, 印を残すだけ)
-- 求められない場合は理由を `status` に残して学習は続ける (例外で止めない). 場所が無い, ディレクトリに `dataset.yaml` が無い場合は `missing`, 普通のファイルでない場合は `not_file`, 読めない場合は `unreadable`, 場所として読めない書き方は `invalid`
+- 求められない場合は理由を `status` に残して学習は続ける (例外で止めない). 場所が無い, ディレクトリに `dataset.yaml` が無い場合は `missing`, 普通のファイルでない場合は `not_file`, 読めない場合は `unreadable`, 場所として読めない書き方とリンクの後の `..` (`link/../d`. 正規化すると OS が開く場所と違う場所になるため求めず, `path` は書いた文字のまま) は `invalid`. 末尾が区切りの `table.csv/` は `not_file`
 - 写さずに sha256 だけを求めるので, モデルの定義と違い, プロジェクトの外とリンクも辿る (データセットは外やリンクに置くことがあるため). FIFO などの普通でないファイルは開かない. 表の大きさに上限は置かず, 一定の大きさずつ読む
 - `trainer.resume_from` で再開する学習でも求める. 同じ実験のディレクトリに既に `dataset` があれば, 最初の値が残る (`model_spec` と同じ)
 

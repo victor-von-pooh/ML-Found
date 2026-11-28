@@ -430,9 +430,9 @@ def read_model_spec(cfg: DictConfig, project_dir: Path) -> ModelSpecRead:
         return spec
 
     # 場所の書き方の確認 (読めない書き方は invalid)
-    root = project_dir.resolve()
     record: dict[str, Any] = {"path": value, "status": None, "sha256": None}
     try:
+        root = project_dir.resolve()
         raw, path, record["path"] = locate_spec(value, root)
         reason = check_spec_path(path, raw, root)
     except (OSError, ValueError, RuntimeError):

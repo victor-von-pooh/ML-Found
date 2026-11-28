@@ -7,8 +7,9 @@ from typing import Any, Optional
 from omegaconf import DictConfig, OmegaConf
 from omegaconf.errors import OmegaConfBaseException
 
-from ml_found.config.source import relative_to_project
-from ml_found.experiment.model_spec import CHUNK_BYTES, locate_spec
+from ml_found.experiment.model_spec import (
+    CHUNK_BYTES, TRAILING_SEPARATORS, check_climbs, locate_spec
+)
 
 # データセットの場所を書く config の項目
 DATASET_KEY = "data.dataset"
@@ -34,26 +35,32 @@ def hash_file(path: Path) -> tuple[Optional[str], Optional[str]]:
         求められなかった理由 (missing, invalid, not_file, unreadable),
         求めた場合は None
     """
-    # FIFO などで止まらないように, 開く前に普通のファイルかを確認
+    # FIFO で止まらない O_NONBLOCK で開き, 開いたものが普通の
+    # ファイルかを確認 (確かめた後の入れ替えに備え, 確認は開いた後)
+    flags = (
+        os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
     try:
-        info = os.stat(path)
+        fd = os.open(path, flags)
     except (FileNotFoundError, NotADirectoryError):
         return None, "missing"
     except ValueError:
         return None, "invalid"
     except OSError:
         return None, "unreadable"
-    if not stat.S_ISREG(info.st_mode):
-        return None, "not_file"
 
-    # 一定の大きさずつ読み, 読み込みの途中の誤りは読めないものとして扱う
+    # 一定の大きさずつ読み, 読み込みの途中の誤りは読めないものと判定
     digest = hashlib.sha256()
     try:
-        with open(path, "rb") as file:
-            while chunk := file.read(CHUNK_BYTES):
-                digest.update(chunk)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None, "not_file"
+        while chunk := os.read(fd, CHUNK_BYTES):
+            digest.update(chunk)
     except (OSError, ValueError):
         return None, "unreadable"
+    finally:
+        os.close(fd)
 
     return digest.hexdigest(), None
 
@@ -88,14 +95,33 @@ def read_dataset_mark(cfg: DictConfig, project_dir: Path) -> Optional[dict]:
     if not isinstance(value, str) or not value.strip():
         return None
 
-    # 場所の書き方の確認 (読めない書き方は invalid)
-    root = project_dir.resolve()
+    # 場所の書き方の確認 (読めない書き方は invalid). プロジェクトの場所を
+    # 解決できない (循環したリンクなど) 場合も invalid
     record: dict[str, Any] = {"path": value, "status": None, "sha256": None}
     try:
-        _, path, record["path"] = locate_spec(value, root)
+        root = project_dir.resolve()
+        raw, path, record["path"] = locate_spec(value, root)
         is_dir = os.path.isdir(path)
+        climb = check_climbs(raw)
     except (OSError, ValueError, RuntimeError):
         record["status"] = "invalid"
+        return record
+
+    # リンクの後の .. は正規化すると別の場所になるので, 求めずに書いた
+    # 文字のまま記録. .. の直前が無いかディレクトリでない場合は missing
+    if climb == "link":
+        record.update(path=value, status="invalid")
+        return record
+    if climb == "missing":
+        record["status"] = "missing"
+        return record
+
+    # 末尾が区切りの書き方 (table.csv/) はディレクトリの書き方なので,
+    # ファイルがあっても普通のファイルとは見なさず not_file
+    if not is_dir and value.endswith(TRAILING_SEPARATORS):
+        record["status"] = (
+            "not_file" if os.path.exists(path) else "missing"
+        )
         return record
 
     # ディレクトリは中の dataset.yaml, ファイル 1 つのデータセットは

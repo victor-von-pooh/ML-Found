@@ -8,7 +8,9 @@ from omegaconf import OmegaConf
 
 from ml_found.config.loader import load_project_config
 from ml_found.config.source import save_source
+from ml_found.experiment import dataset_mark
 from ml_found.experiment.dataset_mark import read_dataset_mark
+from ml_found.experiment.model_spec import read_model_spec
 from ml_found.experiment.setup import start_experiment
 
 # データセットの説明と表の見本 (中身は読まないので形は問わない)
@@ -324,3 +326,169 @@ def test_read_old_source(tmp_path: Path) -> None:
     source = OmegaConf.to_container(OmegaConf.load(tmp_path / "source.yaml"))
     assert source["script"] == "train.py"
     assert source["dataset"] is None
+
+
+def test_dotdot_after_link(tmp_path: Path) -> None:
+    """
+    リンクの後の .. は求めずに書いた文字のまま記録し, 直前が無い .. は
+    missing になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    real = tmp_path / "real" / "sub"
+    real.mkdir(parents=True)
+    (tmp_path / "real" / "d").mkdir()
+    (tmp_path / "real" / "d" / "dataset.yaml").write_text(
+        DATASET_TEXT, encoding="utf-8"
+    )
+    project = tmp_path / "project"
+    (project / "d").mkdir(parents=True)
+    (project / "d" / "dataset.yaml").write_text(
+        "other: 1\n", encoding="utf-8"
+    )
+    try:
+        (project / "link").symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("シンボリックリンクを作れない")
+
+    # 正規化すると project/d (別の中身) になる
+    assert mark("link/../d", project) == {
+        "path": "link/../d", "status": "invalid", "sha256": None
+    }
+
+    # リンクと関係の無い .. は正規化して求める
+    assert mark("d/../d", project) == {
+        "path": "d", "status": "hashed", "sha256": digest("other: 1\n")
+    }
+    assert mark("nosuch/../d", project)["status"] == "missing"
+
+
+def test_trailing_separator(tmp_path: Path) -> None:
+    """
+    末尾が区切りのファイルの場所は not_file になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    (tmp_path / "table.csv").write_text(TABLE_TEXT, encoding="utf-8")
+    assert mark("table.csv/", tmp_path)["status"] == "not_file"
+    assert mark("table.csv/.", tmp_path)["status"] == "not_file"
+    assert mark("nosuch.csv/", tmp_path)["status"] == "missing"
+
+
+def test_circular_project_link(tmp_path: Path) -> None:
+    """
+    プロジェクトの場所が循環したリンクでも例外を出さずに, 求めない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    loop = tmp_path / "loop"
+    try:
+        loop.symlink_to(loop)
+    except OSError:
+        pytest.skip("シンボリックリンクを作れない")
+    # resolve が例外を出す Python では invalid, 出さない Python では
+    # 開けないので unreadable か missing
+    assert mark("a.csv", loop)["status"] in {
+        "invalid", "unreadable", "missing"
+    }
+    cfg = OmegaConf.create({"model": {"spec": "m.yaml"}})
+    assert read_model_spec(cfg, loop).record["status"] != "copied"
+
+
+def test_chunked_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    大きいファイルを分割して読んでも sha256 が同じことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        読み込みの大きさの差し替えに使う
+
+    Returns
+    ----------
+    None
+    """
+    text = "0123456789" * 50
+    (tmp_path / "big.csv").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(dataset_mark, "CHUNK_BYTES", 7)
+    assert mark("big.csv", tmp_path)["sha256"] == digest(text)
+
+
+def test_dataset_yaml_link_outside(tmp_path: Path) -> None:
+    """
+    dataset.yaml がプロジェクトの外へのリンクでも辿って求めることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    outside = tmp_path / "outside.yaml"
+    outside.write_text(DATASET_TEXT, encoding="utf-8")
+    project = tmp_path / "project"
+    (project / "d").mkdir(parents=True)
+    try:
+        (project / "d" / "dataset.yaml").symlink_to(outside)
+    except OSError:
+        pytest.skip("シンボリックリンクを作れない")
+    record = mark("d", project)
+    assert record["status"] == "hashed"
+    assert record["sha256"] == digest(DATASET_TEXT)
+
+
+def test_resumed_keeps_first(tmp_path: Path) -> None:
+    """
+    同じ実験のディレクトリに保存し直しても, 最初の dataset が残ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    table = tmp_path / "table.csv"
+    table.write_text(TABLE_TEXT, encoding="utf-8")
+    cfg = OmegaConf.create({"data": {"dataset": "table.csv"}})
+    first = read_dataset_mark(cfg, tmp_path)
+    save_source(cfg, str(tmp_path), tmp_path, None, first)
+    table.write_text("changed\n", encoding="utf-8")
+    second = read_dataset_mark(cfg, tmp_path)
+    assert second["sha256"] != first["sha256"]
+    save_source(cfg, str(tmp_path), tmp_path, None, second)
+    source = OmegaConf.to_container(OmegaConf.load(tmp_path / "source.yaml"))
+    assert source["dataset"] == first

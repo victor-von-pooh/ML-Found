@@ -235,7 +235,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 - 書くのは `start_experiment` (config の `task` がある場合) と `write_task`. 後から書いた方で置き換える
 - 読む側は, シンボリックリンク, 普通でないファイル (FIFO など), 1 MiB を超える `task.yaml` を読まず, 無いものとして扱う (ML-Found の `load_task`)
 - `dataset.yaml` から埋めた `target.origin` は, 上の 3 つの欄だけを写す (ML-EDA が足した知らない欄は写さない)
-- `dataset.yaml` から埋められるのは版 2 と 3 だけ. 版 1 の `dataset.yaml` (列の正解) は受け持ちと正解の出どころを持たないので, `role` と `target` を直接書き, `dataset` は辞書 (`path`, `name`, `format_version: 1`) で書く. 書くだけの `dataset.format_version` は `dataset.yaml` を読まないので, 1 以上の整数なら版を問わない. 整数でない値 (文字, 小数, 真偽値) と 1 未満の整数は誤り. `dataset.format_version` は `dataset.yaml` の版を写す項目なので, 書ける版が増えても項目の意味と型は変わらず, `task.yaml` の版は変えない
+- `dataset.yaml` から埋められるのは版 2 と 3 だけ. 版 1 の `dataset.yaml` (列の正解) は受け持ちと正解の出どころを持たないので, `role` と `target` を直接書き, `dataset` は辞書 (`path`, `name`, `format_version: 1`) で書く. 書くだけの `dataset.format_version` は `dataset.yaml` を読まないので, 1 以上の整数なら版を問わない. 整数でない値 (文字, 小数, 真偽値) と 1 未満の整数は誤り. `dataset.format_version` は `dataset.yaml` の版を写す整数の項目で, どの版を書いても項目の意味と型と `task.yaml` の版 (1) は同じ
 
 ### evaluations
 

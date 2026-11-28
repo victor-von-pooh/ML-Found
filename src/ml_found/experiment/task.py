@@ -257,6 +257,7 @@ def check_dataset_version(info: dict, file: Path) -> None:
         raise ValueError(
             f"{file} は版 1 (列の正解) の dataset.yaml なので, 受け持ちと"
             "正解の出どころを持ちません. task の role と target を直接"
+            "書き, dataset は辞書 (path, name, format_version: 1) で"
             "書いてください"
         )
     raise ValueError(
@@ -411,7 +412,8 @@ def build_dataset(dataset: Any, project_dir: Path) -> dict:
     Parameters
     ----------
     dataset: Any
-        task_from_dataset が返した辞書 (path, name, format_version) か None
+        task_from_dataset が返した辞書か, 直接書いた辞書 (path, name,
+        format_version) か None
     project_dir: Path
         プロジェクトのディレクトリ
 
@@ -425,12 +427,16 @@ def build_dataset(dataset: Any, project_dir: Path) -> dict:
     if path is not None:
         resolved = resolve_from(path, project_dir)
         path = relative_to_project(resolved, project_dir)
+    # 書くだけの版は dataset.yaml を読まないので, 1 以上の整数なら版を
+    # 問わず通過 (版 1 の列の正解のデータセットのため)
     version = data.get("format_version")
     if version is not None and (
         not isinstance(version, int) or isinstance(version, bool)
+        or version < 1
     ):
         raise ValueError(
-            f"task.dataset.format_version は整数にしてください: {version!r}"
+            "task.dataset.format_version は 1 以上の整数にしてください: "
+            f"{version!r}"
         )
     built = {
         "path": path,

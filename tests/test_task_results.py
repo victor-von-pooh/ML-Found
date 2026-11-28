@@ -147,7 +147,7 @@ def test_task_from_dataset_version_3(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("version", "message"),
-    [(1, "版 1"), (4, "読めません"), (None, "読めません"),
+    [(1, r"版 1 .*format_version: 1"), (4, "読めません"), (None, "読めません"),
      ("2", "読めません"), (2.0, "読めません"), (True, "読めません")]
 )
 def test_task_from_dataset_versions(
@@ -173,6 +173,97 @@ def test_task_from_dataset_versions(
     folder = write_dataset(tmp_path / "data", version)
     with pytest.raises(ValueError, match=message):
         task_from_dataset(folder)
+
+
+def test_task_dataset_version_1(tmp_path: Path) -> None:
+    """
+    版 1 (列の正解) のデータセットを辞書で書くと, dataset.yaml を読まずに
+    task.yaml に版 1 を書き, 学習の後も同じく読めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 画像の生成の実験. 受け持ちと正解は直接書き, データセットは辞書
+    experiment = make_experiment(
+        tmp_path,
+        "task:\n  role: generate\n  output: image\n"
+        "  target:\n    kind: image\n    origin: {type: self}\n"
+        "  method: scratch\n"
+        "  dataset: {path: data, name: faces, format_version: 1}\n"
+    )
+    written = load_task(experiment.run_dir)
+    assert written["dataset"] == {
+        "path": "data", "name": "faces", "format_version": 1
+    }
+    assert written["target"]["origin"]["type"] == "self"
+    fit_briefly(experiment)
+    assert load_task(experiment.run_dir) == written
+
+    # write_task でも同じく版 1 を書ける
+    task = write_task(experiment, {
+        "role": "generate",
+        "dataset": {"name": "faces", "format_version": 1}
+    })
+    assert task["dataset"]["format_version"] == 1
+    assert load_task(experiment.run_dir) == task
+
+
+@pytest.mark.parametrize("version", [1, 2, 3, 4, None])
+def test_task_dataset_version_written(
+    tmp_path: Path, version: object
+) -> None:
+    """
+    task.dataset.format_version の版 1, 2, 3, まだ知らない版と null を
+    そのまま書くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    version: object
+        task.dataset.format_version に書く値
+
+    Returns
+    ----------
+    None
+    """
+    experiment = make_experiment(tmp_path)
+    task = write_task(experiment, {"dataset": {"format_version": version}})
+    assert task["dataset"]["format_version"] == version
+    assert load_task(experiment.run_dir)["dataset"]["format_version"] == (
+        version
+    )
+
+
+@pytest.mark.parametrize("version", ["1", 1.0, True, 0, -1])
+def test_task_dataset_version_invalid(
+    tmp_path: Path, version: object
+) -> None:
+    """
+    1 以上の整数でない task.dataset.format_version で止まり, task.yaml を
+    書かないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    version: object
+        task.dataset.format_version に書く値
+
+    Returns
+    ----------
+    None
+    """
+    experiment = make_experiment(tmp_path)
+    with pytest.raises(ValueError, match="format_version"):
+        write_task(experiment, {"dataset": {"format_version": version}})
+    assert load_task(experiment.run_dir) is None
 
 
 def test_task_from_dataset_missing(tmp_path: Path) -> None:

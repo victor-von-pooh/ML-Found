@@ -109,7 +109,8 @@ def script_path(project_dir: Path) -> Optional[str]:
 
 
 def build_source(
-    cfg: DictConfig, project_dir: Path, model_spec: Optional[dict] = None
+    cfg: DictConfig, project_dir: Path, model_spec: Optional[dict] = None,
+    dataset: Optional[dict] = None
 ) -> dict:
     """
     実験の起動のしかたをまとめる関数
@@ -123,11 +124,15 @@ def build_source(
     model_spec: Optional[dict] = None
         モデルの定義の写しの記録 (path, status, sha256),
         config に model.spec が無い場合は None
+    dataset: Optional[dict] = None
+        データセットの印の記録 (path, status, sha256),
+        config に data.dataset が無い場合は None
 
     Returns
     ----------
     source: dict
-        format_version, script, default, experiment, overrides, model_spec.
+        format_version, script, default, experiment, overrides, model_spec,
+        dataset.
         load_config などを使わずに作った config では, default, experiment,
         overrides は None
     """
@@ -139,7 +144,8 @@ def build_source(
         "default": None,
         "experiment": None,
         "overrides": None,
-        "model_spec": None if model_spec is None else dict(model_spec)
+        "model_spec": None if model_spec is None else dict(model_spec),
+        "dataset": None if dataset is None else dict(dataset)
     }
     if remembered is not None:
         source["default"] = relative_to_project(
@@ -155,7 +161,7 @@ def build_source(
 
 def save_source(
     cfg: DictConfig, run_dir: str, project_dir: Path,
-    model_spec: Optional[dict] = None
+    model_spec: Optional[dict] = None, dataset: Optional[dict] = None
 ) -> None:
     """
     実験の起動のしかたを source.yaml に保存する関数
@@ -171,6 +177,9 @@ def save_source(
     model_spec: Optional[dict] = None
         モデルの定義の写しの記録 (path, status, sha256),
         config に model.spec が無い場合は None
+    dataset: Optional[dict] = None
+        データセットの印の記録 (path, status, sha256),
+        config に data.dataset が無い場合は None
 
     Returns
     ----------
@@ -178,7 +187,7 @@ def save_source(
     """
     # 既にある場合は, 分からない項目 (None) だけを今回の値で埋めて情報を保持
     path = Path(run_dir) / SOURCE_FILE
-    source = build_source(cfg, project_dir, model_spec)
+    source = build_source(cfg, project_dir, model_spec, dataset)
     if path.exists():
         existing = OmegaConf.to_container(OmegaConf.load(path))
         if isinstance(existing, dict):

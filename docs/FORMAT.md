@@ -103,6 +103,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 | `experiment` | 文字か null | experiment の config |
 | `overrides` | 文字のリストか null | 「項目=値」の上書き (書いた文字のまま) |
 | `model_spec` | 辞書か null | モデルの定義 (config の `model.spec`) の写し (下). config に `model.spec` が無い, 空, 文字でない, 参照を解決できない場合は null |
+| `dataset` | 辞書か null | データセット (config の `data.dataset`) の印 (下). config に `data.dataset` が無い, 空, 文字でない, 参照を解決できない場合は null |
 
 - パスは, プロジェクトの中ならプロジェクトからの相対パス (区切りは `/`), 外なら絶対パス. 外のパス (画面で書き換えた config を置いた場所など) は, 後で消えていることがある
 - null は分からないことを表す (ノートブックの中, `load_config` などを通らずに作った config など)
@@ -111,6 +112,11 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
     - `status` (文字): `copied` (`model_spec.yaml` に写した), `missing` (ファイルが無い. `..` の直前が無いかディレクトリでない場合 (`nosuch/../m.yaml`) も), `outside` (プロジェクトの外を指す), `link` (場所か途中のディレクトリがシンボリックリンク), `not_file` (ディレクトリ, FIFO など普通のファイルでない. 末尾が区切りの `m.yaml/` と `m.yaml/.` も), `unreadable` (権限などで読めない), `too_large` (16 MiB を超える), `invalid` (場所として読めない書き方. `path` は書いた文字のまま), `write_failed` (読めたが実験のディレクトリに書けなかった). 読む側は知らない値を写していないものとして読む. 再開した学習 (`config.yaml` の `trainer.resume_from`) でも写す
     - `sha256` (文字か null): 写した中身の SHA-256 (16 進の小文字). `copied` の他は null
 - `model_spec` が無い `source.yaml` (この欄の前の ML-Found が書いたもの) は, 写したかどうか分からないものとして読む
+- `dataset` の欄は `model_spec` と同じ 3 つ. データセットを学習に使った時点の印で, 後の段階が, データセットを書き出し直した後に実験が古いかを比べるために使う
+    - `path` (文字): config の `data.dataset` の場所. 書き方は `model_spec` の `path` と同じ (プロジェクトの中なら相対パス, 外なら絶対パス)
+    - `status` (文字): `hashed` (sha256 を求めた), `missing` (場所が無い, か場所がディレクトリで中に `dataset.yaml` が無い), `not_file` (`dataset.yaml` かファイル 1 つの場所が普通のファイルでない. 末尾が区切りの `table.csv/` も), `unreadable` (権限などで読めない), `invalid` (場所として読めない書き方, プロジェクトの場所を解決できない場合, リンクの後の `..` (`link/../d`). リンクの後の `..` のときだけ `path` は正規化せずに書いた文字のまま. `..` の直前が無いかディレクトリでない場合は `missing`). 読む側は知らない値を印が無いものとして読む
+    - `sha256` (文字か null): 場所がディレクトリなら中の `dataset.yaml`, ファイルならそのファイル (`dataset.yaml` を持たないファイル 1 つのデータセット) の中身の SHA-256 (16 進の小文字). `hashed` の他は null
+- `dataset` が無い `source.yaml` (この欄の前の ML-Found が書いたもの) は, データセットの印が分からないものとして読む. 欄を足しただけなので `format_version` は 1 のまま (「版を変えない変更」)
 
 ### run.json
 

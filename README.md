@@ -114,6 +114,8 @@ model:
   hidden_dim: 32
 ```
 
+データセットの場所を config の `data.dataset` に書くと, `start_experiment` が場所と中身の sha256 (ディレクトリなら中の `dataset.yaml`, ファイル 1 つならそのファイル) を `source.yaml` の `dataset` に残す. 後の段階が, データセットを書き出し直した後に実験が古いかを比べられる (docs/DESIGN.md の「データセットの印」).
+
 モデルの定義 (ML-ModelControl の定義の YAML) を使う場合は, `model.spec` に場所 (プロジェクトからの相対パス) を書くと, プロジェクトの中の普通のファイルなら `start_experiment` が実験のディレクトリに `model_spec.yaml` として写し, 場所と中身の sha256 を `source.yaml` に残す. プロジェクトの外とリンクは写さず, 外の場所は絶対パスで記録する (docs/DESIGN.md の「モデルの定義の写し」). モデルは `model.spec` の場所でなく, `start_experiment` が返す `experiment.model_spec_path` (写した `model_spec.yaml`. 写さなかった場合は `None`) から組み立てるのを勧める. 写しから組み立てると, 記録の sha256 と学習に使った定義がそろう. 定義の中の相対の参照 (外部の重みなど) は元の定義の場所から辿るので, 組み立てる関数に起点として `experiment.model_spec_source.parent` (元の定義のディレクトリ) を渡す.
 
 ```python

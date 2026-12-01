@@ -3093,7 +3093,7 @@ class Trainer:
         elif self.named:
             self.logger.info(
                 "更新の手順: 名前付きの Optimizer ごとに, その Optimizer が受け持つ"
-                "パラメータだけで損失の勾配を求め, config の順に更新"
+                "パラメータについてだけ, 損失の勾配を求め, config の順に更新"
             )
         elif not self.use_gradients:
             self.logger.info(

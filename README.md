@@ -17,7 +17,7 @@
     - bf16 の混合精度 (`trainer.precision: bf16`)
     - 学習を始める前に, 重みの一部を名前の接頭辞を付け替えて読み込む (`trainer.init_weights`)
     - 凍結した重みを省いたチェックポイント (`trainer.checkpoint.trainable_only`)
-- **パラメータを持たないモデルも同じ形で実験できる**: パラメータを 1 つも持たないモデル (中心と精度行列をバッファに持ち, 距離で異常の度合いを求めるモデルなど) では, Optimizer と Scheduler を作らずに検証の指標だけを計算する. `run.json`, `history.csv`, `final_model.pt` は他の実験と同じ形で残す (docs/DESIGN.md の「更新の手順」)
+- **パラメータを持たないモデルも同じ形で実験できる**: パラメータを 1 つも持たないモデル (中心と精度行列をバッファに持ち, 距離で異常スコアを求めるモデルなど) では, Optimizer と Scheduler を作らずに検証の指標だけを計算する. `run.json`, `history.csv`, `final_model.pt` は他の実験と同じ形で残す (docs/DESIGN.md の「更新の手順」)
 - **Lightning などに依存しない**: 素の PyTorch だけで書いている
 - **強化学習と方策の書き出し (任意)**: Gymnasium の形の環境とのやり取りを loader として扱い, 同じ `Trainer` で方策を学習する. 学習した方策は, 安全上の制約 (行動の範囲, 止める条件, 範囲を外れたときの動き) と一緒に書き出せる
     - 評価で走らせた軌跡は, 1 ステップを 1 行とする表として `trajectories/` に書き出せる (`save_trajectory`. 既定では書かない). 表の列は, エピソードの番号, ステップ数, 観測, 行動, 報酬, 終了か打ち切りかの区別, 安全上の制約を確認した結果 (表の形は docs/FORMAT.md の「trajectories」)
@@ -58,7 +58,7 @@ pip install -e ./ML-Found
 ```
 
 - Python 3.10 以上が必要
-- PyTorch は, 先に [PyTorch の手順](https://pytorch.org/get-started/locally/) に従って環境 (CPU, CUDA) に合う版を入れておくとよい. 入れていない場合は `pip` が既定の版を入れるので, 大きな版を入れ直すことになる (Linux では CUDA 付きの大きな版が入る)
+- PyTorch は, 先に [PyTorch の手順](https://pytorch.org/get-started/locally/) に従って環境 (CPU, CUDA) に合う版を入れておくと, 大きな版を入れ直さずに済む. 入れていない場合は `pip` が既定の版を入れる (Linux では CUDA 付きの大きな版)
 - submodule にしない場合は `pip install "ml-found @ git+https://github.com/victor-von-pooh/ML-Found.git"` でも入る (PyPI には公開していない)
 - 依存ライブラリは `torch`, `omegaconf`, `numpy`, `tqdm`, `matplotlib` で, インストール時に一緒に入る
 - `-e` を付けてインストールすると, 実験ごとに ML-Found の commit id も記録される. 付けない場合はバージョン番号だけが記録される
@@ -101,7 +101,7 @@ NewProject/
 | 例 | 中身 |
 | --- | --- |
 | `examples/minibatch/` | DataLoader でのミニバッチ学習 (wine の分類). `ema.yaml` は EMA の重みで検証する差分の config |
-| `examples/anomaly/` | 異常の検知. 正常の行が多い合成の表を使い, 正常の行だけで自己符号化器を学習する. 検証データでの上位 K 件の適合率と PR-AUC (`precision_at_k`, `average_precision`) を監視する. `save_evaluation` で, 指標の表, 異常の度合いの分布の曲線, 度合いが上位の行の要約の表を書く |
+| `examples/anomaly/` | 異常の検知. 正常の行が多い合成の表を使い, 正常の行だけでオートエンコーダーを学習する. 検証データでの上位 K 件の適合率と PR-AUC (`precision_at_k`, `average_precision`) を監視する. `save_evaluation` で, 指標の表, 異常スコアの分布の曲線, 異常スコアが上位の行の要約の表を書く |
 | `examples/demand/` | 時間をまたぐ量の判断. 商品ごと, 日ごとの販売数 (合成) から, 先の期間の販売数の合計の分位点を学習し (`PinballLoss`), 検証データでの分位点の損失を監視する. 品切れの損失と売れ残りの損失の比で決まる水準の分位点を, 発注の数とする. `order_cost` で, 前の期間と同じ数を発注した場合と見込まれる損失を比べ, 指標の表, 水準ごとの表, 行ごとの表を書く |
 | `examples/fullbatch/` | グラフ全体を 1 つのデータとして学習するフルバッチ学習 |
 | `examples/cartpole/` | CartPole を REINFORCE で学習し, 安全上の制約と一緒に方策を書き出す (`rl` が必要) |
@@ -132,7 +132,7 @@ model:
 
 データセットの場所を config の `data.dataset` に書くと, `start_experiment` が場所と中身の sha256 を `source.yaml` の `dataset` に記録する. sha256 は, ディレクトリなら中の `dataset.yaml` から, ファイル 1 つならそのファイルから求める. 後続の段階は, データセットを書き出し直した後に, この記録と比べて実験が古いかを判断できる (docs/DESIGN.md の「データセットの記録」).
 
-モデルの定義 (ML-ModelControl の定義の YAML) を使う場合は, `model.spec` に定義の場所 (プロジェクトからの相対パス) を書く. 場所がプロジェクトの中の普通のファイルなら, `start_experiment` が実験のディレクトリに `model_spec.yaml` としてコピーし, 場所と中身の sha256 を `source.yaml` に記録する. プロジェクトの外のファイルとリンクはコピーせず, 外の場所は絶対パスで記録する (docs/DESIGN.md の「モデルの定義のコピー」).
+モデルの定義 (ML-ModelControl の定義の YAML) を使う場合は, `model.spec` に定義の場所 (プロジェクトからの相対パス) を書く. 場所がプロジェクトの中の通常のファイルなら, `start_experiment` が実験のディレクトリに `model_spec.yaml` としてコピーし, 場所と中身の sha256 を `source.yaml` に記録する. プロジェクトの外のファイルとリンクはコピーせず, 外の場所は絶対パスで記録する (docs/DESIGN.md の「モデルの定義のコピー」).
 
 モデルは, `model.spec` の場所ではなく, `start_experiment` が返す `experiment.model_spec_path` から組み立てることを勧める. これはコピーした `model_spec.yaml` の場所で, コピーしなかった場合は `None` になる. コピーから組み立てると, 記録した sha256 と学習に使った定義が一致する. 定義の中の相対パスの参照 (外部の重みなど) は元の定義の場所を起点に辿るので, 組み立てる関数には起点として `experiment.model_spec_source.parent` (元の定義のディレクトリ) を渡す.
 

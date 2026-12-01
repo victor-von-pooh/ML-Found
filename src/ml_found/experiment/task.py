@@ -70,7 +70,7 @@ ORIGIN_NOTES = {
     ),
     "environment": "環境の報酬で測る. 実機での結果は別に確認する",
     "self": (
-        "学習したデータそのものが正解 (生成や自己符号化など). "
+        "学習したデータそのものが正解 (生成やオートエンコーダーなど). "
         "指標は学習したデータとの近さを測る"
     ),
     "unknown": "正解の出どころは分からない. 指標が何との一致を測るかを確認する"
@@ -255,7 +255,7 @@ def check_dataset_version(info: dict, file: Path) -> None:
         return
     if type(version) is int and version == 1:
         raise ValueError(
-            f"{file} は版 1 (列の正解) の dataset.yaml なので, 受け持ちと"
+            f"{file} は版 1 (列の正解) の dataset.yaml なので, 役割と"
             "正解の出どころを持ちません. task の role と target を直接"
             "書き, dataset は辞書 (path, name, format_version: 1) で"
             "書いてください"

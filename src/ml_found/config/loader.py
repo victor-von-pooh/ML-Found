@@ -64,7 +64,7 @@ def normalize_optimizers(cfg: DictConfig) -> None:
     # . と / を含まない文字列に限定
     if not isinstance(cfg.optimizers, DictConfig):
         raise ValueError(
-            "optimizers は Optimizer の名前ごとの設定の辞書にしてください"
+            "optimizers は, Optimizer の名前から設定への辞書にしてください"
         )
     for name in list(cfg.optimizers.keys()):
         if not isinstance(name, str) or not name or any(
@@ -563,8 +563,9 @@ def add_config_arguments(
     parser.add_argument(
         "--experiment", default=experiment,
         help=(
-            "experiment の config のパス, 相対パスはプロジェクトのディレクトリ"
-            "から辿り, 無い場合は実行した場所から辿る (既定: %(default)s)"
+            "experiment の config のパス. 相対パスはプロジェクトのディレクトリ"
+            "を基準にし, そこに無い場合は実行した場所を基準にする (既定: "
+            "%(default)s)"
         )
     )
     parser.add_argument(

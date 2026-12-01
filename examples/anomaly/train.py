@@ -276,7 +276,7 @@ def save_results(
     }
     save_evaluation(
         experiment, "anomaly_test", metrics, "test",
-        description="テスト用の行の度合いの上位 K 件の適合率と PR-AUC",
+        description="テストデータの異常スコアで見た, 上位 K 件の適合率と PR-AUC",
         better={"precision_at_k": "higher", "average_precision": "higher"}
     )
 
@@ -289,7 +289,7 @@ def save_results(
         experiment, "anomaly_scores_test", {
             "score": middles.tolist(), "normal_rows": normal.tolist(),
             "anomaly_rows": odd.tolist(),
-        }, "test", description="度合いの区間ごとの正常と異常の行の数",
+        }, "test", description="異常スコアの区間ごとに数えた, 正常の行と異常の行の数",
         kind="curve", x="score"
     )
 
@@ -299,7 +299,7 @@ def save_results(
         experiment, "anomaly_top_test", [
             {"row": int(row), "score": float(scores[row]),
              "anomaly": int(y[row])} for row in order
-        ], "test", description="度合いの上位の行"
+        ], "test", description="異常スコアが上位の行"
     )
 
     return metrics
@@ -327,6 +327,6 @@ trainer.fit(train_loader, valid_loader)
 metrics = save_results(experiment, trainer.eval_model(), data["test"], cfg)
 print(f"保存先: {experiment.run_dir}")
 print(f"ベストモデルのエポック: {trainer.checkpoint.best_epoch}")
-print(f"テスト用の上位 {metrics['k']} 件の適合率: "
+print(f"テストデータでの上位 {metrics['k']} 件の適合率: "
       f"{metrics['precision_at_k']:.3f}, PR-AUC: "
       f"{metrics['average_precision']:.3f}")

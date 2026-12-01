@@ -231,18 +231,18 @@ rows = evaluate_policy(
 )
 save_evaluation(
     experiment, "guarded_episodes", rows, "simulator",
-    description="書き出した方策を読み直し, 守りを当てて動かしたエピソード",
+    description="書き出した方策を読み直し, 安全上の制約を当てて動かしたエピソード",
     guard=True, epoch=trainer.checkpoint.best_epoch
 )
 best_epoch = trainer.checkpoint.best_epoch
 best_reward = history.get("valid/reward")[best_epoch - 1]
 print(f"保存先: {experiment.run_dir}")
 print(f"ベストモデルのエポック: {best_epoch}")
-print(f"ベストモデルの評価のエピソードの報酬の和: {best_reward:.1f}")
-print(f"方策の一式: {policy_dir}")
+print(f"ベストモデルを評価したエピソードでの報酬の和: {best_reward:.1f}")
+print(f"方策パッケージ: {policy_dir}")
 print(f"最初の観測での行動: {first_action}")
 print(
-    "守り付きの評価の報酬の和の平均: "
+    "安全上の制約を当てて評価した, 報酬の和の平均: "
     f"{sum(row['reward'] for row in rows) / len(rows):.1f}, "
     f"clipped {sum(row['clipped'] for row in rows)}, "
     f"fallback {sum(row['fallback'] for row in rows)}"

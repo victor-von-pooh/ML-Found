@@ -32,19 +32,19 @@ TRAILING_SEPARATORS = ("/", "/.", os.sep, os.sep + ".")
 SKIP_REASONS = {
     "missing": "ファイルがありません",
     "outside": "プロジェクトの外を指しています",
-    "link": "場所か途中のディレクトリがシンボリックリンクです",
-    "not_file": "普通のファイルではありません",
+    "link": "パスか途中のディレクトリがシンボリックリンクです",
+    "not_file": "通常のファイルではありません",
     "unreadable": "読めません",
     "too_large": f"{MAX_SPEC_BYTES // (1024 * 1024)} MiB を超えています",
-    "invalid": "場所として読めない書き方です",
+    "invalid": "パスとして読めない書き方です",
     "write_failed": "実験のディレクトリに書けませんでした"
 }
 
 # 同じ status でも書いた文字で理由が分かる場合の, train.log に書く説明
 # (末尾が区切りの not_file と, .. の直前が無いかディレクトリでない missing).
 # 記録の場所は正規化して末尾の区切りと .. が消えるので, 書いた文字を添える
-TRAILING_TEXT = "書いた場所 {value!r} は末尾が区切りの, ディレクトリの書き方です"
-CLIMB_TEXT = "書いた場所 {value!r} の .. の直前が無いかディレクトリではありません"
+TRAILING_TEXT = "書いたパス {value!r} は末尾が区切り文字で, ディレクトリを指しています"
+CLIMB_TEXT = "書いたパス {value!r} で, .. の直前が無いかディレクトリではありません"
 
 
 @dataclass
@@ -415,14 +415,14 @@ def read_model_spec(cfg: DictConfig, project_dir: Path) -> ModelSpecRead:
         spec = ModelSpecRead(
             record=None, content=None,
             notice=f"{MODEL_SPEC_KEY} の参照を解決できないので, モデルの"
-            f"定義を写しません: {str(error).splitlines()[0]!r}"
+            f"定義をコピーしません: {str(error).splitlines()[0]!r}"
         )
         return spec
     if value is not None and not isinstance(value, str):
         spec = ModelSpecRead(
             record=None, content=None,
-            notice=f"{MODEL_SPEC_KEY} が場所の文字でないので, モデルの定義を"
-            f"写しません: {value!r}"
+            notice=f"{MODEL_SPEC_KEY} がパスの文字列でないので, モデルの"
+            f"定義をコピーしません: {value!r}"
         )
         return spec
     if value is None or not value.strip():
@@ -611,14 +611,14 @@ def describe_model_spec(
     if record["status"] == "copied":
         message = (
             f"モデルの定義 ({record['path']!r}) を {MODEL_SPEC_FILE} に"
-            f"写しました (sha256: {record['sha256']})"
+            f"コピーしました (sha256: {record['sha256']})"
         )
         return message
     reason = spec.detail or SKIP_REASONS.get(
         record["status"], record["status"]
     )
     message = (
-        f"モデルの定義 ({record['path']!r}) を写しませんでした: {reason}"
+        f"モデルの定義 ({record['path']!r}) をコピーしませんでした: {reason}"
     )
 
     return message

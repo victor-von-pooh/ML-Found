@@ -263,7 +263,8 @@ def check_action_prob(action_prob: Any, action: Any) -> None:
         return
     if action is None:
         raise ValueError(
-            "行動の無い歩 (守りで止めた判断) には action_prob を書けません"
+            "行動の無いステップ (安全上の制約で止めた判断) には "
+            "action_prob を書けません"
         )
     number = isinstance(
         action_prob, (int, float, np.integer, np.floating)
@@ -942,7 +943,7 @@ def save_trajectory(
     # 実験のディレクトリの外に書かないように, リンクの置き場には書かない
     folder = run_dir / TRAJECTORIES_DIR
     if folder.is_symlink():
-        raise ValueError(f"軌跡の置き場がリンクです: {folder}")
+        raise ValueError(f"軌跡の保存先がリンクです: {folder}")
     folder.mkdir(exist_ok=True)
     path = folder / f"{name}.csv"
     info = {

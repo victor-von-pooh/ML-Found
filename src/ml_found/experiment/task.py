@@ -47,7 +47,7 @@ ORIGIN_TYPES = (
     "self", "unknown"
 )
 
-# 書ける項目 (知らない項目は typo として誤り)
+# 書ける項目 (不明な項目は typo として誤り)
 TASK_KEYS = ("role", "output", "what", "target", "method", "base", "dataset")
 TARGET_KEYS = ("kind", "origin")
 ORIGIN_KEYS = ("type", "name", "settings")
@@ -64,16 +64,16 @@ ORIGIN_NOTES = {
         "正解は人が付けたもの ({name}). 指標は付けた人との一致を測り, "
         "付けた人を超えたかは分からない"
     ),
-    "measurement": "正解は測った値 ({name}). 指標は測りの誤差を含む",
+    "measurement": "正解は測った値 ({name}). 指標は測定の誤差を含む",
     "synthetic": (
-        "正解は作った正確な値 ({name}). 実際のデータでの性能は別に確かめる"
+        "正解は作った正確な値 ({name}). 実際のデータでの性能は別に確認する"
     ),
-    "environment": "環境の報酬で測る. 実機での結果は別に確かめる",
+    "environment": "環境の報酬で測る. 実機での結果は別に確認する",
     "self": (
-        "学んだデータそのものが正解 (生成や自己符号化など). "
-        "指標は学んだデータとの近さを測る"
+        "学習したデータそのものが正解 (生成や自己符号化など). "
+        "指標は学習したデータとの近さを測る"
     ),
-    "unknown": "正解の出どころは分からない. 指標が何との一致かを確かめる"
+    "unknown": "正解の出どころは分からない. 指標が何との一致を測るかを確認する"
 }
 
 # 新しい版の task.yaml の正解の出どころの説明
@@ -110,7 +110,7 @@ def check_keys(data: Any, allowed: tuple, where: str) -> dict:
     unknown = [key for key in data if key not in allowed]
     if unknown:
         raise ValueError(
-            f"{where} に知らない項目があります: {unknown} "
+            f"{where} に不明な項目があります: {unknown} "
             f"(書ける項目: {', '.join(allowed)})"
         )
     checked = dict(data)
@@ -261,7 +261,7 @@ def check_dataset_version(info: dict, file: Path) -> None:
             "書いてください"
         )
     raise ValueError(
-        f"{file} の版 ({version!r}) は読めません. 読めるのは ML-EDA の"
+        f"{file} の版 ({version!r}) は読めません. 読めるのは ML-EDA の "
         "dataset.yaml の版 "
         f"{' と '.join(str(v) for v in DATASET_FORMAT_VERSIONS)} だけです"
         " (新しい版なら ML-Found を更新してください)"
@@ -503,7 +503,7 @@ def build_task(task: Any, project_dir: Path) -> dict:
     built: dict
         task.yaml の中身
     """
-    # 知らない項目の確認と, データセットの説明からの補い
+    # 不明な項目の確認と, データセットの説明からの補い
     data = check_keys(task, TASK_KEYS, "task")
     data = merge_dataset(data, project_dir)
     target = check_keys(data.get("target"), TARGET_KEYS, "task.target")

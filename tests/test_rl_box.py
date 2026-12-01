@@ -379,9 +379,9 @@ def test_box_multi_dim_and_log_std() -> None:
     with pytest.raises(ValueError, match="log_std の要素の数"):
         next(iter(RolloutLoader(MultiBoxEnv(), model, episodes=1)))
     model = GaussianNet(1, 3)
-    with pytest.raises(ValueError, match="出力の要素の数"):
+    with pytest.raises(ValueError, match="出力の要素数"):
         ReinforceStep()(model, batch, "train")
-    with pytest.raises(ValueError, match="出力の要素の数"):
+    with pytest.raises(ValueError, match="出力の要素数"):
         next(iter(RolloutLoader(MultiBoxEnv(), model, episodes=1)))
 
     # 発散した log_std でも標準偏差は範囲の中で, 損失は有限

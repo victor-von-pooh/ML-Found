@@ -275,7 +275,7 @@ def test_truncated_episode_needs_final_observation() -> None:
     # 最後の観測の無い打ち切りはエラーで, 途中のエピソードは残る
     buffer = ExperienceBuffer()
     buffer.add([7.0], 0, 1.0)
-    with pytest.raises(ValueError, match="最後の歩の後の観測"):
+    with pytest.raises(ValueError, match="最後のステップの後の観測"):
         buffer.end_episode(terminated=False)
     assert len(buffer.current) == 1
 

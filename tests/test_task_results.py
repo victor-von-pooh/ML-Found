@@ -331,7 +331,7 @@ def test_config_task_writes_task_yaml(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("text", "message"),
     [
-        ("task:\n  role: predict\n  wat: x\n", "知らない項目"),
+        ("task:\n  role: predict\n  wat: x\n", "不明な項目"),
         ("task:\n  role: classify\n", "task.role"),
         ("task:\n  method: scratch\n  base:\n    weights: bert\n",
          "scratch"),
@@ -496,7 +496,7 @@ def test_describe_origin() -> None:
     assert "分からない" in describe_origin(None)
     assert "分からない" in describe_origin({"type": "future_type"})
     assert "環境の報酬" in describe_origin({"type": "environment"})
-    assert "学んだデータそのもの" in describe_origin({"type": "self"})
+    assert "学習したデータそのもの" in describe_origin({"type": "self"})
 
 
 def test_save_evaluation_forms(tmp_path: Path) -> None:
@@ -1561,7 +1561,7 @@ def test_policy_task_values(tmp_path: Path) -> None:
         }
     }
     assert describe_origin(task["target"]["origin"]) == (
-        "環境の報酬で測る. 実機での結果は別に確かめる"
+        "環境の報酬で測る. 実機での結果は別に確認する"
     )
     log = (experiment.run_dir / "train.log").read_text(encoding="utf-8")
     assert "環境の報酬で測る" in log

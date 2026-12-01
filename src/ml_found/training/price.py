@@ -85,7 +85,7 @@ def check_values(values: torch.Tensor, name: str, positive: bool) -> None:
     # 有限の値と符号の確認
     if not bool(torch.isfinite(values).all()):
         raise ValueError(
-            f"{name}に nan か無限大があります. 欠けた行は渡す前に除いてください"
+            f"{name}に nan か無限大があります. 欠損のある行は渡す前に除いてください"
         )
     if positive and not bool((values > 0).all()):
         raise ValueError(f"{name}は正の数にしてください")
@@ -223,7 +223,7 @@ def price_elasticity(units_now: Any, units_up: Any) -> dict[str, Any]:
     units_up = to_vector(units_up, "1 % 上げた値段での予測した数")
     if units_now.shape != units_up.shape:
         raise ValueError(
-            "今の値段と 1 % 上げた値段での予測した数の長さが違います "
+            "今の値段での予測数と, 1 % 上げた値段での予測数の長さが違います "
             f"({units_now.shape[0]}, {units_up.shape[0]})"
         )
 

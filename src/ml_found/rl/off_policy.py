@@ -100,7 +100,7 @@ def read_table_file(path: Path) -> tuple[list[dict], Optional[dict]]:
     raw = read_plain_file(path.parent, path.name, MAX_TRAJECTORY_BYTES)
     if raw is None:
         raise ValueError(
-            "軌跡の表を読めません (無いファイル, リンク, 普通でないファイル, "
+            "軌跡の表を読めません (無いファイル, リンク, 通常のファイル以外, "
             f"{MAX_TRAJECTORY_BYTES} バイトを超える表は読みません): {path}"
         )
     try:
@@ -271,12 +271,12 @@ def check_columns(columns: list[str]) -> None:
     # 重みが決まらないので止まる
     missing = [name for name in REQUIRED_COLUMNS if name not in columns]
     if missing:
-        raise ValueError(f"軌跡の表に要る列がありません: {missing}")
+        raise ValueError(f"軌跡の表に必要な列がありません: {missing}")
     if PROB_COLUMN not in columns:
         raise ValueError(
-            f"軌跡の表に記録した方策が行動を選んだ確率の列 {PROB_COLUMN} "
+            f"軌跡の表に {PROB_COLUMN} の列 (記録した方策がその行動を選んだ確率) "
             "がありません. 重点サンプリングには, 確率で行動を選ぶ方策 "
-            "(act が action_prob を返す方策など) で記録した軌跡が要ります"
+            "(act が action_prob を返す方策など) で記録した軌跡が必要です"
         )
 
 
@@ -337,9 +337,9 @@ def group_episodes(
         if action is None:
             if guard not in STOP_GUARDS:
                 raise ValueError(
-                    "軌跡の表に, 守りで止めた判断でないのに行動の無い行が"
-                    f"あります (episode {row['episode']}, step "
-                    f"{row['step']})"
+                    "軌跡の表に, 行動の無い行があります "
+                    f"(episode {row['episode']}, step {row['step']}). "
+                    "行動を省けるのは, 安全上の制約で止めた判断の行だけです"
                 )
             skipped += 1
             continue
@@ -354,12 +354,13 @@ def group_episodes(
     open_episodes = sum(not ended for ended in episode_ends(rows))
     if skipped:
         notes.append(
-            f"守りで止めた判断の行 ({skipped} 行) は, 行動と報酬が無いので"
-            "重みと報酬に入れません (そこでエピソードを終えたとします)"
+            f"安全上の制約で止めた判断の行 ({skipped} 行) には行動と報酬が無い"
+            "ので, 重みと報酬に入れません. その行でエピソードが終わったとみ"
+            "なします"
         )
     if open_episodes:
         notes.append(
-            f"終了か打ち切りの印の無いエピソードが {open_episodes} ありま"
+            f"終了か打ち切りの印の無いエピソードが {open_episodes} 個ありま"
             "す. 途中までの報酬で見積もります"
         )
     if info.get("complete") is False:
@@ -390,7 +391,7 @@ def check_row(row: dict, number: int) -> None:
     # 列のずれた行を読み違えないように止まる
     if None in row or any(value is None for value in row.values()):
         raise ValueError(
-            f"軌跡の表の {number} 行目の値の数が見出しの列の数と違います"
+            f"軌跡の表の {number} 行目で, 値の数が見出しの列数と違います"
         )
 
 
@@ -422,8 +423,8 @@ def make_step(row: dict, action: Any, observation: Any) -> dict:
     if text == "":
         raise ValueError(
             f"軌跡の表に, 行動があるのに {PROB_COLUMN} の無い行があります "
-            f"(episode {row['episode']}, step {row['step']}). 全ての歩で"
-            "確率を返す方策で記録してください"
+            f"(episode {row['episode']}, step {row['step']}). 全ての"
+            "ステップで確率を返す方策で記録してください"
         )
     prob = parse_number(text, PROB_COLUMN, False)
     if not 0.0 < prob <= 1.0:
@@ -618,8 +619,8 @@ def unscaled_mean(
     if not math.isfinite(mean):
         notes.append(
             f"{what}の見積もりは, 重みが大きすぎて有限の数にならないので"
-            "決まりません (記録した方策の確率が非常に小さい歩が続いて"
-            "います)"
+            "決まりません (記録した方策の確率が非常に小さいステップが続い"
+            "ています)"
         )
         mean = None
 
@@ -661,7 +662,7 @@ def per_decision_value(
         )
         for row in results
     ], dtype=np.float64)
-    value = unscaled_mean(sums, shift, "歩ごとの重点サンプリング", notes)
+    value = unscaled_mean(sums, shift, "ステップごとの重点サンプリング", notes)
 
     return value
 
@@ -698,7 +699,7 @@ def summarize_weights(
     if not math.isfinite(total):
         raise ValueError(
             f"重みの和が有限になりません ({total}). 記録した確率と "
-            "target_prob の値を確かめてください"
+            "target_prob の値を確認してください"
         )
     value = float((weights * returns).sum() / total) if total > 0 else None
 
@@ -717,9 +718,9 @@ def summarize_weights(
     zero_steps = sum(row["zero_steps"] for row in results)
     if zero_steps:
         notes.append(
-            f"見積もる方策が選ばない行動 (確率 0) を記録した方策が "
-            f"{zero_steps} 歩でとりました. その {zero_episodes} エピソード"
-            "の重みは 0 です"
+            f"見積もる方策が選ばない行動 (確率 0) を, 記録した方策が "
+            f"{zero_steps} ステップでとりました. それらの {zero_episodes} "
+            "エピソードの重みは 0 です"
         )
     if underflow:
         notes.append(

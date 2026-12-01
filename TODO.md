@@ -1,7 +1,7 @@
 # TODO
 
 このリポジトリでまだやっていないことを, 優先度の順に並べる. 終えたら消す.
-優先度: 高・中・低は相対で, 項目があるかぎり高と中を空にしない. 高 = 今の節目「スマホから使える」に要るものと, リポジトリの間の食い違い. 中 = 高の次に進めるもの. 低 = 残り (まだ扱っていない型を足す作業もここに置く). 条件待ち = 実例か利用者の判断か上流の版が要る.
+優先度: 高・中・低は相対で, 項目があるかぎり高と中を空にしない. 高 = 今の節目「スマホから使える」に必要なもの, リポジトリの間の食い違い. 中 = 高の次に進めるもの. 低 = 残り (まだ扱っていない型を足す作業もここに置く). 条件待ち = 実例, 利用者の判断, 上流の版のいずれかが必要なもの.
 
 ## 優先度 高
 
@@ -18,13 +18,13 @@
 ## 条件待ち
 
 ### 出力のファイルの権限
-- 何を: `run.json` と `progress.json` の権限 (一時ファイルから置き換えるので 0600) を, `config.yaml` と同じ (umask に従う) にそろえるかを決める
+- 何を: `run.json` と `progress.json` の権限を `config.yaml` と同じにそろえるかを決める. 今は一時ファイルから置き換えるので 0600 になり, `config.yaml` は umask に従う
 - 待っているもの: 画面 (ML-Dashboard) を学習と別のユーザーで動かす実例
 
 ### 型ごとの指標の共有
-- 何を: 共有の場所に置いた型ごとの指標 (FID の `FrechetInceptionDistance`, 異常の検知の `precision_at_k` と `average_precision`, 効果を見積もるの `qini_curve`, `qini_coefficient`, `uplift_at_k`, 値段を変える判断の `price_elasticity` と `profit_lift`, 推薦の `recall_at_k` と `ndcg_at_k`, 時間をまたぐ量の判断の `pinball_loss` と `order_cost`) の他に, Chamfer 距離のような型ごとの指標の計算も共有の場所に置く
-- 待っているもの: 2 つ以上の段階で同じ計算が要る実例. それまではプロジェクトに書く
+- 何を: Chamfer 距離のような型ごとの指標の計算も, 共有の場所に置く. 共有の場所には次の指標を置いてある: FID (`FrechetInceptionDistance`), 異常の検知 (`precision_at_k`, `average_precision`), 効果の見積もり (`qini_curve`, `qini_coefficient`, `uplift_at_k`), 値段を変える判断 (`price_elasticity`, `profit_lift`), 推薦 (`recall_at_k`, `ndcg_at_k`), 時間をまたぐ量の判断 (`pinball_loss`, `order_cost`)
+- 待っているもの: 2 つ以上の段階で同じ計算が必要になる実例. それまではプロジェクトに書く
 
 ### 追加の依存の登録簿に機能を足す
-- 何を: 登録簿にある機能 (`rl`, `mujoco`, `ros2`, `cuda`, `fid` と段階のライブラリの `eda`, `modelcontrol`, `inference`) の他に, 問題の設定が要る機能 (学習済みのモデルの重みの取得など) を足す
-- 待っているもの: その機能が要る実例 (ML-Quest の要る機能の答え)
+- 何を: 問題の設定が必要とする機能 (学習済みのモデルの重みの取得など) を登録簿に足す. 今の登録簿には `rl`, `mujoco`, `ros2`, `cuda`, `fid` と, 段階のライブラリの `eda`, `modelcontrol`, `inference` がある
+- 待っているもの: その機能を必要とする実例 (ML-Quest が返す必要な機能の一覧)

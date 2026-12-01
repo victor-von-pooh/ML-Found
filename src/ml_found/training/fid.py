@@ -73,7 +73,7 @@ class FeatureStatistics:
             self.outer = torch.zeros(dims, dims, dtype=torch.float64)
         elif features.shape[1] != self.total.shape[0]:
             raise ValueError(
-                f"特徴の次元が前と違います ({features.shape[1]} と "
+                f"特徴量の次元が前と違います ({features.shape[1]} と "
                 f"{self.total.shape[0]})"
             )
         self.count += features.shape[0]
@@ -335,7 +335,7 @@ class FrechetInceptionDistance:
             if stats.count < 2:
                 raise ValueError(
                     f"{label}の画像が足りません ({stats.count} 枚. "
-                    "2 枚以上が要る)"
+                    "2 枚以上が必要)"
                 )
 
         # 平均と共分散のフレシェ距離

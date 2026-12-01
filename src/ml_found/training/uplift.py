@@ -51,21 +51,21 @@ def to_uplift_vectors(
     # 値の確認
     if bool(torch.isnan(scores).any()):
         raise ValueError(
-            "見積もりに nan があります. 欠けた行は渡す前に除いてください"
+            "見積もりに nan があります. 欠損のある行は渡す前に除いてください"
         )
     if not bool(((treatment == 0) | (treatment == 1)).all()):
         raise ValueError("処置は真偽値か, 0 と 1 だけにしてください")
     if not bool(torch.isfinite(outcome).all()):
         raise ValueError(
-            "結果に nan か無限大があります. 欠けた行は渡す前に除いてください"
+            "結果に nan か無限大があります. 欠損のある行は渡す前に除いてください"
         )
 
     # 両方の群の確認
     treated = int(treatment.sum())
     if treated == 0 or treated == treatment.shape[0]:
         raise ValueError(
-            "処置の群と対照の群の両方の行が要ります "
-            f"(処置の群 {treated} 行, 対照の群 "
+            "処置群と対照群の両方の行が必要です "
+            f"(処置群 {treated} 行, 対照群 "
             f"{treatment.shape[0] - treated} 行)"
         )
     vectors = (scores, treatment, outcome)

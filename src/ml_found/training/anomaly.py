@@ -29,21 +29,21 @@ def to_vectors(
     # 形の確認
     if scores.dim() != 1 or labels.dim() != 1:
         raise ValueError(
-            f"度合いと正解は 1 次元にしてください ({tuple(scores.shape)} と "
+            f"異常スコアと正解は 1 次元にしてください ({tuple(scores.shape)} と "
             f"{tuple(labels.shape)})"
         )
     if scores.shape[0] != labels.shape[0]:
         raise ValueError(
-            f"度合いと正解の長さが違います ({scores.shape[0]} と "
+            f"異常スコアと正解の長さが違います ({scores.shape[0]} と "
             f"{labels.shape[0]})"
         )
     if scores.shape[0] == 0:
-        raise ValueError("度合いと正解が空です")
+        raise ValueError("異常スコアと正解が空です")
 
     # 値の確認
     if bool(torch.isnan(scores).any()):
         raise ValueError(
-            "度合いに nan があります. 欠けた行は渡す前に除いてください"
+            "異常スコアに nan があります. 欠損のある行は渡す前に除いてください"
         )
     if not bool(((labels == 0) | (labels == 1)).all()):
         raise ValueError("正解は真偽値か, 0 と 1 だけにしてください")

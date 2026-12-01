@@ -377,13 +377,13 @@ def split_parameters(
                 if owner is not None:
                     raise ValueError(
                         f"optimizers.{owner} と {name} が同じパラメータを"
-                        f"受け持っています ({path} の中)"
+                        f"担当しています ({path} の中)"
                     )
                 owners[id(parameter)] = name
                 params[name].append(parameter)
         if not params[name]:
             raise ValueError(
-                f"optimizers.{name} が受け持つパラメータがありません: {paths}"
+                f"optimizers.{name} が担当するパラメータがありません: {paths}"
             )
 
     # どの Optimizer にも入らない学習するパラメータはエラー
@@ -393,7 +393,7 @@ def split_parameters(
     ]
     if missing:
         raise ValueError(
-            "どの optimizers も受け持たない学習するパラメータがあります: "
+            "どの optimizers も担当しない学習するパラメータがあります: "
             f"{missing[:5]}{' ほか' if len(missing) > 5 else ''}"
         )
 

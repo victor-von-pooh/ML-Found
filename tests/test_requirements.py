@@ -596,7 +596,7 @@ def test_require_outdated_package(monkeypatch: pytest.MonkeyPatch) -> None:
         require("rl")
     message = str(info.value)
     assert "版が足りません: gymnasium (0.29.1. 1.0 以上が必要)" in message
-    assert "入っていません" not in message
+    assert "インストールされていません" not in message
     assert 'pip install "gymnasium>=1.0"' in message
     assert 'pip install -e "./ML-Found[rl]"' in message
     assert info.value.missing == []
@@ -637,7 +637,7 @@ def test_require_missing_and_outdated(
     with pytest.raises(MissingRequirementError) as info:
         require("mujoco")
     message = str(info.value)
-    assert "入っていません: mujoco" in message
+    assert "インストールされていません: mujoco" in message
     assert "版が足りません: gymnasium (0.28. 1.0 以上が必要)" in message
     assert message.count("次にすること") == 1
 

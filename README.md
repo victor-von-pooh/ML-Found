@@ -4,7 +4,7 @@
 
 ## できること
 
-プロジェクト側で書くのは **データ**, **モデル**, **1 ステップの計算** の 3 つだけで, 実験管理と学習ループは ML-Found が受け持つ. ML-Found の対象は学習までで, 推論は ML-Inference が受け持つ.
+プロジェクト側で書くのは **データ**, **モデル**, **1 ステップの計算** の 3 つだけで, 実験管理と学習ループは ML-Found が担当する. ML-Found の対象は学習までで, 推論は ML-Inference が担当する.
 
 - **default と experiment の 2 段の config**: default を基準とし, experiment には差分だけを書く. default に無い項目を experiment に書くとエラーになるので, default を壊さずに実験できる
 - **実験の記録**: 実行ごとに `outputs/<名前>/<日付>/<時刻>/` を作り, 次のものを残す: config 全体, default との差分, git の commit id, 未コミットの変更の差分, 環境の情報 (OS, PyTorch, パッケージ)
@@ -40,7 +40,7 @@
 | 相手 | 使うもの |
 | --- | --- |
 | ML-Dashboard (学習・評価) | 実験のディレクトリ (config, 履歴, 進捗, 評価, 見本) の読み取り, config の確認, 学習の起動. 追加の依存の案内 (`describe_requirements`). Optimizer と Scheduler の登録簿 (`describe_optimizers`, `describe_schedulers`) |
-| ML-Quest (問題の設定) | プロジェクトの形 (問題の設定から書き出す骨組みは, この形で動く). 追加の依存の案内. Optimizer と Scheduler の登録簿 |
+| ML-Quest (問題の設定) | プロジェクトの形 (問題の設定から書き出す雛形は, この形で動く). 追加の依存の案内. Optimizer と Scheduler の登録簿 |
 | ML-Inference (推論) | 実験のディレクトリにある, 学習した重みと config. 強化学習の方策パッケージ `policy/` (`policy.json`, `policy.pt`, 安全上の制約) |
 | ML-ModelControl, ML-EDA | モデルの定義を実験の出力先にコピーする (`Experiment.model_spec_path`). データセットの説明を `task_from_dataset` で読む |
 
@@ -102,7 +102,7 @@ NewProject/
 | --- | --- |
 | `examples/minibatch/` | DataLoader でのミニバッチ学習 (wine の分類). `ema.yaml` は EMA の重みで検証する差分の config |
 | `examples/anomaly/` | 異常の検知. 正常の行が多い合成の表を使い, 正常の行だけでオートエンコーダーを学習する. 検証データでの上位 K 件の適合率と PR-AUC (`precision_at_k`, `average_precision`) を監視する. `save_evaluation` で, 指標の表, 異常スコアの分布の曲線, 異常スコアが上位の行の要約の表を書く |
-| `examples/demand/` | 時間をまたぐ量の判断. 商品ごと, 日ごとの販売数 (合成) から, 先の期間の販売数の合計の分位点を学習し (`PinballLoss`), 検証データでの分位点の損失を監視する. 品切れの損失と売れ残りの損失の比で決まる水準の分位点を, 発注の数とする. `order_cost` で, 前の期間と同じ数を発注した場合と見込まれる損失を比べ, 指標の表, 水準ごとの表, 行ごとの表を書く |
+| `examples/demand/` | 時間をまたぐ量の判断. 商品ごと, 日ごとの販売数 (合成) から, 予測期間の販売数の合計の分位点を学習し (`PinballLoss`), 検証データでの分位点の損失を監視する. 品切れの損失と売れ残りの損失の比で決まる水準の分位点を, 発注の数とする. `order_cost` で, 前の期間と同じ数を発注した場合と見込まれる損失を比べ, 指標の表, 水準ごとの表, 行ごとの表を書く |
 | `examples/fullbatch/` | グラフ全体を 1 つのデータとして学習するフルバッチ学習 |
 | `examples/cartpole/` | CartPole を REINFORCE で学習し, 安全上の制約と一緒に方策を書き出す (`rl` が必要) |
 | `examples/pendulum/` | Pendulum の連続値の行動を選ぶ方策を `ActorCriticStep` で学習し, 安全上の制約と一緒に書き出す (`rl` が必要) |

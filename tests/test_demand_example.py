@@ -33,7 +33,7 @@ def test_demand_example_runs(tmp_path: Path) -> None:
         capture_output=True, text=True, timeout=300
     )
     assert result.returncode == 0, result.stderr
-    assert "見込みの損の比" in result.stdout
+    assert "見込み損失の比" in result.stdout
 
     # 監視する指標は検証用の分位点の損失
     run_dirs = [path.parent for path in tmp_path.rglob("run.json")]

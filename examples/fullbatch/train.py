@@ -188,4 +188,4 @@ best_epoch = trainer.checkpoint.best_epoch
 best_acc = history.get("valid/acc")[best_epoch - 1]
 print(f"保存先: {experiment.run_dir}")
 print(f"ベストモデルのエポック: {best_epoch}")
-print(f"ベストモデルの検証用データの正解率: {best_acc:.4f}")
+print(f"ベストモデルの, 検証用データでの正解率: {best_acc:.4f}")

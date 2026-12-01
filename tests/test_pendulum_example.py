@@ -36,7 +36,7 @@ def test_pendulum_example_runs(tmp_path: Path) -> None:
         capture_output=True, text=True, timeout=300
     )
     assert result.returncode == 0, result.stderr
-    assert "守り付きの評価の報酬の和の平均" in result.stdout
+    assert "安全上の制約を当てて評価した, 報酬の和の平均" in result.stdout
 
     # 連続の行動の一式で, 守りはトルクの範囲と角速度の止める条件
     run_dirs = [path.parent for path in tmp_path.rglob("policy.json")]

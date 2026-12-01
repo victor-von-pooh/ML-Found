@@ -103,11 +103,11 @@ def user_pairs(top: Any, relevant: Any) -> list[tuple[Any, Any]]:
         return pairs
     if top_map or relevant_map:
         raise ValueError(
-            "並べた品物と正解は, 両方とも辞書か, 両方とも並びにしてください"
+            "並べたアイテムと正解は, 両方とも辞書か, 両方とも並びにしてください"
         )
 
     # 並びどうしの, 同じ位置の利用者での組
-    for value, name in [(top, "並べた品物"), (relevant, "正解")]:
+    for value, name in [(top, "並べたアイテム"), (relevant, "正解")]:
         if isinstance(value, (str, bytes)) or not isinstance(
             value, (list, tuple)
         ):
@@ -117,7 +117,7 @@ def user_pairs(top: Any, relevant: Any) -> list[tuple[Any, Any]]:
             )
     if len(top) != len(relevant):
         raise ValueError(
-            f"並べた品物と正解の利用者の数が違います ({len(top)} と "
+            f"並べたアイテムと正解の利用者の数が違います ({len(top)} と "
             f"{len(relevant)})"
         )
     pairs = list(zip(top, relevant))
@@ -144,7 +144,7 @@ def item_set(items: list) -> set:
         unique = set(items)
     except TypeError as error:
         raise ValueError(
-            f"品物は番号や名前のような値にしてください ({error})"
+            f"アイテムは番号や名前のような値にしてください ({error})"
         ) from None
 
     return unique
@@ -171,7 +171,7 @@ def check_repeated(ranked: list, k: int) -> None:
     for item in ranked:
         if item in earlier:
             raise ValueError(
-                f"上位 {k} 件の中に同じ品物が 2 度あります ({item!r})"
+                f"上位 {k} 件の中に同じアイテムが 2 度あります ({item!r})"
             )
         earlier.add(item)
 
@@ -203,7 +203,7 @@ def user_hits(
     # 正解のある利用者ごとの, 上位 K 件の正解の順位と正解の数
     hits = []
     for ranked, wanted in pairs:
-        ranked = to_items(ranked, "利用者ごとの並べた品物", True)[:k]
+        ranked = to_items(ranked, "利用者ごとの並べたアイテム", True)[:k]
         wanted = item_set(to_items(wanted, "利用者ごとの正解", False))
         check_repeated(ranked, k)
         if not wanted:

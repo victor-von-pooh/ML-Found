@@ -1464,8 +1464,8 @@ class Trainer:
             if self.trainer_cfg.manual_optimization:
                 return outputs
             raise ValueError(
-                "optimizers を使う場合は, step の loss を Optimizer の名前ごとの"
-                f"損失の辞書にしてください ({list(self.optimizer)})"
+                "optimizers を使う場合は, step の loss を, Optimizer の名前から"
+                f"損失への辞書にしてください ({list(self.optimizer)})"
             )
         if set(losses) != set(self.optimizer):
             raise ValueError(
@@ -2429,8 +2429,8 @@ class Trainer:
         if old_every != new_every:
             message = (
                 f"再開元と検証の間隔が違います: 再開元は {old_every}, "
-                f"今回は {new_every}. Early Stopping と ReduceLROnPlateau の"
-                "待つ回数は判定の回数のまま続けます"
+                f"今回は {new_every}. Early Stopping と ReduceLROnPlateau で"
+                "待つ回数は, 判定の回数として数え続けます"
             )
             warnings.warn(message, stacklevel=2)
             self.logger.warning(message)
@@ -2838,7 +2838,7 @@ class Trainer:
             self.logger.warning(
                 f"再開元の best.pt (エポック {best_epoch}) は再開する状態の"
                 f"ベストモデル (エポック {self.checkpoint.best_epoch}) と違うので"
-                "写しません"
+                "コピーしません"
             )
             return
 
@@ -2907,7 +2907,7 @@ class Trainer:
         # 計算の精度, 勾配を貯めるバッチ数, チェックポイントの重みの範囲を記録
         trainable_only = self.trainer_cfg.checkpoint.trainable_only
         self.logger.info(
-            f"計算の精度: {self.trainer_cfg.precision}, 勾配を貯めるバッチ数: "
+            f"計算の精度: {self.trainer_cfg.precision}, 勾配を累積するバッチ数: "
             f"{self.accumulate_grad_batches}, チェックポイントの重み: "
             f"{'学習するパラメータとバッファだけ' if trainable_only else '全て'}"
         )
@@ -3060,8 +3060,9 @@ class Trainer:
         every = self.trainer_cfg.valid_every_n_epochs
         if every > 1:
             self.logger.info(
-                f"検証の間隔: {every} エポックごとと予定の最後のエポック "
-                f"({self.end_epoch}). 判定もこのエポックだけ"
+                f"検証の間隔: {every} エポックごと. 予定の最後のエポック "
+                f"({self.end_epoch}) でも検証する. 改善の判定も検証した"
+                "エポックだけで行う"
             )
         if self.trainer_cfg.monitor_tiebreak is not None:
             self.logger.info(
@@ -3091,8 +3092,8 @@ class Trainer:
             self.logger.info("更新の手順: step の中で自分で更新")
         elif self.named:
             self.logger.info(
-                "更新の手順: 名前付きの Optimizer ごとに, 損失の勾配を受け持つ"
-                "パラメータだけに求めて, config の順に更新"
+                "更新の手順: 名前付きの Optimizer ごとに, その Optimizer が受け持つ"
+                "パラメータについてだけ, 損失の勾配を求め, config の順に更新"
             )
         elif not self.use_gradients:
             self.logger.info(
@@ -3859,7 +3860,7 @@ class Trainer:
             if not continuing and warmup and warmup >= total:
                 message = (
                     f"{subject} ({warmup} 回) が学習全体のステップ数 "
-                    f"({total}) 以上なので, 後ろの Scheduler に切り替わりません"
+                    f"({total}) 以上なので, 後続の Scheduler に切り替わりません"
                 )
             elif (
                 not continuing and warmup == 0
@@ -3941,7 +3942,7 @@ class Trainer:
         if self.loop_started:
             message += (
                 ". 同じ Trainer で fit を呼び直した場合は, 前の fit の分も含めた"
-                "予定の総ステップ数で確かめます"
+                "予定の総ステップ数で確認します"
             )
         if planned > total:
             raise ValueError(message)

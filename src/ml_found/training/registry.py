@@ -22,16 +22,16 @@ ADVANCED = {
 
 # Optimizer の説明 (無いものは説明なしで, 引数だけを返す設定)
 OPTIMIZER_NOTES = {
-    "Adam": "勾配の 1 次と 2 次のモーメントで学習率を調整する. 多くの問題の最初の選択肢",
+    "Adam": "勾配の 1 次と 2 次のモーメントで学習率を調整する. 多くの問題で最初に試す選択肢",
     "AdamW": "Adam の重み減衰を勾配から切り離したもの. Transformer などで標準的",
     "SGD": "確率的勾配降下法. momentum と組み合わせて画像分類などで使う",
     "RMSprop": "勾配の 2 乗の移動平均で学習率を調整する",
     "LBFGS": "準ニュートン法. 小さなデータのフルバッチ学習向け (closure を自動で渡す)",
-    "Adagrad": "引数ごとに過去の勾配の 2 乗の和で学習率を下げる",
+    "Adagrad": "引数ごとに, 過去の勾配の 2 乗の和で学習率を下げる",
     "Adadelta": "Adagrad の学習率が下がり続ける問題を移動平均で抑えたもの",
     "Adamax": "Adam の 2 次のモーメントを無限ノルムにしたもの",
     "NAdam": "Adam に Nesterov の加速を加えたもの",
-    "RAdam": "学習の初めの Adam の分散を補正したもの",
+    "RAdam": "学習の初期に Adam の分散を補正するもの",
     "ASGD": "重みの平均を取る確率的勾配降下法",
     "Rprop": "勾配の符号だけで更新するフルバッチ向けの方法",
     "Adafactor": "2 次のモーメントを分解して省メモリにしたもの"
@@ -85,7 +85,7 @@ PARAM_NOTES: dict[str, dict[str, Any]] = {
     "min_lr": {"description": "学習率の下限", "minimum": 0.0},
     "max_lr": {"description": "学習率の最大値", "minimum": 0.0},
     "mode": {"description": "監視する指標の向き (min か max)"},
-    "max_iter": {"description": "1 ステップの中の最大の反復回数", "minimum": 1},
+    "max_iter": {"description": "1 ステップあたりの最大の反復回数", "minimum": 1},
     "history_size": {"description": "保存する過去の勾配の数", "minimum": 1}
 }
 

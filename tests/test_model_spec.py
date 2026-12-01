@@ -233,7 +233,7 @@ def test_copy_spec_on_start(
         "sha256": hashlib.sha256(SPEC_TEXT.encode()).hexdigest()
     }
     log = (run_dir / "train.log").read_text(encoding="utf-8")
-    assert "model_spec.yaml に写しました" in log
+    assert "model_spec.yaml にコピーしました" in log
 
     # 元の権限は写さないので, 学習のスクリプトが同じ名前で写し直せる
     assert os.access(copied, os.W_OK)
@@ -382,7 +382,7 @@ def test_no_spec(
 
     # 文字でない値だけは, 書き方の誤りとして train.log に書く
     log = (run_dir / "train.log").read_text(encoding="utf-8")
-    assert ("場所の文字でない" in log) == ("spec: 3" in spec)
+    assert ("パスの文字列でない" in log) == ("spec: 3" in spec)
 
 
 def test_missing_spec_keeps_training(
@@ -411,7 +411,7 @@ def test_missing_spec_keeps_training(
         "path": "models/model.yaml", "status": "missing", "sha256": None
     }
     log = (run_dir / "train.log").read_text(encoding="utf-8")
-    assert "写しませんでした: ファイルがありません" in log
+    assert "コピーしませんでした: ファイルがありません" in log
 
 
 def test_skip_outside_and_links(tmp_path: Path) -> None:
@@ -625,13 +625,13 @@ def test_dotdot_after_link(tmp_path: Path) -> None:
     record = copy_spec("nosuch/../m.yaml", run_dir, project)
     assert record == {"path": "m.yaml", "status": "missing", "sha256": None}
     message = describe_spec("nosuch/../m.yaml", project)
-    assert "'nosuch/../m.yaml' の .. の直前が無いか" in message
+    assert "'nosuch/../m.yaml' で, .. の直前が無いか" in message
     assert "ファイルがありません" not in message
     for value in ("m.yaml/", "m.yaml/."):
         assert copy_spec(value, run_dir, project)["status"] == "not_file"
         message = describe_spec(value, project)
-        assert f"{value!r} は末尾が区切りの" in message
-        assert "普通のファイルではありません" not in message
+        assert f"{value!r} は末尾が区切り文字で" in message
+        assert "通常のファイルではありません" not in message
 
     # ファイルが本当に無い場合と開けない場所は, status の説明のまま
     assert describe_spec("nosuch.yaml", project).endswith(

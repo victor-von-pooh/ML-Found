@@ -63,7 +63,7 @@ def check_finite(values: torch.Tensor, name: str, nonnegative: bool) -> None:
         check_values(values, name, positive=False)
     elif not bool(torch.isfinite(values).all()):
         raise ValueError(
-            f"{name}に nan か無限大があります. 欠けた行は渡す前に除いてください"
+            f"{name}に nan か無限大があります. 欠損のある行は渡す前に除いてください"
         )
 
 
@@ -343,8 +343,8 @@ def order_cost(
     # 需要, 売れる数, 損の確認
     demand = to_values(demand, "実際の需要", nonnegative=True)
     order = to_values(order, "売れる数", nonnegative=True)
-    shortage = to_cost(shortage_cost, "品切れの損 shortage_cost")
-    holding = to_cost(holding_cost, "売れ残りの損 holding_cost")
+    shortage = to_cost(shortage_cost, "品切れの損失 shortage_cost")
+    holding = to_cost(holding_cost, "売れ残りの損失 holding_cost")
     check_length(demand, order, "売れる数")
 
     # 行ごとの足りない数, 余った数, 損

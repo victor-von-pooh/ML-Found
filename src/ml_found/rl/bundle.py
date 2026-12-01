@@ -214,7 +214,7 @@ def check_space(spec: dict) -> None:
         raise ValueError(f"空間の type は discrete か box にしてください: {spec}")
     unknown = sorted(set(spec) - SPACE_KEYS[spec["type"]])
     if unknown:
-        raise ValueError(f"空間に知らない項目 {unknown} があります: {spec}")
+        raise ValueError(f"空間に不明な項目 {unknown} があります: {spec}")
 
     # 種類ごとに要る項目の確認
     if spec.get("type") == "discrete":
@@ -353,13 +353,13 @@ def check_guards(guards: dict, obs_spec: dict, act_spec: dict) -> None:
         raise ValueError(f"guards は辞書にしてください: {guards!r}")
     unknown = sorted(set(guards) - GUARD_KEYS)
     if unknown:
-        raise ValueError(f"guards に知らない項目 {unknown} があります")
+        raise ValueError(f"guards に不明な項目 {unknown} があります")
     fallback = guards.get("fallback")
     if not isinstance(fallback, dict):
         raise ValueError(f"guards の fallback は辞書にしてください: {fallback!r}")
     unknown = sorted(set(fallback) - FALLBACK_KEYS)
     if unknown:
-        raise ValueError(f"fallback に知らない項目 {unknown} があります")
+        raise ValueError(f"fallback に不明な項目 {unknown} があります")
 
     # 観測は box に限り, 止める条件の要素の数と向きを確認
     if obs_spec["type"] != "box":
@@ -583,7 +583,7 @@ def check_spec(spec: dict) -> None:
         raise ValueError(
             f"policy.json の版 {version} はこの ML-Found が読める版 "
             f"{POLICY_FORMAT_VERSION} より新しいです. ML-Found を新しくして"
-            "ください (守りを読み違えないように止めます)"
+            "ください (安全上の制約を読み違えないように止めます)"
         )
 
     # 出力の読み方と行動の空間の組み合わせ, 空間と守り

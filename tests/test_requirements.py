@@ -401,7 +401,7 @@ def test_missing_requirement_error_pickles() -> None:
         "rl", ["gymnasium"],
         {"kind": "pip", "extra": "rl", "packages": ["gymnasium>=1.0"],
          "url": None},
-        "補足", ["mujoco (2.0. 3.0 以上が要る)"]
+        "補足", ["mujoco (2.0. 3.0 以上が必要)"]
     )
 
     # 作り直しても属性とメッセージが同じ
@@ -410,7 +410,7 @@ def test_missing_requirement_error_pickles() -> None:
     assert copied.feature == "rl"
     assert copied.missing == ["gymnasium"]
     assert copied.note == "補足"
-    assert copied.outdated == ["mujoco (2.0. 3.0 以上が要る)"]
+    assert copied.outdated == ["mujoco (2.0. 3.0 以上が必要)"]
 
 
 @pytest.mark.parametrize(
@@ -595,12 +595,12 @@ def test_require_outdated_package(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(MissingRequirementError) as info:
         require("rl")
     message = str(info.value)
-    assert "版が足りません: gymnasium (0.29.1. 1.0 以上が要る)" in message
+    assert "版が足りません: gymnasium (0.29.1. 1.0 以上が必要)" in message
     assert "入っていません" not in message
     assert 'pip install "gymnasium>=1.0"' in message
     assert 'pip install -e "./ML-Found[rl]"' in message
     assert info.value.missing == []
-    assert info.value.outdated == ["gymnasium (0.29.1. 1.0 以上が要る)"]
+    assert info.value.outdated == ["gymnasium (0.29.1. 1.0 以上が必要)"]
 
     # 一覧では入っていない判定で, 入っている版と下限と説明を返す
     entry = describe_requirements(["rl"])[0]
@@ -609,7 +609,7 @@ def test_require_outdated_package(monkeypatch: pytest.MonkeyPatch) -> None:
     assert check["ok"] is False
     assert check["version"] == "0.29.1"
     assert check["min_version"] == "1.0"
-    assert "1.0 以上が要る" in check["error"]
+    assert "1.0 以上が必要" in check["error"]
 
 
 def test_require_missing_and_outdated(
@@ -638,8 +638,8 @@ def test_require_missing_and_outdated(
         require("mujoco")
     message = str(info.value)
     assert "入っていません: mujoco" in message
-    assert "版が足りません: gymnasium (0.28. 1.0 以上が要る)" in message
-    assert message.count("次の一手") == 1
+    assert "版が足りません: gymnasium (0.28. 1.0 以上が必要)" in message
+    assert message.count("次にすること") == 1
 
 
 @pytest.mark.parametrize("version", [None, "unknown-version"])
@@ -667,7 +667,7 @@ def test_unreadable_version_is_available(
     require("rl")
     check = describe_requirements(["rl"])[0]["checks"][0]
     assert check["ok"] is True
-    assert "確かめていない" in check["error"]
+    assert "確認していない" in check["error"]
 
 
 def test_register_requirement_min_version(
@@ -704,7 +704,7 @@ def test_register_requirement_min_version(
 
     # module 以外の版の下限と, 読めない版の文字はエラー
     pip = {"kind": "pip", "packages": ["x"]}
-    with pytest.raises(ValueError, match="module の確かめ方だけ"):
+    with pytest.raises(ValueError, match="kind が module の場合だけ"):
         register_requirement(
             "a", "", [{"kind": "command", "name": "x", "min_version": "1"}],
             pip

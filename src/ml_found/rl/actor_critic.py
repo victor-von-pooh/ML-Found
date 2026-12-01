@@ -32,7 +32,7 @@ def state_values(
     values = model.value(observations).reshape(-1)
     if values.numel() != observations.shape[0]:
         raise ValueError(
-            f"value の出力の要素の数 {values.numel()} が観測の数 "
+            f"value の出力の要素数 {values.numel()} が観測の数 "
             f"{observations.shape[0]} と違います"
         )
 

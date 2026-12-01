@@ -432,7 +432,7 @@ def test_write_error_warns_once(
 
     # 警告は train.log に 1 回だけ
     log = (experiment.run_dir / "train.log").read_text(encoding="utf-8")
-    assert log.count("学習の後の処理の心拍を書き込めませんでした") == 1
+    assert log.count("学習の後の処理のハートビートを書き込めませんでした") == 1
 
 
 def test_ended_is_synced(

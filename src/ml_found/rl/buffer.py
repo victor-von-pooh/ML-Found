@@ -141,10 +141,10 @@ class ExperienceBuffer:
         """
         # 歩の無いエピソードと, 最後の観測の無い打ち切りはエラー
         if not self.current:
-            raise ValueError("歩の無いエピソードは終えられません")
+            raise ValueError("ステップの無いエピソードは終えられません")
         if not terminated and final_observation is None:
             raise ValueError(
-                "打ち切り (terminated=False) では, 最後の歩の後の観測を "
+                "打ち切り (terminated=False) では, 最後のステップの後の観測を "
                 "final_observation に渡してください"
             )
 

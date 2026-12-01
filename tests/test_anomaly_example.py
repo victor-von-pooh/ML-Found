@@ -30,7 +30,7 @@ def test_anomaly_example_runs(tmp_path: Path) -> None:
         capture_output=True, text=True, timeout=300
     )
     assert result.returncode == 0, result.stderr
-    assert "テスト用の上位 20 件の適合率" in result.stdout
+    assert "テストデータでの上位 20 件の適合率" in result.stdout
 
     # 監視する指標と, 学習の記録の検証用の指標
     run_dirs = [path.parent for path in tmp_path.rglob("run.json")]

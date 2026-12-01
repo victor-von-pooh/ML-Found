@@ -80,7 +80,7 @@ FOUND_PACKAGE = f"ml-found @ git+{GITHUB}/ML-Found.git"
 # distribution は版を読むパッケージの名前 (無ければ name と同じ)
 REQUIREMENTS: dict[str, dict[str, Any]] = {
     "rl": {
-        "description": "強化学習の環境 (Gymnasium の形の環境を作る)",
+        "description": "強化学習の環境 (Gymnasium 形式の環境を作る)",
         "checks": [
             {"kind": "module", "name": "gymnasium", "min_version": "1.0"}
         ],
@@ -107,12 +107,12 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "url": "https://mujoco.readthedocs.io/en/stable/python.html"
         },
         "note": (
-            "pip で入るが, 画面への描画には OpenGL が要る. 画面の無い計算機で"
-            "描画する場合は, 公式の手順の MUJOCO_GL (egl, osmesa) の設定を見る"
+            "pip で入る. 画面への描画には OpenGL が必要. 画面の無い計算機で描画"
+            "する場合は, 公式の手順にある MUJOCO_GL (egl, osmesa) の設定を見る"
         )
     },
     "ros2": {
-        "description": "ROS 2 (ロボットの仕組みとのやり取り. rclpy)",
+        "description": "ROS 2 (ロボットのシステムとの通信. rclpy)",
         "checks": [
             {"kind": "module", "name": "rclpy"},
             {"kind": "command", "name": "ros2"}
@@ -148,7 +148,7 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
         )
     },
     "fid": {
-        "description": "生成の画像の FID (pytorch-fid の Inception の特徴)",
+        "description": "生成した画像の FID (pytorch-fid の Inception の特徴量で求める)",
         "checks": [{"kind": "module", "name": "pytorch_fid"}],
         "match": "all",
         "install": {
@@ -402,13 +402,13 @@ def check_module(check: dict) -> tuple[bool, Optional[str], Optional[str]]:
     if minimum is None:
         return True, None, version
     if version is None:
-        return True, f"版を読めないので {minimum} 以上かを確かめていない", None
+        return True, f"版を読めないので {minimum} 以上かを確認していない", None
     enough = version_at_least(version, minimum)
     if enough is None:
-        error = f"版 {version} を読めないので {minimum} 以上かを確かめていない"
+        error = f"版 {version} を読めないので {minimum} 以上かを確認していない"
         return True, error, version
     if not enough:
-        error = f"版 {version} は古い. {minimum} 以上が要る"
+        error = f"版 {version} は古い. {minimum} 以上が必要"
         return False, error, version
 
     return True, None, version
@@ -527,16 +527,16 @@ def format_missing(
     lines = []
     if missing:
         lines.append(
-            f"機能 {feature} に要るものが入っていません: {', '.join(missing)}"
+            f"機能 {feature} に必要なものが入っていません: {', '.join(missing)}"
         )
     if outdated:
         lines.append(
-            f"機能 {feature} に要るものの版が足りません: {', '.join(outdated)}"
+            f"機能 {feature} に必要なものの版が足りません: {', '.join(outdated)}"
         )
 
     # pip のコマンドか公式の手順の案内
     if install["kind"] == "pip":
-        lines.append(f"次の一手: {install_command(install)}")
+        lines.append(f"次にすること: {install_command(install)}")
         extra = extra_command(install)
         if extra is not None:
             lines.append(
@@ -546,8 +546,8 @@ def format_missing(
             lines.append(f"説明: {install['url']}")
     else:
         lines.append(
-            f"次の一手: pip では入らないので, 公式の手順 {install['url']} に"
-            "従って入れる"
+            f"次にすること: pip では入らないので, 公式の手順 {install['url']} "
+            "に従って入れる"
         )
     if note:
         lines.append(f"補足: {note}")
@@ -694,7 +694,7 @@ def require(feature: str) -> None:
         if item["version"] is not None and item["min_version"] is not None:
             outdated.append(
                 f"{item['name']} ({item['version']}. "
-                f"{item['min_version']} 以上が要る)"
+                f"{item['min_version']} 以上が必要)"
             )
         else:
             missing.append(item["name"])
@@ -761,16 +761,17 @@ def check_definition(
     """
     # 確かめ方は 1 つ以上で, 種類ごとに要る項目を持つこと
     if not checks:
-        raise ValueError("checks に確かめ方を 1 つ以上書いてください")
+        raise ValueError("checks に確認の方法を 1 つ以上書いてください")
     for item in checks:
         if item.get("kind") not in CHECK_KINDS or not item.get("name"):
             raise ValueError(
-                f"確かめ方は kind ({sorted(CHECK_KINDS)}) と name を持つ辞書に"
+                f"確認の方法は kind ({sorted(CHECK_KINDS)}) と name を持つ辞書に"
                 f"してください: {item!r}"
             )
         if item["kind"] == "function" and not callable(item.get("function")):
             raise ValueError(
-                f"function の確かめ方には呼べる function が要ります: {item!r}"
+                f"function で確認する場合は, 呼び出せる function が必要です: "
+                f"{item!r}"
             )
         check_version_fields(item)
     if match not in ("all", "any"):
@@ -804,7 +805,8 @@ def check_version_fields(item: dict) -> None:
     fields = [key for key in ("min_version", "distribution") if key in item]
     if fields and item["kind"] != "module":
         raise ValueError(
-            f"{', '.join(fields)} は module の確かめ方だけに書けます: {item!r}"
+            f"{', '.join(fields)} は kind が module の場合だけ書けます: "
+            f"{item!r}"
         )
     minimum = item.get("min_version")
     if minimum is not None and (

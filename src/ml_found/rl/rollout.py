@@ -282,7 +282,7 @@ def to_env_action(action: Any, space: Any) -> Any:
     high = np.asarray(space.high, dtype=np.float64).reshape(-1)
     if np.size(action) != low.size:
         raise ValueError(
-            f"モデルの出力の要素の数 {np.size(action)} が行動の要素の数 "
+            f"モデルの出力の要素数 {np.size(action)} が行動の要素数 "
             f"{low.size} と違います"
         )
     clipped = np.clip(np.asarray(action, dtype=np.float64), low, high)

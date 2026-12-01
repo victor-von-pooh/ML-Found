@@ -77,7 +77,7 @@ def gaussian_policy(
     mean = model(observations).reshape(observations.shape[0], -1)
     if mean.shape[1] != size:
         raise ValueError(
-            f"モデルの出力の要素の数 {mean.shape[1]} が行動の要素の数 "
+            f"モデルの出力の要素数 {mean.shape[1]} が行動の要素数 "
             f"{size} と違います"
         )
     std = gaussian_std(model, size).to(mean)

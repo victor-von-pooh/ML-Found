@@ -134,7 +134,7 @@ def read_init_weights(path: str, project_dir: Path) -> dict:
     if not resolved.is_file():
         raise FileNotFoundError(
             f"trainer.init_weights.path のファイルがありません: {path!r} "
-            "(相対パスはプロジェクトのディレクトリから辿ります)"
+            "(相対パスはプロジェクトのディレクトリを基準にします)"
         )
 
     # 任意のコードが動かないようにテンソルと基本的な型だけを読み込み
@@ -253,7 +253,7 @@ def load_init_weights(
         raise ValueError(
             "trainer.init_weights.path の重みにモデルと同じ名前のものがありません"
             f" (付け替えた後のキー: {listed(unused)}). source_prefix と "
-            "target_prefix を確かめてください"
+            "target_prefix を確認してください"
         )
     if init_cfg.strict and (missing or unused):
         raise ValueError(

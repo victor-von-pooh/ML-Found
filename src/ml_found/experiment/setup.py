@@ -368,7 +368,7 @@ def check_resume_path(cfg: DictConfig, project_dir: Path) -> None:
     if not resolved.exists():
         raise FileNotFoundError(
             f"trainer.resume_from のファイルがありません: {resolved} "
-            "(相対パスはプロジェクトのディレクトリから辿ります)"
+            "(相対パスはプロジェクトのディレクトリを基準にします)"
         )
 
     # 重みだけのチェックポイント (best_weights_only の best.pt) は再開に使えない
@@ -386,7 +386,7 @@ def check_resume_path(cfg: DictConfig, project_dir: Path) -> None:
     if not isinstance(state, dict) or "monitor" not in state:
         raise ValueError(
             f"{resolved} は学習を再開するためのチェックポイントではありません "
-            "(final_model.pt などのモデルの重みだけのファイル). "
+            "(final_model.pt など, モデルの重みだけを持つファイル). "
             "last.pt を指定してください"
         )
 

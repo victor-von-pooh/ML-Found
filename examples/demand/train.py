@@ -315,8 +315,9 @@ def save_results(
     }
     save_evaluation(
         experiment, "demand_test", metrics, "test",
-        description="テスト用の需要の 0.5 の分位点の誤差, 分位点の損失と, "
-                    "発注の数の見込みの損 (前の期間と同じ数の発注との比べ)",
+        description="テストデータでの評価. 需要の 0.5 分位点の誤差, "
+                    "分位点損失, 発注の見込み損失 (前の期間と同じ数を"
+                    "発注した場合との比較)",
         baseline="前の期間と同じ数の発注",
         better={"mae": "lower", "pinball_loss": "lower",
                 "order_cost": "lower", "order_cost_ratio": "lower",
@@ -328,7 +329,7 @@ def save_results(
     save_evaluation(experiment, "order_items_test", {
         "demand": test["y"].tolist(), "order": order.tolist(),
         **cost["items"]
-    }, "test", description="行ごとの需要, 発注の数, 足りない数, 余った数, 損")
+    }, "test", description="行ごとの需要, 発注数, 不足数, 余剰数, 損失")
 
     return metrics
 
@@ -355,6 +356,6 @@ trainer.fit(make_loader(rows["train"], cfg.data.batch_size, True),
 metrics = save_results(experiment, trainer.eval_model(), rows["test"], cfg)
 print(f"保存先: {experiment.run_dir}")
 print(f"ベストモデルのエポック: {trainer.checkpoint.best_epoch}")
-print(f"テスト用の分位点の損失: {metrics['pinball_loss']:.3f}, 発注の数の"
-      f"見込みの損の比 (前の期間と同じ数の発注に対して): "
+print(f"テストデータでの分位点損失: {metrics['pinball_loss']:.3f}, "
+      f"発注の見込み損失の比 (前の期間と同じ数を発注した場合に対して): "
       f"{metrics['order_cost_ratio']:.3f}")

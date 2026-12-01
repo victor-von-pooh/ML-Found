@@ -314,8 +314,8 @@ def table_records(table: Any) -> tuple[list[str], list[dict]]:
         records = list(table)
     else:
         raise ValueError(
-            "表は行の辞書の並び, 列の名前から値の並びの辞書, 1 行の辞書, "
-            "DataFrame のどれかにしてください"
+            "表は次のどれかにしてください: 行の辞書の並び, 列の名前から値の"
+            "並びへの辞書, 1 行の辞書, DataFrame"
         )
 
     # 列の名前の順は最初に現れた順, 値は JSON に書ける値
@@ -662,7 +662,7 @@ def load_evaluations(run_dir: Union[str, os.PathLike]) -> list[dict]:
     evaluations: list[dict]
         名前の順の評価. evaluations/ が無い実験 (評価を書かなかった実験など)
         と, evaluations/ がリンクの実験は空. better は列ごとの指標の向きの
-        辞書 (無いファイルは空). リンク, 普通でないファイル, 大きすぎる
+        辞書 (無いファイルは空). リンク, 通常のファイル以外, 大きすぎる
         ファイル, 読めないファイルは除く
     """
     # evaluations/ 自体がリンクか, ディレクトリでなければ空
@@ -809,7 +809,7 @@ def write_audio(path: Path, value: Any, sample_rate: Optional[int]) -> None:
         or sample_rate < 1
     ):
         raise ValueError(
-            f"音の見本には 1 以上の整数の sample_rate を渡してください: "
+            f"音の見本には, 1 以上の整数を sample_rate に渡してください: "
             f"{sample_rate!r}"
         )
     # 整数の音は幅 (16 bit, 32 bit など) で -1 から 1 の値が変わるので誤り
@@ -1239,7 +1239,7 @@ def read_samples_index(path: Path) -> tuple[list[dict], int]:
     result: tuple[list[dict], int]
         見本の項目の並び (ファイルが無ければ空) と形式の版
         (ファイルが無ければ今の版, 版の無い一覧は 1). 一覧がリンク,
-        普通でないファイル, MAX_SAMPLES_INDEX_BYTES を超えるファイルの場合と,
+        通常のファイル以外, MAX_SAMPLES_INDEX_BYTES を超えるファイルの場合と,
         samples/ がリンクの場合は ValueError
     """
     # samples/ か一覧が無い場合と, samples/ がディレクトリでないファイルの
@@ -1265,7 +1265,7 @@ def read_samples_index(path: Path) -> tuple[list[dict], int]:
         result = ([], SAMPLES_FORMAT_VERSION)
         return result
 
-    # リンク, 普通でないファイル, 大きすぎるファイルは読めない一覧
+    # リンク, 通常のファイル以外, 大きすぎるファイルは読めない一覧
     readable, dir_fd = open_plain_dir(root)
     if not readable:
         raise ValueError(f"見本の一覧を読めません: {path}")
@@ -1278,7 +1278,7 @@ def read_samples_index(path: Path) -> tuple[list[dict], int]:
             os.close(dir_fd)
     if content is None:
         raise ValueError(
-            "見本の一覧が, リンク, 普通でないファイル, "
+            "見本の一覧が, リンク, 通常のファイル以外, "
             f"{MAX_SAMPLES_INDEX_BYTES} バイトを超えるファイルのどれかか, "
             f"読めません: {path}"
         )
@@ -1619,7 +1619,7 @@ def load_samples(run_dir: Union[str, os.PathLike]) -> list[dict]:
         一覧の項目 (書いた順) と, samples/ の直下の番号付きの画像
         (ML-Found の形より前のプロジェクトのもの. legacy が True).
         samples/ が無い実験と, samples/ がリンクの実験は空. 一覧が
-        読めない場合 (リンク, 普通でないファイル, MAX_SAMPLES_INDEX_BYTES を
+        読めない場合 (リンク, 通常のファイル以外, MAX_SAMPLES_INDEX_BYTES を
         超えるファイルも) は直下の画像だけ.
         convention は今の版の意味 (古い版の shift は符号を反転).
         新しい版の一覧の項目は convention を None にし,

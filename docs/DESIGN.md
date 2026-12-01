@@ -703,7 +703,7 @@ save_evaluation(experiment, "price_items", lift["items"], "test")
 
 ### 推薦の上位 K 件の Recall@K と NDCG
 
-推薦とは, 利用者ごとにアイテムをスコアの高い順に並べ, 上位 K 件を出す問題である. その評価は, `recall_at_k` (Recall@K) と `ndcg_at_k` (NDCG@K) で求める. 入力は, 利用者ごとに並べたアイテム (順位の順) と, 利用者ごとの正解のアイテム (並べた後に反応したアイテムなど) である. 利用者ごとに値を求め, 対象の利用者で平均する. 学習の段階では `on_epoch_end` の指標に, 学習の後は `save_evaluation` の表の値に使う. 戻り値は Python の `float` で, アイテムを Python の値に変換して計算する (scikit-learn などに依存しない). ML-Quest の並べる問題の骨組みの評価と, ML-Inference の `rank_metrics` も同じ方法で求める. 推論の段階 (ML-Inference) は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する.
+推薦とは, 利用者ごとにアイテムをスコアの高い順に並べ, 上位 K 件を出す問題である. その評価は, `recall_at_k` (Recall@K) と `ndcg_at_k` (NDCG@K) で求める. 入力は, 利用者ごとに並べたアイテム (順位の順) と, 利用者ごとの正解のアイテム (並べた後に反応したアイテムなど) である. 利用者ごとに値を求め, 対象の利用者で平均する. 学習の段階では `on_epoch_end` の指標に, 学習の後は `save_evaluation` の表の値に使う. 戻り値は Python の `float` で, アイテムを Python の値に変換して計算する (scikit-learn などに依存しない). ML-Quest のランキングの問題の骨組みの評価と, ML-Inference の `rank_metrics` も同じ方法で求める. 推論の段階 (ML-Inference) は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する.
 
 ```python
 from ml_found import ndcg_at_k, recall_at_k, save_evaluation

@@ -229,7 +229,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 
 | 欄 | 型 | 中身 |
 | --- | --- | --- |
-| `type` | 文字 | `process` (今ある処理の出力), `annotation` (人が付けた), `measurement` (測った), `synthetic` (作った正確な正解), `environment` (環境の報酬. シミュレータなど. ML-EDA の `dataset.yaml` には無い値), `self` (学んだデータそのものが正解. 生成やオートエンコーダーなど. ML-EDA の `dataset.yaml` には無い値), `unknown` (分からない. 既定) |
+| `type` | 文字 | `process` (今ある処理の出力), `annotation` (人が付けた), `measurement` (測った), `synthetic` (作った正確な正解), `environment` (環境の報酬. シミュレータなど. ML-EDA の `dataset.yaml` には無い値), `self` (学んだデータそのものが正解. 生成や入力の再構成など. ML-EDA の `dataset.yaml` には無い値), `unknown` (分からない. 既定) |
 | `name` | 文字か null | 正解を作った処理 (か道具) の名前 |
 | `settings` | 任意か null | その処理の設定 |
 

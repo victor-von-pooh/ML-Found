@@ -376,7 +376,7 @@ def check_named_optimizers(cfg: DictConfig) -> None:
             isinstance(module, str) and module for module in modules
         ):
             raise ValueError(
-                f"optimizers.{name}.modules に, 受け持つモデルの部分 (model の"
+                f"optimizers.{name}.modules に, 担当するモデルの部分 (model の"
                 f"属性の名前) を 1 つ以上書いてください: {modules}"
             )
 

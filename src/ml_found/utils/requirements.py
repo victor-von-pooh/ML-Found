@@ -527,7 +527,7 @@ def format_missing(
     lines = []
     if missing:
         lines.append(
-            f"機能 {feature} に必要なものが入っていません: {', '.join(missing)}"
+            f"機能 {feature} に必要なものがインストールされていません: {', '.join(missing)}"
         )
     if outdated:
         lines.append(

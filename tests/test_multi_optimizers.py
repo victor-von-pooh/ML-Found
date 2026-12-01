@@ -359,7 +359,7 @@ def test_named_config_errors(tmp_path: Path) -> None:
     experiment = make_named_experiment(tmp_path / "parts")
     model = TwoParts()
     model.third = nn.Linear(1, 1)
-    with pytest.raises(ValueError, match="受け持たない"):
+    with pytest.raises(ValueError, match="担当しない"):
         Trainer(model, experiment, named_step)
     with pytest.raises(ValueError, match="ありません"):
         split_parameters(TwoParts(), {"first": ["missing"]})

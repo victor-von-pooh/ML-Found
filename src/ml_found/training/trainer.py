@@ -2993,7 +2993,7 @@ class Trainer:
             modules = list(cfg.optimizers[name].modules)
             count = sum(p.numel() for p in self.named_params[name])
             self.logger.info(
-                f"Optimizer {name} が受け持つ部分: {modules} "
+                f"Optimizer {name} が担当する部分: {modules} "
                 f"(学習するパラメータ数: {count})"
             )
             if schedulers.get(name) is not None:
@@ -3092,7 +3092,7 @@ class Trainer:
             self.logger.info("更新の手順: step の中で自分で更新")
         elif self.named:
             self.logger.info(
-                "更新の手順: 名前付きの Optimizer ごとに, その Optimizer が受け持つ"
+                "更新の手順: 名前付きの Optimizer ごとに, その Optimizer が担当する"
                 "パラメータについてだけ, 損失の勾配を求め, config の順に更新"
             )
         elif not self.use_gradients:

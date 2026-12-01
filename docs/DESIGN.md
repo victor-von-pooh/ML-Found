@@ -6,13 +6,13 @@ ML-Found の今の設計と決まりをまとめる. まだやっていないこ
 
 PyTorch のモデルを config に従って自動で学習させる, 基盤のライブラリ. プロジェクトに git submodule として取り込んで使い回す.
 
-プロジェクト側で書くのは **データ**, **モデル**, **1 ステップの計算** の 3 つだけで, 実験の管理と学習ループは ML-Found が受け持つ.
+プロジェクト側で書くのは **データ**, **モデル**, **1 ステップの計算** の 3 つだけで, 実験の管理と学習ループは ML-Found が担当する.
 対象は学習までとする. 推論は, 推論の段階 (ML-Inference) かプロジェクトが行う.
 
-「機械学習を全て GUI 上で行う」アプリは, 問題の設定, データの分析, モデルの作成・選定, モデルの学習・評価, 推論の段階に分けて作ることを目指している. ML-Found はその中で「モデルの学習・評価」の段階のうち学習を受け持つ (画面は ML-Dashboard). 単体でも使える. ML-Found が行う評価は 2 つに限る. 学習中の検証用データでの評価と, 学習の後にプロジェクトが書く, データ全体の評価の保存場所の用意である.
+「機械学習を全て GUI 上で行う」アプリは, 問題の設定, データの分析, モデルの作成・選定, モデルの学習・評価, 推論の段階に分けて作ることを目指している. ML-Found はその中で「モデルの学習・評価」の段階のうち学習を担当する (画面は ML-Dashboard). 単体でも使える. ML-Found が行う評価は 2 つに限る. 学習中の検証用データでの評価と, 学習の後にプロジェクトが書く, データ全体の評価の保存場所の用意である.
 
 - プロジェクトの形 (README の「プロジェクトの構成」) と, 実験ごとに残すディレクトリの形は ML-Found が決める. ML-Dashboard は実験のディレクトリに残るファイルを読む. config の確認と学習の起動には ML-Found のコードを使う
-- プロジェクトのスクリプトは, 人が書くか, 問題の設定の段階 (ML-Quest) が書き出す骨組みを使う. どちらも同じ形のプロジェクトとして動く
+- プロジェクトのスクリプトは, 人が書くか, 問題の設定の段階 (ML-Quest) が書き出す雛形を使う. どちらも同じ形のプロジェクトとして動く
 - モデルの組み立て (ML-ModelControl) と推論 (ML-Inference) は対象外とする. Lightning などに依存せず, 素の PyTorch だけで書く
 
 ## 2. 他のリポジトリとの約束
@@ -21,7 +21,7 @@ PyTorch のモデルを config に従って自動で学習させる, 基盤の�
 
 | 約束 | 持つか読むか | 版 |
 | --- | --- | --- |
-| プロジェクトの形 (`configs/default`, `configs/experiment`, 学習のスクリプト) | 持つ (ML-Dashboard と ML-Quest の骨組みが使う) | 版 1 |
+| プロジェクトの形 (`configs/default`, `configs/experiment`, 学習のスクリプト) | 持つ (ML-Dashboard と ML-Quest の雛形が使う) | 版 1 |
 | 実験のディレクトリ (`config.yaml`, `source.yaml`, `run.json`, `progress.json`, `heartbeat.json`, `history.csv`, `final_model.pt` など) | 持つ (ML-Dashboard と ML-Inference が読む) | 版 1. ファイルごとの版は FORMAT.md にある |
 | 何の実験か (`task.yaml`), データ全体の評価 (`evaluations/`), 見本 (`samples/`) | 持つ (ML-Dashboard が読む) | FORMAT.md の「task.yaml」「evaluations」「samples」. 見本の一覧は版 2 (点群の `shift` は ML-EDA の書き出しと同じ向き). 版 1 も読む |
 | 方策パッケージ (`policy/`) | 持つ (`policy.json` と `apply_guards` を使えば, 他の段階も同じ安全上の制約をかけられる) | 版 1 |
@@ -29,7 +29,7 @@ PyTorch のモデルを config に従って自動で学習させる, 基盤の�
 | ML-EDA が書き出したデータセット (`dataset.yaml`) | 読む (`task.dataset` から役割と正解を埋める. ml_eda には依存しない) | 版 2 と 3 (版 3 は, 版 2 に項目ごとの前処理の手順を足したもので, 役割と正解の形は同じ). 版 1 と未知の版ではエラーで止まる. `task.yaml` の `dataset.format_version` には版 1 も書ける (辞書で直接書く場合) |
 | 役割, 出力の形, 正解の種類, 正解の出どころを表す値の名前 | ML-Quest と ML-EDA の名前をそのまま使う | 無し |
 | モデルの定義 (ML-ModelControl の定義の YAML. config の `model.spec`) | 中身を読まずに実験へコピーする (`model_spec.yaml`. ml_modelcontrol には依存しない) | 無し (ファイルのままコピーする) |
-| 追加の依存の登録簿 (`describe_requirements`, `environment_packages`) と, Optimizer と Scheduler の登録簿 (`describe_optimizers`, `describe_schedulers`) | 持つ (ML-Dashboard と ML-Quest が読む. ML-Quest の骨組みは, 学習のスクリプトが import する段階ごとのライブラリ (`eda`, `modelcontrol`, `inference`) だけを config の `requires` に書く) | 無し (関数の戻り値) |
+| 追加の依存の登録簿 (`describe_requirements`, `environment_packages`) と, Optimizer と Scheduler の登録簿 (`describe_optimizers`, `describe_schedulers`) | 持つ (ML-Dashboard と ML-Quest が読む. ML-Quest の雛形は, 学習のスクリプトが import する段階ごとのライブラリ (`eda`, `modelcontrol`, `inference`) だけを config の `requires` に書く) | 無し (関数の戻り値) |
 | 画面が使う確認と読み込みの関数 (下の一覧) | 持つ (ML-Dashboard が使う. 公開するのは各パッケージの `__all__` にある名前だけで, 内部のモジュールの名前と場所は約束しない) | 無し (関数の戻り値) |
 
 画面 (ML-Dashboard) は, 学習を始める前の確認, config の読み方, 実験のディレクトリの読み込みに, 次の公開の名前を使う. こうすると画面が同じ決まりを自分で持たずに済み, ML-Found の内部を変えても画面が壊れない.
@@ -67,7 +67,7 @@ ML-Found/
 ├── examples/
 │   ├── minibatch/          # wine データセットの分類. DataLoader で学習する例
 │   ├── anomaly/            # 合成した表での異常検知. 正常な行だけでオートエンコーダーを学習し, 上位 K 件の適合率と PR-AUC を監視して, 評価の表に残す
-│   ├── demand/             # 合成した日ごとの販売数から, 先の期間の需要を分位点で学習する. 水準 τ の分位点で発注数を決め, 前の期間と同じ数を発注した場合と見込みの損失を比べて, 評価の表に残す
+│   ├── demand/             # 合成した日ごとの販売数から, 予測期間の需要を分位点で学習する. 水準 τ の分位点で発注数を決め, 前の期間と同じ数を発注した場合と見込みの損失を比べて, 評価の表に残す
 │   ├── fullbatch/          # グラフのノード分類. マスクで学習用と検証用を分ける例
 │   ├── cartpole/           # CartPole の方策を学習し, 安全上の制約と一緒に書き出す (追加の依存 rl)
 │   └── pendulum/           # Pendulum の連続値の行動の方策を Actor-Critic で学習する. 安全上の制約と一緒に書き出し, 制約をかけて評価する (追加の依存 rl)
@@ -390,7 +390,7 @@ optimizers:
   discriminator:
     name: Adam
     params: {lr: 0.0002, betas: [0.5, 0.999]}
-    modules: [discriminator]      # 受け持つ部分 (model の属性の名前, . で区切って入れ子も可)
+    modules: [discriminator]      # 担当する部分 (model の属性の名前, . で区切って入れ子も可)
   generator:
     name: Adam
     params: {lr: 0.0002, betas: [0.5, 0.999]}
@@ -419,13 +419,13 @@ def step(model, batch, phase):
     return {"loss": {"discriminator": d_loss, "generator": g_loss}}
 ```
 
-- **更新**: ML-Found は, 損失ごとに, 受け持つ部分のパラメータだけの勾配を求める (`torch.autograd.grad`). その後 Optimizer ごとに勾配をクリップし, config に書いた順に更新する. 全ての損失の勾配は, 更新前の同じパラメータで求める (同時の更新). 例えば, 生成器の損失の勾配は識別器のパラメータに入らないので, 上の例の `d_loss` で `fake.detach()` を使わなくてもよい. 損失が届かないパラメータの勾配は `None` になり, その更新では Optimizer がそのパラメータを飛ばす (weight decay や momentum も進まない). クリップでは, Optimizer ごとのパラメータを, それぞれ `trainer.grad_clip_norm` に収める
-- **受け持つ部分**: `modules` は, `model.get_submodule` で探す名前のリスト (空のリストと, モデル全体を表す `''` は不可). その中のパラメータを受け持つ. 凍結したパラメータも役割, 学習の途中で凍結を解くと更新する. 途中で凍結したものは勾配を求めない. 学習するパラメータ (`requires_grad`) は, どれかの Optimizer が受け持つ必要がある. 次の場合は, `Trainer` を作るとき (出力先を作った後) にエラーになる: どれにも入らない学習するパラメータ, 2 つ以上に入るパラメータ, モデルに無い名前, パラメータを 1 つも受け持たない Optimizer
+- **更新**: ML-Found は, 損失ごとに, 担当する部分のパラメータだけの勾配を求める (`torch.autograd.grad`). その後 Optimizer ごとに勾配をクリップし, config に書いた順に更新する. 全ての損失の勾配は, 更新前の同じパラメータで求める (同時の更新). 例えば, 生成器の損失の勾配は識別器のパラメータに入らないので, 上の例の `d_loss` で `fake.detach()` を使わなくてもよい. 損失が届かないパラメータの勾配は `None` になり, その更新では Optimizer がそのパラメータを飛ばす (weight decay や momentum も進まない). クリップでは, Optimizer ごとのパラメータを, それぞれ `trainer.grad_clip_norm` に収める
+- **担当する部分**: `modules` は, `model.get_submodule` で探す名前のリスト (空のリストと, モデル全体を表す `''` は不可). その中のパラメータを担当する. 凍結したパラメータも担当し, 学習の途中で凍結を解くと更新する. 途中で凍結したものは勾配を求めない. 学習するパラメータ (`requires_grad`) は, どれかの Optimizer が担当する必要がある. 次の場合は, `Trainer` を作るとき (出力先を作った後) にエラーになる: どれにも入らない学習するパラメータ, 2 つ以上に入るパラメータ, モデルに無い名前, パラメータを 1 つも担当しない Optimizer
 - **記録**: 次の値を記録する. 名前ごとの損失 (`train/loss_<名前>`, 検証では `valid/loss_<名前>`), その合計 (`train/loss`, `valid/loss`), 名前ごとの学習率 (`lr_<名前>`. `lr_steps.csv` の列も同じ), `log_grad_norm` の場合は名前ごとのクリップ前の勾配のノルム (`train/grad_norm_<名前>`). 合計の `loss` が既定の監視する指標になる. GAN のように損失の合計が良し悪しを表さない場合は, `trainer.monitor` を書くか, `trainer.select_best: false` にする. `step` は `loss_<名前>` と `grad_norm_<名前>` を返せず, `extra` は `lr_<名前>` を返せない. 名前ごとの損失は, 勾配を持つ `torch.Tensor` にする
 - **Scheduler**: `interval` は, Scheduler を付けた全ての Optimizer で同じにする. `auto`, warmup, `OneCycleLR` で補う引数は, Scheduler ごとに補う (補う前と, Scheduler を付けない名前では, `self.scheduler["名前"]` は `None`)
 - **保存と再開**: Optimizer と Scheduler の状態は, 名前ごとにチェックポイントに保存し, 再開できる. 名前と, 名前ごとの Scheduler の組み立て (有無, クラス, warmup の有無) は再開元と同じにする. 1 つの Optimizer で学習した `last.pt` から名前付きで再開することはできず, その逆もできない. `auto` や `warmup_ratio` で補った値が再開元と違う場合 (エポック数を変えた場合など) はエラーになる. それ以外の Scheduler の引数の違いは確認せず, 再開元の状態を使う (`trainer.resume_scheduler: config` は使えない)
 - **config の書き方**: 名前は, `.`, `/`, 空白を含まない文字列にする. `optimizers` は default の config に書く. experiment と上書きでは, 既にある名前の項目だけを変えられる (名前の追加と削除はできない). `optimizer` と `optimizers` は一方だけを書く (default に両方を書いた場合と, `optimizers` を使う default に対して experiment で `optimizer` を書いた場合はエラー). 一番上の `scheduler` は既定値のまま使わない (変えるとエラー). 使わない `optimizer` の既定値は `config.yaml` に残る. 名前ごとの `name` と `params` を省略すると, `Adam` と `{lr: 0.001}` になる
-- **ログ**: `train.log` に次を書く. `Optimizer:` (名前ごとの Optimizer), `Scheduler: discriminator=なし, generator=StepLR`, `Optimizer <名前> が受け持つ部分: [...] (学習するパラメータ数: ...)`, 名前ごとの Scheduler の状態
+- **ログ**: `train.log` に次を書く. `Optimizer:` (名前ごとの Optimizer), `Scheduler: discriminator=なし, generator=StepLR`, `Optimizer <名前> が担当する部分: [...] (学習するパラメータ数: ...)`, 名前ごとの Scheduler の状態
 - **継承したクラス**: 名前ごとの Optimizer は `self.optimizer["generator"]` で, Scheduler は `self.scheduler["generator"]` で取り出せる (`self.optimizer` と `self.scheduler` は, 名前ごとのものをまとめたもの). `update_parameters` は合計の損失を受け取る. 名前ごとの損失は `self.named_losses` にある
 - **使えないもの**: closure が必要な Optimizer (LBFGS など), 勾配を使わない Optimizer (`manual_optimization` でも不可), `Trainer` に渡す自作の Optimizer と Scheduler. これらは出力先を作る前に確認する (`modules` の書き方, 一番上の `scheduler`, `interval` の違い, `resume_scheduler: config` も同じ)
 - **`trainer.manual_optimization: true`**: ML-Found は更新を行わない. `step` は, 名前ごとの損失の辞書 (`loss_<名前>` と合計を記録する) か, 1 つの損失を返す. 更新の順番が込み入る場合 (識別器を更新した後の値で生成器の損失を求めるなど) に使う
@@ -629,7 +629,7 @@ Qini 曲線と Qini 係数は, scikit-uplift (0.5.1) の `qini_curve` と `qini_
 
 ### 値段を変える判断の弾力性と利益の比較
 
-値段を変える判断とは, 試しに値段を変えたときの売れ行きの記録から, 値段を入力に含めて販売数を予測し, 決めた値段の候補の中から, 利益が最も大きい値段を商品ごとに選ぶ問題である. その評価は, `price_elasticity` (価格弾力性) と `profit_lift` (選んだ値段と今の値段での見込みの利益の比較) で求める. どちらも, 学習したモデルが予測した販売数を受け取り, 予測そのものは行わない. 候補の値段ごとに値段の列だけを変えて予測するのは, 呼ぶ側の骨組みと推論の段階である. 販売数の予測の誤差は, 通常の回帰の指標 (損失の `valid/loss` など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 効果の見積もりの指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する.
+値段を変える判断とは, 試しに値段を変えたときの売れ行きの記録から, 値段を入力に含めて販売数を予測し, 決めた値段の候補の中から, 利益が最も大きい値段を商品ごとに選ぶ問題である. その評価は, `price_elasticity` (価格弾力性) と `profit_lift` (選んだ値段と今の値段での見込みの利益の比較) で求める. どちらも, 学習したモデルが予測した販売数を受け取り, 予測そのものは行わない. 候補の値段ごとに値段の列だけを変えて予測するのは, 呼ぶ側の雛形と推論の段階である. 販売数の予測の誤差は, 通常の回帰の指標 (損失の `valid/loss` など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 効果の見積もりの指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する.
 
 ```python
 import torch
@@ -703,7 +703,7 @@ save_evaluation(experiment, "price_items", lift["items"], "test")
 
 ### 推薦の上位 K 件の Recall@K と NDCG
 
-推薦とは, 利用者ごとにアイテムをスコアの高い順に並べ, 上位 K 件を出す問題である. その評価は, `recall_at_k` (Recall@K) と `ndcg_at_k` (NDCG@K) で求める. 入力は, 利用者ごとに並べたアイテム (順位の順) と, 利用者ごとの正解のアイテム (並べた後に反応したアイテムなど) である. 利用者ごとに値を求め, 対象の利用者で平均する. 学習の段階では `on_epoch_end` の指標に, 学習の後は `save_evaluation` の表の値に使う. 戻り値は Python の `float` で, アイテムを Python の値に変換して計算する (scikit-learn などに依存しない). ML-Quest のランキングの問題の骨組みの評価と, ML-Inference の `rank_metrics` も同じ方法で求める. 推論の段階 (ML-Inference) は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する.
+推薦とは, 利用者ごとにアイテムをスコアの高い順に並べ, 上位 K 件を出す問題である. その評価は, `recall_at_k` (Recall@K) と `ndcg_at_k` (NDCG@K) で求める. 入力は, 利用者ごとに並べたアイテム (順位の順) と, 利用者ごとの正解のアイテム (並べた後に反応したアイテムなど) である. 利用者ごとに値を求め, 対象の利用者で平均する. 学習の段階では `on_epoch_end` の指標に, 学習の後は `save_evaluation` の表の値に使う. 戻り値は Python の `float` で, アイテムを Python の値に変換して計算する (scikit-learn などに依存しない). ML-Quest のランキングの問題の雛形の評価と, ML-Inference の `rank_metrics` も同じ方法で求める. 推論の段階 (ML-Inference) は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する.
 
 ```python
 from ml_found import ndcg_at_k, recall_at_k, save_evaluation
@@ -751,14 +751,14 @@ save_evaluation(
 
 ### 時間をまたぐ量の判断の分位点の損失と見込みのコスト
 
-時間をまたぐ量の判断とは, 商品ごとの日ごとの販売数の記録から先の期間の需要を分位点で予測し, 品切れのコストと売れ残りのコストの比から決まる分位点で, 発注数を決める問題である. その評価は, `pinball_loss` (分位点の損失) と `order_cost` (発注数の見込みのコスト) で求める. どちらも, 学習したモデルの予測と, 呼ぶ側が決めた発注数を受け取り, 予測と発注数の決定そのものは行わない. 水準 τ = `shortage_cost` / (`shortage_cost` + `holding_cost`) の分位点を選び, 在庫数を引いて 0 から上限の間に収めるのは, 呼ぶ側の骨組みと推論の段階である. 需要の点予測の誤差は, 通常の回帰の指標 (mae など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 値段を変える判断の指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する. 分位点の損失で学習し, 発注数を決めて評価の表に残す流れは, `examples/demand/` に例がある.
+時間をまたぐ量の判断とは, 商品ごとの日ごとの販売数の記録から予測期間の需要を分位点で予測し, 品切れのコストと売れ残りのコストの比から決まる分位点で, 発注数を決める問題である. その評価は, `pinball_loss` (分位点の損失) と `order_cost` (発注数の見込みのコスト) で求める. どちらも, 学習したモデルの予測と, 呼ぶ側が決めた発注数を受け取り, 予測と発注数の決定そのものは行わない. 水準 τ = `shortage_cost` / (`shortage_cost` + `holding_cost`) の分位点を選び, 在庫数を引いて 0 から上限の間に収めるのは, 呼ぶ側の雛形と推論の段階である. 需要の点予測の誤差は, 通常の回帰の指標 (mae など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 値段を変える判断の指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する. 分位点の損失で学習し, 発注数を決めて評価の表に残す流れは, `examples/demand/` に例がある.
 
 ```python
 from ml_found import order_cost, pinball_loss, save_evaluation
 
 levels = [0.1, 0.5, 0.9]    # 学んだ分位点の水準
 
-# 先の期間の実際の需要 (N,) と, 水準ごとの予測 (N, 水準の数)
+# 予測期間の実際の需要 (N,) と, 水準ごとの予測 (N, 水準の数)
 pinball = pinball_loss(actual, quantiles, levels)
 
 # 選んだ発注の数と, 前の期間と同じ数の発注 (どちらも在庫の数を足した, 売れる数)
@@ -784,7 +784,7 @@ save_evaluation(experiment, "order_items", cost["items"], "test")
 
 入力の決まりは次の通り.
 
-- 次の値は, テンソル, NumPy の配列, 数の並びのいずれかで渡す: 実際の値 (需要), 分位点の予測, 販売可能数 (在庫数 + 発注数), 比較用の販売可能数 (在庫数 + 比較用の発注数). 勾配の付いたテンソルと GPU 上のテンソルも受け付け, CPU の float64 に変換して計算する. 行数が 0 の場合と, 形が合わない場合はエラー. 整数でない数も受け付ける (先の期間の需要の分位点は, 整数とは限らないため)
+- 次の値は, テンソル, NumPy の配列, 数の並びのいずれかで渡す: 実際の値 (需要), 分位点の予測, 販売可能数 (在庫数 + 発注数), 比較用の販売可能数 (在庫数 + 比較用の発注数). 勾配の付いたテンソルと GPU 上のテンソルも受け付け, CPU の float64 に変換して計算する. 行数が 0 の場合と, 形が合わない場合はエラー. 整数でない数も受け付ける (予測期間の需要の分位点は, 整数とは限らないため)
 - 欠損値 (nan) と無限大はエラー. 欠損した行は渡す前に除く
 - 実際の値, 販売可能数, 比較用の販売可能数は 0 以上の数 (需要, 在庫数, 発注数は負にならないため). 負の数はエラー
 - 分位点の予測は, 有限の数なら負の数も受け付ける (モデルの出力を 0 で切る前の値でも, 損失は決まるため). 水準の順に大きくなっていなくてもよい (分位点の交差もそのまま計算する)
@@ -797,7 +797,7 @@ save_evaluation(experiment, "order_items", cost["items"], "test")
 - 行ごと, 水準ごとの損失 = max(q (y - ŷ), (q - 1) (y - ŷ)). y は実際の値, ŷ は水準 q の予測. 予測が実際より小さいと差の q 倍が, 大きいと差の 1 - q 倍が損失になる
 - 戻り値は次の辞書. `levels` は, 列 `level` (渡した順の水準) と `loss` (水準ごとの, 全ての行の損失の平均) を持つ辞書で, `save_evaluation` の表にそのまま渡せる. `mean` は, 全ての行と水準の損失の平均 (水準ごとの平均の平均と同じ). どちらも小さいほど良い
 
-学習の損失には `PinballLoss` を使う. `pinball_loss` は評価用なので, 勾配を外して Python の数を返す. そのため step の損失には使えない. `PinballLoss` は `torch.nn.Module` で, 作るときに水準を受け取る. 実際の値と分位点の予測から, 勾配の付いたスカラーのテンソルを返す. 計算方法は `pinball_loss` と同じで, 値は `pinball_loss` の `mean` と一致する (下の例). 評価の値と学習の損失の計算方法がずれないよう, 骨組みは損失を自分で書かずにこれを使う.
+学習の損失には `PinballLoss` を使う. `pinball_loss` は評価用なので, 勾配を外して Python の数を返す. そのため step の損失には使えない. `PinballLoss` は `torch.nn.Module` で, 作るときに水準を受け取る. 実際の値と分位点の予測から, 勾配の付いたスカラーのテンソルを返す. 計算方法は `pinball_loss` と同じで, 値は `pinball_loss` の `mean` と一致する (下の例). 評価の値と学習の損失の計算方法がずれないよう, 雛形は損失を自分で書かずにこれを使う.
 
 ```python
 from ml_found import PinballLoss
@@ -806,7 +806,7 @@ criterion = PinballLoss([0.1, 0.5, 0.9])
 
 
 def step(model, batch, phase):
-    inputs, actual = batch    # actual は先の期間の実際の需要 (N,)
+    inputs, actual = batch    # actual は予測期間の実際の需要 (N,)
     quantiles = model(inputs)["quantiles"]    # (N, 水準の数)
     return {"loss": criterion(actual, quantiles)}
 ```

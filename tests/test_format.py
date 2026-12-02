@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -10,7 +11,7 @@ from omegaconf import OmegaConf
 from torch import nn
 
 from ml_found.config.loader import load_project_config
-from ml_found.config.source import SOURCE_FORMAT_VERSION
+from ml_found.config.source import JOB_ENV, SOURCE_FORMAT_VERSION
 from ml_found.experiment.results import (
     SAMPLES_FORMAT_VERSION, load_evaluations, load_samples, save_evaluation,
     save_sample
@@ -158,6 +159,7 @@ def test_run_directory_matches_format(
     assert source["default"] == "configs/default/train.yaml"
     assert source["model_spec"] is None
     assert source["dataset"] is None
+    assert source["job"] is None
 
     # run.json の項目と版
     status = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
@@ -510,3 +512,127 @@ def test_trajectory_files_match_format(tmp_path: Path) -> None:
     for column in header:
         name = re.sub(r"_\d+$", "_<番号>", column)
         assert name in documented
+
+
+def test_source_job_first_experiment_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    環境変数のジョブの識別子を, プロセスで最初の実験の source.yaml だけに
+    書き, 書いた後は環境変数から消すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        sys.argv と環境変数の差し替えに使う
+
+    Returns
+    ----------
+    None
+    """
+    # 最初の実験だけが識別子を持ち, 環境変数は消える
+    monkeypatch.setenv(JOB_ENV, "abc123def456")
+    first = run_project(tmp_path / "first", monkeypatch)
+    source = OmegaConf.to_container(OmegaConf.load(first / "source.yaml"))
+    assert source["job"] == "abc123def456"
+    assert JOB_ENV not in os.environ
+
+    # 同じプロセスの 2 つ目の実験は null
+    second = run_project(tmp_path / "second", monkeypatch)
+    source = OmegaConf.to_container(OmegaConf.load(second / "source.yaml"))
+    assert source["job"] is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "", "ABC123DEF456", "abc123def4567", "abc123def45", "abc123",
+        "../x", "ghp_" + "a1" * 18
+    ]
+)
+def test_source_job_rejects_other_forms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """
+    識別子の形に合わない環境変数の値は書かずに null にし, 環境変数から
+    消すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        sys.argv と環境変数の差し替えに使う
+    value: str
+        環境変数の値
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setenv(JOB_ENV, value)
+    run_dir = run_project(tmp_path / "project", monkeypatch)
+    source = OmegaConf.to_container(OmegaConf.load(run_dir / "source.yaml"))
+    assert source["job"] is None
+    assert JOB_ENV not in os.environ
+    # 秘密の値に見える文字列も, source.yaml に残らない
+    if value:
+        text = (run_dir / "source.yaml").read_text(encoding="utf-8")
+        assert value not in text
+
+
+def test_source_job_digits_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    数字だけの 12 桁の識別子も, 文字のまま source.yaml に書くことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        sys.argv と環境変数の差し替えに使う
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setenv(JOB_ENV, "123456789012")
+    run_dir = run_project(tmp_path / "project", monkeypatch)
+    source = OmegaConf.to_container(OmegaConf.load(run_dir / "source.yaml"))
+    assert source["job"] == "123456789012"
+
+
+def test_source_job_kept_when_check_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    source.yaml を書く前の確認で start_experiment が止まったときは, 環境
+    変数の値を残し, 次の実験に書くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        sys.argv と環境変数の差し替えに使う
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setenv(JOB_ENV, "abc123def456")
+    with pytest.raises(ValueError, match="no_such"):
+        run_project(
+            tmp_path / "failed", monkeypatch, extra="requires: [no_such]\n"
+        )
+    assert os.environ[JOB_ENV] == "abc123def456"
+
+    run_dir = run_project(tmp_path / "project", monkeypatch)
+    source = OmegaConf.to_container(OmegaConf.load(run_dir / "source.yaml"))
+    assert source["job"] == "abc123def456"
+    assert JOB_ENV not in os.environ

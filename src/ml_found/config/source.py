@@ -1,4 +1,6 @@
+import os
 from pathlib import Path
+import re
 import sys
 from typing import Any, Optional, Sequence
 import weakref
@@ -10,6 +12,12 @@ SOURCE_FILE = "source.yaml"
 
 # source.yaml の形式の版 (項目の意味を変えるか消す場合に上げる)
 SOURCE_FORMAT_VERSION = 1
+
+# 学習・評価の段階 (ML-Dashboard) がジョブの識別子を渡す環境変数と,
+# 識別子の形 (学習・評価の段階がジョブに付ける識別子と同じ, 12 桁の
+# 16 進数)
+JOB_ENV = "ML_FOUND_JOB_ID"
+JOB_PATTERN = re.compile(r"[0-9a-f]{12}")
 
 # 読み込んだ config ごとの, default と experiment の絶対パスと上書き
 # (config の id をキーにし, config が消えたら一緒に削除.
@@ -49,6 +57,36 @@ def remember_source(
 
     # config が消えた後に同じ id の別の config と取り違えないように削除
     weakref.finalize(cfg, SOURCES.pop, key, None)
+
+
+def read_job_id() -> Optional[str]:
+    """
+    環境変数 ML_FOUND_JOB_ID からジョブの識別子を読んで返す関数
+
+    Returns
+    ----------
+    job: Optional[str]
+        識別子の形に合う値. 値が無いか形に合わなければ None
+    """
+    value = os.environ.get(JOB_ENV)
+    if value is None or JOB_PATTERN.fullmatch(value) is None:
+        return None
+
+    return value
+
+
+def forget_job_id() -> None:
+    """
+    環境変数 ML_FOUND_JOB_ID を消す関数 (source.yaml を書けた後に呼ぶ)
+
+    Returns
+    ----------
+    None
+    """
+    # 同じプロセスの 2 つ目以降の実験と, この後に起動するプロセスには
+    # 渡さないように, 形に関わらず消す (1 つのジョブが実験を 2 つ以上
+    # 作るとき, 別の実験に同じ識別子を書かないため)
+    os.environ.pop(JOB_ENV, None)
 
 
 def relative_to_project(path: Path, project_dir: Path) -> str:
@@ -110,7 +148,7 @@ def script_path(project_dir: Path) -> Optional[str]:
 
 def build_source(
     cfg: DictConfig, project_dir: Path, model_spec: Optional[dict] = None,
-    dataset: Optional[dict] = None
+    dataset: Optional[dict] = None, job: Optional[str] = None
 ) -> dict:
     """
     実験の起動のしかたをまとめる関数
@@ -127,12 +165,14 @@ def build_source(
     dataset: Optional[dict] = None
         データセットの印の記録 (path, status, sha256),
         config に data.dataset が無い場合は None
+    job: Optional[str] = None
+        実験を作ったジョブの識別子 (read_job_id), 無い場合は None
 
     Returns
     ----------
     source: dict
         format_version, script, default, experiment, overrides, model_spec,
-        dataset.
+        dataset, job.
         load_config などを使わずに作った config では, default, experiment,
         overrides は None
     """
@@ -145,7 +185,8 @@ def build_source(
         "experiment": None,
         "overrides": None,
         "model_spec": None if model_spec is None else dict(model_spec),
-        "dataset": None if dataset is None else dict(dataset)
+        "dataset": None if dataset is None else dict(dataset),
+        "job": job
     }
     if remembered is not None:
         source["default"] = relative_to_project(
@@ -161,7 +202,8 @@ def build_source(
 
 def save_source(
     cfg: DictConfig, run_dir: str, project_dir: Path,
-    model_spec: Optional[dict] = None, dataset: Optional[dict] = None
+    model_spec: Optional[dict] = None, dataset: Optional[dict] = None,
+    job: Optional[str] = None
 ) -> None:
     """
     実験の起動のしかたを source.yaml に保存する関数
@@ -180,6 +222,8 @@ def save_source(
     dataset: Optional[dict] = None
         データセットの印の記録 (path, status, sha256),
         config に data.dataset が無い場合は None
+    job: Optional[str] = None
+        実験を作ったジョブの識別子 (read_job_id), 無い場合は None
 
     Returns
     ----------
@@ -187,7 +231,7 @@ def save_source(
     """
     # 既にある場合は, 分からない項目 (None) だけを今回の値で埋めて情報を保持
     path = Path(run_dir) / SOURCE_FILE
-    source = build_source(cfg, project_dir, model_spec, dataset)
+    source = build_source(cfg, project_dir, model_spec, dataset, job)
     if path.exists():
         existing = OmegaConf.to_container(OmegaConf.load(path))
         if isinstance(existing, dict):

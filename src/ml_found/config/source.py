@@ -13,8 +13,9 @@ SOURCE_FILE = "source.yaml"
 # source.yaml の形式の版 (項目の意味を変えるか消す場合に上げる)
 SOURCE_FORMAT_VERSION = 1
 
-# 学習を起動した仕組みがジョブの識別子を渡す環境変数と, 識別子の形
-# (ML-Dashboard のジョブの識別子と同じ 16 進数の 12 字)
+# 学習・評価の段階 (ML-Dashboard) がジョブの識別子を渡す環境変数と,
+# 識別子の形 (学習・評価の段階がジョブに付ける識別子と同じ, 12 桁の
+# 16 進数)
 JOB_ENV = "ML_FOUND_JOB_ID"
 JOB_PATTERN = re.compile(r"[0-9a-f]{12}")
 
@@ -60,7 +61,7 @@ def remember_source(
 
 def read_job_id() -> Optional[str]:
     """
-    環境変数のジョブの識別子を返す関数
+    環境変数 ML_FOUND_JOB_ID からジョブの識別子を読んで返す関数
 
     Returns
     ----------
@@ -76,7 +77,7 @@ def read_job_id() -> Optional[str]:
 
 def forget_job_id() -> None:
     """
-    環境変数のジョブの識別子を消す関数 (source.yaml に書けた後に呼ぶ)
+    環境変数 ML_FOUND_JOB_ID を消す関数 (source.yaml を書けた後に呼ぶ)
 
     Returns
     ----------
@@ -165,7 +166,7 @@ def build_source(
         データセットの印の記録 (path, status, sha256),
         config に data.dataset が無い場合は None
     job: Optional[str] = None
-        学習を起動したジョブの識別子 (read_job_id), 無い場合は None
+        実験を作ったジョブの識別子 (read_job_id), 無い場合は None
 
     Returns
     ----------
@@ -222,7 +223,7 @@ def save_source(
         データセットの印の記録 (path, status, sha256),
         config に data.dataset が無い場合は None
     job: Optional[str] = None
-        学習を起動したジョブの識別子 (read_job_id), 無い場合は None
+        実験を作ったジョブの識別子 (read_job_id), 無い場合は None
 
     Returns
     ----------

@@ -100,7 +100,7 @@ def test_source_from_project_config(
         "default": "configs/default/train.yaml",
         "experiment": "configs/experiment/short.yaml",
         "overrides": ["trainer.epochs=3", "experiment.seed=7"],
-        "model_spec": None, "dataset": None
+        "model_spec": None, "dataset": None, "job": None
     }
 
     # 上書きの値の ${...} も, 補間にせず書いた文字のまま残す
@@ -156,7 +156,7 @@ def test_source_unknown_and_outside(
     assert read_source(experiment.run_dir) == {
         "format_version": 1, "script": None, "default": None,
         "experiment": None, "overrides": None, "model_spec": None,
-        "dataset": None
+        "dataset": None, "job": None
     }
 
 
@@ -186,7 +186,7 @@ def test_source_keeps_existing(tmp_path: Path) -> None:
         "format_version": 1, "script": "train.py",
         "default": "configs/default/train.yaml",
         "experiment": None, "overrides": ["trainer.epochs=3"],
-        "model_spec": None, "dataset": None
+        "model_spec": None, "dataset": None, "job": None
     }
 
 

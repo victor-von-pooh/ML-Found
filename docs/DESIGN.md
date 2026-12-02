@@ -207,6 +207,8 @@ print([(param["name"], param["default"]) for param in adam["params"]])
 - コピーせずに sha256 だけを求めるので, モデルの定義と違い, プロジェクトの外とリンクも辿る (データセットは外やリンク先に置くことがあるため). FIFO などの通常のファイル以外は開かない. 表の大きさに上限は置かず, 一定の大きさずつ読む
 - `trainer.resume_from` で再開する学習でも求める. 同じ実験のディレクトリに既に `dataset` があれば, 最初の値が残る (`model_spec` と同じ)
 
+**ジョブの識別子の記録**: 学習・評価の段階 (ML-Dashboard) は, ジョブのプロセスを起動するときに, 環境変数 `ML_FOUND_JOB_ID` にジョブの識別子を設定する. `start_experiment` はこの値が識別子の形 (12 桁の 16 進数) に合えば `source.yaml` の `job` に書き, 書けた後に環境変数から消す. 推論の段階が, 推論の結果から元のジョブをたどれるようにするためである. 同じプロセスで最初の実験だけに書き, 2 つ目以降の実験と, 消した後に起動するプロセスには渡さない. 1 つのジョブが実験を 2 つ以上作るとき, 別の実験に同じ識別子を書かないためである. 値が無い場合と形に合わない場合は null. 形と決まりは FORMAT.md の「source.yaml」.
+
 **モデルは定義のコピーから組み立てる (推奨)**: 学習のスクリプトは, `model.spec` の場所ではなく, `Experiment` の `model_spec_path` (コピーした `model_spec.yaml`) からモデルを組み立てる. コピーの中身は `source.yaml` の `sha256` と一致するので, 記録した定義と学習に使った定義がそろう. `sha256` は `start_experiment` が読んだ時点の中身である. そのため `model.spec` の場所 (か別の場所) から組み立てると, 別の時点 (`start_experiment` の前や後) に書き換えた定義を使い, 記録と一致しないことがある. `model_spec_path` が `None` の場合 (コピーしなかった場合. 理由は `source.yaml` の `status` と `train.log`) は, 記録に `sha256` が無いので, プロジェクトの定義から組み立てても記録との食い違いは起きない.
 
 - 定義の中の相対の参照 (外部の重みのファイルなど) は, コピーのある `run_dir` ではなく, 元の定義の場所から辿る. 組み立てる関数には, 相対の参照の起点として `model_spec_source.parent` を渡す (渡さずにコピーのディレクトリから辿ると, 参照したファイルが見つからない). ML-Found がコピーするのは定義のファイルだけで, 定義が参照するファイルはコピーしない
@@ -1692,7 +1694,7 @@ ReduceLROnPlateau は, `trainer.monitor` の値で学習率を下げる.
 | --- | --- |
 | `config.yaml` | 学習に使った config 全体. default として読み込めば, 同じ条件で学習できる. 再開した実験では `trainer.resume_from` も残っているので, 最初から学習し直す場合は消す |
 | `diff.yaml` | default から変えた項目 |
-| `source.yaml` | 実験の起動方法. 項目は, 形式の版 (`format_version`), 実行したスクリプト (`script`), default と experiment の config (`default`, `experiment`), 「項目=値」の上書き (`overrides`), モデルの定義のコピー (`model_spec`. 場所 `path`, コピーできたか `status`, 中身の `sha256`), データセットの記録 (`dataset`. 場所 `path`, 計算できたか `status`, 中身の `sha256`. 「データセットの記録」). パスは, プロジェクトの中ならプロジェクトからの相対パス. `load_config`, `load_project_config`, `load_config_from_args` で作った config を `start_experiment` に渡すと記録される. 別の方法で作った config (これらのコピーを含む) では, `default`, `experiment`, `overrides` が `null`. ノートブックの中と `python -c` では, `script` が `null`. コマンドラインのその他の引数は, 秘密の値を含み得るので記録しない |
+| `source.yaml` | 実験の起動方法. 項目は, 形式の版 (`format_version`), 実行したスクリプト (`script`), default と experiment の config (`default`, `experiment`), 「項目=値」の上書き (`overrides`), モデルの定義のコピー (`model_spec`. 場所 `path`, コピーできたか `status`, 中身の `sha256`), データセットの記録 (`dataset`. 場所 `path`, 計算できたか `status`, 中身の `sha256`. 「データセットの記録」), 学習を起動したジョブの識別子 (`job`. 「ジョブの識別子の記録」). パスは, プロジェクトの中ならプロジェクトからの相対パス. `load_config`, `load_project_config`, `load_config_from_args` で作った config を `start_experiment` に渡すと記録される. 別の方法で作った config (これらのコピーを含む) では, `default`, `experiment`, `overrides` が `null`. ノートブックの中と `python -c` では, `script` が `null`. コマンドラインのその他の引数は, 秘密の値を含み得るので記録しない |
 | `train.log` | 差分, 環境の情報, モデルの構造, エポックごとの指標, 結果 |
 | `model_summary.csv` | モデルのパラメータとバッファの一覧. 列は, 名前, 種類, 持っている層のクラス名, 形, 型, 要素数, 学習するか, 共有している場合は最初の名前 `same_as`. 要素数の合計では, 共有したものを 1 回だけ数える |
 | `model_spec.yaml` | 学習を始めたときのモデルの定義のコピー (「モデルの定義のコピー」). config の `model.spec` の場所にプロジェクトの中の通常のファイルがあり, コピーできた場合だけ作る. 同じモデルで起動し直すときは, これをプロジェクトの定義の場所にコピーする |

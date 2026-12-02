@@ -11,7 +11,9 @@ import torch
 
 from ml_found.config.loader import format_diff, save_config
 from ml_found.config.references import check_references
-from ml_found.config.source import save_source
+from ml_found.config.source import (
+    forget_job_id, read_job_id, save_source
+)
 from ml_found.experiment.env_info import (
     collect_env_info, get_git_diff, log_env_info
 )
@@ -605,12 +607,16 @@ def start_experiment(
 
     # 学習に使った config と差分, モデルの定義の写し (config に model.spec
     # があれば), 起動のしかた (スクリプト, config のパス, 上書き, 定義の
-    # 写しの記録), config に task があれば何の実験か (task.yaml) を保存
+    # 写しの記録, 起動したジョブの識別子), config に task があれば何の実験か
+    # (task.yaml) を保存. ジョブの識別子はプロセスで最初の実験だけに書き,
+    # 書けた後に環境変数から消す (前の確認で止まったときは値を残すため)
     save_config(cfg, diff, str(run_dir))
     spec_record = copy_model_spec(model_spec, run_dir)
     save_source(
-        cfg, str(run_dir), project_root, spec_record, dataset_mark
+        cfg, str(run_dir), project_root, spec_record, dataset_mark,
+        read_job_id()
     )
+    forget_job_id()
     if task is not None:
         save_task(run_dir, task)
 

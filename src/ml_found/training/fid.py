@@ -226,7 +226,7 @@ class FrechetInceptionDistance:
                 "画像の値は [0, 1] にしてください ([-1, 1] なら (x + 1) / 2)"
             )
 
-        # 白黒は 3 つのチャンネルに写し, 勾配を計算せずに推論モードで特徴を抽出
+        # 白黒は 3 つのチャンネルにコピーし, 勾配を計算せずに推論モードで特徴を抽出
         if images.shape[1] == 1:
             images = images.repeat(1, 3, 1, 1)
         self.feature_model.eval()

@@ -23,7 +23,7 @@ def build_ema_model(
     ema_model: optim.swa_utils.AveragedModel
         EMA の重みを持つモデル, 中のモデルは ema_model.module
     """
-    # 最初の更新で今の重みを写し, その後は指数移動平均で更新するモデルの作成
+    # 最初の更新で今の重みをコピーし, その後は指数移動平均で更新するモデルの作成
     ema_model = optim.swa_utils.AveragedModel(
         model, multi_avg_fn=optim.swa_utils.get_ema_multi_avg_fn(decay),
         use_buffers=use_buffers
@@ -85,6 +85,6 @@ def reset_ema_model(
     ----------
     None
     """
-    # 重みを写し, 更新回数を 0 に戻す (次の更新で今の重みをコピーし直す)
+    # 重みをコピーし, 更新回数を 0 に戻す (次の更新で今の重みをコピーし直す)
     ema_model.module.load_state_dict(model.state_dict())
     ema_model.n_averaged.zero_()

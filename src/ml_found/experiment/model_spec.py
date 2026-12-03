@@ -18,7 +18,7 @@ MODEL_SPEC_KEY = "model.spec"
 # 実験に写したモデルの定義のファイルの名前
 MODEL_SPEC_FILE = "model_spec.yaml"
 
-# 写す定義の大きさの上限 (モデルの定義の YAML には十分な大きさ.
+# コピーする定義の大きさの上限 (モデルの定義の YAML には十分な大きさ.
 # 重みのファイルなどを誤って指した場合に丸ごと読まないため)
 MAX_SPEC_BYTES = 16 * 1024 * 1024
 
@@ -270,7 +270,7 @@ def read_open_spec(
         reason = "link"
         return content, reason
 
-    # 上限の 1 バイト先までだけ読み, 超えたら写さない
+    # 上限の 1 バイト先までだけ読み, 超えたらコピーしない
     chunks = []
     size = 0
     while size <= MAX_SPEC_BYTES:
@@ -371,10 +371,10 @@ def check_spec_path(path: Path, raw: Path, root: Path) -> Optional[str]:
     Returns
     ----------
     reason: Optional[str]
-        写さない理由 (outside, link, missing), 写してよい場合は None
+        コピーしない理由 (outside, link, missing), 写してよい場合は None
     """
     # プロジェクトの外, リンクの後の .. か辿れない .., 途中か場所自体の
-    # リンクは写さない
+    # リンクはコピーしない
     reason: Optional[str] = None
     if not path.is_relative_to(root):
         reason = "outside"
@@ -483,7 +483,7 @@ def write_spec_copy(run_dir: Path, content: bytes) -> None:
     None
     """
     # umask に従う権限の一時ファイルに書いてから置き換え (元のファイルの
-    # 権限は写さないので, 学習のスクリプトが後から同じ名前で上書きできる)
+    # 権限はコピーしないので, 学習のスクリプトが後から同じ名前で上書きできる)
     path = run_dir / MODEL_SPEC_FILE
     temp = new_temp(path)
     try:
@@ -511,7 +511,7 @@ def copy_model_spec(spec: ModelSpecRead, run_dir: Path) -> Optional[dict]:
         config に model.spec が無い, 空, 文字でない, 参照を解決できない場合は
         None
     """
-    # 読めた中身だけを写し, 書けなければ理由を残して学習は続行
+    # 読めた中身だけをコピーし, 書けなければ理由を残して学習は続行
     record: Optional[dict] = None
     if spec.record is None:
         return record

@@ -177,7 +177,7 @@ def copy_spec(value: object, run_dir: Path, project: Path) -> object:
 def describe_spec(value: object, project: Path) -> object:
     """
     model.spec に場所を書いた config で定義を読み, train.log に書く文を
-    作る関数 (写さない場所に使う)
+    作る関数 (コピーしない場所に使う)
 
     Parameters
     ----------
@@ -201,7 +201,7 @@ def test_copy_spec_on_start(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    start_experiment が定義を写し, 場所と sha256 を source.yaml に書く
+    start_experiment が定義をコピーし, 場所と sha256 を source.yaml に書く
     ことを確かめる関数
 
     Parameters
@@ -235,7 +235,7 @@ def test_copy_spec_on_start(
     log = (run_dir / "train.log").read_text(encoding="utf-8")
     assert "model_spec.yaml にコピーしました" in log
 
-    # 元の権限は写さないので, 学習のスクリプトが同じ名前でコピーし直せる
+    # 元の権限はコピーしないので, 学習のスクリプトが同じ名前でコピーし直せる
     assert os.access(copied, os.W_OK)
     shutil.copy(spec, copied)
     assert copied.read_text(encoding="utf-8") == SPEC_TEXT
@@ -361,7 +361,7 @@ def test_no_spec(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spec: str
 ) -> None:
     """
-    model.spec が無い, 空, 文字でない場合は何も写さないことを確かめる関数
+    model.spec が無い, 空, 文字でない場合は何もコピーしないことを確かめる関数
 
     Parameters
     ----------
@@ -416,7 +416,7 @@ def test_missing_spec_keeps_training(
 
 def test_skip_outside_and_links(tmp_path: Path) -> None:
     """
-    プロジェクトの外, リンク, 普通でないファイルを写さないことを確かめる
+    プロジェクトの外, リンク, 普通でないファイルをコピーしないことを確かめる
     関数
 
     Parameters
@@ -456,7 +456,7 @@ def test_skip_outside_and_links(tmp_path: Path) -> None:
         assert record == {"path": path, "status": status, "sha256": None}
     assert not (run_dir / MODEL_SPEC_FILE).exists()
 
-    # プロジェクトの中の絶対パスは写し, 相対パスで記録
+    # プロジェクトの中の絶対パスはコピーし, 相対パスで記録
     record = copy_spec(
         str(project / "models" / "real.yaml"), run_dir, project
     )
@@ -467,7 +467,7 @@ def test_skip_outside_and_links(tmp_path: Path) -> None:
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFO を作れない")
 def test_skip_fifo(tmp_path: Path) -> None:
     """
-    FIFO の定義の場所で止まらずに写さないことを確かめる関数
+    FIFO の定義の場所で止まらずにコピーしないことを確かめる関数
 
     Parameters
     ----------
@@ -585,7 +585,7 @@ def test_not_directory_and_unreadable(tmp_path: Path) -> None:
 
 def test_dotdot_after_link(tmp_path: Path) -> None:
     """
-    リンクの後の .. で上がる場所を, 正規化した別のファイルとして写さない
+    リンクの後の .. で上がる場所を, 正規化した別のファイルとしてコピーしない
     ことを確かめる関数
 
     Parameters
@@ -709,7 +709,7 @@ def test_too_large(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    大きさの上限までは写し, 超えると写さないことを確かめる関数
+    大きさの上限まではコピーし, 超えるとコピーしないことを確かめる関数
 
     Parameters
     ----------

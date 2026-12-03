@@ -649,7 +649,7 @@ class CrashTrainer(Trainer):
 
 def test_resume_skips_newer_best(tmp_path: Path) -> None:
     """
-    last.pt より新しい best.pt を再開時に写さないことを確かめる関数
+    last.pt より新しい best.pt を再開時にコピーしないことを確かめる関数
 
     Parameters
     ----------

@@ -73,7 +73,7 @@ GITHUB = "https://github.com/victor-von-pooh"
 # ML-Found 自身を pip で入れるときの指定
 FOUND_PACKAGE = f"ml-found @ git+{GITHUB}/ML-Found.git"
 
-# 機能ごとの要るもの, 確かめ方, 入れ方の登録簿
+# 機能ごとの要るもの, 確認の方法, 入れ方の登録簿
 # checks の kind は module (import できるか), command (コマンドがあるか),
 # function (関数が True を返すか). match は all (全て要る) か any (どれか 1 つ)
 # module の min_version はバージョンの下限 (pyproject.toml の任意の依存の下限と同じ),
@@ -220,7 +220,7 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
     }
 }
 
-# 確かめ方の種類
+# 確認の方法の種類
 CHECK_KINDS = {"module", "command", "function"}
 
 # 入れ方の種類
@@ -416,7 +416,7 @@ def check_module(check: dict) -> tuple[bool, Optional[str], Optional[str]]:
 
 def run_check(check: dict) -> tuple[bool, Optional[str], Optional[str]]:
     """
-    1 つの確かめ方を実行する関数
+    1 つの確認の方法を実行する関数
 
     Parameters
     ----------
@@ -510,7 +510,7 @@ def format_missing(
     feature: str
         機能の名前
     missing: list[str]
-        足りないもの (確かめ方の名前)
+        足りないもの (確認の方法の名前)
     install: dict
         入れ方の辞書
     note: Optional[str] = None
@@ -574,7 +574,7 @@ def describe_one(name: str, spec: dict, check: bool) -> dict[str, Any]:
     entry: dict[str, Any]
         機能の説明 (関数そのものは含めない)
     """
-    # 確かめ方ごとの結果 (確かめない場合は null)
+    # 確認の方法ごとの結果 (確かめない場合は null)
     checks = []
     for item in spec["checks"]:
         ok, error, version = run_check(item) if check else (None, None, None)
@@ -744,12 +744,12 @@ def check_definition(
     checks: list[dict], match: str, install: dict
 ) -> None:
     """
-    登録する機能の確かめ方と入れ方の書き方を確かめる関数
+    登録する機能の確認の方法と入れ方の書き方を確かめる関数
 
     Parameters
     ----------
     checks: list[dict]
-        確かめ方のリスト
+        確認の方法のリスト
     match: str
         all か any
     install: dict
@@ -759,7 +759,7 @@ def check_definition(
     ----------
     None
     """
-    # 確かめ方は 1 つ以上で, 種類ごとに要る項目を持つこと
+    # 確認の方法は 1 つ以上で, 種類ごとに要る項目を持つこと
     if not checks:
         raise ValueError("checks に確認の方法を 1 つ以上書いてください")
     for item in checks:
@@ -790,12 +790,12 @@ def check_definition(
 
 def check_version_fields(item: dict) -> None:
     """
-    確かめ方のバージョンの下限の書き方を確かめる関数
+    確認の方法のバージョンの下限の書き方を確かめる関数
 
     Parameters
     ----------
     item: dict
-        1 つの確かめ方
+        1 つの確認の方法
 
     Returns
     ----------
@@ -840,14 +840,14 @@ def register_requirement(
     description: str
         登録簿に出す説明
     checks: list[dict]
-        確かめ方 (kind が module, command, function の辞書. function の場合は
+        確認の方法 (kind が module, command, function の辞書. function の場合は
         引数の無い関数を function に入れる. module の場合はバージョンの下限
         min_version と, バージョンを読むパッケージの名前 distribution を書ける)
     install: dict
         入れ方 (kind が pip なら packages, guide なら url. extra は ML-Found
         の追加の依存の名前で, 無ければ None)
     match: str = "all"
-        all なら全ての確かめ方, any ならどれか 1 つを満たせば入っている
+        all なら全ての確認の方法, any ならどれか 1 つを満たせば入っている
     note: Optional[str] = None
         補足
 

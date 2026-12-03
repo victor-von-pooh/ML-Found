@@ -782,7 +782,7 @@ def check_param_values(cls: type, params: Any) -> None:
         if wrong:
             allowed_text = ", ".join(sorted(allowed)) or "なし"
             raise ValueError(
-                f"{cls.__name__} の引数の値に誤りがあります: "
+                f"{cls.__name__} の引数の値にエラーがあります: "
                 f"{', '.join(wrong)} には auto と書けません "
                 f"(auto と書ける引数: {allowed_text})"
             )
@@ -820,7 +820,7 @@ def check_param_values(cls: type, params: Any) -> None:
             out_of_range.append(problem)
     if out_of_range:
         raise ValueError(
-            f"{cls.__name__} の引数の値に誤りがあります: "
+            f"{cls.__name__} の引数の値にエラーがあります: "
             f"{', '.join(out_of_range)}"
         )
 

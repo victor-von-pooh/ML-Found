@@ -581,7 +581,7 @@ def check_spec(spec: dict) -> None:
         )
     if version > POLICY_FORMAT_VERSION:
         raise ValueError(
-            f"policy.json の版 {version} はこの ML-Found が読める版 "
+            f"policy.json のバージョン {version} はこの ML-Found が読めるバージョン "
             f"{POLICY_FORMAT_VERSION} より新しいです. ML-Found を新しくして"
             "ください (安全上の制約を読み違えないように止めます)"
         )

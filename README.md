@@ -17,11 +17,11 @@
     - bf16 の混合精度 (`trainer.precision: bf16`)
     - 学習を始める前に, 重みの一部を名前の接頭辞を付け替えて読み込む (`trainer.init_weights`)
     - 凍結した重みを省いたチェックポイント (`trainer.checkpoint.trainable_only`)
-- **パラメータを持たないモデルも同じ形で実験できる**: パラメータを 1 つも持たないモデル (中心と精度行列をバッファに持ち, 距離で異常スコアを求めるモデルなど) では, Optimizer と Scheduler を作らずに検証の指標だけを計算する. `run.json`, `history.csv`, `final_model.pt` は他の実験と同じ形で残す (docs/DESIGN.md の「更新の手順」)
+- **パラメータが無いモデルも同じ形で実験できる**: パラメータを 1 つも持たないモデル (中心と精度行列をバッファに持ち, 距離で異常スコアを求めるモデルなど) では, Optimizer と Scheduler を作らずに検証の指標だけを計算する. `run.json`, `history.csv`, `final_model.pt` は他の実験と同じ形で残す (docs/DESIGN.md の「更新の手順」)
 - **Lightning などに依存しない**: 素の PyTorch だけで書いている
 - **強化学習と方策の書き出し (任意)**: Gymnasium の形の環境とのやり取りを loader として扱い, 同じ `Trainer` で方策を学習する. 学習した方策は, 安全上の制約 (行動の範囲, 止める条件, 範囲を外れたときの動き) と一緒に書き出せる
     - 評価で走らせた軌跡は, 1 ステップを 1 行とする表として `trajectories/` に書き出せる (`save_trajectory`. 既定では書かない). 表の列は, エピソードの番号, ステップ数, 観測, 行動, 報酬, 終了か打ち切りかの区別, 安全上の制約を確認した結果 (表の形は docs/FORMAT.md の「trajectories」)
-    - 確率で行動を選ぶ方策で記録した軌跡 (行動を選んだ確率の列 `action_prob` を持つ表) から, 別の方策の良さを見積もれる (`estimate_policy_value`). 重点サンプリングを使うので, 環境を動かす必要はない
+    - 確率で行動を選ぶ方策で記録した軌跡 (行動を選んだ確率の列 `action_prob` がある表) から, 別の方策の良さを見積もれる (`estimate_policy_value`). 重点サンプリングを使うので, 環境を動かす必要はない
     - 再開すると環境の乱数と状態も戻るので, 途中で止めずに学習した場合と結果が一致する
 - **実験の内容, 評価, 見本**: 次のものを実験の記録に書き, 後から読める
     - 何の実験かを表す `task.yaml` (`write_task`, `task_from_dataset`)
@@ -30,10 +30,10 @@
 - **課題の型ごとの指標**: 次の指標は docs/DESIGN.md の決まりに従って計算する. 推論の段階 (ML-Inference) は, 同じ見本で同じ値になることを確認する
     - 異常の検知: 上位 K 件の適合率, PR-AUC (`precision_at_k`, `average_precision`)
     - 効果の見積もり: Qini 曲線, Qini 係数, 上位 K 割での効果の差 (`qini_curve`, `qini_coefficient`, `uplift_at_k`)
-    - 値段を変える判断: 価格弾力性, 利益の比較 (`price_elasticity`, `profit_lift`)
+    - 価格の最適化: 価格弾力性, 利益の比較 (`price_elasticity`, `profit_lift`)
     - 推薦: Recall@K, NDCG (`recall_at_k`, `ndcg_at_k`)
-    - 時間をまたぐ量の判断: 分位点の損失, 発注の数から見込む損失 (`pinball_loss`, `order_cost`). 分位点の損失には, 学習の損失に使う `PinballLoss` もある
-- **追加の依存の案内**: 任意の機能ごとに, 必要なもの, 入っているかの確認の方法 (版の下限があれば版も), 入れ方の一覧を持つ. 足りないものがあれば, 次にすることを案内して止まる. 対象の機能は, 強化学習, MuJoCo, ROS 2, CUDA, 生成した画像の FID, 他の段階のライブラリ (ML-EDA, ML-ModelControl, ML-Inference)
+    - 需要の予測と発注: 分位点の損失, 発注の数から見込む損失 (`pinball_loss`, `order_cost`). 分位点の損失には, 学習の損失に使う `PinballLoss` もある
+- **追加の依存の案内**: 任意の機能ごとに, 必要なもの, 入っているかの確認の方法 (バージョンの下限があればバージョンも), 入れ方の一覧がある. 足りないものがあれば, 次にすることを案内して止まる. 対象の機能は, 強化学習, MuJoCo, ROS 2, CUDA, 生成した画像の FID, 他の段階のライブラリ (ML-EDA, ML-ModelControl, ML-Inference)
 
 ## どのアプリから使われるか
 
@@ -58,7 +58,7 @@ pip install -e ./ML-Found
 ```
 
 - Python 3.10 以上が必要
-- PyTorch は, 先に [PyTorch の手順](https://pytorch.org/get-started/locally/) に従って環境 (CPU, CUDA) に合う版を入れておくと, 大きな版を入れ直さずに済む. 入れていない場合は `pip` が既定の版を入れる (Linux では CUDA 付きの大きな版)
+- PyTorch は, 先に [PyTorch の手順](https://pytorch.org/get-started/locally/) に従って環境 (CPU, CUDA) に合うバージョンを入れておくと, 大きなバージョンを入れ直さずに済む. 入れていない場合は `pip` が既定のバージョンを入れる (Linux では CUDA 付きの大きなバージョン)
 - submodule にしない場合は `pip install "ml-found @ git+https://github.com/victor-von-pooh/ML-Found.git"` でも入る (PyPI には公開していない)
 - 依存ライブラリは `torch`, `omegaconf`, `numpy`, `tqdm`, `matplotlib` で, インストール時に一緒に入る
 - `-e` を付けてインストールすると, 実験ごとに ML-Found の commit id も記録される. 付けない場合はバージョン番号だけが記録される
@@ -102,7 +102,7 @@ NewProject/
 | --- | --- |
 | `examples/minibatch/` | DataLoader でのミニバッチ学習 (wine の分類). `ema.yaml` は EMA の重みで検証する差分の config |
 | `examples/anomaly/` | 異常の検知. 正常の行が多い合成の表を使い, 正常の行だけでオートエンコーダーを学習する. 検証データでの上位 K 件の適合率と PR-AUC (`precision_at_k`, `average_precision`) を監視する. `save_evaluation` で, 指標の表, 異常スコアの分布の曲線, 異常スコアが上位の行の要約の表を書く |
-| `examples/demand/` | 時間をまたぐ量の判断. 商品ごと, 日ごとの販売数 (合成) から, 予測期間の販売数の合計の分位点を学習し (`PinballLoss`), 検証データでの分位点の損失を監視する. 品切れの損失と売れ残りの損失の比で決まる水準の分位点を, 発注の数とする. `order_cost` で, 前の期間と同じ数を発注した場合と見込まれる損失を比べ, 指標の表, 水準ごとの表, 行ごとの表を書く |
+| `examples/demand/` | 需要の予測と発注. 商品ごと, 日ごとの販売数 (合成) から, 予測期間の販売数の合計の分位点を学習し (`PinballLoss`), 検証データでの分位点の損失を監視する. 品切れの損失と売れ残りの損失の比で決まる水準の分位点を, 発注の数とする. `order_cost` で, 前の期間と同じ数を発注した場合と見込まれる損失を比べ, 指標の表, 水準ごとの表, 行ごとの表を書く |
 | `examples/fullbatch/` | グラフ全体を 1 つのデータとして学習するフルバッチ学習 |
 | `examples/cartpole/` | CartPole を REINFORCE で学習し, 安全上の制約と一緒に方策を書き出す (`rl` が必要) |
 | `examples/pendulum/` | Pendulum の連続値の行動を選ぶ方策を `ActorCriticStep` で学習し, 安全上の制約と一緒に書き出す (`rl` が必要) |
@@ -203,7 +203,7 @@ python train.py --experiment configs/experiment/examples/my.yaml trainer.epochs=
 ## 文書
 
 - [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり. 他のリポジトリとの約束 (プロジェクトと実験のディレクトリ)
-- [docs/FORMAT.md](docs/FORMAT.md): 他のリポジトリと受け渡すディレクトリ (プロジェクト, 実験) の形と版
+- [docs/FORMAT.md](docs/FORMAT.md): 他のリポジトリと受け渡すディレクトリ (プロジェクト, 実験) の形とバージョン
 - [TODO.md](TODO.md): まだやっていないこと (優先度の順)
 - [CODING_STYLE.md](CODING_STYLE.md): コードの書き方
 - [CLAUDE.md](CLAUDE.md): このリポジトリで作業するときの方針

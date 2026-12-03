@@ -65,7 +65,7 @@ class PostHeartbeat:
         except OSError as error:
             if not self.warned and self.logger is not None:
                 self.logger.warning(
-                    f"学習の後の処理のハートビートを書き込めませんでした: {error}"
+                    f"学習後の処理のハートビートを書き込めませんでした: {error}"
                 )
             self.warned = True
 

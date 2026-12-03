@@ -35,7 +35,7 @@ while json.loads(path.read_text(encoding="utf-8"))["beat"] < 2:
 if sys.argv[2] == "kill":
     os.kill(os.getpid(), signal.SIGKILL)
 if sys.argv[2] == "error":
-    raise RuntimeError("後の処理のエラー")
+    raise RuntimeError("終了処理のエラー")
 """
 
 
@@ -432,7 +432,7 @@ def test_write_error_warns_once(
 
     # 警告は train.log に 1 回だけ
     log = (experiment.run_dir / "train.log").read_text(encoding="utf-8")
-    assert log.count("学習の後の処理のハートビートを書き込めませんでした") == 1
+    assert log.count("学習後の処理のハートビートを書き込めませんでした") == 1
 
 
 def test_ended_is_synced(

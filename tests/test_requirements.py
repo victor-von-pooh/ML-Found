@@ -595,7 +595,7 @@ def test_require_outdated_package(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(MissingRequirementError) as info:
         require("rl")
     message = str(info.value)
-    assert "版が足りません: gymnasium (0.29.1. 1.0 以上が必要)" in message
+    assert "バージョンが足りません: gymnasium (0.29.1. 1.0 以上が必要)" in message
     assert "インストールされていません" not in message
     assert 'pip install "gymnasium>=1.0"' in message
     assert 'pip install -e "./ML-Found[rl]"' in message
@@ -638,7 +638,7 @@ def test_require_missing_and_outdated(
         require("mujoco")
     message = str(info.value)
     assert "インストールされていません: mujoco" in message
-    assert "版が足りません: gymnasium (0.28. 1.0 以上が必要)" in message
+    assert "バージョンが足りません: gymnasium (0.28. 1.0 以上が必要)" in message
     assert message.count("次にすること") == 1
 
 
@@ -690,13 +690,13 @@ def test_register_requirement_min_version(
     calls = []
     monkeypatch.setattr(requirements, "module_version", RecordVersion(calls))
     register_requirement(
-        "fake", "版の要るもの",
+        "fake", "バージョンの要るもの",
         [{"kind": "module", "name": "fake_module", "min_version": "2.0",
           "distribution": "fake-package"}],
         {"kind": "pip", "packages": ["fake-package>=2.0"]}
     )
     try:
-        with pytest.raises(MissingRequirementError, match="版が足りません"):
+        with pytest.raises(MissingRequirementError, match="バージョンが足りません"):
             require("fake")
         assert calls == ["fake-package"]
     finally:
@@ -709,7 +709,7 @@ def test_register_requirement_min_version(
             "a", "", [{"kind": "command", "name": "x", "min_version": "1"}],
             pip
         )
-    with pytest.raises(ValueError, match="版の文字"):
+    with pytest.raises(ValueError, match="バージョンの文字"):
         register_requirement(
             "a", "", [{"kind": "module", "name": "x", "min_version": "new"}],
             pip

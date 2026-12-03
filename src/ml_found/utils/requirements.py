@@ -125,7 +125,7 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "url": "https://docs.ros.org/"
         },
         "note": (
-            "pip では入らない. 公式の手順で版 (distribution) を選んで入れ, "
+            "pip では入らない. 公式の手順でバージョン (distribution) を選んで入れ, "
             "使う端末で setup のスクリプトを source してから Python を起動する"
         )
     },
@@ -402,13 +402,13 @@ def check_module(check: dict) -> tuple[bool, Optional[str], Optional[str]]:
     if minimum is None:
         return True, None, version
     if version is None:
-        return True, f"版を読めないので {minimum} 以上かを確認していない", None
+        return True, f"バージョンを読めないので {minimum} 以上かを確認していない", None
     enough = version_at_least(version, minimum)
     if enough is None:
-        error = f"版 {version} を読めないので {minimum} 以上かを確認していない"
+        error = f"バージョン {version} を読めないので {minimum} 以上かを確認していない"
         return True, error, version
     if not enough:
-        error = f"版 {version} は古い. {minimum} 以上が必要"
+        error = f"バージョン {version} は古い. {minimum} 以上が必要"
         return False, error, version
 
     return True, None, version
@@ -531,7 +531,7 @@ def format_missing(
         )
     if outdated:
         lines.append(
-            f"機能 {feature} に必要なものの版が足りません: {', '.join(outdated)}"
+            f"機能 {feature} に必要なもののバージョンが足りません: {', '.join(outdated)}"
         )
 
     # pip のコマンドか公式の手順の案内
@@ -765,7 +765,7 @@ def check_definition(
     for item in checks:
         if item.get("kind") not in CHECK_KINDS or not item.get("name"):
             raise ValueError(
-                f"確認の方法は kind ({sorted(CHECK_KINDS)}) と name を持つ辞書に"
+                f"確認の方法は kind ({sorted(CHECK_KINDS)}) と name がある辞書に"
                 f"してください: {item!r}"
             )
         if item["kind"] == "function" and not callable(item.get("function")):
@@ -813,7 +813,7 @@ def check_version_fields(item: dict) -> None:
         not isinstance(minimum, str) or version_key(minimum) is None
     ):
         raise ValueError(
-            f"min_version は 1.0 のような版の文字にしてください: {minimum!r}"
+            f"min_version は 1.0 のようなバージョンの文字にしてください: {minimum!r}"
         )
     distribution = item.get("distribution")
     if distribution is not None and (
@@ -821,7 +821,7 @@ def check_version_fields(item: dict) -> None:
         or DISTRIBUTION_PATTERN.match(distribution) is None
     ):
         raise ValueError(
-            "distribution は pip で入れるときのパッケージの名前 (版の指定や"
+            "distribution は pip で入れるときのパッケージの名前 (バージョンの指定や"
             f"追加の依存の [ ] を含まない) にしてください: {distribution!r}"
         )
 

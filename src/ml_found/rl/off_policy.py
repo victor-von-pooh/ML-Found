@@ -360,7 +360,7 @@ def group_episodes(
         )
     if open_episodes:
         notes.append(
-            f"終了か打ち切りの印の無いエピソードが {open_episodes} 個ありま"
+            f"終了か打ち切りの目印の無いエピソードが {open_episodes} 個ありま"
             "す. 途中までの報酬で見積もります"
         )
     if info.get("complete") is False:

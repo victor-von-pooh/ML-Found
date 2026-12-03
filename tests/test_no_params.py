@@ -236,7 +236,7 @@ def test_epochs_other_than_one(tmp_path: Path) -> None:
 
     # 警告は train.log に 1 行
     log = (experiment.run_dir / "train.log").read_text(encoding="utf-8")
-    assert log.count("WARNING - パラメータを持たないモデルは学習しない") == 1
+    assert log.count("WARNING - パラメータが無いモデルは学習しない") == 1
 
 
 def test_named_optimizers_and_eval_train(tmp_path: Path) -> None:
@@ -382,7 +382,7 @@ def test_resume_without_parameters(tmp_path: Path) -> None:
         return outputs
 
     linear = Trainer(nn.Linear(1, 1), third, linear_step)
-    with pytest.raises(ValueError, match="パラメータを持たないモデルかどうか"):
+    with pytest.raises(ValueError, match="パラメータが無いモデルかどうか"):
         linear.fit(make_loader(), make_loader())
 
 

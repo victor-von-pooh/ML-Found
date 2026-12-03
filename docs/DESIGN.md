@@ -17,16 +17,16 @@ PyTorch のモデルを config に従って自動で学習させる, 基盤の�
 
 ## 2. 他のリポジトリとの約束
 
-形と版の決まりの詳細は [FORMAT.md](FORMAT.md) にある.
+形とバージョンの決まりの詳細は [FORMAT.md](FORMAT.md) にある.
 
-| 約束 | 持つか読むか | 版 |
+| 約束 | 持つか読むか | バージョン |
 | --- | --- | --- |
-| プロジェクトの形 (`configs/default`, `configs/experiment`, 学習のスクリプト) | 持つ (ML-Dashboard と ML-Quest の雛形が使う) | 版 1 |
-| 実験のディレクトリ (`config.yaml`, `source.yaml`, `run.json`, `progress.json`, `heartbeat.json`, `history.csv`, `final_model.pt` など) | 持つ (ML-Dashboard と ML-Inference が読む) | 版 1. ファイルごとの版は FORMAT.md にある |
-| 何の実験か (`task.yaml`), データ全体の評価 (`evaluations/`), 見本 (`samples/`) | 持つ (ML-Dashboard が読む) | FORMAT.md の「task.yaml」「evaluations」「samples」. 見本の一覧は版 2 (点群の `shift` は ML-EDA の書き出しと同じ向き). 版 1 も読む |
-| 方策パッケージ (`policy/`) | 持つ (`policy.json` と `apply_guards` を使えば, 他の段階も同じ安全上の制約をかけられる) | 版 1 |
-| 評価の軌跡の表 (`trajectories/<名前>.csv` と, 説明の `<名前>.json`) | 持つ (ML-EDA が読み, ML-Fathom が分析する. 利用者の手元の表も同じ列の決まりで読めるように, 一般的な表の形にする. ML-Found も, 方策の価値の推定 (`estimate_policy_value`) で自分の書いた表を読む) | 版 1 |
-| ML-EDA が書き出したデータセット (`dataset.yaml`) | 読む (`task.dataset` から役割と正解を埋める. ml_eda には依存しない) | 版 2 と 3 (版 3 は, 版 2 に項目ごとの前処理の手順を足したもので, 役割と正解の形は同じ). 版 1 と未知の版ではエラーで止まる. `task.yaml` の `dataset.format_version` には版 1 も書ける (辞書で直接書く場合) |
+| プロジェクトの形 (`configs/default`, `configs/experiment`, 学習のスクリプト) | 持つ (ML-Dashboard と ML-Quest の雛形が使う) | バージョン 1 |
+| 実験のディレクトリ (`config.yaml`, `source.yaml`, `run.json`, `progress.json`, `heartbeat.json`, `history.csv`, `final_model.pt` など) | 持つ (ML-Dashboard と ML-Inference が読む) | バージョン 1. ファイルごとのバージョンは FORMAT.md にある |
+| 何の実験か (`task.yaml`), データ全体の評価 (`evaluations/`), 見本 (`samples/`) | 持つ (ML-Dashboard が読む) | FORMAT.md の「task.yaml」「evaluations」「samples」. 見本の一覧はバージョン 2 (点群の `shift` は ML-EDA の書き出しと同じ向き). バージョン 1 も読む |
+| 方策パッケージ (`policy/`) | 持つ (`policy.json` と `apply_guards` を使えば, 他の段階も同じ安全上の制約をかけられる) | バージョン 1 |
+| 評価の軌跡の表 (`trajectories/<名前>.csv` と, 説明の `<名前>.json`) | 持つ (ML-EDA が読み, ML-Fathom が分析する. 利用者の手元の表も同じ列の決まりで読めるように, 一般的な表の形にする. ML-Found も, 方策の価値の推定 (`estimate_policy_value`) で自分の書いた表を読む) | バージョン 1 |
+| ML-EDA が書き出したデータセット (`dataset.yaml`) | 読む (`task.dataset` から役割と正解を埋める. ml_eda には依存しない) | バージョン 2 と 3 (バージョン 3 は, バージョン 2 に項目ごとの前処理の手順を足したもので, 役割と正解の形は同じ). バージョン 1 と未知のバージョンではエラーで止まる. `task.yaml` の `dataset.format_version` にはバージョン 1 も書ける (辞書で直接書く場合) |
 | 役割, 出力の形, 正解の種類, 正解の出どころを表す値の名前 | ML-Quest と ML-EDA の名前をそのまま使う | 無し |
 | モデルの定義 (ML-ModelControl の定義の YAML. config の `model.spec`) | 中身を読まずに実験へコピーする (`model_spec.yaml`. ml_modelcontrol には依存しない) | 無し (ファイルのままコピーする) |
 | 追加の依存の登録簿 (`describe_requirements`, `environment_packages`) と, Optimizer と Scheduler の登録簿 (`describe_optimizers`, `describe_schedulers`) | 持つ (ML-Dashboard と ML-Quest が読む. ML-Quest の雛形は, 学習のスクリプトが import する段階ごとのライブラリ (`eda`, `modelcontrol`, `inference`) だけを config の `requires` に書く) | 無し (関数の戻り値) |
@@ -34,10 +34,10 @@ PyTorch のモデルを config に従って自動で学習させる, 基盤の�
 
 画面 (ML-Dashboard) は, 学習を始める前の確認, config の読み方, 実験のディレクトリの読み込みに, 次の公開の名前を使う. こうすると画面が同じ決まりを自分で持たずに済み, ML-Found の内部を変えても画面が壊れない.
 
-- `ml_found.experiment`: `start_experiment` が出力先を作る前に行う確認のうち, 次のもの. 実験の名前 (`check_experiment_name`), 学習の設定 (`check_trainer_config`), 計算の精度がデバイスで使えるか (`check_precision(cfg, device)`), 再開元 (`check_resume_path(cfg, project_dir)`), 学習を始める前に読み込む重み (`check_init_weights(cfg, project_dir)`). ほかに, 見本の一覧と形式の版の読み込み (`read_samples_index`) と, 評価のファイルの大きさの上限 (`MAX_EVALUATION_BYTES`) がある. 画面が, ファイルごとの理由を出すために評価を自分で読む場合も, `load_evaluations` と同じ上限を使う
+- `ml_found.experiment`: `start_experiment` が出力先を作る前に行う確認のうち, 次のもの. 実験の名前 (`check_experiment_name`), 学習の設定 (`check_trainer_config`), 計算の精度がデバイスで使えるか (`check_precision(cfg, device)`), 再開元 (`check_resume_path(cfg, project_dir)`), 学習を始める前に読み込む重み (`check_init_weights(cfg, project_dir)`). ほかに, 見本の一覧と形式のバージョンの読み込み (`read_samples_index`) と, 評価のファイルの大きさの上限 (`MAX_EVALUATION_BYTES`) がある. 画面が, ファイルごとの理由を出すために評価を自分で読む場合も, `load_evaluations` と同じ上限を使う
 - `ml_found.training`: Optimizer と Scheduler の確認 (`check_optim_config`, `check_optim_params`, 引数の値の範囲を確認する `check_param_values(cls, params)`, 仮のパラメータで作れるかを試す `try_build_optim(cfg, device)`, 学習を始めるときに補う Scheduler の引数を返す `missing_data_size_params`). クラスの解決 (`resolve_optimizer_class`, `resolve_scheduler_class`). 名前付きの Optimizer の扱い (`uses_named_optimizers`, 名前ごとの config を返す `named_views`)
-- `ml_found.config`: 「項目=値」の上書きの読み方 (`parse_overrides`) と, torch のクラスに渡す引数を持つ項目の名前 (`params_sections`. 名前付きの Optimizer の項目も含む)
-- `ml_found.rl`: 方策の重みのハッシュ (`file_sha256`). 評価の軌跡の説明の版と大きさの上限 (`TRAJECTORY_FORMAT_VERSION`, `MAX_TRAJECTORY_INFO_BYTES`). 画面が軌跡の一覧を作るために説明を自分で読む場合も, 同じ上限を使う. 記録した軌跡からの方策の価値の推定 (`estimate_policy_value`)
+- `ml_found.config`: 「項目=値」の上書きの読み方 (`parse_overrides`) と, torch のクラスに渡す引数がある項目の名前 (`params_sections`. 名前付きの Optimizer の項目も含む)
+- `ml_found.rl`: 方策の重みのハッシュ (`file_sha256`). 評価の軌跡の説明のバージョンと大きさの上限 (`TRAJECTORY_FORMAT_VERSION`, `MAX_TRAJECTORY_INFO_BYTES`). 画面が軌跡の一覧を作るために説明を自分で読む場合も, 同じ上限を使う. 記録した軌跡からの方策の価値の推定 (`estimate_policy_value`)
 
 学習を始める前の確認は 1 つの関数にまとめず, 個別に公開する. 確認の順と扱いが, 最初のエラーで止まる `start_experiment` と画面とで違うためである. 例えば画面は, 必須の引数の不足を止めずに注意として出す (学習のスクリプトが `start_experiment` の前に補う場合がある). デバイスのエラーも, 残りの確認を済ませてから返す. 仮の Optimizer は cpu で作る.
 
@@ -45,23 +45,23 @@ PyTorch のモデルを config に従って自動で学習させる, 基盤の�
 
 | 用語 | 意味 |
 | --- | --- |
-| プロジェクト (project) | config と学習のスクリプトを持つディレクトリ. ML-Found を submodule として取り込む. 形は [FORMAT.md](FORMAT.md) の「プロジェクトの形」にある |
+| プロジェクト (project) | config と学習のスクリプトがあるディレクトリ. ML-Found を submodule として取り込む. 形は [FORMAT.md](FORMAT.md) の「プロジェクトの形」にある |
 | config | 学習の設定. 既定の `configs/default/train.yaml` に, そこからの差分の `configs/experiment/train.yaml` を重ね, 「項目=値」で上書きする |
 | 実験 (experiment) | 1 回の学習. 出力先 `<output_dir>/<name>/<日付>/<時刻>/` (実験のディレクトリ) に, config, 記録, チェックポイント, 状態を残す (下の「出力」) |
 | step | 1 バッチ分の計算 (順伝播, 損失, 指標) をする関数 `step(model, batch, phase)`. プロジェクトが書く (下の「学習スクリプトと step の決まり」) |
-| チェックポイント (checkpoint) | 再開に使う `last.pt` と, ベストモデルの `best.pt`. 次の状態を持つ: モデル, Optimizer, Scheduler, 記録, 乱数, loader (強化学習では環境の乱数と状態) |
+| チェックポイント (checkpoint) | 再開に使う `last.pt` と, ベストモデルの `best.pt`. 次の状態がある: モデル, Optimizer, Scheduler, 記録, 乱数, loader (強化学習では環境の乱数と状態) |
 | ベストモデル (best) | 監視する指標 (`trainer.monitor`) が最も良かったエポックの重み. 学習の後の `final_model.pt` は, 既定ではこの重みになる |
 | 方策パッケージ (policy) | 強化学習で学習した方策をまとめたもの (`policy/`). 方策の重み, モデルを組み立て直すための引数, 書き出した安全上の制約を含む (下の「方策の書き出しと安全上の制約」) |
-| 追加の依存 (requirement) | 任意の機能に必要なライブラリの登録簿の 1 項目. ライブラリごとに, 入っているかの確認の方法と入れ方を持つ (下の「追加の依存」) |
+| 追加の依存 (requirement) | 任意の機能に必要なライブラリの登録簿の 1 項目. ライブラリごとに, 入っているかの確認の方法と入れ方がある (下の「追加の依存」) |
 
-## 4. コードの置き場所
+## 4. コードの構成
 
 ```
 ML-Found/
 ├── src/ml_found/
 │   ├── config/             # config の型定義, 読み込み, 差分, 起動のしかた
 │   ├── experiment/         # 出力先の作成, ロガー, シード, 環境の情報, 処理されなかったエラーの記録, 何の実験か, 評価と見本
-│   ├── training/           # Trainer, Optimizer と Scheduler (と登録簿), Early Stopping, 重みの指数移動平均 (EMA), 微調整の補助 (混合精度, 学習前に読み込む重み, 学習するパラメータだけのチェックポイント), チェックポイント, 記録, 実験の状態, 生成した画像の FID, 各問題の評価指標 (異常検知, 効果の見積もり, 値段を変える判断, 推薦, 時間をまたぐ量の判断)
+│   ├── training/           # Trainer, Optimizer と Scheduler (と登録簿), Early Stopping, 重みの指数移動平均 (EMA), 微調整の補助 (混合精度, 学習前に読み込む重み, 学習するパラメータだけのチェックポイント), チェックポイント, 記録, 実験の状態, 生成した画像の FID, 各問題の評価指標 (異常検知, 効果の見積もり, 価格の最適化, 推薦, 需要の予測と発注)
 │   ├── rl/                 # 強化学習: 経験の記録, 環境とやり取りする loader, REINFORCE, Actor-Critic, 方策パッケージと安全上の制約, 制約をかけた評価, 評価の軌跡の表, 記録した軌跡からの方策の価値の推定
 │   └── utils/              # デバイス, バッチの転送, 学習曲線, パラメータの一覧, 追加の依存の登録簿, 出力先のファイルをリンクを辿らずに読む関数
 ├── examples/
@@ -78,12 +78,12 @@ ML-Found/
 
 ## 5. 追加の依存
 
-任意の機能に必要なライブラリは本体の依存に含めず, 追加の依存 (pip の extras) として, 必要なときだけ入れる. ML-Found は機能ごとに「必要なもの, 入っているかの確認の方法, 入れ方」の一覧 (登録簿) を持つ. 足りないまま使うと (入っていないか, 版が下限より古い場合), 次にすること (pip のコマンドか公式の手順) を案内して止まる.
+任意の機能に必要なライブラリは本体の依存に含めず, 追加の依存 (pip の extras) として, 必要なときだけ入れる. ML-Found は機能ごとに「必要なもの, 入っているかの確認の方法, 入れ方」の一覧 (登録簿) がある. 足りないまま使うと (入っていないか, バージョンが下限より古い場合), 次にすること (pip のコマンドか公式の手順) を案内して止まる.
 
 | 機能 | 必要なもの (確認の方法) | 入れ方 |
 | --- | --- | --- |
-| `rl` | `gymnasium` 1.0 以上 (モジュールが見つかるかと, 版) | `pip install -e "./ML-Found[rl]"` (追加の依存 `rl`) |
-| `mujoco` | `gymnasium` 1.0 以上と `mujoco` (モジュールが見つかるか. `gymnasium` は版も) | `pip install -e "./ML-Found[mujoco]"`. 描画には OpenGL が必要 ([公式の手順](https://mujoco.readthedocs.io/en/stable/python.html)) |
+| `rl` | `gymnasium` 1.0 以上 (モジュールが見つかるかと, バージョン) | `pip install -e "./ML-Found[rl]"` (追加の依存 `rl`) |
+| `mujoco` | `gymnasium` 1.0 以上と `mujoco` (モジュールが見つかるか. `gymnasium` はバージョンも) | `pip install -e "./ML-Found[mujoco]"`. 描画には OpenGL が必要 ([公式の手順](https://mujoco.readthedocs.io/en/stable/python.html)) |
 | `ros2` | `rclpy` か `ros2` のコマンドのどちらか | pip では入らない. [公式の手順](https://docs.ros.org/) で入れ, setup のスクリプトを source してから Python を起動する |
 | `cuda` | `torch.cuda.is_available()` | NVIDIA のドライバと, [PyTorch の手順](https://pytorch.org/get-started/locally/) に従って CUDA 付きの PyTorch を入れる |
 | `fid` | `pytorch_fid` (モジュールが見つかるか. 生成した画像の FID のために特徴を取り出す Inception. 下の「生成した画像の FID」) | `pip install -e "./ML-Found[fid]"` (追加の依存 `fid`. torchvision と scipy も入る). 学習済みの重みは, 初めて使うときにダウンロードする |
@@ -103,9 +103,9 @@ entries = describe_requirements()  # 全ての機能の一覧 (JSON にできる
 
 - `describe_requirements(names=None, check=True)` は, 機能ごとに次の値を返す: `name`, `description`, `checks` (確認の方法ごとの `kind`, `name`, `ok`, `error`, `version`, `min_version`), `match` (`all` か `any`), `available`, `install` (`kind` が `pip` か `guide`, `extra`, `packages`, `url`, `command`, `extra_command`), `note`. 画面 (ML-Dashboard) のカードや, 問題の設定の受け渡し (ML-Quest) で, 足りないものを早めに知らせるために使う. `check=False` では確認しない (`ok` と `available` は `None`. JSON では null)
 - 確認では import せずにモジュールを探す (`importlib.util.find_spec`). そのため, 一覧を作るだけでは重いライブラリを読み込まない. ただし `a.b` のような名前では, 親のパッケージ `a` を import する
-- 版の下限 (`min_version`) を持つ確認では, 見つかったモジュールの版を, import せずにパッケージの情報から読む (`importlib.metadata.version`. 読むパッケージの名前は `distribution`, 無ければ `name`). 下限より古ければ満たしていない (`ok` が `false`) とする. このとき `version` に入っている版を, `error` に「版 0.29.1 は古い. 1.0 以上が必要」のような説明を入れる. `require` は, 入っていない場合と同じ入れ方を添えて止まる. エラーの 1 行目は「必要なものの版が足りません: gymnasium (0.29.1. 1.0 以上が必要)」となる. `MissingRequirementError` の `outdated` には版が足りないものが, `missing` には入っていないものが入る. pip のコマンドは版の指定を含むので, そのまま実行すれば古い版を入れ替えられる
-- 下限は, pyproject.toml の任意の依存の下限と同じにする (テストで pip の指定と一緒に確認する). 今の下限は `gymnasium>=1.0` だけで, `mujoco` と段階ごとのライブラリは下限を持たない. 版の文字列は PEP 440 の順で比べる (`1.0.dev1 < 1.0a1 < 1.0rc1 < 1.0 < 1.0.post1`. `1.0` と `1.0.0` は同じ). `+` の後のローカルの版 (`2.11.0+cpu` の `cpu`) とエポック (`1!`) は比べない (`1!0.1` は 1.0 以上とみなさず, 止まる側に倒す). 比べ方は ML-Found が持ち, `packaging` には依存しない. 版を読めない場合 (パッケージの情報が無いか, 読めない形の版) は止めない. `ok` を `true` にし, `error` に確認していないことを残す
-- プロジェクトの機能は `register_requirement(name, description, checks, install, match, note)` で追加できる (`ml_found.utils`. ML-Found の機能の名前は上書きできない). `module` の確認には `min_version` と `distribution` も書ける. 次の場合はエラーになる: 他の種類の確認に書いた場合, 読めない版の文字列の場合, `distribution` が pip で入れるパッケージの名前の形でない場合 (`[`, 版の指定, 空白を含む場合)
+- バージョンの下限 (`min_version`) がある確認では, 見つかったモジュールのバージョンを, import せずにパッケージの情報から読む (`importlib.metadata.version`. 読むパッケージの名前は `distribution`, 無ければ `name`). 下限より古ければ満たしていない (`ok` が `false`) とする. このとき `version` に入っているバージョンを, `error` に「バージョン 0.29.1 は古い. 1.0 以上が必要」のような説明を入れる. `require` は, 入っていない場合と同じ入れ方を添えて止まる. エラーの 1 行目は「必要なもののバージョンが足りません: gymnasium (0.29.1. 1.0 以上が必要)」となる. `MissingRequirementError` の `outdated` にはバージョンが足りないものが, `missing` には入っていないものが入る. pip のコマンドはバージョンの指定を含むので, そのまま実行すれば古いバージョンを入れ替えられる
+- 下限は, pyproject.toml の任意の依存の下限と同じにする (テストで pip の指定と一緒に確認する). 今の下限は `gymnasium>=1.0` だけで, `mujoco` と段階ごとのライブラリは下限が無い. バージョンの文字列は PEP 440 の順で比べる (`1.0.dev1 < 1.0a1 < 1.0rc1 < 1.0 < 1.0.post1`. `1.0` と `1.0.0` は同じ). `+` の後のローカルのバージョン (`2.11.0+cpu` の `cpu`) とエポック (`1!`) は比べない (`1!0.1` は 1.0 以上とみなさず, 止まる側に倒す). 比べ方は ML-Found が持ち, `packaging` には依存しない. バージョンを読めない場合 (パッケージの情報が無いか, 読めない形のバージョン) は止めない. `ok` を `true` にし, `error` に確認していないことを残す
+- プロジェクトの機能は `register_requirement(name, description, checks, install, match, note)` で追加できる (`ml_found.utils`. ML-Found の機能の名前は上書きできない). `module` の確認には `min_version` と `distribution` も書ける. 次の場合はエラーになる: 他の種類の確認に書いた場合, 読めないバージョンの文字列の場合, `distribution` が pip で入れるパッケージの名前の形でない場合 (`[`, バージョンの指定, 空白を含む場合)
 - `environment_packages(names, include_found=True)` は, プロジェクトの仮想環境を作るときに 1 回の `pip install` に渡す指定の一覧を返す. 先頭は ML-Found 自身 (`ml-found @ git+https://github.com/victor-von-pooh/ML-Found.git`. `include_found=False` で除く) で, 続けて各機能の pip の指定を書いた順に並べる (同じ指定は 1 回だけ). pip で入らない機能 (`ros2`, `cuda`) は含めないので, `describe_requirements` の入れ方で案内する. 登録簿に無い名前はエラーになる. 画面 (ML-Dashboard) がプロジェクトの環境を作るときに使う
 - 段階ごとのライブラリ (`eda`, `modelcontrol`, `inference`) は PyPI に公開していないので, git のリポジトリから入れる. これらは ML-Found の追加の依存 (`extra`) にはしない. ML-Found が他の段階のライブラリに依存しないためである
 
@@ -146,7 +146,7 @@ experiment で書けるのは, default にある項目の値だけである. 項
 - 必須の引数 (`StepLR` の `step_size` など) があるか
 - 値が登録簿の範囲 (下の `describe_optimizers()` などが返すもの) に入るか. 例えば `lr` は 0 以上, `ReduceLROnPlateau` の `factor` は 0 以上 1 未満. 範囲は意味のある値の範囲で, PyTorch の確認より狭いものもある (`momentum` は 1 以下など)
 
-補間 (`${...}`) は解決した値で確認する. 範囲を持つ引数に, 引用符で囲んだ数や真偽値を書いた場合もエラーにする. 値の範囲を確認するのは torch のクラスだけで, 自作のクラスは確認しない. 任意の名前の引数 (`**kwargs`) や位置専用の引数を受け取る自作のクラスも確認しない. 最後に, 学習と同じデバイス上の仮のパラメータで Optimizer と Scheduler を実際に作ってみる (データの量で決まる引数は仮の値で補う). これで, 範囲を持たない引数や自作のクラスの値の誤り (PyTorch やクラスが作るときに出すエラー) も見つかる. 値の決まっていない引数 (`???`) がある場合は, 作ってみる確認はしない (解決できない補間は, その前の確認でエラーになる). 自分で作った Optimizer や Scheduler を `Trainer` に渡す場合も config の引数は確認するので, 使わない引数は消しておく.
+補間 (`${...}`) は解決した値で確認する. 範囲がある引数に, 引用符で囲んだ数や真偽値を書いた場合もエラーにする. 値の範囲を確認するのは torch のクラスだけで, 自作のクラスは確認しない. 任意の名前の引数 (`**kwargs`) や位置専用の引数を受け取る自作のクラスも確認しない. 最後に, 学習と同じデバイス上の仮のパラメータで Optimizer と Scheduler を実際に作ってみる (データの量で決まる引数は仮の値で補う). これで, 範囲が無い引数や自作のクラスの値のエラー (PyTorch やクラスが作るときに出すエラー) も見つかる. 値の決まっていない引数 (`???`) がある場合は, 作ってみる確認はしない (解決できない補間は, その前の確認でエラーになる). 自分で作った Optimizer や Scheduler を `Trainer` に渡す場合も config の引数は確認するので, 使わない引数は消しておく.
 
 選べる Optimizer と Scheduler の情報は, `describe_optimizers()` と `describe_schedulers()` で取得できる. ダッシュボードの入力フォームなどに使う. 取得できる情報は次の通り.
 
@@ -178,9 +178,9 @@ print([(param["name"], param["default"]) for param in adam["params"]])
 ## 7. 学習スクリプトと step の決まり
 
 上書きは experiment の後に重なる. experiment と同じく default にある項目だけを書け, `diff.yaml` にも残る. 上書きでクラス名を変えると, default と experiment に書いた前のクラスの引数は捨てられる. 値は YAML として読むので, `scheduler.name=null` で Scheduler を使わない設定にできる. 項目の削除 (`~`) と追加 (`+`) の書き方には対応していない.
-独自の引数 (`--seed` など) を持つ学習スクリプトでは, 自分の parser に `add_config_arguments(parser)` で `--experiment` と上書きの引数を加え, 読み込んだ引数を `load_config_from_args(project_dir, args)` に渡す. パスや上書きを自分で決める場合は, `load_config(default_path, experiment_path, overrides)` を使う.
+独自の引数 (`--seed` など) がある学習スクリプトでは, 自分の parser に `add_config_arguments(parser)` で `--experiment` と上書きの引数を加え, 読み込んだ引数を `load_config_from_args(project_dir, args)` に渡す. パスや上書きを自分で決める場合は, `load_config(default_path, experiment_path, overrides)` を使う.
 
-`start_experiment` が返す `Experiment` は, 次の値を持つ.
+`start_experiment` が返す `Experiment` は, 次の値がある.
 
 - 学習に使う config (`cfg`)
 - プロジェクトのディレクトリ (`project_dir`)
@@ -192,7 +192,7 @@ print([(param["name"], param["default"]) for param in adam["params"]])
 
 `model_spec_path` と `model_spec_source` は, コピーしなかった場合と `model.spec` が無い場合は `None` になる. モデルを作るのに使ったファイルを残したい場合は, `run_dir` にコピーする. モデルの定義 (ML-ModelControl) は, config の `model.spec` に場所を書けば `start_experiment` がコピーする (下の「モデルの定義のコピー」).
 
-**モデルの定義のコピー**: config の `model.spec` (相対パスはプロジェクトから辿る) にファイルがあれば, `start_experiment` は出力先を作る前にそれを読む (学習を始める時点の中身). 出力先を作った後, 中身を変えずに `model_spec.yaml` としてコピーし, 場所と中身の sha256 を `source.yaml` の `model_spec` に書く. こうすると, 出力先だけで何を使って学習したかが分かり, 同じモデルで起動し直せる. ML-Found は定義の中身を読まない (ml_modelcontrol に依存しない) ので, 定義の誤りはモデルを組み立てるときに分かる.
+**モデルの定義のコピー**: config の `model.spec` (相対パスはプロジェクトから辿る) にファイルがあれば, `start_experiment` は出力先を作る前にそれを読む (学習を始める時点の中身). 出力先を作った後, 中身を変えずに `model_spec.yaml` としてコピーし, 場所と中身の sha256 を `source.yaml` の `model_spec` に書く. こうすると, 出力先だけで何を使って学習したかが分かり, 同じモデルで起動し直せる. ML-Found は定義の中身を読まない (ml_modelcontrol に依存しない) ので, 定義のエラーはモデルを組み立てるときに分かる.
 
 - `model.spec` が無い場合と空 (`null` か空白だけの文字列) の場合は何もしない (`source.yaml` の `model_spec` は null). 文字列でない値 (`123` など) もコピーせずに null とし, そのことを `train.log` に 1 行書く. 解決できない参照 (`${nope}` や, 無い環境変数の `${oc.env:NAME}` など) も, 定義を読む段階 (`read_model_spec`) では null とする. ただし `start_experiment` は, それより先に参照の確認 (「6. config の決まり」) で止まる. `model` はプロジェクトの項目なので, ML-Found は `model.spec` 以外を読まない
 - コピーできない場合はコピーせず, 理由を `status` に残して `train.log` に書き, 学習は続ける (例外で止めない). 定義を組む前に仮のモデルで学習するプロジェクトがあり, コピーは学習の補助にすぎないためである. 理由は次の通り. ファイルが無い場合と, `..` の直前の要素が無いかディレクトリでない場合 (`nosuch/../m.yaml`. OS では開けない) は `missing`. 場所として読めない書き方 (存在しないユーザーの `~`, ヌル文字など) は `invalid`. コピーを書けなかった場合 (出力先に書けない, 同じ名前のディレクトリがあるなど) は `write_failed`
@@ -200,9 +200,9 @@ print([(param["name"], param["default"]) for param in adam["params"]])
 - `trainer.resume_from` で再開する学習でもコピーする. 再開でも今の定義から組み立て, 再開元の重みを strict に読むので, 学習が動いた時点で今の定義がその実験の定義になる. 再開かどうかは `config.yaml` の `trainer.resume_from` で分かる. 同じ `Trainer` で `fit` を呼び直す場合は同じ実験なので, 最初にコピーしたものが残る
 - コピーしたファイルは, `config.yaml` と同じ権限 (umask に従う) で作る. 学習のスクリプトが, 学習の後に同じ名前でコピーし直しても上書きできる (そのときの中身は `sha256` と合わないことがある)
 
-**データセットの記録**: `start_experiment` は出力先を作る前に, config の `data.dataset` (相対パスはプロジェクトから辿る) の場所を読み, 場所, 読めたか, 中身の sha256 を `source.yaml` の `dataset` に書く. 学習・評価の段階が, データセットを書き出し直した後に「実験が古い」と表示できるようにするためである. モデルの定義の sha256 と同じく, 実験がどのデータセットで学習したかを表す印になる. 場所がディレクトリなら, 中の `dataset.yaml` の sha256 を使う. `dataset.yaml` を持たない, ファイル 1 つのデータセット (表など) は, そのファイルの sha256 を使う. 形は `model_spec` と同じく `path`, `status`, `sha256` (FORMAT.md の「source.yaml」).
+**データセットの記録**: `start_experiment` は出力先を作る前に, config の `data.dataset` (相対パスはプロジェクトから辿る) の場所を読み, 場所, 読めたか, 中身の sha256 を `source.yaml` の `dataset` に書く. 学習・評価の段階が, データセットを書き出し直した後に「実験が古い」と表示できるようにするためである. モデルの定義の sha256 と同じく, 実験がどのデータセットで学習したかを表す印になる. 場所がディレクトリなら, 中の `dataset.yaml` の sha256 を使う. `dataset.yaml` が無い, ファイル 1 つのデータセット (表など) は, そのファイルの sha256 を使う. 形は `model_spec` と同じく `path`, `status`, `sha256` (FORMAT.md の「source.yaml」).
 
-- `data.dataset` が無い場合, 空の場合, 文字列でない場合, 解決できない参照の場合は何もしない (`dataset` は null). `data` はプロジェクトの項目なので, ML-Found は `data.dataset` の場所以外を読まない. `dataset.yaml` の中身の形も確認しない (`task.dataset` の読み方とは別で, 印を残すだけ)
+- `data.dataset` が無い場合, 空の場合, 文字列でない場合, 解決できない参照の場合は何もしない (`dataset` は null). `data` はプロジェクトの項目なので, ML-Found は `data.dataset` の場所以外を読まない. `dataset.yaml` の中身の形も確認しない (`task.dataset` の読み方とは別で, 目印を残すだけ)
 - sha256 を求められない場合は, 理由を `status` に残して学習を続ける (例外で止めない). 理由は次の通り. 場所が無い場合と, ディレクトリに `dataset.yaml` が無い場合は `missing`. 通常のファイルでない場合は `not_file` (末尾が区切りの `table.csv/` も含む). 読めない場合は `unreadable`. 場所として読めない書き方と, リンクの後の `..` (`link/../d`) は `invalid`. 後者は, 正規化すると OS が開く場所と違う場所になるので sha256 を求めず, `path` は書いた文字列のまま残す
 - コピーせずに sha256 だけを求めるので, モデルの定義と違い, プロジェクトの外とリンクも辿る (データセットは外やリンク先に置くことがあるため). FIFO などの通常のファイル以外は開かない. 表の大きさに上限は置かず, 一定の大きさずつ読む
 - `trainer.resume_from` で再開する学習でも求める. 同じ実験のディレクトリに既に `dataset` があれば, 最初の値が残る (`model_spec` と同じ)
@@ -212,10 +212,10 @@ print([(param["name"], param["default"]) for param in adam["params"]])
 **モデルは定義のコピーから組み立てる (推奨)**: 学習のスクリプトは, `model.spec` の場所ではなく, `Experiment` の `model_spec_path` (コピーした `model_spec.yaml`) からモデルを組み立てる. コピーの中身は `source.yaml` の `sha256` と一致するので, 記録した定義と学習に使った定義がそろう. `sha256` は `start_experiment` が読んだ時点の中身である. そのため `model.spec` の場所 (か別の場所) から組み立てると, 別の時点 (`start_experiment` の前や後) に書き換えた定義を使い, 記録と一致しないことがある. `model_spec_path` が `None` の場合 (コピーしなかった場合. 理由は `source.yaml` の `status` と `train.log`) は, 記録に `sha256` が無いので, プロジェクトの定義から組み立てても記録との食い違いは起きない.
 
 - 定義の中の相対の参照 (外部の重みのファイルなど) は, コピーのある `run_dir` ではなく, 元の定義の場所から辿る. 組み立てる関数には, 相対の参照の起点として `model_spec_source.parent` を渡す (渡さずにコピーのディレクトリから辿ると, 参照したファイルが見つからない). ML-Found がコピーするのは定義のファイルだけで, 定義が参照するファイルはコピーしない
-- 定義の誤りで空の出力先が残らないように, 元の定義の確認 (組み立てずに形を確認する関数など) は `start_experiment` の前に行う. 組み立てはコピーから行う
+- 定義のエラーで空の出力先が残らないように, 元の定義の確認 (組み立てずに形を確認する関数など) は `start_experiment` の前に行う. 組み立てはコピーから行う
 
 ```python
-# 元の定義を確認してから実験を始める (誤りなら出力先を作る前に止まる)
+# 元の定義を確認してから実験を始める (エラーなら出力先を作る前に止まる)
 check_spec(project_dir / cfg.model.spec)
 experiment = start_experiment(cfg, diff, str(project_dir))
 
@@ -285,7 +285,7 @@ class MyTrainer(Trainer):
 
 | メソッド | 用途 |
 | --- | --- |
-| `update_parameters(loss)` | 更新の手順を変える. 例えば, `super().update_parameters(loss)` の後に, 自分で持つ平均の重みを更新する (`trainer.ema.decay` の EMA は, `super().update_parameters(loss)` の中で更新される). 学習のバッチごとに呼ばれる. 勾配を蓄積する設定 (`trainer.accumulate_grad_batches`) では, 実際に更新した回だけ `self.global_step` が増える (自分の処理を更新の回だけに限る場合は, 呼ぶ前と後の `global_step` を比べる). バッチ数を持たない loader では, 端数のバッチの更新をエポックの終わりに `update_parameters` の外で行う |
+| `update_parameters(loss)` | 更新の手順を変える. 例えば, `super().update_parameters(loss)` の後に, 自分で持つ平均の重みを更新する (`trainer.ema.decay` の EMA は, `super().update_parameters(loss)` の中で更新される). 学習のバッチごとに呼ばれる. 勾配を蓄積する設定 (`trainer.accumulate_grad_batches`) では, 実際に更新した回だけ `self.global_step` が増える (自分の処理を更新の回だけに限る場合は, 呼ぶ前と後の `global_step` を比べる). バッチ数が無い loader では, 端数のバッチの更新をエポックの終わりに `update_parameters` の外で行う |
 | `extra_state_dict()` | チェックポイントに加える状態を辞書で返す (EMA の重み, ML-Found の外で作った Optimizer など). `load_extra_state_dict(state)` も合わせて上書きすると, 再開時に状態が戻る |
 | `eval_model()` | 検証, ベストモデルの判定, `final_model.pt` に使うモデルを返す (既定は `self.model`. `trainer.ema.decay` を使う場合は EMA のモデル). 自分で持つ平均の重みで検証する場合は, そのモデルを返す |
 
@@ -294,7 +294,7 @@ EMA は `trainer.ema.decay` を設定するだけで使える (「重みの指�
 `eval_model` を上書きした場合の動作は次の通り.
 
 - 検証と, 学習用データの評価し直しでは, `step_fn` にこのモデルが渡され, 推論モードになる. `step` を上書きしている場合は, 学習以外 (`phase` が `valid` か `train_eval`) のときに自分で `self.eval_model()` を使う
-- ベストモデルの重みはこのモデルから取り, 学習後に `self.model` に戻す. ベストモデルに戻さない設定 (`restore_best: false` か `select_best: false`) では, 最後の時点でのこのモデルの重みを `self.model` に読み込み, `final_model.pt` に保存する. どちらの場合も `self.model` に読み込むので, このモデルは `self.model` と同じ名前と形の重みを持つ必要がある (違う場合は学習を始める前にエラーになる)
+- ベストモデルの重みはこのモデルから取り, 学習後に `self.model` に戻す. ベストモデルに戻さない設定 (`restore_best: false` か `select_best: false`) では, 最後の時点でのこのモデルの重みを `self.model` に読み込み, `final_model.pt` に保存する. どちらの場合も `self.model` に読み込むので, このモデルは `self.model` と同じ名前と形の重みがある必要がある (違う場合は学習を始める前にエラーになる)
 - `last.pt` と `best.pt` の `model` には, 学習している `self.model` の重みをそのまま入れる (再開に使うため). ベストモデルの重みは, `best.pt` でも省かずに `checkpoint` の `best_model` に入れる. 重みだけの `best.pt` (`best_weights_only: true`) の `model` は, このモデルのベストモデルの重みになる
 - このモデルの状態 (EMA の重みなど) は, 自分で `extra_state_dict` と `load_extra_state_dict` を使って保存し, 戻す. 戻さないと, 再開した学習ではこのモデルが作り直された状態から始まる
 - 再開時に `last.pt` にベストモデルの重みが無い場合 (`last_with_best: false`) は, 再開元のエポックがベストでも `best.pt` から戻す
@@ -339,11 +339,11 @@ Optimizer や Scheduler を自分で作る場合は, `Trainer(model, experiment,
 
 ## 10. Scheduler の総ステップ数と warmup
 
-`OneCycleLR` の総ステップ数 (`total_steps`, または `epochs` と `steps_per_epoch`) は, 書かなければ `fit` が学習を始めるときに補う. `steps_per_epoch` は, `scheduler.interval: step` なら学習用データのバッチ数 (`len(train_loader)`), `epoch` なら 1 (1 エポックに 1 回進めるため) にする. `epochs` は `trainer.epochs` にする. 補った値は `config.yaml` と `train.log` に残る. そのため, config から作る `OneCycleLR` は `fit` を呼ぶまで作られない (`trainer.scheduler` は `None`). `scheduler.interval: step` で `train_loader` が `len()` を持たない場合は補えないのでエラーになる. その場合は `total_steps` か `steps_per_epoch` を書く.
+`OneCycleLR` の総ステップ数 (`total_steps`, または `epochs` と `steps_per_epoch`) は, 書かなければ `fit` が学習を始めるときに補う. `steps_per_epoch` は, `scheduler.interval: step` なら学習用データのバッチ数 (`len(train_loader)`), `epoch` なら 1 (1 エポックに 1 回進めるため) にする. `epochs` は `trainer.epochs` にする. 補った値は `config.yaml` と `train.log` に残る. そのため, config から作る `OneCycleLR` は `fit` を呼ぶまで作られない (`trainer.scheduler` は `None`). `scheduler.interval: step` で `train_loader` が `len()` が無い場合は補えないのでエラーになる. その場合は `total_steps` か `steps_per_epoch` を書く.
 
 `OneCycleLR` の総ステップ数は, 補ったかどうかに関係なく, `trainer.epochs` とバッチ数から求めた予定と比べる. 予定より少なければ学習を始める前にエラーにし, 多ければ警告を出す (学習率が下がりきらないため). 再開した場合は再開元の総ステップ数が使われる. そのため, `trainer.epochs` やバッチ数を変えて再開した場合も, 補った値の入った `config.yaml` を default にして条件を変えた場合も, この確認で分かる. エポック数を増やして再開する場合は, `trainer.resume_scheduler: config` にすると, 補い直した総ステップ数で Scheduler を作り直して続きを学習する (下の「学習の再開」を参照).
 
-学習全体で決まる他の Scheduler の引数 (`CosineAnnealingLR` の `T_max` と, `LinearLR`, `ConstantLR`, `PolynomialLR` の `total_iters`) は, 値に `auto` と書くと, `fit` が学習を始めるときに学習全体のステップ数で補う. 補う値は, `scheduler.interval: step` ならエポック数 × 学習用データのバッチ数, `epoch` ならエポック数である. 補った値は `config.yaml` と `train.log` に残る. `auto` と書けるのはこれらのクラス (と継承したクラス) の上記の引数だけである. 他の引数 (範囲を持たない `eta_min` など. Optimizer の引数も同じ) に書くと, 出力先を作る前にエラーになる. warmup のように学習の一部の長さを表す値には使えない (`auto` は学習全体の長さを表す). `OneCycleLR` と同じく, Scheduler は `fit` を呼ぶまで作られない (`trainer.scheduler` は `None`). エポック数などを変えて再開すると, 補う値が再開元と変わる. 既定の `trainer.resume_scheduler: checkpoint` ではエラーになり, `config` にすると補い直した値で作り直す. 補った値の入った `config.yaml` を default にすると, `auto` ではなく数値になっている. エポック数を変える場合は `auto` に書き直す.
+学習全体で決まる他の Scheduler の引数 (`CosineAnnealingLR` の `T_max` と, `LinearLR`, `ConstantLR`, `PolynomialLR` の `total_iters`) は, 値に `auto` と書くと, `fit` が学習を始めるときに学習全体のステップ数で補う. 補う値は, `scheduler.interval: step` ならエポック数 × 学習用データのバッチ数, `epoch` ならエポック数である. 補った値は `config.yaml` と `train.log` に残る. `auto` と書けるのはこれらのクラス (と継承したクラス) の上記の引数だけである. 他の引数 (範囲が無い `eta_min` など. Optimizer の引数も同じ) に書くと, 出力先を作る前にエラーになる. warmup のように学習の一部の長さを表す値には使えない (`auto` は学習全体の長さを表す). `OneCycleLR` と同じく, Scheduler は `fit` を呼ぶまで作られない (`trainer.scheduler` は `None`). エポック数などを変えて再開すると, 補う値が再開元と変わる. 既定の `trainer.resume_scheduler: checkpoint` ではエラーになり, `config` にすると補い直した値で作り直す. 補った値の入った `config.yaml` を default にすると, `auto` ではなく数値になっている. エポック数を変える場合は `auto` に書き直す.
 
 学習の始めに学習率を少しずつ上げる warmup は, `scheduler.warmup_steps` (回数. 単位は `interval`) か `scheduler.warmup_ratio` (学習全体のステップ数に対する割合) で書く. 学習率は, 最初の値の `scheduler.warmup_start_factor` (既定は 0.01) 倍から線形に上げ, その後は `scheduler.name` の Scheduler に引き継ぐ (`SequentialLR` で組み合わせる). `auto` と書いた引数は, warmup の後に残るステップ数で補う. `warmup_ratio` は, `fit` が学習を始めるときに回数に直し, `config.yaml` の `warmup_steps` に残す. `scheduler.name` が無い場合は warmup だけを行い, その後の学習率は一定になる.
 
@@ -376,11 +376,11 @@ experiment = start_experiment(cfg, diff, str(project_dir))
 - LBFGS のように `step` に closure が必要な Optimizer は自動で判別し, 同じバッチで損失と勾配を計算し直す closure を渡す. 判別に使うものは, 順に次の通り. クラスの属性 `requires_closure` (自作の Optimizer が `True` か `False` で宣言する), torch の Optimizer の仕様 (LBFGS. `describe_optimizers()` の `requires_closure` と同じ), `step` の `closure` が既定値の無い引数かどうか. 自作の Optimizer で, `closure` に既定値があるのに実際には必要な場合は, クラスの本体に `requires_closure = True` と書く (property や `__init__` の中で付けた属性は見ない). closure では `step` が何度も呼ばれる. `step` で予測を蓄積するなどの処理は, closure の中では `self.in_closure` が `True` になることを使って飛ばす
 - Nelder-Mead 法のような勾配を使わない Optimizer では, クラスの本体に `uses_gradients = False` と書く. このとき ML-Found は学習でも勾配を計算せず (逆伝播しない), 今のパラメータでの損失を求める closure を `step` に渡す (`step` は勾配の記録を止めて呼ぶので, パラメータを直接書き換えてよい). `trainer.grad_clip_norm` や `log_grad_norm` とは一緒に使えない (config で指定した場合は, 出力先を作る前にエラーになる). `trainer.valid_grad` は検証だけに効く. `manual_optimization: true` の場合はそちらが優先され, 学習でも勾配を記録し, `step` の中で自分で更新する. 登録簿の仕様でも `uses_gradients` を返す
 - 複数の Optimizer を使う場合は, 下の「複数の Optimizer」のように, config の `optimizers` に名前付きで書く. 更新の順番が込み入る場合 (識別器を更新した後の値で生成器の損失を求めるなど) は, `trainer.manual_optimization: true` にして `step` の中で更新する. このとき ML-Found は逆伝播, 勾配のクリッピング, 更新を行わず, 更新回数と Scheduler (`interval` に応じて step ごとかエポックごと) だけを進める (`grad_clip_norm` や `log_grad_norm` と同時に使うとエラーになる). `step` は勾配の流れない損失 (`loss.detach()`) を返してよい
-- パラメータを 1 つも持たないモデル (`model.parameters()` が空) は勾配で学習しないので, `Trainer` は Optimizer と Scheduler を作らない. 例えば, 距離に基づく異常スコアのモデルがこれに当たる (学習用の正常な行の中心と精度行列をバッファに持ち, 新しい行の近さから異常スコアを出す). config の `optimizer`, `scheduler`, `optimizers` は, 書いてあってもエラーにしない. 値は他の実験と同じく `start_experiment` で確認する (クラス名の誤りなどは出力先を作る前に止まる) が, 学習には使わない. 使わないことは `train.log` に 1 行書く. 自分で作った Optimizer と Scheduler は渡せない (`Trainer` を作るときにエラーになる). バッファは `fit` の前にプロジェクトで求めておく
+- パラメータを 1 つも持たないモデル (`model.parameters()` が空) は勾配で学習しないので, `Trainer` は Optimizer と Scheduler を作らない. 例えば, 距離に基づく異常スコアのモデルがこれに当たる (学習用の正常な行の中心と精度行列をバッファに持ち, 新しい行の近さから異常スコアを出す). config の `optimizer`, `scheduler`, `optimizers` は, 書いてあってもエラーにしない. 値は他の実験と同じく `start_experiment` で確認する (クラス名のエラーなどは出力先を作る前に止まる) が, 学習には使わない. 使わないことは `train.log` に 1 行書く. 自分で作った Optimizer と Scheduler は渡せない (`Trainer` を作るときにエラーになる). バッファは `fit` の前にプロジェクトで求めておく
     - **fit**: 学習のフェーズ (`train`) は回さない (更新は 0 回で, `global_step` は 0 のまま). 判定するエポックごとに, 検証 (`step`, `on_epoch_start`, `on_epoch_end` に渡る `phase` は `valid`) と, `trainer.eval_train: true` の場合は評価し直しだけを行う. 検証用のデータが必要になる. 監視する指標は `valid/` (`eval_train: true` の場合は `train_eval/` も) で始まるものにする (`train/` は記録しないため). 検証用のデータを渡さない場合と, それ以外の監視する指標を書いた場合は, 学習を始める前に `fit` がエラーで止まり, `run.json` は `failed` になる
     - **エポック数**: 毎エポック同じ検証になるので, `trainer.epochs: 1` にする. 1 でない場合もエラーにはせず, 毎エポック同じ検証をして, `train.log` に警告を 1 行書く
     - **残すもの**: `run.json` の状態, `history.csv`, ベストモデルの判定, `best.pt`, `last.pt`, `final_model.pt` (バッファを含む), 評価は, 他の実験と同じ形で残す. 違うのは 2 点で, `history.csv` に `train/` と `lr` の列が無いことと, `run.json` の `optimizers` が空のリストであることである. パラメータの無いモデルの `last.pt` から再開できるのは, パラメータの無いモデルだけである (逆も同じ)
-    - 凍結したパラメータだけを持つモデル (全てが `requires_grad` 偽) は, パラメータを持つので Optimizer を作り, 学習のフェーズを回す (途中で凍結を解ける)
+    - 凍結したパラメータだけがあるモデル (全てが `requires_grad` 偽) は, パラメータがあるので Optimizer を作り, 学習のフェーズを回す (途中で凍結を解ける)
 
 ## 12. 複数の Optimizer
 
@@ -423,7 +423,7 @@ def step(model, batch, phase):
 
 - **更新**: ML-Found は, 損失ごとに, 担当する部分のパラメータだけの勾配を求める (`torch.autograd.grad`). その後 Optimizer ごとに勾配をクリップし, config に書いた順に更新する. 全ての損失の勾配は, 更新前の同じパラメータで求める (同時の更新). 例えば, 生成器の損失の勾配は識別器のパラメータに入らないので, 上の例の `d_loss` で `fake.detach()` を使わなくてもよい. 損失が届かないパラメータの勾配は `None` になり, その更新では Optimizer がそのパラメータを飛ばす (weight decay や momentum も進まない). クリップでは, Optimizer ごとのパラメータを, それぞれ `trainer.grad_clip_norm` に収める
 - **担当する部分**: `modules` は, `model.get_submodule` で探す名前のリスト (空のリストと, モデル全体を表す `''` は不可). その中のパラメータを担当する. 凍結したパラメータも担当し, 学習の途中で凍結を解くと更新する. 途中で凍結したものは勾配を求めない. 学習するパラメータ (`requires_grad`) は, どれかの Optimizer が担当する必要がある. 次の場合は, `Trainer` を作るとき (出力先を作った後) にエラーになる: どれにも入らない学習するパラメータ, 2 つ以上に入るパラメータ, モデルに無い名前, パラメータを 1 つも担当しない Optimizer
-- **記録**: 次の値を記録する. 名前ごとの損失 (`train/loss_<名前>`, 検証では `valid/loss_<名前>`), その合計 (`train/loss`, `valid/loss`), 名前ごとの学習率 (`lr_<名前>`. `lr_steps.csv` の列も同じ), `log_grad_norm` の場合は名前ごとのクリップ前の勾配のノルム (`train/grad_norm_<名前>`). 合計の `loss` が既定の監視する指標になる. GAN のように損失の合計が良し悪しを表さない場合は, `trainer.monitor` を書くか, `trainer.select_best: false` にする. `step` は `loss_<名前>` と `grad_norm_<名前>` を返せず, `extra` は `lr_<名前>` を返せない. 名前ごとの損失は, 勾配を持つ `torch.Tensor` にする
+- **記録**: 次の値を記録する. 名前ごとの損失 (`train/loss_<名前>`, 検証では `valid/loss_<名前>`), その合計 (`train/loss`, `valid/loss`), 名前ごとの学習率 (`lr_<名前>`. `lr_steps.csv` の列も同じ), `log_grad_norm` の場合は名前ごとのクリップ前の勾配のノルム (`train/grad_norm_<名前>`). 合計の `loss` が既定の監視する指標になる. GAN のように損失の合計が良し悪しを表さない場合は, `trainer.monitor` を書くか, `trainer.select_best: false` にする. `step` は `loss_<名前>` と `grad_norm_<名前>` を返せず, `extra` は `lr_<名前>` を返せない. 名前ごとの損失は, 勾配がある `torch.Tensor` にする
 - **Scheduler**: `interval` は, Scheduler を付けた全ての Optimizer で同じにする. `auto`, warmup, `OneCycleLR` で補う引数は, Scheduler ごとに補う (補う前と, Scheduler を付けない名前では, `self.scheduler["名前"]` は `None`)
 - **保存と再開**: Optimizer と Scheduler の状態は, 名前ごとにチェックポイントに保存し, 再開できる. 名前と, 名前ごとの Scheduler の組み立て (有無, クラス, warmup の有無) は再開元と同じにする. 1 つの Optimizer で学習した `last.pt` から名前付きで再開することはできず, その逆もできない. `auto` や `warmup_ratio` で補った値が再開元と違う場合 (エポック数を変えた場合など) はエラーになる. それ以外の Scheduler の引数の違いは確認せず, 再開元の状態を使う (`trainer.resume_scheduler: config` は使えない)
 - **config の書き方**: 名前は, `.`, `/`, 空白を含まない文字列にする. `optimizers` は default の config に書く. experiment と上書きでは, 既にある名前の項目だけを変えられる (名前の追加と削除はできない). `optimizer` と `optimizers` は一方だけを書く (default に両方を書いた場合と, `optimizers` を使う default に対して experiment で `optimizer` を書いた場合はエラー). 一番上の `scheduler` は既定値のまま使わない (変えるとエラー). 使わない `optimizer` の既定値は `config.yaml` に残る. 名前ごとの `name` と `params` を省略すると, `Adam` と `{lr: 0.001}` になる
@@ -466,7 +466,7 @@ trainer:
 - ReduceLROnPlateau 以外の Scheduler (`scheduler.interval: epoch` の StepLR など) は, 判定しないエポックでも毎エポック進める
 - 重い評価は, `on_epoch_end` を継承し, `phase == "valid"` のときに書く. `on_epoch_start` と `on_epoch_end` はフェーズごとに呼ばれる. 検証しないエポックでは `valid` で呼ばれないので, 重い評価も行われない. 評価の間は `progress.json` の段階が `epoch_end` になり, 画面に評価中と表示される
 - 判定しないエポックで, `STOP` や `add_callback` の関数によって止めた場合は, 検証せずに止める. ベストモデルは最後に判定したエポックのままになる (1 回も判定しないうちに止めた場合はベストモデルが無く, `final_model.pt` は最後のエポックの重みになる). 止めたエポックの `last.pt` は保存する
-- 監視する指標が無い場合や nan, inf の場合のエラーは, 最初に判定するエポック (間隔が 5 ならエポック 5) まで出ない. 名前の誤りに早く気付くには, 初めは `trainer.epochs` を小さくして試す
+- 監視する指標が無い場合や nan, inf の場合のエラーは, 最初に判定するエポック (間隔が 5 ならエポック 5) まで出ない. 名前のエラーに早く気付くには, 初めは `trainer.epochs` を小さくして試す
 - エポックの番号は通し番号なので, 再開しても `fit` を呼び直しても, 同じエポックで判定する. 再開時に間隔を変えると警告が出る (待つ回数は判定の回数のまま続く). ただし予定の最後のエポックは必ず判定する. そのため, 途中のエポック数で区切った学習 (例えば `trainer.epochs: 4` で学習し, 7 まで再開) では, 区切りの最後のエポック (4) も判定し, 通しで学習した場合より判定が 1 回多くなる (間隔で割り切れるエポック数で区切れば同じになる)
 
 ### 生成した画像の FID
@@ -606,7 +606,7 @@ save_evaluation(
 Qini 曲線と Qini 係数は, scikit-uplift (0.5.1) の `qini_curve` と `qini_auc_score` (既定の `negative_effect=True`) に合わせる. 違いは次の 3 点だけである. 結果として額を受け付ける (scikit-uplift は 0 と 1 だけを受け付ける. 額にも同じ式を使う). 無限大の見積もり値を受け付ける. 割る面積が 0 の場合に 0 を返す (scikit-uplift はゼロ除算のエラーになる).
 
 - 見積もり値の高い順に並べ, 同じ見積もり値の行はまとめて 1 つの点とする (同点の行の並び順に依らない). 上位 n 行のうち, 処置群の行数を n_t, 対照群の行数を n_c, それぞれの結果の和を Y_t, Y_c とする. Qini の値は Y_t - Y_c × n_t / n_c で, 対照群の行数を処置群に合わせたときの結果の和の差を表す. n_c が 0 の間は Y_t とする
-- 曲線は 0 行の点 (0, 0) から始め, 同点のまとまりの終わりごとに 1 点を置く. 横軸として, 件数の `rows` (上位の行数) と割合の `fraction` (`rows` / 全行数) の両方を持つ. 縦軸の `qini` は件数で表した値で, scikit-uplift の `qini_curve` と同じ値になる (結果が 0 と 1 なら処置で増えた件数, 額なら増えた額). `random` は, 無作為に処置した場合の直線 (0 から全行での Qini の値まで) の値
+- 曲線は 0 行の点 (0, 0) から始め, 同点のまとまりの終わりごとに 1 点を置く. 横軸として, 件数の `rows` (上位の行数) と割合の `fraction` (`rows` / 全行数) の両方がある. 縦軸の `qini` は件数で表した値で, scikit-uplift の `qini_curve` と同じ値になる (結果が 0 と 1 なら処置で増えた件数, 額なら増えた額). `random` は, 無作為に処置した場合の直線 (0 から全行での Qini の値まで) の値
 - 係数 = (A - B) / (P - B). A は曲線の下の面積 (台形で求める), B は無作為の直線の下の面積 (全行数 × 全行での Qini の値 / 2), P は理想の並びの曲線の下の面積である. 理想の並びとは, 見積もり値の代わりに「処置群の行は結果, 対照群の行は結果の符号を反転した値」を使った並びで, 効果の出る処置群の行を先に, 効果の出る対照群の行を後に置く. 係数は, 理想の並びで 1, 無作為な並びで 0 に近くなる. 負の場合は無作為より悪い
 - 係数は, 横軸を割合で書くか件数で書くかに依らない (横軸と縦軸を全行数で割ると, A, B, P が同じ比で縮むため). 件数の曲線から求める
 - P - B が 0 の場合 (結果が全て 0 の場合など) は 0
@@ -629,9 +629,9 @@ Qini 曲線と Qini 係数は, scikit-uplift (0.5.1) の `qini_curve` と `qini_
 | 全て同点 | `[0.5, 0.5, 0.5, 0.5]` | `[1, 0, 1, 0]` | `[1, 0, 0, 1]` | 曲線は (0, 0), (4, 0). 係数 = 0 (A = B = 0. 理想の曲線は (0, 0), (1, 1), (3, 1), (4, 0) で, P = 3). K = 0.25 は 0 (1 行の枠を, 4 行に重み 1/4 で分ける). K = 0.5 は 0 |
 | 結果が全て 0 | `[0.3, 0.2, 0.1]` | `[1, 0, 1]` | `[0, 0, 0]` | 曲線は (0, 0), (1, 0), (2, 0), (3, 0). 係数 = 0 (P - B = 0). K = 0.5 は nan (1 行). K = 1 は 0 |
 
-### 値段を変える判断の弾力性と利益の比較
+### 価格の最適化の弾力性と利益の比較
 
-値段を変える判断とは, 試しに値段を変えたときの売れ行きの記録から, 値段を入力に含めて販売数を予測し, 決めた値段の候補の中から, 利益が最も大きい値段を商品ごとに選ぶ問題である. その評価は, `price_elasticity` (価格弾力性) と `profit_lift` (選んだ値段と今の値段での見込みの利益の比較) で求める. どちらも, 学習したモデルが予測した販売数を受け取り, 予測そのものは行わない. 候補の値段ごとに値段の列だけを変えて予測するのは, 呼ぶ側の雛形と推論の段階である. 販売数の予測の誤差は, 通常の回帰の指標 (損失の `valid/loss` など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 効果の見積もりの指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する.
+価格の最適化とは, 試しに値段を変えたときの売れ行きの記録から, 値段を入力に含めて販売数を予測し, 決めた値段の候補の中から, 利益が最も大きい値段を商品ごとに選ぶ問題である. その評価は, `price_elasticity` (価格弾力性) と `profit_lift` (選んだ値段と今の値段での見込みの利益の比較) で求める. どちらも, 学習したモデルが予測した販売数を受け取り, 予測そのものは行わない. 候補の値段ごとに値段の列だけを変えて予測するのは, 呼ぶ側の雛形と推論の段階である. 販売数の予測の誤差は, 通常の回帰の指標 (損失の `valid/loss` など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 効果の見積もりの指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する.
 
 ```python
 import torch
@@ -751,9 +751,9 @@ save_evaluation(
 | 正解が K 件より多い | `[[3, 1, 2, 7]]` | `[{1, 2, 3, 4, 5}]` | K = 2 は Recall 2/5, NDCG 1 (上位 2 件が全て正解). K = 3 は Recall 3/5, NDCG 1. K = 4 は Recall 3/5, NDCG (1 + 1 / log2 3 + 1/2) / (1 + 1 / log2 3 + 1/2 + 1 / log2 5). K = 6 (並べた 4 件より多い) は Recall 3/5, NDCG (1 + 1 / log2 3 + 1/2) / (1 + 1 / log2 3 + 1/2 + 1 / log2 5 + 1 / log2 6) (理想の DCG は min(6, 5) = 5 件で求める) |
 | 対象の利用者がいない | `[[1, 2], []]` | `[set(), set()]` | K = 1 と K = 2 の Recall と NDCG は 0 |
 
-### 時間をまたぐ量の判断の分位点の損失と見込みのコスト
+### 需要の予測と発注の分位点の損失と見込みのコスト
 
-時間をまたぐ量の判断とは, 商品ごとの日ごとの販売数の記録から予測期間の需要を分位点で予測し, 品切れのコストと売れ残りのコストの比から決まる分位点で, 発注数を決める問題である. その評価は, `pinball_loss` (分位点の損失) と `order_cost` (発注数の見込みのコスト) で求める. どちらも, 学習したモデルの予測と, 呼ぶ側が決めた発注数を受け取り, 予測と発注数の決定そのものは行わない. 水準 τ = `shortage_cost` / (`shortage_cost` + `holding_cost`) の分位点を選び, 在庫数を引いて 0 から上限の間に収めるのは, 呼ぶ側の雛形と推論の段階である. 需要の点予測の誤差は, 通常の回帰の指標 (mae など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 値段を変える判断の指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する. 分位点の損失で学習し, 発注数を決めて評価の表に残す流れは, `examples/demand/` に例がある.
+需要の予測と発注とは, 商品ごとの日ごとの販売数の記録から予測期間の需要を分位点で予測し, 品切れのコストと売れ残りのコストの比から決まる分位点で, 発注数を決める問題である. その評価は, `pinball_loss` (分位点の損失) と `order_cost` (発注数の見込みのコスト) で求める. どちらも, 学習したモデルの予測と, 呼ぶ側が決めた発注数を受け取り, 予測と発注数の決定そのものは行わない. 水準 τ = `shortage_cost` / (`shortage_cost` + `holding_cost`) の分位点を選び, 在庫数を引いて 0 から上限の間に収めるのは, 呼ぶ側の雛形と推論の段階である. 需要の点予測の誤差は, 通常の回帰の指標 (mae など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 価格の最適化の指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する. 分位点の損失で学習し, 発注数を決めて評価の表に残す流れは, `examples/demand/` に例がある.
 
 ```python
 from ml_found import order_cost, pinball_loss, save_evaluation
@@ -790,14 +790,14 @@ save_evaluation(experiment, "order_items", cost["items"], "test")
 - 欠損値 (nan) と無限大はエラー. 欠損した行は渡す前に除く
 - 実際の値, 販売可能数, 比較用の販売可能数は 0 以上の数 (需要, 在庫数, 発注数は負にならないため). 負の数はエラー
 - 分位点の予測は, 有限の数なら負の数も受け付ける (モデルの出力を 0 で切る前の値でも, 損失は決まるため). 水準の順に大きくなっていなくてもよい (分位点の交差もそのまま計算する)
-- 分位点の水準は 1 次元の並びで, 0 より大きく 1 より小さい有限の数にする. 次の場合はエラー: 0 と 1, 範囲外の値, 同じ水準が 2 つある場合, 空の場合, 真偽値, 文字列. 予測の列は水準と同じ順にする. 水準を大きさの順に並べる必要はない. 数の並び, NumPy の配列, テンソル, `Decimal` は 10 進の表記どおりに読む (値段を変える判断の候補と同じ. float32 の 0.1 も 0.1 として扱う)
+- 分位点の水準は 1 次元の並びで, 0 より大きく 1 より小さい有限の数にする. 次の場合はエラー: 0 と 1, 範囲外の値, 同じ水準が 2 つある場合, 空の場合, 真偽値, 文字列. 予測の列は水準と同じ順にする. 水準を大きさの順に並べる必要はない. 数の並び, NumPy の配列, テンソル, `Decimal` は 10 進の表記どおりに読む (価格の最適化の候補と同じ. float32 の 0.1 も 0.1 として扱う)
 - 品切れのコスト `shortage_cost` と売れ残りのコスト `holding_cost` は, 商品 1 つあたりの, 同じ通貨単位の有限の正の数 (Python と NumPy の数か `Decimal`. 10 進の表記どおりに読む). 0 以下はエラー (どちらかが 0 だと, 選ぶ分位点の水準 τ が 0 か 1 になり, 分位点で決まらないため). 全ての行で同じ値を使う
 - 比較用の発注数 `baseline` は任意 (`None` なら比較しない). 呼ぶ側が, 前の期間の実際の需要などを渡す
 
 分位点の損失の決まりは次の通り.
 
 - 行ごと, 水準ごとの損失 = max(q (y - ŷ), (q - 1) (y - ŷ)). y は実際の値, ŷ は水準 q の予測. 予測が実際より小さいと差の q 倍が, 大きいと差の 1 - q 倍が損失になる
-- 戻り値は次の辞書. `levels` は, 列 `level` (渡した順の水準) と `loss` (水準ごとの, 全ての行の損失の平均) を持つ辞書で, `save_evaluation` の表にそのまま渡せる. `mean` は, 全ての行と水準の損失の平均 (水準ごとの平均の平均と同じ). どちらも小さいほど良い
+- 戻り値は次の辞書. `levels` は, 列 `level` (渡した順の水準) と `loss` (水準ごとの, 全ての行の損失の平均) がある辞書で, `save_evaluation` の表にそのまま渡せる. `mean` は, 全ての行と水準の損失の平均 (水準ごとの平均の平均と同じ). どちらも小さいほど良い
 
 学習の損失には `PinballLoss` を使う. `pinball_loss` は評価用なので, 勾配を外して Python の数を返す. そのため step の損失には使えない. `PinballLoss` は `torch.nn.Module` で, 作るときに水準を受け取る. 実際の値と分位点の予測から, 勾配の付いたスカラーのテンソルを返す. 計算方法は `pinball_loss` と同じで, 値は `pinball_loss` の `mean` と一致する (下の例). 評価の値と学習の損失の計算方法がずれないよう, 雛形は損失を自分で書かずにこれを使う.
 
@@ -815,7 +815,7 @@ def step(model, batch, phase):
 
 - 水準の決まり (範囲, 重複, 空, 10 進の表記どおりに読むこと) は `pinball_loss` と同じで, 作るときに確認する. 水準は `levels` (渡した順の数の並び) に持つ. 重みではないので, `state_dict` とチェックポイントには入らない
 - 分位点の予測は, (行数, 水準の数) の浮動小数点数のテンソルにする (勾配を流すため). 数の並び, NumPy の配列, 整数のテンソルはエラー. 損失は予測と同じデバイスと型で計算し, 予測と同じデバイスと型のスカラーを返す (float32 の予測は float32 のまま, GPU 上の予測は GPU 上のまま計算し, CPU の float64 には変換しない)
-- 実際の値は, テンソル, NumPy の配列, 数の並びのいずれかで, 予測と同じデバイスと型に変換して計算する. 1 次元で行数が予測と同じであることと, 0 以上の有限の数であることは, `pinball_loss` と同じ決まり. 実際の値のテンソルが勾配を持つ場合は, 実際の値にも勾配が流れる
+- 実際の値は, テンソル, NumPy の配列, 数の並びのいずれかで, 予測と同じデバイスと型に変換して計算する. 1 次元で行数が予測と同じであることと, 0 以上の有限の数であることは, `pinball_loss` と同じ決まり. 実際の値のテンソルに勾配がある場合は, 実際の値にも勾配が流れる
 - 分位点の予測の nan と無限大はエラー (`pinball_loss` と同じ). 値を確認するため, 呼ぶたびに GPU から真偽値を 1 つ読む
 - 予測の勾配は, 予測が実際より大きい要素では (1 - q), 小さい要素では -q を, 行数 × 水準の数で割った値になる. 差が 0 の要素では, 2 つの傾きの平均 (0.5 - q) を同じ数で割った値になる
 
@@ -846,7 +846,7 @@ def step(model, batch, phase):
 
 ## 15. 外部ライブラリの乱数
 
-ML-Found がシードを固定して状態を保存するのは, Python, NumPy, torch の全体の乱数だけ. 独自の乱数生成器を持つライブラリ (qiskit など) も, `register_rng` で登録すれば同じように扱われる.
+ML-Found がシードを固定して状態を保存するのは, Python, NumPy, torch の全体の乱数だけ. 独自の乱数生成器があるライブラリ (qiskit など) も, `register_rng` で登録すれば同じように扱われる.
 
 ```python
 from qiskit_machine_learning.utils import algorithm_globals
@@ -890,7 +890,7 @@ trainer:
 
 - 相対パスは, `experiment.output_dir` と同じくプロジェクトのディレクトリを基準にする
 - `last.pt` にはベストモデルの重みも含まれるので, `last.pt` だけで再開できる. `trainer.checkpoint.last_with_best: false` の場合は, 同じディレクトリの `best.pt` からベストモデルの重みを戻す
-    - `best.pt` には, 学習しているモデルの重み (`model`) と, 別のモデルから取ったベストモデルの重み (`checkpoint` の `best_model`) がある. どちらを使うかは, 再開元のチェックポイントに残した `separate_best_model` で決める. この値は, ベストモデルの重みを別のモデル (`trainer.ema.decay` の EMA か, 上書きした `eval_model` が返すモデル) から取ったかを表す. そのため, EMA の有無や `eval_model` の上書きを変えて再開しても, 再開元のベストモデルの重みが戻る. `separate_best_model` を持たないチェックポイントでは, 再開元の `ema` の有無と今の `eval_model` の上書きで決める
+    - `best.pt` には, 学習しているモデルの重み (`model`) と, 別のモデルから取ったベストモデルの重み (`checkpoint` の `best_model`) がある. どちらを使うかは, 再開元のチェックポイントに残した `separate_best_model` で決める. この値は, ベストモデルの重みを別のモデル (`trainer.ema.decay` の EMA か, 上書きした `eval_model` が返すモデル) から取ったかを表す. そのため, EMA の有無や `eval_model` の上書きを変えて再開しても, 再開元のベストモデルの重みが戻る. `separate_best_model` が無いチェックポイントでは, 再開元の `ema` の有無と今の `eval_model` の上書きで決める
     - `best.pt` が無い場合と, `every_n_epochs` によって `last.pt` の後に `best.pt` が更新されていてエポックが合わない場合は, 警告が出る. このとき再開後に改善しなければ, 最後のエポックの重みが残る (`run.json` の `final_weights` は `last`)
     - `best_weights_only: true` の `best.pt` と `final_model.pt` は学習の状態を含まない. これらを再開に指定すると, 出力先を作る前にエラーになる
 - `trainer.monitor` や `trainer.mode` を再開元から変えるとエラーになる
@@ -903,8 +903,8 @@ trainer:
 - `persistent_workers=True` の DataLoader では, ワーカーの乱数のシードを最初の 1 回だけ引く. そのため再開した学習は, 中断せずに学習した場合と一致しない (警告が出る). 一致させたい場合は `num_workers: 0` にする
 - 存在しない `resume_from` を指定すると, 出力先を作る前にエラーになる
 - `trainer.ema.decay` の EMA の重みと更新回数も戻る. 再開元と EMA の設定が違う場合は, 「重みの指数移動平均 (EMA)」の「再開」に書く
-- 学習と検証の loader の状態も戻せる. loader が `checkpoint_state()` (チェックポイントに入れる状態を返す) と `load_checkpoint_state(state)` (状態を戻す) の両方を持つ場合は, その状態を `last.pt` の `loaders` (`train` と `valid`) に入れる. 再開時と, エポックの途中で止めた場合に, この状態を戻す
-    - `RolloutLoader` と `EvaluationLoader` はこの 2 つを持つ (「強化学習」の「再開」). 自分で書く loader も, この 2 つを持てば同じように戻る
+- 学習と検証の loader の状態も戻せる. loader が `checkpoint_state()` (チェックポイントに入れる状態を返す) と `load_checkpoint_state(state)` (状態を戻す) の両方がある場合は, その状態を `last.pt` の `loaders` (`train` と `valid`) に入れる. 再開時と, エポックの途中で止めた場合に, この状態を戻す
+    - `RolloutLoader` と `EvaluationLoader` はこの 2 つがある (「強化学習」の「再開」). 自分で書く loader も, この 2 つを持てば同じように戻る
     - `load_checkpoint_state` は, 文のリストを返してよい. 戻せなかった状態や, 再開元の値で上書きした設定を伝える文で, `Trainer` が警告を出して `train.log` に残す
     - 状態は `register_rng` の状態と同じ型だけで作る (チェックポイントを安全に読み込むため). メソッドに `state_dict` の名前は使わない (DataLoader などが持つ `state_dict` を意図せず保存しないため)
     - 再開元に loader の状態が無い場合 (この仕組みより前のチェックポイントなど) と, 状態を受け取る loader が無い場合は警告し, `train.log` にも残す
@@ -942,7 +942,7 @@ model.load_state_dict(torch.load("outputs/wine/.../final_model.pt"))
 
 ## 18. 重みの指数移動平均 (EMA)
 
-`trainer.ema.decay` に減衰率を書くと, ML-Found は学習するモデルの重みの指数移動平均 (EMA) を持ち, 検証, ベストモデル, `final_model.pt` に使う. 拡散モデルや画像の生成でよく使う手法. 既定の `null` では使わない.
+`trainer.ema.decay` に減衰率を書くと, ML-Found は学習するモデルの重みの指数移動平均 (EMA) があり, 検証, ベストモデル, `final_model.pt` に使う. 拡散モデルや画像の生成でよく使う手法. 既定の `null` では使わない.
 
 ```yaml
 # configs/default/train.yaml
@@ -962,31 +962,31 @@ trainer:
     - どれも, 「継承して細かく変える」で `eval_model` を上書きした場合と同じ動作
 - **ベストモデルの選び方**: 監視する指標は, EMA のモデルで検証した値. 減衰率が大きいと, 学習の始めの EMA は最初の重みを多く含む. そのため始めのエポックでは, 検証の値が学習しているモデルの値より悪い (ベストモデルは EMA の値どうしで比べるので, 選び方は変わらない). 検証しない場合は `train/loss` (学習しているモデルで計算した値) で判定し, EMA の重みを記録する. EMA の重みの良し悪しで選ぶには, 検証用のデータを渡す
 - **再開**: `last.pt` の `ema` から EMA の重みと更新回数を戻すので, 再開した学習は中断せずに学習した場合と一致する (他の状態と同じく「学習の再開」の条件を満たす場合). エポックの途中で止めた場合 (「学習の外からの確認と中断」) と, 同じ `Trainer` で `fit` を呼び直した場合も, EMA は他の状態と一緒に戻って続く. 再開元と設定が違う場合の動作は次のとおりで, どれも警告を出して `train.log` に残す
-    - 再開元に EMA の状態が無い場合 (EMA を使わなかった実験, `ema` を持たないチェックポイント): 再開した重みから EMA を始める. 再開元のベストモデルは, 値も重みも, 再開元で検証に使ったモデル (既定は学習しているモデル. `eval_model` を上書きした場合はそのモデル) のもの. `last_with_best: false` では, 再開元の `best.pt` の `model` から戻す (`eval_model` を上書きした場合は `checkpoint` の `best_model` から戻す). 再開した後は, EMA で検証した値と比べる
+    - 再開元に EMA の状態が無い場合 (EMA を使わなかった実験, `ema` が無いチェックポイント): 再開した重みから EMA を始める. 再開元のベストモデルは, 値も重みも, 再開元で検証に使ったモデル (既定は学習しているモデル. `eval_model` を上書きした場合はそのモデル) のもの. `last_with_best: false` では, 再開元の `best.pt` の `model` から戻す (`eval_model` を上書きした場合は `checkpoint` の `best_model` から戻す). 再開した後は, EMA で検証した値と比べる
     - 再開元は EMA を使い, 今回は使わない場合: 再開元の EMA の状態は使わない. 再開元のベストモデルは, 値も重みも, 再開元で検証に使ったモデル (既定は EMA. `eval_model` を上書きした場合はそのモデル) のもの. `last_with_best: false` では, 再開元の `best.pt` の `checkpoint` の `best_model` から戻す. 再開した後は, 学習しているモデルで検証した値と比べる
     - 減衰率か `use_buffers` が再開元と違う場合: 戻した EMA の重みから, 今回の値で続ける
 - **継承で上書きできるメソッドとの関係**:
     - EMA は `trainer.ema_model` (`AveragedModel`. 使わない場合は `None`) が持つ. 既定の `eval_model()` は, その中のモデル (`trainer.ema_model.module`) を返す. 学習中に生成のサンプルを作る場合などは `self.eval_model()` を使う
-    - `fit` の後の `trainer.eval_model()` は最後の EMA の重みのまま. EMA のベストモデルの重みを持つのは, `trainer.model` と `final_model.pt` だけ
+    - `fit` の後の `trainer.eval_model()` は最後の EMA の重みのまま. EMA のベストモデルの重みがあるのは, `trainer.model` と `final_model.pt` だけ
     - 継承したクラスでは, `ema_model` という名前の属性を使わない. EMA の更新がこの属性を使うので, 自分の EMA をこの名前で置くと, 知らないうちに 2 回更新される
     - `eval_model` を上書きした場合は, 上書きした方を使う (EMA を持ったまま, 学習しているモデルで検証する場合など). このとき EMA の重みは `final_model.pt` にならず, チェックポイントの `ema` にだけ残る
     - EMA の状態は ML-Found がチェックポイントの `ema` に入れるので, `extra_state_dict` に足さなくてよい (`extra` は継承したクラスの状態だけのまま)
-    - 継承したクラスで EMA を自分で持つ書き方 (「継承して細かく変える」の例) も動く. ただし `trainer.ema.decay` と両方を使うと 2 つの EMA を持つことになるので, どちらかにする
+    - 継承したクラスで EMA を自分で持つ書き方 (「継承して細かく変える」の例) も動く. ただし `trainer.ema.decay` と両方を使うと 2 つの EMA があることになるので, どちらかにする
 - **メモリ**: モデルと同じ大きさのコピーをデバイスに持つ. コピーは `Trainer` の作成時に `copy.deepcopy` で作る. そのためコピーできないモデルでは, `Trainer` の作成時にエラーになる (出力先が作られた後なので, `run.json` は `failed`)
-- **確認**: `trainer.ema.decay` は `null` か, 0 より大きく 1 より小さい数 (真偽値は不可). 誤りは, 出力先を作る前に見つかる (`check_trainer_config`)
+- **確認**: `trainer.ema.decay` は `null` か, 0 より大きく 1 より小さい数 (真偽値は不可). エラーは, 出力先を作る前に見つかる (`check_trainer_config`)
 
 ### 他のリポジトリへの影響
 
 - **出力の形**:
-    - 形式の版は変えない. `config.yaml` と `diff.yaml` に `trainer.ema` の項目が増える (項目を足すだけの変更)
+    - 形式のバージョンは変えない. `config.yaml` と `diff.yaml` に `trainer.ema` の項目が増える (項目を足すだけの変更)
     - `final_model.pt` は, EMA を使っても, 学習するモデルと同じ名前と形の `state_dict` なので, 読み方は変わらない (重みが EMA のものになるだけ)
     - `run.json` の `final_weights` の値 (`best`, `last`, `partial`) の意味も同じ. EMA を使った実験では, どのエポックの EMA の重みかを表す
     - チェックポイントの中の形は, 他のリポジトリとの約束に含まない (FORMAT.md)
     - 読む側は, `config.yaml` の `trainer.ema.decay` が `null` でなければ, `final_model.pt` が EMA の重みだと分かる
 - **画面 (ML-Dashboard) の起動フォームと config の確認**:
-    - 画面は config の確認に `check_trainer_config` を使うので, 減衰率の誤りも起動の前に見つかる
-    - 起動フォームに欄が無くても, experiment の config に `trainer.ema.decay` を書けば使える. 欄を足すかは画面の側が決める. 足す場合は, この項目を知らない版の ML-Found の config では欄を出さない
-    - 画面の submodule の ML-Found がこの項目を知らない版だと, `trainer.ema` を書いた config は「default に無い項目」のエラーになる. そのため画面とプロジェクトで ML-Found の版をそろえる
+    - 画面は config の確認に `check_trainer_config` を使うので, 減衰率のエラーも起動の前に見つかる
+    - 起動フォームに欄が無くても, experiment の config に `trainer.ema.decay` を書けば使える. 欄を足すかは画面の側が決める. 足す場合は, この項目を知らないバージョンの ML-Found の config では欄を出さない
+    - 画面の submodule の ML-Found がこの項目を知らないバージョンだと, `trainer.ema` を書いた config は「default に無い項目」のエラーになる. そのため画面とプロジェクトで ML-Found のバージョンをそろえる
 
 ## 19. 大きな学習済みモデルの微調整
 
@@ -1009,14 +1009,14 @@ trainer:
 **勾配の蓄積** (`trainer.accumulate_grad_batches`. 1 以上の整数, 既定 1): 指定した数のバッチの勾配を貯めてから, 1 回更新する. メモリに載る小さなバッチで, 大きなバッチと同じ更新をするため.
 
 - 各バッチの損失を貯める数で割ってから逆伝播するので, 貯めた勾配は損失の平均の勾配になる (バッチの大きさがそろっていれば, 合わせた大きなバッチの勾配と同じ). 勾配のクリッピングと `train/grad_norm` の記録は, 貯めた勾配に対して 1 回行う
-- エポックの最後の端数 (バッチ数が割り切れない場合) も 1 回更新し, 勾配は貯めた数での平均に直す. 勾配はエポックをまたがない. 再開とエポックの途中での停止はエポックの区切りで決まるので, 中断せずに学習した場合と一致する. バッチ数を持たない loader では, エポックの終わりに端数の分を更新する
+- エポックの最後の端数 (バッチ数が割り切れない場合) も 1 回更新し, 勾配は貯めた数での平均に直す. 勾配はエポックをまたがない. 再開とエポックの途中での停止はエポックの区切りで決まるので, 中断せずに学習した場合と一致する. バッチ数が無い loader では, エポックの終わりに端数の分を更新する
 - 更新回数 (`global_step`), `scheduler.interval: step` の Scheduler, EMA, 更新ごとの学習率の記録は, 実際に更新した回だけ進む. 学習全体のステップ数 (`auto`, `warmup_ratio`, `OneCycleLR` の総ステップ数) は, エポックごとの更新の回数 (バッチ数を貯める数で割って切り上げた数) から補う. 指標はバッチごとに記録する (変わらない)
 - 使えるのは, 勾配を使う 1 つの Optimizer を ML-Found が更新する場合だけ. 次と一緒に書くと, 出力先を作る前にエラーになる: closure を使う Optimizer (LBFGS など), 勾配を使わない Optimizer, `optimizers`, `manual_optimization`. 自分で作って渡した Optimizer では, `Trainer` の作成時にエラーになる
 - BatchNorm の統計量はバッチごとに更新されるので, 大きなバッチで学習した場合とは一致しない
 
-**混合精度** (`trainer.precision`. `fp32` か `bf16`, 既定 `fp32`): `bf16` では, 学習, 検証, 学習用データの再評価の `step` (closure の中も含む) を, `torch.autocast(device_type, dtype=torch.bfloat16)` の中で呼ぶ. 重み, 勾配, Optimizer の状態, チェックポイント, `final_model.pt` は, モデルの重みの型 (普通は float32) のまま. bfloat16 は float32 と同じ指数の範囲を持つので, 損失のスケーリング (`GradScaler`) は使わない. 逆伝播は, PyTorch の推奨に従い autocast の外で行う. 損失を float32 で計算したい場合は, `step` の中で `pred.float()` にしてから損失を計算する.
+**混合精度** (`trainer.precision`. `fp32` か `bf16`, 既定 `fp32`): `bf16` では, 学習, 検証, 学習用データの再評価の `step` (closure の中も含む) を, `torch.autocast(device_type, dtype=torch.bfloat16)` の中で呼ぶ. 重み, 勾配, Optimizer の状態, チェックポイント, `final_model.pt` は, モデルの重みの型 (普通は float32) のまま. bfloat16 は float32 と同じ指数の範囲があるので, 損失のスケーリング (`GradScaler`) は使わない. 逆伝播は, PyTorch の推奨に従い autocast の外で行う. 損失を float32 で計算したい場合は, `step` の中で `pred.float()` にしてから損失を計算する.
 
-- 学習のデバイスで bf16 を使えるかは, 出力先を作る前に確認する (`check_precision`). 小さな行列の積を実際に計算し, 結果が bfloat16 になるかを調べる. bfloat16 に対応しない GPU と, 自動混合精度を持たないデバイスではエラーになる. 使えるのは cpu, cuda (対応する GPU), mps
+- 学習のデバイスで bf16 を使えるかは, 出力先を作る前に確認する (`check_precision`). 小さな行列の積を実際に計算し, 結果が bfloat16 になるかを調べる. bfloat16 に対応しない GPU と, 自動混合精度が無いデバイスではエラーになる. 使えるのは cpu, cuda (対応する GPU), mps
 - 再開した場合と, 同じ `Trainer` で `fit` を呼び直した場合は, 同じ精度なら中断せずに学習した場合と一致する. 精度を変えて再開してもよい (エラーにはしない)
 - mps での効果の目安 (Apple M3, PyTorch 2.15, `nn.TransformerEncoder` の 6 層, 幅 512, 長さ 256, AdamW):
     - バッチ 32 での 1 回の更新は, fp32 が 655 ms, bf16 が 589 ms (1 割ほど速い)
@@ -1027,13 +1027,13 @@ trainer:
 **学習を始める前に読む重み** (`trainer.init_weights`): `Trainer` の作成時 (EMA のコピーと Optimizer を作る前) に, ファイルの重みの一部をモデルに読み込む. 学習済みのバックボーンを自分のモデルの一部に読み込む場合や, 学習するパラメータだけのチェックポイントから新しい学習を始める場合に使う.
 
 - `path` のファイルは次のどちらか: `state_dict` を保存したもの (`final_model.pt` など), ML-Found のチェックポイント (`last.pt`, `best.pt`. 中の `model` を読む). 相対パスはプロジェクトのディレクトリを基準にする. `torch.load(weights_only=True)` で, テンソルをメモリに読み込まずにファイルを参照して (`mmap`) 読む. ファイルが無い場合と, 重みの辞書でないファイルは, 出力先を作る前にエラーになる (`check_init_weights`)
-- `source_prefix` で始まるキーだけを選び, その接頭辞を `target_prefix` に付け替えて, モデルにある名前の重みを読み込む. 形が違う重みがある場合と, 1 つも読み込めない場合 (接頭辞の誤りなど) はエラーになる. `strict: true` では, モデルの全ての重みがそろい, 使わない重みも無いことが必要. 次の内容を `train.log` に書く: 読み込んだ数, ファイルに無いモデルの重み, 使わなかったファイルの重み (後の 2 つは 10 個まで名前も書く). 同じ内容は, `Trainer` の属性 `init_weights_report` (キー `loaded`, `missing`, `unused` ごとのリスト) でも読める
+- `source_prefix` で始まるキーだけを選び, その接頭辞を `target_prefix` に付け替えて, モデルにある名前の重みを読み込む. 形が違う重みがある場合と, 1 つも読み込めない場合 (接頭辞のエラーなど) はエラーになる. `strict: true` では, モデルの全ての重みがそろい, 使わない重みも無いことが必要. 次の内容を `train.log` に書く: 読み込んだ数, ファイルに無いモデルの重み, 使わなかったファイルの重み (後の 2 つは 10 個まで名前も書く). 同じ内容は, `Trainer` の属性 `init_weights_report` (キー `loaded`, `missing`, `unused` ごとのリスト) でも読める
 - `trainer.resume_from` で再開する場合も読み込む. 読み込んだ重みは再開元の重みで上書きされる. ただし学習するパラメータだけのチェックポイントに無い凍結した重みは, ここで読み込んだ値になる
 - 凍結 (`requires_grad`) は変えない. 凍結は, モデルの組み立て (ML-ModelControl の `train: false` など) か学習のスクリプトで行う. ML-ModelControl のモデルの定義で外部の重み (`weights`) を指定できる場合は, 定義に書く方を勧める (付け替えの書き方と報告がより多い). この項目は, 定義を使わないモデルの場合と, ML-Found のチェックポイントを読む場合のためにある
 
-**学習するパラメータだけのチェックポイント** (`trainer.checkpoint.trainable_only`. 既定 `false`): `true` では, `last.pt` と `best.pt` (重みだけの `best.pt` も含む) を保存するときに, 学習しない (`requires_grad` が偽の) パラメータを省く. 対象は, モデル, ベストモデル, EMA の重み. 省いたパラメータの名前と形は `trainable_only` に残す. バッファ (BatchNorm の統計量など) は学習で変わるので省かない. 凍結した重みの分だけファイルが軽くなる. `final_model.pt` は, 読む側との約束を変えないため, 全ての重みを持つまま.
+**学習するパラメータだけのチェックポイント** (`trainer.checkpoint.trainable_only`. 既定 `false`): `true` では, `last.pt` と `best.pt` (重みだけの `best.pt` も含む) を保存するときに, 学習しない (`requires_grad` が偽の) パラメータを省く. 対象は, モデル, ベストモデル, EMA の重み. 省いたパラメータの名前と形は `trainable_only` に残す. バッファ (BatchNorm の統計量など) は学習で変わるので省かない. 凍結した重みの分だけファイルが軽くなる. `final_model.pt` は, 読む側との約束を変えないため, 全ての重みがあるまま.
 
-- 再開では, 省いた重みを今のモデルの値で補ってから読み込む. そのため学習のスクリプトは, 再開する場合も, 同じ凍結した重みを持つモデルを作る (同じ学習済みの重みを読み込むか, `init_weights` で読み込む)
+- 再開では, 省いた重みを今のモデルの値で補ってから読み込む. そのため学習のスクリプトは, 再開する場合も, 同じ凍結した重みがあるモデルを作る (同じ学習済みの重みを読み込むか, `init_weights` で読み込む)
 - 次の場合はエラーになる: 省いた名前が今のモデルに無い場合, 形が違う場合, 省いた名前の他にも足りない重みがある場合. 凍結した重みの値が同じかどうかは確認しない
 - 再開元では凍結していて, 今回は学習する (凍結を外した) 重みも, 今のモデルの値で補う. その名前 (10 個まで) を `train.log` に警告として書く
 - 再開元が学習するパラメータだけのチェックポイントかどうかは, 再開元の `trainable_only` で判断する. そのため今回の設定に関わらず再開できる. `last_with_best: false` で再開元の `best.pt` からベストモデルの重みを戻す場合も, 同じように補う
@@ -1041,11 +1041,11 @@ trainer:
 
 ### 他のリポジトリへの影響
 
-- **出力の形**: 形式の版は変えない. `config.yaml` と `diff.yaml` に次の項目が増える (項目を足すだけの変更): `trainer.accumulate_grad_batches`, `trainer.precision`, `trainer.init_weights`, `trainer.checkpoint.trainable_only`. `final_model.pt` は, bf16 でも, 学習するパラメータだけのチェックポイントでも, モデルの重みの型のまま全ての重みを持つ. `last.pt` と `best.pt` の中の形は, 他のリポジトリとの約束に含まない (FORMAT.md)
+- **出力の形**: 形式のバージョンは変えない. `config.yaml` と `diff.yaml` に次の項目が増える (項目を足すだけの変更): `trainer.accumulate_grad_batches`, `trainer.precision`, `trainer.init_weights`, `trainer.checkpoint.trainable_only`. `final_model.pt` は, bf16 でも, 学習するパラメータだけのチェックポイントでも, モデルの重みの型のまま全ての重みがある. `last.pt` と `best.pt` の中の形は, 他のリポジトリとの約束に含まない (FORMAT.md)
 - **画面 (ML-Dashboard) の起動フォームと config の確認**:
     - 画面が欄を出す項目は, `trainer.precision` (文字列. 選べる値は `fp32` と `bf16`) と `trainer.accumulate_grad_batches` (1 以上の整数)
-    - 値の誤りと組み合わせの誤りは `check_trainer_config` で, デバイスで bf16 を使えるかは `check_precision(cfg, device)` (デバイスは `get_device(cfg.experiment.device)`) で, 起動の前に分かる
-    - 欄を出すのは, 画面の submodule の ML-Found がこの項目を知っている版の場合だけにする. 知らない版では「default に無い項目」のエラーになる
+    - 値のエラーと組み合わせのエラーは `check_trainer_config` で, デバイスで bf16 を使えるかは `check_precision(cfg, device)` (デバイスは `get_device(cfg.experiment.device)`) で, 起動の前に分かる
+    - 欄を出すのは, 画面の submodule の ML-Found がこの項目を知っているバージョンの場合だけにする. 知らないバージョンでは「default に無い項目」のエラーになる
     - `trainer.init_weights.path` を書いた config は, `check_init_weights(cfg, project_dir)` で確認する
 
 ## 20. 何の実験か, データ全体の評価, 見本
@@ -1065,10 +1065,10 @@ trainer:
 
 `task.yaml` は, default の config に `task` を書くと `start_experiment` が書き出す.
 
-- `task.dataset` に ML-EDA が書き出したデータセットを書くと, 役割, 正解の種類, 正解の出どころを埋める. 書けるのは, `dataset.yaml` (版 2 か 3) か, そのディレクトリ. 相対パスはプロジェクトを基準にする
+- `task.dataset` に ML-EDA が書き出したデータセットを書くと, 役割, 正解の種類, 正解の出どころを埋める. 書けるのは, `dataset.yaml` (バージョン 2 か 3) か, そのディレクトリ. 相対パスはプロジェクトを基準にする
 - 自分で書いた項目は, 埋めた値より優先する. `target.origin` は, 欄ごとではなく丸ごと置き換える. null と書いた項目は書かなかったものとして扱い, 埋めた値を残す
-- 次の誤りは, 出力先を作る前に見つかる: 知らない項目, 選択肢に無い値, 版が 2 でも 3 でもない `dataset.yaml`, 1 以上の整数でない `task.dataset.format_version`
-- ML-Found は ml_eda を使わずに `dataset.yaml` を読む. 版 1 (列の正解. 正解の出どころを持たない) と, 知らない版では止まる. 版 1 のデータセット (画像の生成など) で学習する場合は, `role` と `target` を直接書き, `task.dataset` を辞書 (`path`, `name`, `format_version: 1`) で書く. この辞書は `dataset.yaml` を読まずにそのまま書き出す
+- 次のエラーは, 出力先を作る前に見つかる: 知らない項目, 選択肢に無い値, バージョンが 2 でも 3 でもない `dataset.yaml`, 1 以上の整数でない `task.dataset.format_version`
+- ML-Found は ml_eda を使わずに `dataset.yaml` を読む. バージョン 1 (列の正解. 正解の出どころが無い) と, 知らないバージョンでは止まる. バージョン 1 のデータセット (画像の生成など) で学習する場合は, `role` と `target` を直接書き, `task.dataset` を辞書 (`path`, `name`, `format_version: 1`) で書く. この辞書は `dataset.yaml` を読まずにそのまま書き出す
 - 辞書でない `task` と, `task.yaml` の項目 (`role`, `output`, `what`, `target`, `method`, `base`, `dataset`) を 1 つも持たない `task` は, プロジェクトが別の意味で使っている項目と見なし, 警告を出して使わない. `task.yaml` の項目と他の項目が混ざった `task` はエラーになる. `task` に自分の辞書を書いているプロジェクトは, 項目の名前を変える
 
 ```yaml
@@ -1081,7 +1081,7 @@ task:
 ```
 
 ```yaml
-# 版 1 のデータセット (画像の生成) で学ぶ場合
+# バージョン 1 のデータセット (画像の生成) で学ぶ場合
 task:
   role: generate
   output: image
@@ -1148,13 +1148,13 @@ save_evaluation(
 `better` (列ごとの指標の向き) の決まりは次の通り.
 
 - 書かなくてもよい. 書かない列については, 画面が指標の名前から向きを推測するか, 向きを不明とする. 名前から向きが決まらない指標 (`neg_log_loss`, 独自の指標など) と, ガードレール指標の表では, 書くことを推奨する (守れたかどうかを画面が断定できるように)
-- 表に無い列と, `lower` でも `higher` でもない値は誤り. グループの列や曲線の横軸の列にも書けるが, 指標でない列には書かなくてよい. DictConfig などの Mapping も受け付け, NumPy の文字列などは `str` にそろえる
-- 比べる相手との表の形では, `<指標>`, `<指標>_baseline`, `<指標>_diff` は同じ向きを持つ. そのため, どれか 1 つに書けば, JSON には同じ指標の列全てに広げて書く (上の例では `iou_baseline` と `iou_diff` も `higher`)
+- 表に無い列と, `lower` でも `higher` でもない値はエラー. グループの列や曲線の横軸の列にも書けるが, 指標でない列には書かなくてよい. DictConfig などの Mapping も受け付け, NumPy の文字列などは `str` にそろえる
+- 比べる相手との表の形では, `<指標>`, `<指標>_baseline`, `<指標>_diff` は同じ向きがある. そのため, どれか 1 つに書けば, JSON には同じ指標の列全てに広げて書く (上の例では `iou_baseline` と `iou_diff` も `higher`)
     - 広げるときは, 名前の末尾を 1 段ずつ外し, 広げた列からさらに広げて, 変化が無くなるまで続ける. 例えば `acc_baseline_diff` に書くと `acc_baseline` に届き, そこから `acc` と `acc_diff` にも届く. 書き出した JSON の `better` は, それ以上広げる所の無い形になる
     - 広げるのは末尾を外す向きだけ. そのため `<指標>` に書いても `<指標>_baseline_diff` には届かない (`acc` に書くと, 届くのは `acc_baseline` と `acc_diff` まで). `acc_baseline_diff` にも向きが必要なら, そこにも書く
-- 1 つの列に違う向きが届く書き方は誤り (例えば `acc` と `acc_baseline_diff` に違う向きを書くと, `acc_baseline` に 2 つの向きが届く)
+- 1 つの列に違う向きが届く書き方はエラー (例えば `acc` と `acc_baseline_diff` に違う向きを書くと, `acc_baseline` に 2 つの向きが届く)
 - `_diff` や `_baseline` で終わる本物の指標の名前 (`score_diff` という独自の指標など) も, 末尾を外した名前の指標の仲間と見なす. 仲間と違う向きにする場合は, その表で列の名前を変える
-- `load_evaluations` は, 各評価の `better` を辞書で返す. 書かなかった評価と, `better` を持たない以前の形式のファイルでは空の辞書を返す. 表に無い列の欄と, 知らない値の欄は除く. 欠けている同じ指標の列には, 書くときと同じく広げる. 違う向きが届く列は埋めない
+- `load_evaluations` は, 各評価の `better` を辞書で返す. 書かなかった評価と, `better` が無い以前の形式のファイルでは空の辞書を返す. 表に無い列の欄と, 知らない値の欄は除く. 欠けている同じ指標の列には, 書くときと同じく広げる. 違う向きが届く列は埋めない
 
 比べる相手との表は, 上の例のように 1 行を 1 つのグループにし, 指標ごとに次の 3 列を並べる形を推奨する (画面が差の列を見分けられる): `<指標>` (この実験), `<指標>_baseline` (比べる相手), `<指標>_diff` (この実験 - 比べる相手). 相手が 2 つ以上ある場合などは, 1 行を (グループ, 答えた側) の組にし, 答えた側を `answer` の列 (`model` か相手の名前) に書く形も使える (docs/FORMAT.md の「evaluations」).
 
@@ -1185,7 +1185,7 @@ save_sample(experiment, "cloud", points, kind="point_cloud",
             convention={"units": "m", "shift": [0.1, 0.0, 0.5], "scale": 1.0})
 ```
 
-`original_coordinates(点群, 項目["convention"])` は, `load_samples` が返した点群の見本の座標を, 元の座標 (`値 × scale - shift`) に戻す (画面が符号を取り違えないため). `samples/index.json` は形式の版 (`format_version`. 今は 2) を持つ. 版の無い一覧 (版 1. `shift` の向きが逆) は, `load_samples` が今の意味に直して返す. 新しい版の一覧の見本は, `convention` を null にし, `newer_version: true` を付けて返す (docs/FORMAT.md の「samples」).
+`original_coordinates(点群, 項目["convention"])` は, `load_samples` が返した点群の見本の座標を, 元の座標 (`値 × scale - shift`) に戻す (画面が符号を取り違えないため). `samples/index.json` は形式のバージョン (`format_version`. 今は 2) がある. バージョンの無い一覧 (バージョン 1. `shift` の向きが逆) は, `load_samples` が今の意味に直して返す. 新しいバージョンの一覧の見本は, `convention` を null にし, `newer_version: true` を付けて返す (docs/FORMAT.md の「samples」).
 
 読む側は, `load_task`, `load_evaluations`, `load_samples` で読める (無い場合は `None` か空のリストを返す).
 
@@ -1195,7 +1195,7 @@ save_sample(experiment, "cloud", points, kind="point_cloud",
 - `load_task` (1 MiB まで) と, `load_samples` と `save_sample` が読む `samples/index.json` (20 MiB まで) も, 同じ読み方で読む. 読まなかった `task.yaml` は無いものとして `None` を返す. 読まなかった一覧は読めない一覧として扱う (`load_samples` は直下の画像だけを返し, `save_sample` はエラーで止まる)
 - `samples/` 自体がリンクの場合, ML-Found は見本を読み書きしない. `load_samples` は一覧も直下の画像も読まずに空のリストを返し, `save_sample` は外にディレクトリを作る前に止まる
 - `describe_origin(task["target"]["origin"])` は, 指標が何との一致度かを説明する文を返す (画面が指標の横に出すため)
-- 新しい版の ML-Found が書いた `task.yaml` は, `load_task` が正解の出どころを不明 (`unknown`) に置き換え, `newer_version: true` を付けて返す. 意味が変わったかもしれない欄をもとに「処理を超えられない」と断定しないため. 版が整数でない `task.yaml` はエラーになる
+- 新しいバージョンの ML-Found が書いた `task.yaml` は, `load_task` が正解の出どころを不明 (`unknown`) に置き換え, `newer_version: true` を付けて返す. 意味が変わったかもしれない欄をもとに「処理を超えられない」と断定しないため. バージョンが整数でない `task.yaml` はエラーになる
 
 ## 21. 強化学習
 
@@ -1225,7 +1225,7 @@ trainer = Trainer(model, experiment, ReinforceStep(entropy_coef=0.01))
 history = trainer.fit(train_loader, valid_loader)
 ```
 
-連続値の行動 (Box) の方策のモデルは, 観測から行動の平均を返し, 対数の標準偏差 `log_std` を持つ (下の「連続値の行動」).
+連続値の行動 (Box) の方策のモデルは, 観測から行動の平均を返し, 対数の標準偏差 `log_std` がある (下の「連続値の行動」).
 
 ```python
 import torch
@@ -1269,7 +1269,7 @@ class GaussianPolicy(nn.Module):
     - 迷いの少ない方策を選ぶなら, `valid/entropy` と `min` にする. 安全上の違反が起きる環境では, `valid/violations` と `min` も使える (違反が 0 で並ぶ場合は差が付かない)
 - **行動空間**: 行動を番号で選ぶ環境 (Discrete. 番号は 0 から) と, 連続値の行動の環境 (Box) に対応する. 他の空間 (MultiBinary など) はエラーになる
 - **連続値の行動**: 方策は正規分布にする
-    - モデルは, 観測から行動の平均 (要素の数は行動空間の要素の数) を返し, 観測によらない対数の標準偏差 `log_std` (要素ごとか 1 つの `nn.Parameter`) を持つ. `log_std` が無ければ, `RolloutLoader` と step がエラーになる
+    - モデルは, 観測から行動の平均 (要素の数は行動空間の要素の数) を返し, 観測によらない対数の標準偏差 `log_std` (要素ごとか 1 つの `nn.Parameter`) がある. `log_std` が無ければ, `RolloutLoader` と step がエラーになる
     - 標準偏差は, `log_std` の値を -20 以上 2 以下に制限してから計算する. 発散して標準偏差が 0 か無限大になり, 損失が inf や nan になるのを避けるため
     - 範囲の外に出た `log_std` も, 勾配は 0 にならない (値だけを制限し, 勾配はそのまま通す). そのため更新で範囲の中に戻れる. ただし範囲の外で, さらに外へ向かう勾配 (標準偏差を広げるか狭める向き) が続くと, `log_std` の元の値は動き続ける (使う値は範囲の端のまま). 範囲の中に戻るまでの更新の回数は, 外に出た量が大きいほど増える. 無限大になった `log_std` は, 使う値を範囲の端にし, 勾配を 0 にする (戻せないので, モデルを作り直す)
     - 形が () の Box には対応しない (形を (1,) にする)
@@ -1295,13 +1295,13 @@ class GaussianPolicy(nn.Module):
     - 行動を選ぶ乱数は torch の全体の乱数なので, `Trainer` が戻す
 - **エピソードを越えて続く状態**: `reset` で初期化されない状態は, 環境の層 (外側の Wrapper から `.env` で辿った各層と `unwrapped`) ごとに保存して戻す. 再開元の層との対応は, 層の深さ (外側が 0), クラスの名前, 種類で決める. 対応しない層 (違う Wrapper で包んだ場合など) は戻さずに警告する
     - Gymnasium の観測と報酬の正規化の統計量 (`NormalizeObservation` の `obs_rms`, `NormalizeReward` の `return_rms` と `discounted_reward`) は, 何もしなくても保存して戻す
-    - 自作の環境と Wrapper には, `state_dict()` (状態を返す) と `load_state_dict(state)` (状態を戻す) を持たせる. 両方を持つ層では, 正規化の統計量より優先してこの 2 つを使う. Gymnasium には状態の取り出しと戻しの決まりが無く, MuJoCo の環境の `set_state(qpos, qvel)` と名前がぶつかるので, PyTorch と同じ名前にしている
+    - 自作の環境と Wrapper には, `state_dict()` (状態を返す) と `load_state_dict(state)` (状態を戻す) を持たせる. 両方がある層では, 正規化の統計量より優先してこの 2 つを使う. Gymnasium には状態の取り出しと戻しの決まりが無く, MuJoCo の環境の `set_state(qpos, qvel)` と名前がぶつかるので, PyTorch と同じ名前にしている
     - `state_dict` の値は, `register_rng` の状態と同じ型だけで作る (テンソル, 数値, 文字列, `None`, NumPy の配列と, これらを要素とするリスト, タプル, 辞書. 辞書のキーは文字列か整数). それ以外の型は, 保存のときにエラーになる
     - `RecordEpisodeStatistics` のエピソードの統計 (`info` の `episode` と数) は戻せないので, 再開時に警告する (学習には使わない)
-    - **制限**: `state_dict` を持たない自作の環境と Wrapper では, エピソードを越えて続く状態は戻らない. 外から見つけられないので, 警告も出ない. その場合, 再開した学習は中断しない場合と一致しない. 普通の Gymnasium の環境 (CartPole, Pendulum など) は, 乱数を戻すだけで一致する
+    - **制限**: `state_dict` が無い自作の環境と Wrapper では, エピソードを越えて続く状態は戻らない. 外から見つけられないので, 警告も出ない. その場合, 再開した学習は中断しない場合と一致しない. 普通の Gymnasium の環境 (CartPole, Pendulum など) は, 乱数を戻すだけで一致する
 - **評価の環境**: `EvaluationLoader` は, エピソードごとに決まったシード (`seed`, `seed + 1`, ...) で `reset` するので, 環境の乱数は保存しない. 保存して戻すのは, 環境の層の状態 (上の正規化の統計量と `state_dict` の値) だけ
 
-次は, エピソードを越えて続く状態を持つ自作の環境の例 (エピソードの数を数え, 観測に出す). `state_dict` と `load_state_dict` を持つので, 再開した学習は中断しない場合と一致する (同じ形の環境 `CarryEnv` を使い, `tests/test_rl_resume.py` で確認している).
+次は, エピソードを越えて続く状態がある自作の環境の例 (エピソードの数を数え, 観測に出す). `state_dict` と `load_state_dict` があるので, 再開した学習は中断しない場合と一致する (同じ形の環境 `CarryEnv` を使い, `tests/test_rl_resume.py` で確認している).
 
 ```python
 class CountingEnv:
@@ -1361,7 +1361,7 @@ trainer = Trainer(model, experiment, step)
 history = trainer.fit(train_loader, valid_loader)
 ```
 
-- **モデルの決まり**: モデルは, 方策の出力 (`forward`. 番号で選ぶ行動ならスコア, 連続値の行動なら平均) に加えて, 観測から状態価値を返す `value(観測)` を持つ (形は (バッチ,) か (バッチ, 1). 無ければエラー). 方策と価値関数を 1 つのモデルにまとめ, 1 つの Optimizer で学習する. 勾配を流す価値は学習モードで計算する. アドバンテージと目標値に使う価値は, 行動を選んだときと同じ推論モードで, 勾配なしに計算する (BatchNorm の統計量を進めず, Dropout のノイズを入れないため)
+- **モデルの決まり**: モデルは, 方策の出力 (`forward`. 番号で選ぶ行動ならスコア, 連続値の行動なら平均) に加えて, 観測から状態価値を返す `value(観測)` がある (形は (バッチ,) か (バッチ, 1). 無ければエラー). 方策と価値関数を 1 つのモデルにまとめ, 1 つの Optimizer で学習する. 勾配を流す価値は学習モードで計算する. アドバンテージと目標値に使う価値は, 行動を選んだときと同じ推論モードで, 勾配なしに計算する (BatchNorm の統計量を進めず, Dropout のノイズを入れないため)
 - **アドバンテージ**: エピソードの後ろから, 1 ステップの TD 誤差 (`報酬 + gamma × 次の状態の価値 - 状態の価値`) を `gamma × gae_lambda` の重みで足し合わせて計算する (`gae_lambda` が 0 なら 1 ステップの TD, 1 ならモンテカルロ法)
     - 最後のステップの後の価値は, 環境が終了したエピソードでは 0, 打ち切ったエピソード (TimeLimit と `max_episode_steps`) では最後のステップの後の観測の価値にする
     - `gamma` は `RolloutLoader` の値を, バッチの `gamma` から読む
@@ -1375,7 +1375,7 @@ history = trainer.fit(train_loader, valid_loader)
 
 ## 22. 方策の書き出しと安全上の制約
 
-学習した方策は, 1 つのディレクトリ (方策パッケージ) に書き出す. 中身は, 重み, 観測空間と行動空間, 安全上の制約 (行動の範囲, 停止条件, 制約を外れたときの動作). 保存先は, 実験のディレクトリの `policy/` を推奨する (形と版は [docs/FORMAT.md](FORMAT.md) の「policy/」).
+学習した方策は, 1 つのディレクトリ (方策パッケージ) に書き出す. 中身は, 重み, 観測空間と行動空間, 安全上の制約 (行動の範囲, 停止条件, 制約を外れたときの動作). 保存先は, 実験のディレクトリの `policy/` を推奨する (形とバージョンは [docs/FORMAT.md](FORMAT.md) の「policy/」).
 
 ```python
 from ml_found.rl import export_policy, load_policy, make_guards
@@ -1555,7 +1555,7 @@ print(result["value"], result["effective_sample_size"], result["notes"])
     - 推定する方策の確率が 0 の行動を, 記録の方策がとったステップ (そのエピソードの重みは 0. 全ての重みが 0 なら `value` は `None`)
     - 0 として計算した小さな重み
     - 安全上の制約で止めた判断の行 (行動と報酬が無いので飛ばし, そこでエピソードが終わったものとする)
-    - 終わりの印が無いエピソード
+    - 終わりの目印が無いエピソード
     - 説明の `complete` が `false` の表
 - 記録の方策が選ばない (確率 0 の) 行動を, 推定する方策が選ぶ場合は, 表から見分けられないので推定が偏る. 記録の方策には, 推定する方策が選ぶ行動を全て正の確率で選ぶもの (ε-greedy など) を使う
 - 使えるのは, 番号で選ぶ行動 (Discrete) の確率. 連続値の行動の確率密度は扱わない
@@ -1613,7 +1613,7 @@ ML-Found が使う項目と既定値.
 | `trainer.checkpoint.last_with_best` | `true` | `last.pt` にベストモデルの重みも入れる. `false` にするとファイルが軽くなり, 再開時は再開元の `best.pt` から戻す |
 | `trainer.ema.decay` | `null` | 重みの指数移動平均 (EMA) の減衰率 (0 より大きく 1 より小さい数). 書くと EMA の重みで検証し, ベストモデルと `final_model.pt` も EMA の重みにする (「重みの指数移動平均 (EMA)」). `null` の場合は使わない |
 | `trainer.ema.use_buffers` | `false` | EMA でバッファ (BatchNorm の統計量など) も平均するかどうか. `false` の場合は, 学習しているモデルの値をコピーする |
-| `trainer.checkpoint.trainable_only` | `false` | `last.pt` と `best.pt` のモデルの重みを, 学習するパラメータとバッファだけにする (凍結した重みを省いて軽くする. 再開では今のモデルの値で補う). `final_model.pt` は全ての重みを持つ |
+| `trainer.checkpoint.trainable_only` | `false` | `last.pt` と `best.pt` のモデルの重みを, 学習するパラメータとバッファだけにする (凍結した重みを省いて軽くする. 再開では今のモデルの値で補う). `final_model.pt` は全ての重みがある |
 | `trainer.init_weights.path` | `null` | 学習を始める前にモデルに読み込む重みのファイル (`state_dict` か ML-Found のチェックポイント). 相対パスはプロジェクトのディレクトリを基準にする. `null` の場合は読み込まない |
 | `trainer.init_weights.source_prefix` | `""` | ファイルのキーのうち, この接頭辞で始まるものだけを, 接頭辞を外して読み込む |
 | `trainer.init_weights.target_prefix` | `""` | 接頭辞を外した後のキーの先頭に足す接頭辞 (モデルの一部に読み込む場合) |
@@ -1635,9 +1635,9 @@ ReduceLROnPlateau は, `trainer.monitor` の値で学習率を下げる.
 
 学習の途中で起きたエラーは, `train.log` にも記録する.
 
-次の誤りは, 出力先を作る前に見つかる.
+次のエラーは, 出力先を作る前に見つかる.
 
-- Optimizer と Scheduler のクラス名と引数 (名前, 必須の引数, 範囲を持つ値)
+- Optimizer と Scheduler のクラス名と引数 (名前, 必須の引数, 範囲がある値)
 - `scheduler.interval` と ReduceLROnPlateau の組み合わせ
 - デバイス
 - `trainer.epochs` (1 以上の整数), `trainer.mode`, `trainer.checkpoint.every_n_epochs`, `trainer.valid_every_n_epochs` (1 以上の整数), `trainer.monitor_tiebreak_mode`
@@ -1648,13 +1648,13 @@ ReduceLROnPlateau は, `trainer.monitor` の値で学習率を下げる.
 - `auto` と書けない引数に書いた `auto`
 - 存在しないか, 再開に使えない `resume_from`
 
-範囲を持つ引数が配列 (Adam の `betas` など) の場合は, 要素ごとに確認する. 範囲を持たない引数や, 自作のクラスの値の誤りも, 仮のパラメータでクラスを作ってみて見つける.
+範囲がある引数が配列 (Adam の `betas` など) の場合は, 要素ごとに確認する. 範囲が無い引数や, 自作のクラスの値のエラーも, 仮のパラメータでクラスを作ってみて見つける.
 
-それ以外の `Trainer` の作成時のエラー (モデルをデバイスに移せない, 実際のパラメータでだけ起きる Optimizer の誤りなど) は, 出力先が作られた後に起きる. そのためエラーを `train.log` に書き, `run.json` を `failed` にしてから例外を投げ直す (継承したクラスが `super().__init__()` の後に行う処理のエラーは対象外). 作成の処理は `_build_parts` にあるので, 継承したクラスではこの名前を使わない. 自分で作った Optimizer や Scheduler を `Trainer` に渡す場合も, config の `optimizer` と `scheduler` の名前と組み合わせは確認する. そのため, 使わない設定にも正しい値を書いておく.
+それ以外の `Trainer` の作成時のエラー (モデルをデバイスに移せない, 実際のパラメータでだけ起きる Optimizer のエラーなど) は, 出力先が作られた後に起きる. そのためエラーを `train.log` に書き, `run.json` を `failed` にしてから例外を投げ直す (継承したクラスが `super().__init__()` の後に行う処理のエラーは対象外). 作成の処理は `_build_parts` にあるので, 継承したクラスではこの名前を使わない. 自分で作った Optimizer や Scheduler を `Trainer` に渡す場合も, config の `optimizer` と `scheduler` の名前と組み合わせは確認する. そのため, 使わない設定にも正しい値を書いておく.
 
 `last.pt` と `best.pt` には, 次のものが入る: モデル, Optimizer, Scheduler, 記録の全て (列ごとの数の配列で持つので, エポックが多くても保存は軽い), 乱数の状態.
 
-- `last.pt` には, ベストモデルの重みも入る. `best.pt` では今のモデルがベストモデルなので, 同じ重みを 2 つは持たない. ただし `trainer.ema.decay` を使う場合と `eval_model` を上書きした場合は, 別の重みなので両方を持つ
+- `last.pt` には, ベストモデルの重みも入る. `best.pt` では今のモデルがベストモデルなので, 同じ重みを 2 つは持たない. ただし `trainer.ema.decay` を使う場合と `eval_model` を上書きした場合は, 別の重みなので両方がある
 - `trainer.ema.decay` を使う場合は, EMA の状態 (`ema`) も入るので, モデルの重みの分だけ重くなる
 - 凍結した重みの多い微調整では, `trainer.checkpoint.trainable_only: true` で, 学習しないパラメータの重みを省ける (「大きな学習済みモデルの微調整」)
 - 継承して加えた状態 (`extra_state_dict`) は, 重みだけの `best.pt` には入らない
@@ -1663,7 +1663,7 @@ ReduceLROnPlateau は, `trainer.monitor` の値で学習率を下げる.
 
 - 1 エポックが短い学習 (フルバッチなど) では, 保存が学習時間の大部分を占めることがある. この場合は, `trainer.checkpoint.every_n_epochs` で `last.pt` を保存する間隔を空ける. 再開しない場合は, `save_best` と `save_last` を `false` にする
 - `best.pt` は改善するたびに保存するので, `every_n_epochs` では減らない. ベストモデルの重みは `last.pt` にも入るので, 再開だけが目的なら `save_best: false` でもよい. ただし `last_with_best: false` と組み合わせると, 再開後にベストモデルに戻せないので, `start_experiment` で警告が出る
-- 大きなモデルでは, 1 ファイルが数 GB になる. 再開に使わない `best.pt` は `best_weights_only: true` で重みだけにし, `last_with_best: false` で `last.pt` からベストモデルの重みを外すと軽くなる. 例えば 100 万個のパラメータを持つモデルと Adam では, 既定で `best.pt` が 12 MB, `last.pt` が 16 MB のところ, それぞれ 4 MB と 12 MB になる
+- 大きなモデルでは, 1 ファイルが数 GB になる. 再開に使わない `best.pt` は `best_weights_only: true` で重みだけにし, `last_with_best: false` で `last.pt` からベストモデルの重みを外すと軽くなる. 例えば 100 万個のパラメータがあるモデルと Adam では, 既定で `best.pt` が 12 MB, `last.pt` が 16 MB のところ, それぞれ 4 MB と 12 MB になる
 - 重みだけの `best.pt` は, `weights_only` (true), `epoch`, `monitor`, `best_value`, `model` (重み) の辞書なので, `torch.load(...)["model"]` で読む. 重みは, `trainer.ema.decay` を使う場合は EMA の重み, `eval_model` を上書きした場合はそのモデルの重み
 
 `best.pt` を保存する間隔の設定は持たない. 理由は次の測定による. フルバッチの学習を設定ごとに 3 回ずつ実行し, `train.log` の学習時間を比べた. 保存が占める割合は, 保存しない設定 (`save_best` と `save_last` が `false`) との平均の差を, その設定の平均の学習時間で割った値.
@@ -1679,22 +1679,22 @@ ReduceLROnPlateau は, `trainer.monitor` の値で学習率を下げる.
 | `every_n_epochs: 5000` | 7.8 秒 (7.0 から 8.5 秒) | 約 4 割 |
 | 既定 | 14.2 秒 (13.7 から 14.8 秒) | 約 7 割 |
 
-重みだけの `best.pt` の保存は, 学習時間の大部分を占めない. そのため保存の間隔を空けるより, `best.pt` が常にベストモデルの重みを持つことを優先する. ただし 1 エポックが数 ms で毎エポック改善する学習では, 重みだけの `best.pt` でも学習時間が約 2 割増える. 保存を省く場合は `save_best: false` にする (ベストモデルの重みは `last.pt` に入る).
+重みだけの `best.pt` の保存は, 学習時間の大部分を占めない. そのため保存の間隔を空けるより, `best.pt` が常にベストモデルの重みがあることを優先する. ただし 1 エポックが数 ms で毎エポック改善する学習では, 重みだけの `best.pt` でも学習時間が約 2 割増える. 保存を省く場合は `save_best: false` にする (ベストモデルの重みは `last.pt` に入る).
 
 `train.log` に書くモデルの構造は `print(model)` の内容なので, 中身を `nn.Module` の子として持たない層 (外部ライブラリの層など) は, 構造が残らない. そのため学習を始めるときに, パラメータとバッファの一覧を `model_summary.csv` に保存する. 一覧の列は, 名前, `parameter` か `buffer`, 持っている層のクラス名, 形, 型, 要素数, 学習するか, 重みを共有している場合は最初の名前. また, 学習するパラメータ, 学習しないパラメータ, バッファの要素数を `train.log` に書く. `nn.Module` のパラメータやバッファとして持たない値 (外部ライブラリの回路の設定など) は残らないので, 再現に必要な情報は, モデルに `extra_repr` を書いて出力するとよい.
 
-`experiment.device: auto` は, 小さなモデルでも GPU を選ぶ (Apple Silicon の Mac では, CPU 版の PyTorch でも `mps` を選ぶ). パラメータが少ないモデルや, 内部で cpu を使うモデル (外部ライブラリの計算など) では, `cpu` を明示した方が速いことがある.
+`experiment.device: auto` は, 小さなモデルでも GPU を選ぶ (Apple Silicon の Mac では, CPU バージョンの PyTorch でも `mps` を選ぶ). パラメータが少ないモデルや, 内部で cpu を使うモデル (外部ライブラリの計算など) では, `cpu` を明示した方が速いことがある.
 
 ## 24. 出力
 
 実験ごとに `<output_dir>/<name>/<日付>/<時刻>/` が作られる.
-他のシステム (ML-Dashboard など) と受け渡すプロジェクトと実験のディレクトリの形, その版の決まりは, [docs/FORMAT.md](FORMAT.md) にまとめた.
+他のシステム (ML-Dashboard など) と受け渡すプロジェクトと実験のディレクトリの形, そのバージョンの決まりは, [docs/FORMAT.md](FORMAT.md) にまとめた.
 
 | ファイル | 内容 |
 | --- | --- |
 | `config.yaml` | 学習に使った config 全体. default として読み込めば, 同じ条件で学習できる. 再開した実験では `trainer.resume_from` も残っているので, 最初から学習し直す場合は消す |
 | `diff.yaml` | default から変えた項目 |
-| `source.yaml` | 実験の起動方法. 項目は, 形式の版 (`format_version`), 実行したスクリプト (`script`), default と experiment の config (`default`, `experiment`), 「項目=値」の上書き (`overrides`), モデルの定義のコピー (`model_spec`. 場所 `path`, コピーできたか `status`, 中身の `sha256`), データセットの記録 (`dataset`. 場所 `path`, 計算できたか `status`, 中身の `sha256`. 「データセットの記録」), 実験を作ったジョブの識別子 (`job`. 「ジョブの識別子の記録」). パスは, プロジェクトの中ならプロジェクトからの相対パス. `load_config`, `load_project_config`, `load_config_from_args` で作った config を `start_experiment` に渡すと記録される. 別の方法で作った config (これらのコピーを含む) では, `default`, `experiment`, `overrides` が `null`. ノートブックの中と `python -c` では, `script` が `null`. コマンドラインのその他の引数は, 秘密の値を含み得るので記録しない |
+| `source.yaml` | 実験の起動方法. 項目は, 形式のバージョン (`format_version`), 実行したスクリプト (`script`), default と experiment の config (`default`, `experiment`), 「項目=値」の上書き (`overrides`), モデルの定義のコピー (`model_spec`. 場所 `path`, コピーできたか `status`, 中身の `sha256`), データセットの記録 (`dataset`. 場所 `path`, 計算できたか `status`, 中身の `sha256`. 「データセットの記録」), 実験を作ったジョブの識別子 (`job`. 「ジョブの識別子の記録」). パスは, プロジェクトの中ならプロジェクトからの相対パス. `load_config`, `load_project_config`, `load_config_from_args` で作った config を `start_experiment` に渡すと記録される. 別の方法で作った config (これらのコピーを含む) では, `default`, `experiment`, `overrides` が `null`. ノートブックの中と `python -c` では, `script` が `null`. コマンドラインのその他の引数は, 秘密の値を含み得るので記録しない |
 | `train.log` | 差分, 環境の情報, モデルの構造, エポックごとの指標, 結果 |
 | `model_summary.csv` | モデルのパラメータとバッファの一覧. 列は, 名前, 種類, 持っている層のクラス名, 形, 型, 要素数, 学習するか, 共有している場合は最初の名前 `same_as`. 要素数の合計では, 共有したものを 1 回だけ数える |
 | `model_spec.yaml` | 学習を始めたときのモデルの定義のコピー (「モデルの定義のコピー」). config の `model.spec` の場所にプロジェクトの中の通常のファイルがあり, コピーできた場合だけ作る. 同じモデルで起動し直すときは, これをプロジェクトの定義の場所にコピーする |
@@ -1726,7 +1726,7 @@ ReduceLROnPlateau は, `trainer.monitor` の値で学習率を下げる.
 - `final_model.pt` の重みの種類 (`best`, `last`, `partial`). `partial` は, エポックの途中で止めて重みを戻せなかった場合 (`eval_model` を上書きし, そのモデルの状態を `extra_state_dict` で保存していない場合を含む)
 - 乱数シード, デバイス
 - Optimizer ごとの情報 (`optimizers`. `Trainer` の作成で失敗した場合は `null`): 名前 (名前付きの場合), クラスの名前, 担当するモジュール (名前付きの場合), Scheduler のクラスの名前と主な引数 (`scheduler_params`). Scheduler のクラスの名前は, warmup を付けた場合は `SequentialLR(LinearLR, CosineAnnealingLR)` のように中のクラスも書く. `fit` を呼ぶまで作らない Scheduler は, 学習を始めるときに書く
-- プロセスの ID とホスト名, エラーの内容, 形式の版
+- プロセスの ID とホスト名, エラーの内容, 形式のバージョン
 
 `progress.json` の項目は次の通り.
 
@@ -1833,7 +1833,7 @@ echo now > outputs/wine/2026-11-12/10-00-00/STOP   # エポックの途中でも
 - 評価, 見本, 軌跡の名前に使えるのは, 英数字と `_ . @ -` だけ (先頭に `.` は使えない). 名前によって実験のディレクトリの外にファイルを書くことはない. `trajectories/` がリンクなら, 軌跡を書かない
 - 評価の軌跡の表を読む側 (ML-EDA, 画面, ML-Found の `estimate_policy_value`) は, 通常のファイルだけを, リンクを辿らずに読む. 読むのは, 表は 64 MiB (`MAX_TRAJECTORY_BYTES`) まで, 説明は 1 MiB (`MAX_TRAJECTORY_INFO_BYTES`) まで (FORMAT.md の「trajectories」)
 - `source.yaml` には, コマンドラインのその他の引数を残さない (秘密の値を含み得るため)
-- config の参照の誤りを伝える文には, 解決した値と OmegaConf のエラーの文を入れない (環境変数の値などの秘密を出さないため). ただし `config.yaml` は解決した値で保存するので, 環境変数の参照 (`${oc.env:...}`) で config に秘密の値 (トークンなど) を入れない. 秘密の値は, 学習のスクリプトで環境変数から読む
+- config の参照のエラーを伝える文には, 解決した値と OmegaConf のエラーの文を入れない (環境変数の値などの秘密を出さないため). ただし `config.yaml` は解決した値で保存するので, 環境変数の参照 (`${oc.env:...}`) で config に秘密の値 (トークンなど) を入れない. 秘密の値は, 学習のスクリプトで環境変数から読む
 - データセットの記録を計算するときは, 通常のファイルだけを読む (FIFO などは開かない). 中身は `source.yaml` に残さず, sha256 だけを残す
 - モデルの定義のコピー (`model_spec.yaml`) を作るときは, プロジェクトの中の通常のファイル (16 MiB まで) だけを, リンクを辿らずに読む. ここでのリンクには, 途中のディレクトリ, リンクの後の `..`, Windows のジャンクションを含む. プロジェクトの外のファイルとリンクはコピーしない. `train.log` には, 場所を `repr` で書く (改行で偽の行を作らないため)
 - 実験のディレクトリのファイルは, 通常のファイルだけを, リンクを辿らずに, 大きさの上限までだけ読む. FIFO などの通常のファイル以外は開かない. 対象と上限は次の通り

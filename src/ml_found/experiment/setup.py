@@ -388,7 +388,7 @@ def check_resume_path(cfg: DictConfig, project_dir: Path) -> None:
     if not isinstance(state, dict) or "monitor" not in state:
         raise ValueError(
             f"{resolved} は学習を再開するためのチェックポイントではありません "
-            "(final_model.pt など, モデルの重みだけを持つファイル). "
+            "(final_model.pt など, モデルの重みだけがあるファイル). "
             "last.pt を指定してください"
         )
 
@@ -417,7 +417,7 @@ def config_task(cfg: DictConfig, project_dir: Path) -> Optional[dict]:
     if not any(key in TASK_KEYS for key in section.keys()):
         warnings.warn(
             "config の task に task.yaml の項目が無いので, task.yaml を"
-            "書きません (プロジェクトの項目として扱います. 項目の名前の誤り"
+            "書きません (プロジェクトの項目として扱います. 項目の名前のエラー"
             f"なら直してください: {', '.join(TASK_KEYS)})",
             stacklevel=3
         )

@@ -125,7 +125,7 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "url": "https://docs.ros.org/"
         },
         "note": (
-            "pip では入らない. 公式の手順でバージョン (distribution) を選んで入れ, "
+            "pip では入らない. 公式の手順でディストリビューション (Humble など) を選んで入れ, "
             "使う端末で setup のスクリプトを source してから Python を起動する"
         )
     },

@@ -3528,7 +3528,7 @@ class Trainer:
                 )
                 raise ValueError(
                     f"{scheduler_cfg.name or 'warmup'} の {name} を補えません. "
-                    "train_loader が len() が無いので, "
+                    "train_loader に len() が無いので, "
                     f"{section} の設定に{hint}書いてください"
                 ) from error
 

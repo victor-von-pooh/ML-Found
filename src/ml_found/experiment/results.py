@@ -1203,7 +1203,7 @@ def write_sample_file(
     ----------
     None
     """
-    # ファイルは形を変えないコピー (中身だけを写し, 権限は一時ファイルのもの)
+    # ファイルは形を変えないコピー (中身だけをコピーし, 権限は一時ファイルのもの)
     if isinstance(value, os.PathLike):
         source = Path(value)
         if not source.is_file():

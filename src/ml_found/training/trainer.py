@@ -119,7 +119,7 @@ def clone_to_cpu(value: Any) -> Any:
     cloned: Any
         テンソルを cpu に写した同じ形のもの, それ以外の値は深いコピー
     """
-    # 入れ物は中身を順に写し, テンソルは cpu に写して他は深いコピー
+    # 入れ物は中身を順にコピーし, テンソルは cpu に写して他は深いコピー
     if isinstance(value, torch.Tensor):
         cloned = value.detach().cpu().clone()
     elif isinstance(value, dict):

@@ -113,7 +113,7 @@ def test_task_from_dataset(tmp_path: Path) -> None:
 
 def test_task_from_dataset_version_3(tmp_path: Path) -> None:
     """
-    中身の手順を持つ dataset.yaml のバージョン 3 からも同じ形で写し, 学習すると
+    中身の手順を持つ dataset.yaml のバージョン 3 からも同じ形でコピーし, 学習すると
     task.yaml にバージョン 3 を書くことを確かめる関数
 
     Parameters

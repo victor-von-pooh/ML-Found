@@ -30,7 +30,7 @@ def hide_modules(
     ----------
     None
     """
-    # 元の確かめ方を残し, 隠す名前だけ見つからない扱い
+    # 元の確認の方法を残し, 隠す名前だけ見つからない扱い
     original = requirements.module_found
     monkeypatch.setattr(
         requirements, "module_found",
@@ -266,7 +266,7 @@ class SomeCommand:
 
 def test_cuda_check(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    cuda の確かめ方が torch.cuda.is_available に従うことを確かめる関数
+    cuda の確認の方法が torch.cuda.is_available に従うことを確かめる関数
 
     Parameters
     ----------
@@ -323,7 +323,7 @@ class Broken:
         result: bool
             返らない
         """
-        # 確かめ方のエラーの再現
+        # 確認の方法のエラーの再現
         raise RuntimeError("壊れた確かめ方")
 
 
@@ -449,7 +449,7 @@ def test_ml_library_features(
     """
     entry = describe_requirements([feature], check=False)[0]
 
-    # import の名前の確かめ方と, git の URL の pip の入れ方
+    # import の名前の確認の方法と, git の URL の pip の入れ方
     assert entry["checks"] == [
         {"kind": "module", "name": module, "ok": None, "error": None,
          "version": None, "min_version": None}
@@ -820,7 +820,7 @@ def test_min_versions_match_pyproject() -> None:
     minimums = pyproject_minimums()
     assert minimums.get("gymnasium") == "1.0"
 
-    # ML-Found が持つ機能の確かめ方と pip の指定ごとの比較
+    # ML-Found が持つ機能の確認の方法と pip の指定ごとの比較
     compared = 0
     for name in requirements.BUILTIN_NAMES:
         spec = requirements.REQUIREMENTS[name]
@@ -836,7 +836,7 @@ def test_min_versions_match_pyproject() -> None:
                 continue
             assert minimums[found[1].lower()] == found[2]
 
-            # pip の指定の下限は確かめ方の下限とも同じ
+            # pip の指定の下限は確認の方法の下限とも同じ
             checks = [
                 item for item in spec["checks"]
                 if (item.get("distribution") or item["name"]).lower()

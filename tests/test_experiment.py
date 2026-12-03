@@ -263,7 +263,7 @@ def test_ml_found_info() -> None:
 
 def always_found() -> bool:
     """
-    いつも入っているとする確かめ方の関数
+    いつも入っているとする確認の方法の関数
 
     Parameters
     ----------

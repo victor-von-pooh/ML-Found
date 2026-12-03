@@ -91,7 +91,7 @@ def describe_reason(error: OmegaConfBaseException, expression: str) -> str:
             if is_missing_env(message, expression):
                 reason = "環境変数がありません (既定値を書くか環境変数を設定)"
                 return reason
-            reason = f"resolver が誤り ({raised.group(1)}) を出しました"
+            reason = f"resolver がエラー ({raised.group(1)}) を出しました"
             return reason
     reason = f"解決できません ({type(error).__name__})"
 

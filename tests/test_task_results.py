@@ -147,7 +147,7 @@ def test_task_from_dataset_version_3(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("version", "message"),
-    [(1, r"版 1 .*format_version: 1"), (4, "読めません"), (None, "読めません"),
+    [(1, r"バージョン 1 .*format_version: 1"), (4, "読めません"), (None, "読めません"),
      ("2", "読めません"), (2.0, "読めません"), (True, "読めません")]
 )
 def test_task_from_dataset_versions(
@@ -471,7 +471,7 @@ def test_load_task_newer_version(tmp_path: Path) -> None:
     newer = describe_origin(
         {"type": "process", "name": "reconstruct"}, format_version=2
     )
-    assert "超えられない" not in newer and "新しい版" in newer
+    assert "超えられない" not in newer and "新しいバージョン" in newer
 
     # 壊れたファイルと辞書でないファイルは分からないもの
     (tmp_path / TASK_FILE).write_text("- 1\n", encoding="utf-8")

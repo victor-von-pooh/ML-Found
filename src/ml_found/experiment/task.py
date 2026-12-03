@@ -78,7 +78,7 @@ ORIGIN_NOTES = {
 
 # 新しい版の task.yaml の正解の出どころの説明
 NEWER_NOTE = (
-    "新しい版の ML-Found が書いた task.yaml なので, 正解の出どころは"
+    "新しいバージョンの ML-Found が書いた task.yaml なので, 正解の出どころは"
     "分からないものとして扱う. ML-Found を更新すると読める"
 )
 
@@ -255,16 +255,16 @@ def check_dataset_version(info: dict, file: Path) -> None:
         return
     if type(version) is int and version == 1:
         raise ValueError(
-            f"{file} は版 1 (列の正解) の dataset.yaml なので, 役割と"
+            f"{file} はバージョン 1 (列の正解) の dataset.yaml なので, 役割と"
             "正解の出どころを持ちません. task の role と target を直接"
             "書き, dataset は辞書 (path, name, format_version: 1) で"
             "書いてください"
         )
     raise ValueError(
-        f"{file} の版 ({version!r}) は読めません. 読めるのは ML-EDA の "
-        "dataset.yaml の版 "
+        f"{file} のバージョン ({version!r}) は読めません. 読めるのは ML-EDA の "
+        "dataset.yaml のバージョン "
         f"{' と '.join(str(v) for v in DATASET_FORMAT_VERSIONS)} だけです"
-        " (新しい版なら ML-Found を更新してください)"
+        " (新しいバージョンなら ML-Found を更新してください)"
     )
 
 
@@ -682,7 +682,7 @@ def load_task(run_dir: Union[str, os.PathLike]) -> Optional[dict]:
     # 超えられない」などの言い切りの元) を分からないものに置き換え
     if version > TASK_FORMAT_VERSION:
         warnings.warn(
-            f"{path} は新しい版 ({version}) の ML-Found が書いたものです. "
+            f"{path} は新しいバージョン ({version}) の ML-Found が書いたものです. "
             "正解の出どころは分からないものとして扱い, 他は読める項目だけを"
             "使います",
             stacklevel=2

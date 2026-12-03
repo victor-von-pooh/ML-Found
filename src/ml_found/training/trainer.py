@@ -792,7 +792,7 @@ class Trainer:
         # 自分で作った Optimizer と Scheduler は, 更新するものが無いので不可
         if optimizer is not None or scheduler is not None:
             raise ValueError(
-                "パラメータを持たないモデルは学習しないので, Trainer に "
+                "パラメータが無いモデルは学習しないので, Trainer に "
                 "optimizer と scheduler を渡さないでください"
             )
 
@@ -804,7 +804,7 @@ class Trainer:
         self.scheduler_interval = "epoch"
         self.lr_columns = []
         self.logger.info(
-            "パラメータを持たないモデルなので, Optimizer と Scheduler を作り"
+            "パラメータが無いモデルなので, Optimizer と Scheduler を作り"
             "ません (config の optimizer, scheduler, optimizers は使いません)"
         )
 
@@ -812,7 +812,7 @@ class Trainer:
         epochs = self.trainer_cfg.epochs
         if epochs != 1:
             message = (
-                f"パラメータを持たないモデルは学習しないので, trainer.epochs "
+                f"パラメータが無いモデルは学習しないので, trainer.epochs "
                 f"({epochs}) の毎エポックで同じ検証をします. "
                 "trainer.epochs: 1 にしてください"
             )
@@ -2440,7 +2440,7 @@ class Trainer:
         saved_no_params = state.get("optimizer") is None
         if saved_no_params != self.no_params:
             raise ValueError(
-                "再開元と今回で, パラメータを持たないモデルかどうかが違います"
+                "再開元と今回で, パラメータが無いモデルかどうかが違います"
                 f" (再開元: {'持たない' if saved_no_params else '持つ'}, "
                 f"今回: {'持たない' if self.no_params else '持つ'})"
             )
@@ -3528,7 +3528,7 @@ class Trainer:
                 )
                 raise ValueError(
                     f"{scheduler_cfg.name or 'warmup'} の {name} を補えません. "
-                    "train_loader が len() を持たないので, "
+                    "train_loader に len() が無いので, "
                     f"{section} の設定に{hint}書いてください"
                 ) from error
 
@@ -4092,7 +4092,7 @@ class Trainer:
         # パラメータを持たないモデルは学習しないので, 検証用のデータが必要
         if self.no_params and valid_loader is None:
             raise ValueError(
-                "パラメータを持たないモデルは学習のフェーズを回さないので, "
+                "パラメータが無いモデルは学習のフェーズを回さないので, "
                 "fit に検証用のデータ (valid_loader) を渡してください"
             )
 
@@ -4103,7 +4103,7 @@ class Trainer:
         )
         if self.no_params and not monitor.startswith(tuple(prefixes)):
             raise ValueError(
-                f"パラメータを持たないモデルは学習のフェーズを回さず, 監視する"
+                f"パラメータが無いモデルは学習のフェーズを回さず, 監視する"
                 f"指標 {monitor} を記録しません. trainer.monitor には "
                 f"{' か '.join(prefixes)} で始まる指標を書いてください"
             )

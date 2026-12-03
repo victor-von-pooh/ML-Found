@@ -77,7 +77,7 @@ def normalize_optimizers(cfg: DictConfig) -> None:
         entry = cfg.optimizers[name]
         if not isinstance(entry, DictConfig):
             raise ValueError(
-                f"optimizers.{name} は name, params, modules, scheduler を持つ"
+                f"optimizers.{name} は name, params, modules, scheduler がある"
                 f"辞書にしてください: {entry}"
             )
         base = OmegaConf.structured(NamedOptimizerConfig)

@@ -455,7 +455,7 @@ def test_task_dataset_version_matches_format(
         line for line in body.splitlines() if line.startswith("| `dataset`")
     )
     assert "1 以上の整数" in row
-    assert "版 1" in row and "2, 3" in row
+    assert "バージョン 1" in row and "2, 3" in row
 
     # config の task に辞書で書いた版 1 をそのまま書く
     run_dir = run_project(

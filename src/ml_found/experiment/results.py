@@ -1492,8 +1492,8 @@ def save_sample(
         path = folder / f"{stem}{suffix}"
         if version > SAMPLES_FORMAT_VERSION:
             raise ValueError(
-                f"{index_path} の版 {version} は, この ML-Found が知っている"
-                f"版 {SAMPLES_FORMAT_VERSION} より新しいです. ML-Found を"
+                f"{index_path} のバージョン {version} は, この ML-Found が知っている"
+                f"バージョン {SAMPLES_FORMAT_VERSION} より新しいです. ML-Found を"
                 "新しくしてください"
             )
 

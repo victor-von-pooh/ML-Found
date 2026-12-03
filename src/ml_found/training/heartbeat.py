@@ -141,7 +141,7 @@ class PostHeartbeat:
         if os.getpid() != self.pid:
             return False
 
-        # 合図を送ってスレッドの終わりを待ち, 終えた印の付け替え
+        # 合図を送ってスレッドの終わりを待ち, 終えた目印の付け替え
         self.stop_event.set()
         thread = self.thread
         if thread is not None and thread is not threading.current_thread():

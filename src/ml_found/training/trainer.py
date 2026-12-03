@@ -134,7 +134,7 @@ def clone_to_cpu(value: Any) -> Any:
 
 
 class StopWithinEpoch(Exception):
-    # エポックの途中で止める要求を受けたことを伝える例外
+    # エポックの途中で止める要求を受け付けたことを伝える例外
     pass
 
 

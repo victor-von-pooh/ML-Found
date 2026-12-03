@@ -739,7 +739,7 @@ def test_better_spreads_until_stable(tmp_path: Path) -> None:
 
 def test_better_mapping_and_message(tmp_path: Path) -> None:
     """
-    DictConfig と NumPy の文字の向きを受け, 表に無い列のエラーに表の列を
+    DictConfig と NumPy の文字の向きを受け付け, 表に無い列のエラーに表の列を
     添えることを確かめる関数
 
     Parameters

@@ -537,7 +537,7 @@ class Trajectory:
 
     def mark_full(self) -> None:
         """
-        上限に達した印を付け, 途中のエピソードを捨てる関数
+        上限に達した目印を付け, 途中のエピソードを捨てる関数
 
         Parameters
         ----------

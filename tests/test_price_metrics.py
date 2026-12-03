@@ -269,7 +269,7 @@ def test_tensor_candidates_are_read_as_decimal(dtype: torch.dtype) -> None:
 
 def test_tensor_inputs() -> None:
     """
-    勾配の付いたテンソルも受け, 数の並びと同じ値になることを確かめる関数
+    勾配の付いたテンソルも受け付け, 数の並びと同じ値になることを確かめる関数
 
     Parameters
     ----------

@@ -19,7 +19,7 @@ def to_values(values: Any, name: str, nonnegative: bool) -> torch.Tensor:
     name: str
         エラーメッセージに出す値の名前
     nonnegative: bool
-        0 以上の数だけを受けるか (False の場合は有限の数なら受ける)
+        0 以上の数だけを受け付けるか (False の場合は有限の数なら受け付ける)
 
     Returns
     ----------
@@ -52,7 +52,7 @@ def check_finite(values: torch.Tensor, name: str, nonnegative: bool) -> None:
     name: str
         エラーメッセージに出す値の名前
     nonnegative: bool
-        0 以上の数だけを受けるか
+        0 以上の数だけを受け付けるか
 
     Returns
     ----------
@@ -260,7 +260,7 @@ def check_prediction(quantiles: Any) -> None:
     ----------
     None
     """
-    # 勾配を流すので浮動小数点数のテンソルだけを受ける
+    # 勾配を流すので浮動小数点数のテンソルだけを受け付ける
     if not isinstance(quantiles, torch.Tensor):
         raise ValueError(
             "分位点の予測はテンソルにしてください "

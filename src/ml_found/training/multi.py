@@ -369,7 +369,7 @@ def split_parameters(
                 raise ValueError(
                     f"optimizers.{name}.modules の {path} がモデルにありません"
                 ) from error
-            # 凍結したパラメータも役割 (後で凍結を解いた場合に更新)
+            # 凍結したパラメータも担当する (後で凍結を解いた場合に更新)
             for parameter in part.parameters():
                 owner = owners.get(id(parameter))
                 if owner == name:

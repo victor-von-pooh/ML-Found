@@ -43,7 +43,7 @@ def to_vector(values: Any, name: str, positive: bool = False) -> torch.Tensor:
     name: str
         エラーメッセージに出す値の名前
     positive: bool = False
-        正の数だけを受けるか (False の場合は 0 以上の数)
+        正の数だけを受け付けるか (False の場合は 0 以上の数)
 
     Returns
     ----------
@@ -76,7 +76,7 @@ def check_values(values: torch.Tensor, name: str, positive: bool) -> None:
     name: str
         エラーメッセージに出す値の名前
     positive: bool
-        正の数だけを受けるか (False の場合は 0 以上の数)
+        正の数だけを受け付けるか (False の場合は 0 以上の数)
 
     Returns
     ----------

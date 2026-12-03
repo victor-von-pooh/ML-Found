@@ -183,7 +183,7 @@ def test_levels_are_read_as_decimal(levels: Any) -> None:
 
 def test_tensor_inputs() -> None:
     """
-    勾配の付いたテンソルも受け, 数の並びと同じ値になることを確かめる関数
+    勾配の付いたテンソルも受け付け, 数の並びと同じ値になることを確かめる関数
 
     Parameters
     ----------
@@ -216,7 +216,7 @@ def test_tensor_inputs() -> None:
 def test_python_lists_are_read_as_float64() -> None:
     """
     Python の数の並びを float32 に丸めずに float64 で読み, float32 の
-    上限を超える有限の値も受けることを確かめる関数
+    上限を超える有限の値も受け付けることを確かめる関数
 
     Parameters
     ----------
@@ -485,7 +485,7 @@ def test_train_loss_samples(
 
 def test_train_loss_inputs() -> None:
     """
-    実際の値は数の並びと NumPy の配列も受け, 水準は渡した順で読み,
+    実際の値は数の並びと NumPy の配列も受け付け, 水準は渡した順で読み,
     state_dict に入らないことを確かめる関数
 
     Parameters

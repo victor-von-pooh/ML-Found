@@ -121,7 +121,7 @@ def test_fit_starts_heartbeat(tmp_path: Path) -> None:
     trainer = Trainer(nn.Linear(1, 1), experiment, regression_step)
     trainer.fit(make_loader(), make_loader())
 
-    # 後の処理の間は running で, 書いているのは学習のプロセス
+    # 終了処理の間は running で, 書いているのは学習のプロセス
     run = json.loads((experiment.run_dir / "run.json").read_text())
     data = read_heartbeat(experiment.run_dir)
     assert data["state"] == "running"
@@ -334,7 +334,7 @@ def test_process_end(tmp_path: Path, how: str, state: str, code: int) -> None:
     assert data["pid"] != os.getpid()
     assert data["beat"] >= 2
 
-    # 強制終了の後の, 書き直しが止まったままの running (読む側の止まった印)
+    # 強制終了の後の, 書き直しが止まったままの running (読む側の止まった目印)
     if state == "running":
         assert data["ended_at"] is None
         time.sleep(0.2)
@@ -387,7 +387,7 @@ def test_write_error_warns_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    心拍を書けない場合に警告を 1 回だけ出し, 後の処理を止めないことを
+    心拍を書けない場合に警告を 1 回だけ出し, 終了処理を止めないことを
     確かめる関数
 
     Parameters

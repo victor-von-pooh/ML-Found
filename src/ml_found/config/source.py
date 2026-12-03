@@ -10,7 +10,7 @@ from omegaconf import DictConfig, OmegaConf
 # 実験の起動のしかたを書くファイルの名前
 SOURCE_FILE = "source.yaml"
 
-# source.yaml の形式の版 (項目の意味を変えるか消す場合に上げる)
+# source.yaml の形式のバージョン (項目の意味を変えるか消す場合に上げる)
 SOURCE_FORMAT_VERSION = 1
 
 # 学習・評価の段階 (ML-Dashboard) がジョブの識別子を渡す環境変数と,
@@ -160,10 +160,10 @@ def build_source(
     project_dir: Path
         プロジェクトのディレクトリ
     model_spec: Optional[dict] = None
-        モデルの定義の写しの記録 (path, status, sha256),
+        モデルの定義のコピーの記録 (path, status, sha256),
         config に model.spec が無い場合は None
     dataset: Optional[dict] = None
-        データセットの印の記録 (path, status, sha256),
+        データセットの目印の記録 (path, status, sha256),
         config に data.dataset が無い場合は None
     job: Optional[str] = None
         実験を作ったジョブの識別子 (read_job_id), 無い場合は None
@@ -217,10 +217,10 @@ def save_source(
     project_dir: Path
         プロジェクトのディレクトリ
     model_spec: Optional[dict] = None
-        モデルの定義の写しの記録 (path, status, sha256),
+        モデルの定義のコピーの記録 (path, status, sha256),
         config に model.spec が無い場合は None
     dataset: Optional[dict] = None
-        データセットの印の記録 (path, status, sha256),
+        データセットの目印の記録 (path, status, sha256),
         config に data.dataset が無い場合は None
     job: Optional[str] = None
         実験を作ったジョブの識別子 (read_job_id), 無い場合は None
@@ -238,7 +238,7 @@ def save_source(
             for key, value in existing.items():
                 if value is not None or key not in source:
                     source[key] = value
-            # 版は, 今回書く中身の形の版
+            # バージョンは, 今回書く中身の形のバージョン
             source["format_version"] = SOURCE_FORMAT_VERSION
 
     # 上書きの値の ${...} を補間として扱わないように, 辞書のまま保存

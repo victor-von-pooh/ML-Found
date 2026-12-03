@@ -908,7 +908,7 @@ class RolloutLoader:
         self.safety_key = safety_key
         self.success_key = success_key
 
-        # 最初の reset だけ種を渡すための印
+        # 最初の reset だけ種を渡すための目印
         self.seeded = False
 
     def __len__(self) -> int:
@@ -966,7 +966,7 @@ class RolloutLoader:
         Returns
         ----------
         state: dict
-            種を渡したかの印, 探索の設定, 環境の乱数 (np_random) の状態,
+            種を渡したかの目印, 探索の設定, 環境の乱数 (np_random) の状態,
             環境の層の状態 (save_env_state. チェックポイントに安全に保存
             できる形)
         """
@@ -1007,7 +1007,7 @@ class RolloutLoader:
             戻せなかった状態と, 再開元の値で上書きした設定についての警告の文
             (Trainer が警告して train.log に残す)
         """
-        # 種を渡したかの印と, 環境の乱数の復元
+        # 種を渡したかの目印と, 環境の乱数の復元
         messages = []
         self.seeded = bool(state.get("seeded", False))
         hooks = any(

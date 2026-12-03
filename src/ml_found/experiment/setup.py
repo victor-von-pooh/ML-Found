@@ -560,7 +560,7 @@ def start_experiment(
     ----------
     experiment: Experiment
         config, プロジェクトのディレクトリ, 保存先, ロガー, デバイス,
-        モデルの定義の写しと元のファイルの場所をまとめたもの
+        モデルの定義のコピーと元のファイルの場所をまとめたもの
     """
     # プロジェクトのディレクトリの決定
     if project_dir is None:
@@ -587,7 +587,7 @@ def start_experiment(
 
     # 学習を始めるときのモデルの定義 (config に model.spec があれば) を,
     # 出力先を作る前に読み込み (写せない場合は理由を記録に残して続行).
-    # 学習に使うデータセットの印 (config に data.dataset があれば) も
+    # 学習に使うデータセットの目印 (config に data.dataset があれば) も
     # 同じ時点で取得
     model_spec = read_model_spec(cfg, project_root)
     dataset_mark = read_dataset_mark(cfg, project_root)
@@ -596,7 +596,7 @@ def start_experiment(
     env_info = collect_env_info(str(project_root))
     git_diff = get_git_diff(str(project_root))
 
-    # 前の実験の学習の後の処理は, 次の実験を始めたので終えたものとして記録
+    # 前の実験の学習の終了処理は, 次の実験を始めたので終えたものとして記録
     end_heartbeats()
 
     # 実験結果を保存するディレクトリの作成

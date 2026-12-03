@@ -44,7 +44,7 @@ def check_optional_int(seed: Any, where: str) -> None:
     seed: Any
         確かめる値
     where: str
-        誤りのメッセージに出す引数の名前
+        エラーメッセージに出す引数の名前
 
     Returns
     ----------

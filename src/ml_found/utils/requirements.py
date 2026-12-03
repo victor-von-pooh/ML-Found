@@ -18,7 +18,7 @@ class MissingRequirementError(ImportError):
             format_missing(feature, missing, install, note, outdated)
         )
 
-        # 機能の名前, 足りないもの, 入れ方, 補足, 版が足りないものを保存
+        # 機能の名前, 足りないもの, 入れ方, 補足, バージョンが足りないものを保存
         self.feature = feature
         self.missing = missing
         self.install = install
@@ -76,8 +76,8 @@ FOUND_PACKAGE = f"ml-found @ git+{GITHUB}/ML-Found.git"
 # 機能ごとの要るもの, 確かめ方, 入れ方の登録簿
 # checks の kind は module (import できるか), command (コマンドがあるか),
 # function (関数が True を返すか). match は all (全て要る) か any (どれか 1 つ)
-# module の min_version は版の下限 (pyproject.toml の任意の依存の下限と同じ),
-# distribution は版を読むパッケージの名前 (無ければ name と同じ)
+# module の min_version はバージョンの下限 (pyproject.toml の任意の依存の下限と同じ),
+# distribution はバージョンを読むパッケージの名前 (無ければ name と同じ)
 REQUIREMENTS: dict[str, dict[str, Any]] = {
     "rl": {
         "description": "強化学習の環境 (Gymnasium 形式の環境を作る)",
@@ -165,7 +165,7 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
     },
     "eda": {
         "description": "データの分析 (ML-EDA. データセットの読み込みと前処理)",
-        # 書き出したデータセットは parquet なので, 読む pyarrow の確かめも
+        # 書き出したデータセットは parquet なので, 読む pyarrow の確認も
         "checks": [
             {"kind": "module", "name": "ml_eda"},
             {"kind": "module", "name": "pyarrow"}
@@ -231,7 +231,7 @@ def module_found(name: str) -> bool:
     """
     モジュールを import せずに, 入っているかを確かめる関数
 
-    importlib.util.find_spec で探す (版は module_version で別に確かめる).
+    importlib.util.find_spec で探す (バージョンは module_version で別に確かめる).
     a.b のような名前では, 親のパッケージ a は import される
 
     Parameters
@@ -255,7 +255,7 @@ def module_found(name: str) -> bool:
 
 def module_version(distribution: str) -> Optional[str]:
     """
-    パッケージを import せずに, 入っている版の文字を読む関数
+    パッケージを import せずに, 入っているバージョンの文字を読む関数
 
     Parameters
     ----------
@@ -265,7 +265,7 @@ def module_version(distribution: str) -> Optional[str]:
     Returns
     ----------
     version: Optional[str]
-        版の文字, 読めない場合は None
+        バージョンの文字, 読めない場合は None
     """
     # パッケージの情報 (dist-info) が無い場合は読めないものとして判定
     try:
@@ -276,7 +276,7 @@ def module_version(distribution: str) -> Optional[str]:
     return version
 
 
-# 版の文字の形 (PEP 440 の公開の版と, + の後のローカルの版)
+# バージョンの文字の形 (PEP 440 の公開のバージョンと, + の後のローカルのバージョン)
 VERSION_PATTERN = re.compile(
     r"^v?(?:\d+!)?(?P<release>\d+(?:\.\d+)*)"
     r"(?:[-_.]?(?P<pre>a|alpha|b|beta|c|rc|pre|preview)[-_.]?(?P<pre_n>\d*))?"
@@ -292,7 +292,7 @@ DISTRIBUTION_PATTERN = re.compile(
     r"^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$", re.IGNORECASE
 )
 
-# 先行版の印の順 (alpha, beta, release candidate)
+# 先行バージョンの目印の順 (alpha, beta, release candidate)
 PRE_ORDER = {
     "a": 0, "alpha": 0, "b": 1, "beta": 1, "c": 2, "rc": 2, "pre": 2,
     "preview": 2
@@ -301,10 +301,10 @@ PRE_ORDER = {
 
 def version_key(text: str) -> Optional[tuple]:
     """
-    版の文字を, 大小を比べられる組に直す関数
+    バージョンの文字を, 大小を比べられる組に直す関数
 
     PEP 440 の順 (1.0.dev1 < 1.0a1 < 1.0rc1 < 1.0 < 1.0.post1) に並べる.
-    1.0 と 1.0.0 は同じ. + の後のローカルの版 (2.11.0+cpu の cpu) と
+    1.0 と 1.0.0 は同じ. + の後のローカルのバージョン (2.11.0+cpu の cpu) と
     エポック (1!) は比べない. そのため 1!0.1 は 0.1 として比べ, 1.0 以上
     とは見ない (PEP 440 の順より古く見る側に倒れ, 入れ方を案内して止まる).
     packaging に依存しないための, 下限の比較に足りるだけの実装
@@ -312,7 +312,7 @@ def version_key(text: str) -> Optional[tuple]:
     Parameters
     ----------
     text: str
-        版の文字
+        バージョンの文字
 
     Returns
     ----------
@@ -330,7 +330,7 @@ def version_key(text: str) -> Optional[tuple]:
     while len(release) > 1 and release[-1] == 0:
         release.pop()
 
-    # 先行版, 後の版, 開発版の順位
+    # 先行バージョン, 後のバージョン, 開発バージョンの順位
     post = match["post_implicit"] or match["post_n"]
     has_post = match["post_implicit"] is not None or (
         match["post_n"] is not None
@@ -350,19 +350,19 @@ def version_key(text: str) -> Optional[tuple]:
 
 def version_at_least(version: str, minimum: str) -> Optional[bool]:
     """
-    入っている版が下限以上かを確かめる関数
+    入っているバージョンが下限以上かを確かめる関数
 
     Parameters
     ----------
     version: str
-        入っている版の文字
+        入っているバージョンの文字
     minimum: str
-        版の下限
+        バージョンの下限
 
     Returns
     ----------
     enough: Optional[bool]
-        下限以上なら True, 古ければ False, 版の文字が読めない場合は None
+        下限以上なら True, 古ければ False, バージョンの文字が読めない場合は None
     """
     # 末尾の 0 を除いた組どうしの比較
     found, needed = version_key(version), version_key(minimum)
@@ -376,7 +376,7 @@ def version_at_least(version: str, minimum: str) -> Optional[bool]:
 
 def check_module(check: dict) -> tuple[bool, Optional[str], Optional[str]]:
     """
-    モジュールがあるかと, 版の下限を満たすかを確かめる関数
+    モジュールがあるかと, バージョンの下限を満たすかを確かめる関数
 
     Parameters
     ----------
@@ -386,17 +386,17 @@ def check_module(check: dict) -> tuple[bool, Optional[str], Optional[str]]:
     Returns
     ----------
     ok: bool
-        あって版の下限を満たす場合は True
+        あってバージョンの下限を満たす場合は True
     error: Optional[str]
-        版が足りない場合と版を確かめられない場合の説明, 無ければ None
+        バージョンが足りない場合とバージョンを確かめられない場合の説明, 無ければ None
     version: Optional[str]
-        入っている版, 無いか読めない場合は None
+        入っているバージョン, 無いか読めない場合は None
     """
-    # モジュールが無ければ版は読まない
+    # モジュールが無ければバージョンは読まない
     if not module_found(check["name"]):
         return False, None, None
 
-    # 版の下限の確認, 版が分からない場合は使えるものとして説明だけ残す
+    # バージョンの下限の確認, バージョンが分からない場合は使えるものとして説明だけ残す
     minimum = check.get("min_version")
     version = module_version(check.get("distribution") or check["name"])
     if minimum is None:
@@ -429,9 +429,9 @@ def run_check(check: dict) -> tuple[bool, Optional[str], Optional[str]]:
     ok: bool
         満たしている場合は True
     error: Optional[str]
-        確かめる途中のエラーか版が足りない説明, 無ければ None
+        確かめる途中のエラーかバージョンが足りない説明, 無ければ None
     version: Optional[str]
-        module の場合の入っている版, それ以外か読めない場合は None
+        module の場合の入っているバージョン, それ以外か読めない場合は None
     """
     # 種類ごとの確認, 関数の例外は満たしていないものとして記録
     error = None
@@ -464,7 +464,7 @@ def install_command(install: dict) -> Optional[str]:
     command: Optional[str]
         pip のコマンド, pip で入らない場合は None
     """
-    # 版の指定を含むので, パッケージごとに引用符で囲む
+    # バージョンの指定を含むので, パッケージごとに引用符で囲む
     if install["kind"] != "pip":
         command = None
         return command
@@ -503,7 +503,7 @@ def format_missing(
     note: Optional[str] = None, outdated: Optional[list[str]] = None
 ) -> str:
     """
-    足りないものと次の一手を伝えるメッセージを作る関数
+    足りないものと次にすることを伝えるメッセージを作る関数
 
     Parameters
     ----------
@@ -516,14 +516,14 @@ def format_missing(
     note: Optional[str] = None
         補足, None の場合は書かない
     outdated: Optional[list[str]] = None
-        版が足りないもの (名前と版の説明), None の場合は無し
+        バージョンが足りないもの (名前とバージョンの説明), None の場合は無し
 
     Returns
     ----------
     message: str
-        エラーのメッセージ
+        エラーメッセージ
     """
-    # 足りないものと版が足りないもの
+    # 足りないものとバージョンが足りないもの
     lines = []
     if missing:
         lines.append(
@@ -686,7 +686,7 @@ def require(feature: str) -> None:
     if entry["available"]:
         return
 
-    # 無いものと, あるが版が足りないものに分けて案内
+    # 無いものと, あるがバージョンが足りないものに分けて案内
     missing, outdated = [], []
     for item in entry["checks"]:
         if item["ok"]:
@@ -790,7 +790,7 @@ def check_definition(
 
 def check_version_fields(item: dict) -> None:
     """
-    確かめ方の版の下限の書き方を確かめる関数
+    確かめ方のバージョンの下限の書き方を確かめる関数
 
     Parameters
     ----------
@@ -801,7 +801,7 @@ def check_version_fields(item: dict) -> None:
     ----------
     None
     """
-    # 版の下限は module だけに書け, 読める版の文字とパッケージの名前であること
+    # バージョンの下限は module だけに書け, 読めるバージョンの文字とパッケージの名前であること
     fields = [key for key in ("min_version", "distribution") if key in item]
     if fields and item["kind"] != "module":
         raise ValueError(
@@ -841,8 +841,8 @@ def register_requirement(
         登録簿に出す説明
     checks: list[dict]
         確かめ方 (kind が module, command, function の辞書. function の場合は
-        引数の無い関数を function に入れる. module の場合は版の下限
-        min_version と, 版を読むパッケージの名前 distribution を書ける)
+        引数の無い関数を function に入れる. module の場合はバージョンの下限
+        min_version と, バージョンを読むパッケージの名前 distribution を書ける)
     install: dict
         入れ方 (kind が pip なら packages, guide なら url. extra は ML-Found
         の追加の依存の名前で, 無ければ None)

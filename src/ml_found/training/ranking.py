@@ -21,7 +21,7 @@ def check_k(k: Any) -> int:
     checked: int
         1 以上の整数の K
     """
-    # 真偽値, 整数でない値, 0 以下の値は誤り
+    # 真偽値, 整数でない値, 0 以下の値はエラー
     if isinstance(k, bool):
         raise ValueError(f"k は 1 以上の整数にしてください ({k!r})")
     try:
@@ -44,9 +44,9 @@ def to_items(value: Any, name: str, ordered: bool) -> list:
         リスト, タプル, 1 次元の NumPy の配列かテンソル (順の要らない
         場合は集合も)
     name: str
-        誤りのメッセージに出す名前
+        エラーメッセージに出す名前
     ordered: bool
-        順位の順の並びが要る場合は True (集合は誤り)
+        順位の順の並びが要る場合は True (集合はエラー)
 
     Returns
     ----------
@@ -64,7 +64,7 @@ def to_items(value: Any, name: str, ordered: bool) -> list:
         items = value.tolist()
         return items
 
-    # 文字列と, 順の要る場合の集合は誤り
+    # 文字列と, 順の要る場合の集合はエラー
     allowed = (list, tuple) if ordered else (list, tuple, set, frozenset)
     if isinstance(value, (str, bytes)) or not isinstance(value, allowed):
         kinds = "リストかタプル" if ordered else "集合, リストかタプル"
@@ -139,7 +139,7 @@ def item_set(items: list) -> set:
     unique: set
         品物の集合
     """
-    # 集合にできない品物 (リストなど) は誤り
+    # 集合にできない品物 (リストなど) はエラー
     try:
         unique = set(items)
     except TypeError as error:
@@ -165,7 +165,7 @@ def check_repeated(ranked: list, k: int) -> None:
     ----------
     None
     """
-    # 集合にできるかの確認と, 前の順位と同じ品物の誤り
+    # 集合にできるかの確認と, 前の順位と同じ品物のエラー
     item_set(ranked)
     earlier = set()
     for item in ranked:

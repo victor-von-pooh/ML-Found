@@ -41,7 +41,7 @@ def to_vector(values: Any, name: str, positive: bool = False) -> torch.Tensor:
     values: Any
         商品ごとの値の 1 次元の並び
     name: str
-        エラーのメッセージに出す値の名前
+        エラーメッセージに出す値の名前
     positive: bool = False
         正の数だけを受けるか (False の場合は 0 以上の数)
 
@@ -74,7 +74,7 @@ def check_values(values: torch.Tensor, name: str, positive: bool) -> None:
     values: torch.Tensor
         確かめる値
     name: str
-        エラーのメッセージに出す値の名前
+        エラーメッセージに出す値の名前
     positive: bool
         正の数だけを受けるか (False の場合は 0 以上の数)
 
@@ -102,7 +102,7 @@ def decimal_value(value: Any, name: str) -> Fraction:
     value: Any
         数 (Python と NumPy の数, Decimal, Fraction)
     name: str
-        エラーのメッセージに出す値の名前
+        エラーメッセージに出す値の名前
 
     Returns
     ----------
@@ -202,7 +202,7 @@ def to_limit(max_change: Any) -> Optional[Fraction]:
 
 def price_elasticity(units_now: Any, units_up: Any) -> dict[str, Any]:
     """
-    値段を変える判断の値段の弾力性を数える関数
+    価格の最適化の値段の弾力性を数える関数
 
     Parameters
     ----------
@@ -297,7 +297,7 @@ def profit_lift(
     max_change: Any = None
 ) -> dict[str, Any]:
     """
-    値段を変える判断の選んだ値段と今の値段の見込みの利益を比べる関数
+    価格の最適化の選んだ値段と今の値段の見込みの利益を比べる関数
 
     Parameters
     ----------

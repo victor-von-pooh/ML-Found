@@ -720,7 +720,7 @@ def read_items(value: Any) -> list:
 
 def describe_value_error(spec: ParamSpec, items: list) -> Optional[str]:
     """
-    引数の値 (配列なら各要素) が範囲に入るかを確かめ, 誤りを文にする関数
+    引数の値 (配列なら各要素) が範囲に入るかを確かめ, エラーを文にする関数
 
     Parameters
     ----------
@@ -732,7 +732,7 @@ def describe_value_error(spec: ParamSpec, items: list) -> Optional[str]:
     Returns
     ----------
     problem: Optional[str]
-        誤りの説明, 問題が無ければ None
+        エラーの説明, 問題が無ければ None
     """
     problem = None
     for item in items:

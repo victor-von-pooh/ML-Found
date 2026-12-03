@@ -219,7 +219,7 @@ def test_input_types(convert: Any) -> None:
 
 def test_repeated_items_after_k() -> None:
     """
-    上位 K 件より後の同じ品物は誤りにならないことを確かめる関数
+    上位 K 件より後の同じ品物はエラーにならないことを確かめる関数
 
     Parameters
     ----------
@@ -250,7 +250,7 @@ def test_repeated_items_after_k() -> None:
 ])
 def test_invalid_inputs(top: Any, relevant: Any, message: str) -> None:
     """
-    形の誤り, 同じ品物の重複, 集合にできない品物が誤りになることを
+    形のエラー, 同じ品物の重複, 集合にできない品物がエラーになることを
     確かめる関数
 
     Parameters
@@ -260,13 +260,13 @@ def test_invalid_inputs(top: Any, relevant: Any, message: str) -> None:
     relevant: Any
         正解
     message: str
-        誤りのメッセージに含まれる文字
+        エラーメッセージに含まれる文字
 
     Returns
     ----------
     None
     """
-    # 2 つの関数とも同じ誤り
+    # 2 つの関数とも同じエラー
     with pytest.raises(ValueError, match=message):
         recall_at_k(top, relevant, 2)
     with pytest.raises(ValueError, match=message):
@@ -276,7 +276,7 @@ def test_invalid_inputs(top: Any, relevant: Any, message: str) -> None:
 @pytest.mark.parametrize("k", [0, -1, 1.5, True, "3", None])
 def test_invalid_k(k: Any) -> None:
     """
-    1 以上の整数でない K が誤りになることを確かめる関数
+    1 以上の整数でない K がエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -287,7 +287,7 @@ def test_invalid_k(k: Any) -> None:
     ----------
     None
     """
-    # 利用者のいない場合も誤り
+    # 利用者のいない場合もエラー
     for top, relevant in [([[1]], [{1}]), ([], [])]:
         with pytest.raises(ValueError, match="k は 1 以上の整数"):
             recall_at_k(top, relevant, k)

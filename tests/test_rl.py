@@ -463,7 +463,7 @@ def test_apply_guards_discrete_and_stop() -> None:
 
 def test_apply_guards_huge_integer() -> None:
     """
-    float にできない桁の大きな整数の観測とモデルの出力は, 誤りにせずに
+    float にできない桁の大きな整数の観測とモデルの出力は, エラーにせずに
     外れたときの動きにすることを確かめる関数
 
     Parameters
@@ -545,7 +545,7 @@ def test_bundle_round_trip(tmp_path: Path) -> None:
         metadata={"note": "テスト"}
     )
 
-    # 版と空間と守り, 制限なしは null
+    # バージョンと空間と守り, 制限なしは null
     spec = read_policy_spec(directory)
     assert spec["format_version"] == POLICY_FORMAT_VERSION
     assert spec["head"] == "deterministic"
@@ -570,7 +570,7 @@ def test_bundle_round_trip(tmp_path: Path) -> None:
 
 def test_bundle_newer_version_stops(tmp_path: Path) -> None:
     """
-    新しい版と版の無い一式は, 読み違えないように止めることを確かめる関数
+    新しいバージョンとバージョンの無い一式は, 読み違えないように止めることを確かめる関数
 
     Parameters
     ----------
@@ -588,13 +588,13 @@ def test_bundle_newer_version_stops(tmp_path: Path) -> None:
     path = directory / "policy.json"
     spec = json.loads(path.read_text(encoding="utf-8"))
 
-    # 新しい版
+    # 新しいバージョン
     spec["format_version"] = POLICY_FORMAT_VERSION + 1
     path.write_text(json.dumps(spec), encoding="utf-8")
     with pytest.raises(ValueError, match="新しい"):
         load_policy(directory, nn.Linear(1, 2))
 
-    # 版の無いもの
+    # バージョンの無いもの
     del spec["format_version"]
     path.write_text(json.dumps(spec), encoding="utf-8")
     with pytest.raises(ValueError, match="format_version"):
@@ -723,7 +723,7 @@ def test_guards_reject_nan_and_bad_json(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="nan"):
         make_guards(obs_space, act_space, observation_high=[np.nan])
 
-    # policy.json に NaN, -Infinity, 小数の番号, 真偽値の版を書いたものはエラー
+    # policy.json に NaN, -Infinity, 小数の番号, 真偽値のバージョンを書いたものはエラー
     directory = export_policy(
         tmp_path / "policy", nn.Linear(1, 1), obs_space, act_space
     )

@@ -13,7 +13,7 @@ from ml_found.training.status import RunStatus, read_run_status
 from ml_found.utils import files
 from test_trainer import make_experiment
 
-# FIFO を作れない環境 (Windows など) では FIFO の確かめを飛ばす印
+# FIFO を作れない環境 (Windows など) では FIFO の確認を飛ばす目印
 NEEDS_FIFO = pytest.mark.skipif(
     not hasattr(os, "mkfifo"), reason="FIFO を作れない"
 )
@@ -351,7 +351,7 @@ def test_samples_index_not_read(
     monkeypatch.setattr(results, "MAX_SAMPLES_INDEX_BYTES", len(content))
     assert len(read_samples_index(index)[0]) == 1
 
-    # 読まない一覧は, load_samples では一覧が無いもの, save_sample では誤り
+    # 読まない一覧は, load_samples では一覧が無いもの, save_sample ではエラー
     index.unlink()
     if kind == "large":
         index.write_bytes(content + b" ")

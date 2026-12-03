@@ -432,7 +432,7 @@ def test_bytes_limit_keeps_whole_episodes(
 
 def test_values_and_shapes() -> None:
     """
-    値の書き方 (nan と無限大, 1 つの値の列) と形の誤りを確かめる関数
+    値の書き方 (nan と無限大, 1 つの値の列) と形のエラーを確かめる関数
 
     Parameters
     ----------
@@ -504,7 +504,7 @@ def test_wide_observation_is_rejected() -> None:
 
 def test_save_trajectory_checks(tmp_path: Path) -> None:
     """
-    save_trajectory の名前, 軌跡, エポック, 置き場の確認を確かめる関数
+    save_trajectory の名前, 軌跡, エポック, 保存場所の確認を確かめる関数
 
     Parameters
     ----------
@@ -523,7 +523,7 @@ def test_save_trajectory_checks(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="epoch"):
         save_trajectory(tmp_path, "x", trajectory, epoch=-1)
 
-    # 置き場がリンクなら書かない
+    # 保存場所がリンクなら書かない
     outside = tmp_path / "outside"
     outside.mkdir()
     run_dir = tmp_path / "run"

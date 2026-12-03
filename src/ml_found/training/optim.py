@@ -368,7 +368,7 @@ def check_named_optimizers(cfg: DictConfig) -> None:
             "ではなく optimizers.<名前>.scheduler に書いてください"
         )
 
-    # 受け持つ部分は 1 つ以上の名前のリスト
+    # 担当する部分は 1 つ以上の名前のリスト
     intervals = set()
     for name, entry in cfg.optimizers.items():
         modules = list(entry.modules)
@@ -751,7 +751,7 @@ def try_build_optim(cfg: DictConfig, device: torch.device) -> None:
     """
     config の Optimizer と Scheduler を, 仮のパラメータで作れるかを確かめる関数
 
-    範囲を持たない引数や組み合わせの誤り (PyTorch が作るときに出すエラー) を,
+    範囲を持たない引数や組み合わせのエラー (PyTorch が作るときに出すエラー) を,
     出力先を作る前に見つけるために使う. データの量で決まる Scheduler の引数は
     仮の値で補う
 

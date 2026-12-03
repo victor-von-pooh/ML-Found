@@ -10,7 +10,7 @@ from ml_found.config.references import check_references
 from ml_found.config.schema import Config, NamedOptimizerConfig
 from ml_found.config.source import remember_source
 
-# 差分で, 片方にしか存在しない項目の値として使う印
+# 差分で, 片方にしか存在しない項目の値として使う目印
 ABSENT = "<未定義>"
 
 # torch のクラスに渡す引数の項目 (クラスを変えると必要な引数も変化)
@@ -205,7 +205,7 @@ def check_structure(
     prefix: str = ""
         親のキー
     where: str = "experiment"
-        誤りの文で項目を書いた場所として示す名前
+        エラーメッセージで項目を書いた場所として示す名前
 
     Returns
     ----------
@@ -340,7 +340,7 @@ def merge_experiment(
             f"experiment で optimizers の名前 {added} は追加できません. 使う "
             "Optimizer は default の config の optimizers に書いてください"
         )
-    # 上書きを重ねた場合は, どちらに書いた項目かを誤りの文で区別しない
+    # 上書きを重ねた場合は, どちらに書いた項目かをエラーメッセージで区別しない
     where = "experiment か上書き (項目=値)" if overrides else "experiment"
     check_structure(
         OmegaConf.to_container(experiment),

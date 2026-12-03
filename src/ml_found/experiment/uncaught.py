@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from ml_found.experiment.setup import Experiment
 
 # 記録の対象の実験 (最後に start_experiment で始めたもの), 置き換える前の
-# sys.excepthook, 置き換えたかの印
+# sys.excepthook, 置き換えたかの目印
 STATE: dict[str, Any] = {
     "experiment": None, "previous": None, "installed": False
 }

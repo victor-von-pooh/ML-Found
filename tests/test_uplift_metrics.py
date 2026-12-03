@@ -504,7 +504,7 @@ def test_invalid_inputs(
 ) -> None:
     """
     nan の見積もり, 0 と 1 でない処置, 有限でない結果, 片方の群の欠け,
-    形の誤り, 空の入力が誤りになることを確かめる関数
+    形のエラー, 空の入力がエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -515,13 +515,13 @@ def test_invalid_inputs(
     outcome: Any
         結果
     message: str
-        誤りのメッセージに含まれる文字
+        エラーメッセージに含まれる文字
 
     Returns
     ----------
     None
     """
-    # 3 つの関数とも同じ誤り
+    # 3 つの関数とも同じエラー
     with pytest.raises(ValueError, match=message):
         qini_curve(scores, treatment, outcome)
     with pytest.raises(ValueError, match=message):
@@ -535,7 +535,7 @@ def test_invalid_inputs(
 )
 def test_invalid_k(k: Any) -> None:
     """
-    0 より大きく 1 以下の割合でない K が誤りになることを確かめる関数
+    0 より大きく 1 以下の割合でない K がエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -576,7 +576,7 @@ def test_numpy_k() -> None:
 @pytest.mark.parametrize("points", [1, 0, 2.5, True, "3"])
 def test_invalid_points(points: Any) -> None:
     """
-    2 以上の整数でない points が誤りになることを確かめる関数
+    2 以上の整数でない points がエラーになることを確かめる関数
 
     Parameters
     ----------

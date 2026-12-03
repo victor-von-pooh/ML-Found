@@ -405,7 +405,7 @@ def test_load_project_config(
     tmp_path: Path
         pytest が用意する一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        実行した場所を変える道具
+        実行した場所を変えるツール
 
     Returns
     ----------

@@ -9,7 +9,7 @@ from omegaconf.errors import (
     UnsupportedInterpolationType, ValidationError
 )
 
-# resolver が出した誤りの種類を, OmegaConf の文の先頭から読むための形
+# resolver が出したエラーの種類を, OmegaConf の文の先頭から読むための形
 RAISED_PATTERN = re.compile(r"^(\w+) raised while resolving interpolation")
 
 # oc.env が無い環境変数で出す文から, 環境変数の名前を読むための形
@@ -21,12 +21,12 @@ ENV_PATTERN = re.compile(
 
 def is_missing_env(message: str, expression: str) -> bool:
     """
-    参照の誤りが, oc.env の無い環境変数によるものかを判定する関数
+    参照のエラーが, oc.env の無い環境変数によるものかを判定する関数
 
     Parameters
     ----------
     message: str
-        OmegaConf が出した誤りの文
+        OmegaConf が出したエラーメッセージ
     expression: str
         config に書いた参照 (${...})
 
@@ -54,7 +54,7 @@ def describe_reason(error: OmegaConfBaseException, expression: str) -> str:
     Parameters
     ----------
     error: OmegaConfBaseException
-        参照を解決したときに OmegaConf が出した誤り
+        参照を解決したときに OmegaConf が出したエラー
     expression: str
         config に書いた参照 (${...})
 
@@ -62,9 +62,9 @@ def describe_reason(error: OmegaConfBaseException, expression: str) -> str:
     ----------
     reason: str
         理由, OmegaConf の文は解決した値 (環境変数の値など) を含み得るので
-        使わず, 誤りの種類だけで決める
+        使わず, エラーの種類だけで決める
     """
-    # OmegaConf が種類を分ける誤り
+    # OmegaConf が種類を分けるエラー
     if isinstance(error, InterpolationKeyError):
         reason = "参照する項目がありません"
         return reason
@@ -80,7 +80,7 @@ def describe_reason(error: OmegaConfBaseException, expression: str) -> str:
         reason = "解決した値の型が項目の型に合いません"
         return reason
 
-    # 循環と resolver が出した誤りは, 文の先頭の決まった形だけから判定
+    # 循環と resolver が出したエラーは, 文の先頭の決まった形だけから判定
     message = str(error)
     if isinstance(error, InterpolationResolutionError):
         if message.startswith("Recursive interpolation detected"):
@@ -155,13 +155,13 @@ def check_references(cfg: DictConfig, label: str = "config") -> None:
     cfg: DictConfig
         確かめる config
     label: str = "config"
-        誤りの文で config を指す名前
+        エラーメッセージで config を指す名前
 
     Returns
     ----------
     None
     """
-    # 解決できない参照を全て並べて誤り
+    # 解決できない参照を全て並べてエラー
     # 秘密の値を出さないように, 解決した値と OmegaConf の文は含めない
     problems = find_unresolved(cfg)
     if problems:

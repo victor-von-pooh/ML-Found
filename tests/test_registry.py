@@ -100,7 +100,7 @@ def test_describe_schedulers() -> None:
 
 def test_param_typos_are_errors(tmp_path: Path) -> None:
     """
-    引数の名前の誤りと必須の引数の不足が, 出力先を作る前にエラーになることを確かめる関数
+    引数の名前のエラーと必須の引数の不足が, 出力先を作る前にエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -427,7 +427,7 @@ def test_param_values_out_of_range(tmp_path: Path) -> None:
             "    patience: ${wait}\n"
         )
 
-    # 引用符で囲んだ数, 真偽値, 無限大は誤り
+    # 引用符で囲んだ数, 真偽値, 無限大はエラー
     with pytest.raises(ValueError, match="lr は数で書いてください"):
         make_experiment(
             tmp_path / "quoted",
@@ -560,7 +560,7 @@ def test_array_values_and_init_errors(tmp_path: Path) -> None:
         with pytest.raises(ValueError):
             cls(torch.nn.Linear(1, 1).parameters(), betas=(0.9, 1.0))
 
-    # 範囲の確認から外れる誤り (自作の Optimizer の引数) も, 仮のパラメータで
+    # 範囲の確認から外れるエラー (自作の Optimizer の引数) も, 仮のパラメータで
     # 作ってみて出力先を作る前にエラー
     with pytest.raises(ValueError, match="RenamedSGD を作れません"):
         make_experiment(
@@ -607,7 +607,7 @@ def test_array_values_and_init_errors(tmp_path: Path) -> None:
 
 def test_try_build_optim(tmp_path: Path) -> None:
     """
-    範囲を持たない引数の誤りも, 仮のパラメータで作ってみて出力先を作る前に
+    範囲を持たない引数のエラーも, 仮のパラメータで作ってみて出力先を作る前に
     エラーにすることを確かめる関数
 
     Parameters
@@ -619,7 +619,7 @@ def test_try_build_optim(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 範囲を持たない引数の組み合わせの誤り (SGD の nesterov には momentum)
+    # 範囲を持たない引数の組み合わせのエラー (SGD の nesterov には momentum)
     cases = {
         "sgd": (
             "optimizer:\n  name: SGD\n  params:\n    lr: 0.1\n"
@@ -638,7 +638,7 @@ def test_try_build_optim(tmp_path: Path) -> None:
             make_experiment(tmp_path / name, text)
         assert not (tmp_path / name / "outputs").exists()
 
-    # 原因が trainer の値の場合は, trainer の誤りとしてエラー
+    # 原因が trainer の値の場合は, trainer のエラーとしてエラー
     for name, text in (
         ("epochs", "trainer:\n  epochs: 0\n"),
         ("mode", "trainer:\n  mode: minimize\n"),

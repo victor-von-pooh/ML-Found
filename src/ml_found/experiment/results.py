@@ -28,9 +28,9 @@ SAMPLES_DIR = "samples"
 # 見本の一覧のファイルの名前
 SAMPLES_INDEX = "index.json"
 
-# 見本の一覧 (samples/index.json) の形式の版 (無い一覧は版 1).
-# 版 2 の値の決まりの shift は ML-EDA と同じ向き
-# (正規化した座標 = 元の座標 + shift). 版 1 は逆の向き
+# 見本の一覧 (samples/index.json) の形式のバージョン (無い一覧はバージョン 1).
+# バージョン 2 の値の決まりの shift は ML-EDA と同じ向き
+# (正規化した座標 = 元の座標 + shift). バージョン 1 は逆の向き
 SAMPLES_FORMAT_VERSION = 2
 
 # 学習の後の見本 (エポックを渡さない場合) のファイルの名前 (拡張子の前)
@@ -62,7 +62,7 @@ EVALUATION_KINDS = ("table", "curve")
 # 指標の向き (小さいほど良いか, 大きいほど良いか)
 BETTER_VALUES = ("lower", "higher")
 
-# 表に無い列の誤りに添える表の列の数の上限
+# 表に無い列のエラーに添える表の列の数の上限
 MAX_SHOWN_COLUMNS = 10
 
 # 比べる相手との表の形で, 同じ指標の向きを持つ列の名前の終わり
@@ -150,7 +150,7 @@ def check_optional_text(value: Any, where: str) -> Optional[str]:
     value: Any
         確かめる値
     where: str
-        誤りのメッセージに出す引数の名前
+        エラーメッセージに出す引数の名前
 
     Returns
     ----------
@@ -195,7 +195,7 @@ def check_name(name: Any, where: str) -> str:
     name: Any
         名前
     where: str
-        誤りのメッセージに出す名前の種類
+        エラーメッセージに出す名前の種類
 
     Returns
     ----------
@@ -224,7 +224,7 @@ def to_plain(value: Any, where: str) -> Any:
     value: Any
         表の値 (0 次元のテンソルと NumPy の数も可)
     where: str
-        誤りのメッセージに出す場所
+        エラーメッセージに出す場所
 
     Returns
     ----------
@@ -370,7 +370,7 @@ def conflict_message(
     item: str, sources: dict[str, str], written: dict[str, str]
 ) -> str:
     """
-    1 つの列に違う向きが届いた誤りの文を, 書いた列と広げた列に分けて作る
+    1 つの列に違う向きが届いたエラーメッセージを, 書いた列と広げた列に分けて作る
     関数
 
     Parameters
@@ -385,7 +385,7 @@ def conflict_message(
     Returns
     ----------
     message: str
-        誤りの文
+        エラーメッセージ
     """
     # 書いた列と, 書いた列から広げた列の分け
     direct = [
@@ -419,7 +419,7 @@ def spread_better(
     columns: list[str]
         表の列
     strict: bool
-        同じ指標の列に違う向きを書いた場合に誤りとするか. False の場合は
+        同じ指標の列に違う向きを書いた場合にエラーとするか. False の場合は
         向きのある列はそのままにし, 2 つの向きが届く列は埋めない
 
     Returns
@@ -436,7 +436,7 @@ def spread_better(
             for item in metric_family(column, columns):
                 arrivals.setdefault(item, {})[column] = value
 
-        # 1 つの列に 2 つの向きが届いた場合, 書く側は誤り, 読む側は埋めない
+        # 1 つの列に 2 つの向きが届いた場合, 書く側はエラー, 読む側は埋めない
         # (向きのある列はその向きのまま)
         added: dict[str, str] = {}
         for item, sources in arrivals.items():
@@ -750,7 +750,7 @@ def image_array(value: Any) -> np.ndarray:
         )
 
     # 小数は 0 から 1, 整数は 0 から 255 として 8 bit に変換
-    # nan と無限大は黙って黒や白にせず誤り
+    # nan と無限大は黙って黒や白にせずエラー
     if np.issubdtype(array.dtype, np.floating) or array.dtype == bool:
         if not np.isfinite(array).all():
             raise ValueError("画像に nan か無限大の値があります")
@@ -812,7 +812,7 @@ def write_audio(path: Path, value: Any, sample_rate: Optional[int]) -> None:
             f"音の見本には, 1 以上の整数を sample_rate に渡してください: "
             f"{sample_rate!r}"
         )
-    # 整数の音は幅 (16 bit, 32 bit など) で -1 から 1 の値が変わるので誤り
+    # 整数の音は幅 (16 bit, 32 bit など) で -1 から 1 の値が変わるのでエラー
     array = to_array(value)
     if not np.issubdtype(array.dtype, np.floating):
         raise ValueError(
@@ -933,7 +933,7 @@ def mask_array(value: Any) -> np.ndarray:
             f"{array.shape}"
         )
 
-    # 小数は番号の取り違え (確率など) のことが多いので誤り
+    # 小数は番号の取り違え (確率など) のことが多いのでエラー
     if not (
         np.issubdtype(array.dtype, np.integer) or array.dtype == bool
     ):
@@ -1065,7 +1065,7 @@ def check_convention(convention: Any) -> Optional[dict]:
     Returns
     ----------
     checked: Optional[dict]
-        JSON を通した写し (配列やテンソルは渡せない)
+        JSON を通したコピー (配列やテンソルは渡せない)
     """
     if convention is None:
         return None
@@ -1111,7 +1111,7 @@ def sample_kind(value: Any, kind: Optional[str]) -> str:
         decided = kind
         return decided
 
-    # 文字は文, パスは拡張子から. 配列は形から決められないので誤り
+    # 文字は文, パスは拡張子から. 配列は形から決められないのでエラー
     if isinstance(value, str):
         decided = "text"
         return decided
@@ -1166,7 +1166,7 @@ def sample_folder(root: Path, name: str) -> Path:
         samples/<名前>/
     """
     # 一覧のファイルの名前と, 前からある同じ名前のファイル (直下の画像など)
-    # とのぶつかりは誤り
+    # とのぶつかりはエラー
     folder = root / name
     if name == SAMPLES_INDEX:
         raise ValueError(f"見本の名前に {SAMPLES_INDEX} は使えません")
@@ -1203,7 +1203,7 @@ def write_sample_file(
     ----------
     None
     """
-    # ファイルは形を変えない写し (中身だけを写し, 権限は一時ファイルのもの)
+    # ファイルは形を変えないコピー (中身だけを写し, 権限は一時ファイルのもの)
     if isinstance(value, os.PathLike):
         source = Path(value)
         if not source.is_file():
@@ -1227,7 +1227,7 @@ def write_sample_file(
 
 def read_samples_index(path: Path) -> tuple[list[dict], int]:
     """
-    見本の一覧と形式の版を読む関数
+    見本の一覧と形式のバージョンを読む関数
 
     Parameters
     ----------
@@ -1237,13 +1237,13 @@ def read_samples_index(path: Path) -> tuple[list[dict], int]:
     Returns
     ----------
     result: tuple[list[dict], int]
-        見本の項目の並び (ファイルが無ければ空) と形式の版
-        (ファイルが無ければ今の版, 版の無い一覧は 1). 一覧がリンク,
+        見本の項目の並び (ファイルが無ければ空) と形式のバージョン
+        (ファイルが無ければ今のバージョン, バージョンの無い一覧は 1). 一覧がリンク,
         通常のファイル以外, MAX_SAMPLES_INDEX_BYTES を超えるファイルの場合と,
         samples/ がリンクの場合は ValueError
     """
     # samples/ か一覧が無い場合と, samples/ がディレクトリでないファイルの
-    # 場合 (sample_folder が誤りにする) は一覧が無いもの
+    # 場合 (sample_folder がエラーにする) は一覧が無いもの
     root = path.parent
     try:
         root_info = os.lstat(root)
@@ -1307,7 +1307,7 @@ def negate_shift(value: Any) -> Any:
     Parameters
     ----------
     value: Any
-        版 1 の shift (数か, 数のリスト)
+        バージョン 1 の shift (数か, 数のリスト)
 
     Returns
     ----------
@@ -1326,21 +1326,21 @@ def negate_shift(value: Any) -> Any:
 
 def upgrade_sample(item: Any, version: int) -> Any:
     """
-    古い版の一覧の項目の値の決まりを, 今の版の意味に写す関数
+    古いバージョンの一覧の項目の値の決まりを, 今のバージョンの意味に写す関数
 
     Parameters
     ----------
     item: Any
         一覧の項目
     version: int
-        一覧の形式の版
+        一覧の形式のバージョン
 
     Returns
     ----------
     upgraded: Any
-        版 1 の shift (元の座標 = 値 × scale + shift) の符号を反転し,
-        今の版 (正規化した座標 = 元の座標 + shift) にした項目の写し.
-        今の版の項目と, 辞書でない項目はそのまま
+        バージョン 1 の shift (元の座標 = 値 × scale + shift) の符号を反転し,
+        今のバージョン (正規化した座標 = 元の座標 + shift) にした項目のコピー.
+        今のバージョンの項目と, 辞書でない項目はそのまま
     """
     convention = item.get("convention") if isinstance(item, dict) else None
     if (
@@ -1368,7 +1368,7 @@ def original_coordinates(
     points: Any
         (点の数, 3) の座標 (見本の PLY の頂点など)
     convention: Optional[dict]
-        load_samples が返した項目の値の決まり (今の版の意味).
+        load_samples が返した項目の値の決まり (今のバージョンの意味).
         scale (無ければ 1) と shift (無ければ 0) を使う.
         newer_version が True の項目は None なので, 呼ぶ前に確かめる
 
@@ -1506,7 +1506,7 @@ def save_sample(
             temp.unlink(missing_ok=True)
 
         # 同じエポックと名前の前の項目を置き換えた一覧の書き込み
-        # (古い版の一覧の項目は, 今の版の意味に写した上での書き直し)
+        # (古いバージョンの一覧の項目は, 今のバージョンの意味に写した上での書き直し)
         kept = []
         removed = []
         for item in samples:
@@ -1621,8 +1621,8 @@ def load_samples(run_dir: Union[str, os.PathLike]) -> list[dict]:
         samples/ が無い実験と, samples/ がリンクの実験は空. 一覧が
         読めない場合 (リンク, 通常のファイル以外, MAX_SAMPLES_INDEX_BYTES を
         超えるファイルも) は直下の画像だけ.
-        convention は今の版の意味 (古い版の shift は符号を反転).
-        新しい版の一覧の項目は convention を None にし,
+        convention は今のバージョンの意味 (古いバージョンの shift は符号を反転).
+        新しいバージョンの一覧の項目は convention を None にし,
         newer_version を True にする
     """
     root = Path(run_dir) / SAMPLES_DIR
@@ -1634,7 +1634,7 @@ def load_samples(run_dir: Union[str, os.PathLike]) -> list[dict]:
     samples = [upgrade_sample(item, version) for item in samples]
 
     # classes と convention の無い項目には null を補完.
-    # 新しい版の値の決まりは, 意味が変わったかもしれないので読まない扱い
+    # 新しいバージョンの値の決まりは, 意味が変わったかもしれないので読まない扱い
     for item in samples:
         if isinstance(item, dict):
             item.setdefault("classes", None)

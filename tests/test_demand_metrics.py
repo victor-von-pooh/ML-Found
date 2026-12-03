@@ -59,7 +59,7 @@ ORDER_SAMPLES = {
 }
 
 
-# 分位点の損失の誤りの入力 (実際の値, 予測, 水準)
+# 分位点の損失のエラーの入力 (実際の値, 予測, 水準)
 PINBALL_INVALID = [
     ([], [], [0.5]),
     ([[1.0]], [[1.0]], [0.5]),
@@ -274,7 +274,7 @@ def test_pinball_invalid_inputs(
     actual: list, quantiles: list, levels: Any
 ) -> None:
     """
-    空, 形の違い, 負の実際の値, nan, 無限大, 範囲の外と同じ水準が誤りに
+    空, 形の違い, 負の実際の値, nan, 無限大, 範囲の外と同じ水準がエラーに
     なることを確かめる関数
 
     Parameters
@@ -290,7 +290,7 @@ def test_pinball_invalid_inputs(
     ----------
     None
     """
-    # 誤りの確認
+    # エラーの確認
     with pytest.raises(ValueError):
         pinball_loss(actual, quantiles, levels)
 
@@ -318,7 +318,7 @@ def test_pinball_invalid_inputs(
 ])
 def test_order_invalid_inputs(kwargs: dict) -> None:
     """
-    需要, 売れる数, 比べる売れる数, 損の誤りを確かめる関数
+    需要, 売れる数, 比べる売れる数, 損のエラーを確かめる関数
 
     Parameters
     ----------
@@ -547,7 +547,7 @@ def test_train_loss_invalid_inputs(
     actual: list, quantiles: list, levels: Any
 ) -> None:
     """
-    pinball_loss と同じ入力が誤りになることを確かめる関数
+    pinball_loss と同じ入力がエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -575,7 +575,7 @@ def test_train_loss_invalid_inputs(
 ])
 def test_train_loss_needs_float_tensor(quantiles: Any) -> None:
     """
-    予測が浮動小数点数のテンソルでない場合は誤りになることを確かめる関数
+    予測が浮動小数点数のテンソルでない場合はエラーになることを確かめる関数
 
     Parameters
     ----------

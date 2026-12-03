@@ -328,7 +328,7 @@ class EarlyStopping:
 
 def without_best_model(state: dict) -> dict:
     """
-    チェックポイントの内容から, ベストモデルの重みを除いた写しを作る関数
+    チェックポイントの内容から, ベストモデルの重みを除いたコピーを作る関数
 
     Parameters
     ----------
@@ -338,7 +338,7 @@ def without_best_model(state: dict) -> dict:
     Returns
     ----------
     light: dict
-        checkpoint.best_model を None にした写し (他の値は共有)
+        checkpoint.best_model を None にしたコピー (他の値は共有)
     """
     # ベストモデルの状態を持たない内容 (継承して作ったものなど) はそのまま
     light = dict(state)

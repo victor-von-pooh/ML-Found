@@ -341,7 +341,7 @@ def split_parameters(
 
     パラメータは 2 つ以上の Optimizer に入れない. 学習するパラメータ
     (requires_grad) は, どれかの Optimizer に入れる (凍結したものは
-    どれにも入らなくてよい). 受け持つ部分の凍結したパラメータも受け持つ
+    どれにも入らなくてよい). 担当する部分の凍結したパラメータも担当する
     ので, 学習の途中で凍結を解くと更新される
 
     Parameters
@@ -349,7 +349,7 @@ def split_parameters(
     model: nn.Module
         学習するモデル
     modules: dict[str, list[str]]
-        Optimizer の名前と, 受け持つ部分 (model の属性の名前, . で区切って
+        Optimizer の名前と, 担当する部分 (model の属性の名前, . で区切って
         入れ子も可) のリスト
 
     Returns
@@ -369,7 +369,7 @@ def split_parameters(
                 raise ValueError(
                     f"optimizers.{name}.modules の {path} がモデルにありません"
                 ) from error
-            # 凍結したパラメータも受け持ち (後で凍結を解いた場合に更新)
+            # 凍結したパラメータも役割 (後で凍結を解いた場合に更新)
             for parameter in part.parameters():
                 owner = owners.get(id(parameter))
                 if owner == name:

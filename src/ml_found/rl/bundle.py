@@ -9,7 +9,7 @@ import numpy as np
 import torch
 from torch import nn
 
-# 方策の一式 (policy.json) の形の版
+# 方策の一式 (policy.json) の形のバージョン
 POLICY_FORMAT_VERSION = 1
 
 # 一式のファイルの名前
@@ -53,7 +53,7 @@ def bounds_to_json(values: Any) -> list[Optional[float]]:
         平らにした値, 無限大は None (その向きに制限なし)
     """
     # None は制限なしのまま無限大に置き換え, nan は守りを黙って外すことに
-    # なるのでエラー, 無限大は制限なしの印
+    # なるのでエラー, 無限大は制限なしの目印
     raw = np.asarray(values, dtype=object).reshape(-1)
     flat = np.array(
         [math.inf if value is None else value for value in raw],
@@ -81,7 +81,7 @@ def bounds_from_json(
     fill: float
         制限なしの値 (下限は -inf, 上限は inf)
     name: str
-        エラーのメッセージに出す名前
+        エラーメッセージに出す名前
 
     Returns
     ----------
@@ -560,7 +560,7 @@ def action_limits(
 
 def check_spec(spec: dict) -> None:
     """
-    policy.json の中身の版と形を確かめる関数
+    policy.json の中身のバージョンと形を確かめる関数
 
     Parameters
     ----------
@@ -571,7 +571,7 @@ def check_spec(spec: dict) -> None:
     ----------
     None
     """
-    # 版が無いものと新しい版は, 守りを読み違えないように停止
+    # バージョンが無いものと新しいバージョンは, 守りを読み違えないように停止
     if not isinstance(spec, dict):
         raise ValueError("policy.json は辞書にしてください")
     version = spec.get("format_version")
@@ -747,7 +747,7 @@ def read_policy_spec(path: Union[str, Path]) -> dict[str, Any]:
     spec: dict[str, Any]
         policy.json の中身
     """
-    # NaN と Infinity は JSON の外なので拒んで読み, 版と形を確認
+    # NaN と Infinity は JSON の外なので拒んで読み, バージョンと形を確認
     spec = json.loads(
         (Path(path) / SPEC_FILE).read_text(encoding="utf-8"),
         parse_constant=reject_constant
@@ -1065,7 +1065,7 @@ def load_policy(path: Union[str, Path], model: nn.Module) -> GuardedPolicy:
     """
     一式を読み, 守りを当てて行動を返す方策を作る関数
 
-    実機での実行は道具の外. 返す方策は, 観測から行動と守りの結果を返す
+    実機での実行はツールの外. 返す方策は, 観測から行動と守りの結果を返す
     だけで, 環境や機械には触れない
 
     Parameters
@@ -1080,7 +1080,7 @@ def load_policy(path: Union[str, Path], model: nn.Module) -> GuardedPolicy:
     policy: GuardedPolicy
         act(observation) で行動を返す方策
     """
-    # 版と形と, 重みのファイルの sha256 を確かめてから読み込み
+    # バージョンと形と, 重みのファイルの sha256 を確かめてから読み込み
     directory = Path(path)
     spec = read_policy_spec(directory)
     digest = file_sha256(directory / spec["weights"])

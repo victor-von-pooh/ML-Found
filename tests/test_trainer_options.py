@@ -409,7 +409,7 @@ def test_extra_state(tmp_path: Path) -> None:
 
 def test_checks_before_run_dir(tmp_path: Path) -> None:
     """
-    設定の誤りが出力先を作る前に見つかることを確かめる関数
+    設定のエラーが出力先を作る前に見つかることを確かめる関数
 
     Parameters
     ----------
@@ -778,7 +778,7 @@ def test_in_closure_flag(tmp_path: Path) -> None:
             outputs: dict
                 平均二乗誤差と平均絶対誤差
             """
-            # 印を記録して元の step で計算
+            # 目印を記録して元の step で計算
             self.flags.append(self.in_closure)
             outputs = super(FlagTrainer, self).step(batch, phase)
 
@@ -794,7 +794,7 @@ def test_in_closure_flag(tmp_path: Path) -> None:
     trainer.flags = []
     trainer.fit([next(iter(make_loader(batch_size=64)))])
 
-    # 最初の 1 回は closure の外, 残りは closure の中で, 終わると印を戻す
+    # 最初の 1 回は closure の外, 残りは closure の中で, 終わると目印を戻す
     assert trainer.flags[0] is False
     assert all(trainer.flags[1:]) and len(trainer.flags) > 1
     assert trainer.in_closure is False
@@ -982,7 +982,7 @@ def test_tiebreak_tolerance_and_min_delta() -> None:
 
 def test_tiebreak_errors(tmp_path: Path) -> None:
     """
-    比べる指標の名前の誤りと, 再開時の設定の違いがエラーになることを確かめる関数
+    比べる指標の名前のエラーと, 再開時の設定の違いがエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -1035,7 +1035,7 @@ def test_tiebreak_errors(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="同じ値の場合に比べる指標"):
         resumed.fit(make_loader(), make_loader())
 
-    # 比べる指標の向きの誤りは出力先を作る前にエラー
+    # 比べる指標の向きのエラーは出力先を作る前にエラー
     with pytest.raises(ValueError, match="monitor_tiebreak_mode"):
         make_experiment(
             tmp_path / "mode", "trainer:\n  monitor_tiebreak_mode: low\n"

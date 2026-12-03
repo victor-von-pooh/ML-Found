@@ -11,7 +11,7 @@ from ml_found.experiment.setup import start_experiment
 
 def register(name: str, resolver: Callable[..., Any]) -> None:
     """
-    OmegaConf の版に合わせて resolver を登録する関数
+    OmegaConf のバージョンに合わせて resolver を登録する関数
 
     Parameters
     ----------
@@ -24,7 +24,7 @@ def register(name: str, resolver: Callable[..., Any]) -> None:
     ----------
     None
     """
-    # 新しい版の登録の関数が無ければ古い版の関数で登録
+    # 新しいバージョンの登録の関数が無ければ古いバージョンの関数で登録
     method = getattr(OmegaConf, "register_resolver", None)
     if method is None:
         method = OmegaConf.register_new_resolver
@@ -33,7 +33,7 @@ def register(name: str, resolver: Callable[..., Any]) -> None:
 
 def fail(value: Any) -> str:
     """
-    いつも誤りを出す resolver の関数
+    いつもエラーを出す resolver の関数
 
     Parameters
     ----------
@@ -104,7 +104,7 @@ def project_config(tmp_path: Path, extra: dict) -> DictConfig:
     cfg: DictConfig
         学習に使う config
     """
-    # 正しい config を読み込んでから, 確かめを通らない値を書き込み
+    # 正しい config を読み込んでから, 確認を通らない値を書き込み
     default_path = tmp_path / "default.yaml"
     default_path.write_text("experiment:\n  device: cpu\n", encoding="utf-8")
     experiment_path = tmp_path / "experiment.yaml"
@@ -260,7 +260,7 @@ def test_load_config_names_item(tmp_path: Path) -> None:
 
 def test_check_references_label() -> None:
     """
-    誤りの文が渡した名前で config を指すことを確かめる関数
+    エラーメッセージが渡した名前で config を指すことを確かめる関数
 
     Parameters
     ----------

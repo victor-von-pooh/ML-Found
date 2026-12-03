@@ -83,7 +83,7 @@ def is_link(path: Path) -> bool:
         リンクかジャンクションなら True. 無い場合と, 権限などで確かめられない
         場合は False (開くときに無いか読めないものとして扱う)
     """
-    # 辿らずに調べ, Windows ではジャンクションの印も確認
+    # 辿らずに調べ, Windows ではジャンクションの目印も確認
     try:
         info = os.lstat(path)
     except (OSError, ValueError):
@@ -309,7 +309,7 @@ def read_spec_bytes(
         読めなかった理由 (missing, invalid, link, not_file, unreadable,
         too_large), 読めた場合は None
     """
-    # 開いて読み, 読み込みの途中の誤りは読めないものとして扱う
+    # 開いて読み, 読み込みの途中のエラーは読めないものとして扱う
     fd, reason = open_spec(path)
     content: Optional[bytes] = None
     if fd is None:
@@ -326,7 +326,7 @@ def read_spec_bytes(
 
 def locate_spec(value: str, root: Path) -> tuple[Path, Path, str]:
     """
-    config に書いた場所を, 確かめに使う絶対パスと記録する文字にする関数
+    config に書いた場所を, 確認に使う絶対パスと記録する文字にする関数
 
     Parameters
     ----------
@@ -442,7 +442,7 @@ def read_model_spec(cfg: DictConfig, project_dir: Path) -> ModelSpecRead:
 
     # リンクの後の .. で link にした場所は, 別のファイルを指して見えない
     # ように書いた文字のまま記録. 末尾の区切り (m.yaml/ と m.yaml/.) は
-    # ディレクトリの書き方. 場所の確かめの missing は .. の直前の誤り
+    # ディレクトリの書き方. 場所の確認の missing は .. の直前のエラー
     detail: Optional[str] = None
     if reason == "link" and check_climbs(raw) == "link":
         record["path"] = value
@@ -547,7 +547,7 @@ def copied_spec_path(
         写した場合 (status が copied) は run_dir の model_spec.yaml,
         写さなかった場合と model.spec が無い場合は None
     """
-    # 中身が source.yaml の sha256 と一致する写しだけを指す
+    # 中身が source.yaml の sha256 と一致するコピーだけを指す
     path: Optional[Path] = None
     if record is not None and record["status"] == "copied":
         path = run_dir / MODEL_SPEC_FILE
@@ -574,7 +574,7 @@ def copied_spec_source(
         写した場合 (status が copied) はプロジェクトの中の元の定義の
         ファイル (定義の中の相対の参照を辿る起点), それ以外は None
     """
-    # 写しと同じく, 写した場合だけ指す
+    # コピーと同じく, 写した場合だけ指す
     path: Optional[Path] = None
     if record is not None and record["status"] == "copied":
         path = spec.source
@@ -601,7 +601,7 @@ def describe_model_spec(
         写した場合は写した先と sha256, 写さなかった場合は理由.
         model.spec が無いか空の場合は None
     """
-    # 書き方の誤りの知らせと, 改行で偽の行を作れないように repr の場所
+    # 書き方のエラーの知らせと, 改行で偽の行を作れないように repr の場所
     if spec.notice is not None:
         message: Optional[str] = spec.notice
         return message

@@ -50,7 +50,7 @@ def hash_file(path: Path) -> tuple[Optional[str], Optional[str]]:
     except OSError:
         return None, "unreadable"
 
-    # 一定の大きさずつ読み, 読み込みの途中の誤りは読めないものと判定
+    # 一定の大きさずつ読み, 読み込みの途中のエラーは読めないものと判定
     digest = hashlib.sha256()
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -67,7 +67,7 @@ def hash_file(path: Path) -> tuple[Optional[str], Optional[str]]:
 
 def read_dataset_mark(cfg: DictConfig, project_dir: Path) -> Optional[dict]:
     """
-    config の data.dataset のデータセットの印を求める関数
+    config の data.dataset のデータセットの目印を求める関数
 
     出力先を作る前に呼ぶ. 求められない場合も例外を出さずに理由を記録に
     入れる. ML-Found は中身の形を確かめず, sha256 だけを残す

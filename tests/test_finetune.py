@@ -287,7 +287,7 @@ def test_accumulation_scheduler_steps(tmp_path: Path) -> None:
 )
 def test_finetune_config_check(tmp_path: Path, text: str) -> None:
     """
-    勾配の蓄積, 計算の精度, 始める前に読む重みの誤りが, 出力先を作る前に
+    勾配の蓄積, 計算の精度, 始める前に読む重みのエラーが, 出力先を作る前に
     見つかることを確かめる関数
 
     Parameters
@@ -295,13 +295,13 @@ def test_finetune_config_check(tmp_path: Path, text: str) -> None:
     tmp_path: Path
         pytest が用意する一時ディレクトリ
     text: str
-        誤りを含む config
+        エラーを含む config
 
     Returns
     ----------
     None
     """
-    # 誤りで止まり, 出力先は作られない
+    # エラーで止まり, 出力先は作られない
     with pytest.raises(ValueError):
         make_experiment(tmp_path, text)
     assert not (tmp_path / "outputs").exists()
@@ -484,7 +484,7 @@ def test_init_weights_errors(
     options: str
         trainer.init_weights に足す YAML
     message: str
-        誤りの文に含まれる文
+        エラーメッセージに含まれる文
 
     Returns
     ----------

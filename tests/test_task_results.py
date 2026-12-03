@@ -82,7 +82,7 @@ def fit_briefly(experiment: Experiment) -> None:
 
 def test_task_from_dataset(tmp_path: Path) -> None:
     """
-    dataset.yaml の版 2 から受け持ちと正解の出どころを写すことを確かめる関数
+    dataset.yaml のバージョン 2 から役割と正解の出どころを写すことを確かめる関数
 
     Parameters
     ----------
@@ -113,8 +113,8 @@ def test_task_from_dataset(tmp_path: Path) -> None:
 
 def test_task_from_dataset_version_3(tmp_path: Path) -> None:
     """
-    中身の手順を持つ dataset.yaml の版 3 からも同じ形で写し, 学習すると
-    task.yaml に版 3 を書くことを確かめる関数
+    中身の手順を持つ dataset.yaml のバージョン 3 からも同じ形で写し, 学習すると
+    task.yaml にバージョン 3 を書くことを確かめる関数
 
     Parameters
     ----------
@@ -125,7 +125,7 @@ def test_task_from_dataset_version_3(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 2 と版の他は同じ中身
+    # バージョン 2 とバージョンの他は同じ中身
     folder = write_dataset(tmp_path / "data", 3)
     task = task_from_dataset(folder)
     other = task_from_dataset(write_dataset(tmp_path / "other", 2))
@@ -154,7 +154,7 @@ def test_task_from_dataset_versions(
     tmp_path: Path, version: object, message: str
 ) -> None:
     """
-    dataset.yaml の版が整数の 2 か 3 でなければはっきり止まることを確かめる
+    dataset.yaml のバージョンが整数の 2 か 3 でなければはっきり止まることを確かめる
     関数
 
     Parameters
@@ -164,7 +164,7 @@ def test_task_from_dataset_versions(
     version: object
         format_version に書く値
     message: str
-        誤りのメッセージに含まれる文字
+        エラーメッセージに含まれる文字
 
     Returns
     ----------
@@ -177,8 +177,8 @@ def test_task_from_dataset_versions(
 
 def test_task_dataset_version_1(tmp_path: Path) -> None:
     """
-    版 1 (列の正解) のデータセットを辞書で書くと, dataset.yaml を読まずに
-    task.yaml に版 1 を書き, 学習の後も同じく読めることを確かめる関数
+    バージョン 1 (列の正解) のデータセットを辞書で書くと, dataset.yaml を読まずに
+    task.yaml にバージョン 1 を書き, 学習の後も同じく読めることを確かめる関数
 
     Parameters
     ----------
@@ -189,7 +189,7 @@ def test_task_dataset_version_1(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 画像の生成の実験. 受け持ちと正解は直接書き, データセットは辞書
+    # 画像の生成の実験. 役割と正解は直接書き, データセットは辞書
     experiment = make_experiment(
         tmp_path,
         "task:\n  role: generate\n  output: image\n"
@@ -205,7 +205,7 @@ def test_task_dataset_version_1(tmp_path: Path) -> None:
     fit_briefly(experiment)
     assert load_task(experiment.run_dir) == written
 
-    # write_task でも同じく版 1 を書ける
+    # write_task でも同じくバージョン 1 を書ける
     task = write_task(experiment, {
         "role": "generate",
         "dataset": {"name": "faces", "format_version": 1}
@@ -219,7 +219,7 @@ def test_task_dataset_version_written(
     tmp_path: Path, version: object
 ) -> None:
     """
-    task.dataset.format_version の版 1, 2, 3, まだ知らない版と null を
+    task.dataset.format_version のバージョン 1, 2, 3, まだ知らないバージョンと null を
     そのまま書くことを確かめる関数
 
     Parameters
@@ -344,7 +344,7 @@ def test_config_task_errors_before_run_dir(
     tmp_path: Path, text: str, message: str
 ) -> None:
     """
-    config の task の誤りは出力先を作る前に見つかることを確かめる関数
+    config の task のエラーは出力先を作る前に見つかることを確かめる関数
 
     Parameters
     ----------
@@ -353,7 +353,7 @@ def test_config_task_errors_before_run_dir(
     text: str
         default に加える YAML
     message: str
-        誤りのメッセージに含まれる文字
+        エラーメッセージに含まれる文字
 
     Returns
     ----------
@@ -442,7 +442,7 @@ def test_write_task_warns_without_base(tmp_path: Path) -> None:
 
 def test_load_task_newer_version(tmp_path: Path) -> None:
     """
-    新しい版の task.yaml は警告して読める項目を返すことを確かめる関数
+    新しいバージョンの task.yaml は警告して読める項目を返すことを確かめる関数
 
     Parameters
     ----------
@@ -453,7 +453,7 @@ def test_load_task_newer_version(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 処理の出力を正解とした新しい版. 出どころは分からないものに置き換え
+    # 処理の出力を正解とした新しいバージョン. 出どころは分からないものに置き換え
     (tmp_path / TASK_FILE).write_text(
         "format_version: 2\nrole: predict\nnew_field: 1\n"
         "target:\n  kind: mask\n  origin:\n    type: process\n"
@@ -593,7 +593,7 @@ def test_save_evaluation_errors(
     tmp_path: Path, kwargs: dict, message: str
 ) -> None:
     """
-    評価の誤りを書く前に見つけることを確かめる関数
+    評価のエラーを書く前に見つけることを確かめる関数
 
     Parameters
     ----------
@@ -602,7 +602,7 @@ def test_save_evaluation_errors(
     kwargs: dict
         既定から変える引数
     message: str
-        誤りのメッセージに含まれる文字
+        エラーメッセージに含まれる文字
 
     Returns
     ----------
@@ -739,7 +739,7 @@ def test_better_spreads_until_stable(tmp_path: Path) -> None:
 
 def test_better_mapping_and_message(tmp_path: Path) -> None:
     """
-    DictConfig と NumPy の文字の向きを受け, 表に無い列の誤りに表の列を
+    DictConfig と NumPy の文字の向きを受け, 表に無い列のエラーに表の列を
     添えることを確かめる関数
 
     Parameters
@@ -924,7 +924,7 @@ def test_save_evaluation_better_errors(
     tmp_path: Path, better: object, message: str
 ) -> None:
     """
-    指標の向きの誤りを書く前に見つけることを確かめる関数
+    指標の向きのエラーを書く前に見つけることを確かめる関数
 
     Parameters
     ----------
@@ -933,7 +933,7 @@ def test_save_evaluation_better_errors(
     better: object
         渡す向き
     message: str
-        誤りのメッセージに含まれる文字
+        エラーメッセージに含まれる文字
 
     Returns
     ----------
@@ -994,7 +994,7 @@ def test_save_samples(tmp_path: Path) -> None:
     assert lines[0] == "ply" and "element vertex 5" in lines
     assert len(lines) == lines.index("end_header") + 6
 
-    # 拡張子から種類を決めたファイルの写し
+    # 拡張子から種類を決めたファイルのコピー
     source = tmp_path / "clip.gif"
     source.write_bytes(b"GIF89a")
     copied = save_sample(experiment, "clip", source)
@@ -1063,7 +1063,7 @@ def test_save_sample_errors(
     tmp_path: Path, kwargs: dict, message: str
 ) -> None:
     """
-    見本の誤りを一覧を変えずに見つけることを確かめる関数
+    見本のエラーを一覧を変えずに見つけることを確かめる関数
 
     Parameters
     ----------
@@ -1072,7 +1072,7 @@ def test_save_sample_errors(
     kwargs: dict
         既定から変える引数
     message: str
-        誤りのメッセージに含まれる文字
+        エラーメッセージに含まれる文字
 
     Returns
     ----------
@@ -1164,7 +1164,7 @@ def test_task_dataset_unknown_origin_field_and_null(tmp_path: Path) -> None:
     ----------
     None
     """
-    # ML-EDA が版を上げずに出どころへ足した欄
+    # ML-EDA がバージョンを変えずに出どころへ足した欄
     folder = write_dataset(tmp_path / "data")
     info = OmegaConf.load(folder / "dataset.yaml")
     info.target.origin.version = "1.2"
@@ -1224,7 +1224,7 @@ def test_save_evaluation_empty_table(tmp_path: Path) -> None:
 @pytest.mark.parametrize("version", ["'2'", "2.0", "true", "0", "null"])
 def test_load_task_invalid_version(tmp_path: Path, version: str) -> None:
     """
-    整数でない版の task.yaml を版 1 として読まずに止まることを確かめる関数
+    整数でないバージョンの task.yaml をバージョン 1 として読まずに止まることを確かめる関数
 
     Parameters
     ----------
@@ -1295,7 +1295,7 @@ def test_load_samples_legacy_flat_files(tmp_path: Path) -> None:
         ]
     assert all(item["legacy"] for item in samples)
 
-    # 新しい見本は名前のディレクトリに置き, 直下のファイルとのぶつかりは誤り
+    # 新しい見本は名前のディレクトリに置き, 直下のファイルとのぶつかりはエラー
     save_sample(experiment, "recon", np.zeros((2, 2)), epoch=1, kind="image")
     samples = load_samples(experiment.run_dir)
     assert samples[0]["file"] == "recon/epoch_0001.png"
@@ -1386,7 +1386,7 @@ def test_save_sample_value_errors(
 ) -> None:
     """
     nan, 整数の音, 文字でない添え書きを, 前の見本と一覧を変えずに
-    誤りにすることを確かめる関数
+    エラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -1395,13 +1395,13 @@ def test_save_sample_value_errors(
     kwargs: dict
         既定から変える引数
     message: str
-        誤りのメッセージに含まれる文字
+        エラーメッセージに含まれる文字
 
     Returns
     ----------
     None
     """
-    # 前の見本を書いてから, 同じエポックと名前で誤りの見本
+    # 前の見本を書いてから, 同じエポックと名前でエラーの見本
     experiment = make_experiment(tmp_path)
     old = save_sample(experiment, "out", "前の見本", epoch=1)
     arguments = {"name": "out", "epoch": 1}
@@ -1417,7 +1417,7 @@ def test_save_sample_value_errors(
 
 def test_evaluation_text_arguments(tmp_path: Path) -> None:
     """
-    評価の説明と比べる相手が文字でなければ書く前に誤りにすることを
+    評価の説明と比べる相手が文字でなければ書く前にエラーにすることを
     確かめる関数
 
     Parameters
@@ -1645,7 +1645,7 @@ def test_save_sample_mask_errors(
     tmp_path: Path, value: object, kwargs: dict, message: str
 ) -> None:
     """
-    領域の見本の値と番号の表の誤りを, 書く前に拒むことを確かめる関数
+    領域の見本の値と番号の表のエラーを, 書く前に拒むことを確かめる関数
 
     Parameters
     ----------
@@ -1656,7 +1656,7 @@ def test_save_sample_mask_errors(
     kwargs: dict
         save_sample に足す引数
     message: str
-        誤りのメッセージに含まれる文字
+        エラーメッセージに含まれる文字
 
     Returns
     ----------
@@ -1693,7 +1693,7 @@ def test_save_sample_convention(tmp_path: Path) -> None:
     assert entry["classes"] is None
     assert entry["newer_version"] is False
 
-    # JSON にできない値, 辞書でない値, mask でない種類の classes は誤り
+    # JSON にできない値, 辞書でない値, mask でない種類の classes はエラー
     for kwargs in (
         {"convention": {"shift": np.zeros(3)}},
         {"convention": {"scale": float("nan")}},
@@ -1786,7 +1786,7 @@ def cloud_entry(convention: dict) -> dict:
 
 def test_sample_shift_matches_eda(tmp_path: Path) -> None:
     """
-    今の版の shift が ML-EDA と同じ向き (正規化した座標 = 元の座標 +
+    今のバージョンの shift が ML-EDA と同じ向き (正規化した座標 = 元の座標 +
     shift) で, original_coordinates が元の座標に戻すことを確かめる関数
 
     Parameters
@@ -1829,7 +1829,7 @@ def test_sample_shift_matches_eda(tmp_path: Path) -> None:
         values * np.array([1.0, 2.0, 1.0])
     )
 
-    # 点群でない形と, 形の合わない shift は誤り
+    # 点群でない形と, 形の合わない shift はエラー
     for points, given in (
         (np.zeros(3), None),
         (np.zeros((2, 2)), None),
@@ -1843,7 +1843,7 @@ def test_sample_shift_matches_eda(tmp_path: Path) -> None:
 
 def test_old_sample_shift_still_reads(tmp_path: Path) -> None:
     """
-    版の無い (版 1 の) 一覧の shift (元の座標 = 値 × scale + shift) を,
+    バージョンの無い (バージョン 1 の) 一覧の shift (元の座標 = 値 × scale + shift) を,
     今の意味に写して読み, 書き足しても元の座標が変わらないことを
     確かめる関数
 
@@ -1856,7 +1856,7 @@ def test_old_sample_shift_still_reads(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 1 の向きで書いた見本
+    # バージョン 1 の向きで書いた見本
     original = np.array([[1.0, 2.0, 3.0], [1.5, 2.0, 2.0]])
     old_shift = [1.0, 2.0, 3.0]
     scale = 2.0
@@ -1873,7 +1873,7 @@ def test_old_sample_shift_still_reads(tmp_path: Path) -> None:
         original_coordinates(values, entry["convention"]), original
     )
 
-    # 書き足すと一覧は今の版になり, 前の項目も今の意味で残る
+    # 書き足すと一覧は今のバージョンになり, 前の項目も今の意味で残る
     save_sample(experiment, "note", "見本の文")
     index = json.loads((root / "index.json").read_text(encoding="utf-8"))
     assert index["format_version"] == 2
@@ -1893,8 +1893,8 @@ def test_old_sample_shift_still_reads(tmp_path: Path) -> None:
 
 def test_newer_samples_index(tmp_path: Path) -> None:
     """
-    新しい版の一覧は値の決まりを読まずに知らせ, 書き足さないことと,
-    版が整数でない一覧は読めないことを確かめる関数
+    新しいバージョンの一覧は値の決まりを読まずに知らせ, 書き足さないことと,
+    バージョンが整数でない一覧は読めないことを確かめる関数
 
     Parameters
     ----------
@@ -1916,7 +1916,7 @@ def test_newer_samples_index(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="新しい"):
         save_sample(experiment, "note", "見本の文")
 
-    # 文字や真偽値の版は誤り (版 1 として読み違えないため)
+    # 文字や真偽値のバージョンはエラー (バージョン 1 として読み違えないため)
     for version in ("2", True, 0):
         (root / "index.json").write_text(
             json.dumps({"format_version": version, "samples": [entry]}),

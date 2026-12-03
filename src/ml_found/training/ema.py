@@ -12,7 +12,7 @@ def build_ema_model(
     Parameters
     ----------
     model: nn.Module
-        学習するモデル, 写しを同じデバイスに作る
+        学習するモデル, コピーを同じデバイスに作る
     decay: float
         減衰率, 更新ごとに EMA = decay × EMA + (1 - decay) × 今の重み
     use_buffers: bool
@@ -85,6 +85,6 @@ def reset_ema_model(
     ----------
     None
     """
-    # 重みを写し, 更新回数を 0 に戻す (次の更新で今の重みを写し直す)
+    # 重みを写し, 更新回数を 0 に戻す (次の更新で今の重みをコピーし直す)
     ema_model.module.load_state_dict(model.state_dict())
     ema_model.n_averaged.zero_()

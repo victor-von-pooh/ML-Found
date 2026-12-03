@@ -1933,7 +1933,7 @@ def test_step_extra(tmp_path: Path) -> None:
     assert "train/weight" not in history.keys()
     assert "valid/weight" not in history.keys()
 
-    # 名前と値の形の誤りはエラー
+    # 名前と値の形のエラーはエラー
     for name, extra in (
         ("slash", {"a/b": 1.0}), ("reserved", {"lr": 1.0}),
         ("shape", {"w": torch.ones(2)}), ("type", [1.0]),
@@ -2757,7 +2757,7 @@ def test_register_rng(tmp_path: Path) -> None:
     finally:
         unregister_rng("library")
 
-    # 名前と関数の誤りはエラー
+    # 名前と関数のエラーはエラー
     with pytest.raises(ValueError, match="名前"):
         register_rng("", seed_fn, get_state, set_state)
     with pytest.raises(TypeError, match="get_state"):
@@ -3495,7 +3495,7 @@ def test_warmup(tmp_path: Path) -> None:
     log = (experiment.run_dir / "train.log").read_text(encoding="utf-8")
     assert "Scheduler の状態 (CosineAnnealingLR)" in log
 
-    # 設定の誤りは出力先を作る前にエラー
+    # 設定のエラーは出力先を作る前にエラー
     for name, text in (
         ("both", "  warmup_steps: 2\n  warmup_ratio: 0.1\n"),
         ("negative", "  warmup_steps: -1\n"),

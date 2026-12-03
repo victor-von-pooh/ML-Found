@@ -59,7 +59,7 @@ def test_public_api() -> None:
     )
 
 
-# 画面 (ML-Dashboard) が使う確かめと読み込みの名前と, 公開する場所
+# 画面 (ML-Dashboard) が使う確認と読み込みの名前と, 公開する場所
 SCREEN_NAMES = {
     "ml_found.config": ["load_config", "params_sections", "parse_overrides"],
     "ml_found.experiment": [
@@ -87,7 +87,7 @@ SCREEN_NAMES = {
 @pytest.mark.parametrize("module", sorted(SCREEN_NAMES))
 def test_screen_names_are_public(module: str) -> None:
     """
-    画面が使う確かめと読み込みの名前が, 公開の __all__ にあることを確かめる関数
+    画面が使う確認と読み込みの名前が, 公開の __all__ にあることを確かめる関数
 
     Parameters
     ----------

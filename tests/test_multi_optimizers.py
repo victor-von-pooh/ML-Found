@@ -34,7 +34,7 @@ class TwoParts(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(TwoParts, self).__init__()
 
-        # 名前付きの Optimizer がそれぞれ受け持つ 2 つの層を保存
+        # 名前付きの Optimizer がそれぞれ担当する 2 つの層を保存
         self.first = nn.Linear(1, 1)
         self.second = nn.Linear(1, 1)
 
@@ -148,7 +148,7 @@ def read_rows(path: Path) -> list[dict]:
 
 def test_named_optimizers_update_own_parts(tmp_path: Path) -> None:
     """
-    名前付きの Optimizer が, それぞれの損失の勾配で受け持つ部分だけを
+    名前付きの Optimizer が, それぞれの損失の勾配で担当する部分だけを
     更新することを確かめる関数
 
     Parameters
@@ -245,7 +245,7 @@ def test_named_records_losses_and_lrs(tmp_path: Path) -> None:
     assert float(steps[-1]["lr_first"]) == pytest.approx(0.1)
     assert float(steps[1]["lr_second"]) == pytest.approx(0.005)
 
-    # run.json の Optimizer ごとの名前, クラス, 受け持つ部分, Scheduler
+    # run.json の Optimizer ごとの名前, クラス, 担当する部分, Scheduler
     status = json.loads(
         (experiment.run_dir / "run.json").read_text(encoding="utf-8")
     )
@@ -337,7 +337,7 @@ def test_named_resume_matches_uninterrupted(tmp_path: Path) -> None:
 
 def test_named_config_errors(tmp_path: Path) -> None:
     """
-    名前付きの Optimizer の設定の誤りがエラーになることを確かめる関数
+    名前付きの Optimizer の設定のエラーがエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -355,7 +355,7 @@ def test_named_config_errors(tmp_path: Path) -> None:
             "scheduler:\n  name: StepLR\n  params: {step_size: 1}\n"
         )
 
-    # 受け持つ部分の無いモデル, 受け持たないパラメータ
+    # 担当する部分の無いモデル, 担当しないパラメータ
     experiment = make_named_experiment(tmp_path / "parts")
     model = TwoParts()
     model.third = nn.Linear(1, 1)

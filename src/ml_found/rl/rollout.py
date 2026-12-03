@@ -662,7 +662,7 @@ def vars_of(value: Any) -> dict:
 
 def has_state_hooks(layer: Any) -> bool:
     """
-    層が状態を保存して戻す口 (state_dict と load_state_dict) を持つかを
+    層が状態を保存して戻す入口 (state_dict と load_state_dict) を持つかを
     判定する関数
 
     Parameters
@@ -767,7 +767,7 @@ def stateful_layers(env: Any) -> dict[int, tuple[Any, str]]:
         深さごとの層と種類 (state_dict を持つ層は state_dict, 正規化の
         統計を持つ層は running_stats)
     """
-    # 自分の口を持つ層を優先し, 無ければ正規化の統計を持つ層
+    # 自分の入口を持つ層を優先し, 無ければ正規化の統計を持つ層
     layers = {}
     for depth, layer in enumerate(env_layers(env)):
         if has_state_hooks(layer):
@@ -908,7 +908,7 @@ class RolloutLoader:
         self.safety_key = safety_key
         self.success_key = success_key
 
-        # 最初の reset だけ種を渡すための印
+        # 最初の reset だけ種を渡すための目印
         self.seeded = False
 
     def __len__(self) -> int:
@@ -966,7 +966,7 @@ class RolloutLoader:
         Returns
         ----------
         state: dict
-            種を渡したかの印, 探索の設定, 環境の乱数 (np_random) の状態,
+            種を渡したかの目印, 探索の設定, 環境の乱数 (np_random) の状態,
             環境の層の状態 (save_env_state. チェックポイントに安全に保存
             できる形)
         """
@@ -1007,7 +1007,7 @@ class RolloutLoader:
             戻せなかった状態と, 再開元の値で上書きした設定についての警告の文
             (Trainer が警告して train.log に残す)
         """
-        # 種を渡したかの印と, 環境の乱数の復元
+        # 種を渡したかの目印と, 環境の乱数の復元
         messages = []
         self.seeded = bool(state.get("seeded", False))
         hooks = any(

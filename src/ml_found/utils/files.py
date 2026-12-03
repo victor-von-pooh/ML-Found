@@ -18,7 +18,7 @@ PLAIN_DIR_FLAGS = (
     | getattr(os, "O_NOFOLLOW", 0)
 )
 
-# Windows のジャンクションの印 (lstat の st_reparse_tag)
+# Windows のジャンクションの目印 (lstat の st_reparse_tag)
 JUNCTION_TAG = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
 
 

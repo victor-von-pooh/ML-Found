@@ -222,7 +222,7 @@ def qini_curve(
     scores: Any, treatment: Any, outcome: Any, points: Optional[int] = None
 ) -> dict[str, list]:
     """
-    効果を見積もるの Qini の曲線を数える関数
+    効果の見積もりの Qini の曲線を数える関数
 
     Parameters
     ----------
@@ -267,7 +267,7 @@ def qini_curve(
 
 def qini_coefficient(scores: Any, treatment: Any, outcome: Any) -> float:
     """
-    効果を見積もるの Qini の係数を数える関数
+    効果の見積もりの Qini の係数を数える関数
 
     Parameters
     ----------
@@ -338,7 +338,7 @@ def uplift_at_k(
     scores: Any, treatment: Any, outcome: Any, k: float
 ) -> float:
     """
-    効果を見積もるの上位 K 割の効果の差を数える関数
+    効果の見積もりの上位 K 割の効果の差を数える関数
 
     Parameters
     ----------

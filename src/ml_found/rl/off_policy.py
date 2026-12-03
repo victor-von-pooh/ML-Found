@@ -167,7 +167,7 @@ def parse_number(text: str, column: str, integer: bool) -> Any:
     text: str
         値の文字
     column: str
-        誤りのメッセージに出す列の名前
+        エラーメッセージに出す列の名前
     integer: bool
         整数として読むか
 
@@ -195,7 +195,7 @@ def parse_bool(text: str, column: str) -> bool:
     text: str
         値の文字
     column: str
-        誤りのメッセージに出す列の名前
+        エラーメッセージに出す列の名前
 
     Returns
     ----------
@@ -299,7 +299,7 @@ def group_episodes(
     result: tuple[list[list[dict]], list[str]]
         エピソードごとの歩の並びと, 利用者に知らせること
     """
-    # 列の確かめと, 観測と行動の列と型 (説明が無ければ値から)
+    # 列の確認と, 観測と行動の列と型 (説明が無ければ値から)
     if not rows:
         raise ValueError("軌跡の表に行がありません")
     for number, row in enumerate(rows, start=2):
@@ -350,7 +350,7 @@ def group_episodes(
         )
         episodes[-1].append(step)
 
-    # 終わりの印の無いエピソード (利用者の表の途中で切ったもの) を数える
+    # 終わりの目印の無いエピソード (利用者の表の途中で切ったもの) を数える
     open_episodes = sum(not ended for ended in episode_ends(rows))
     if skipped:
         notes.append(
@@ -382,7 +382,7 @@ def check_row(row: dict, number: int) -> None:
     row: dict
         DictReader の 1 行 (足りない列は None, 余る値は None のキー)
     number: int
-        誤りのメッセージに出す行の番号 (見出しが 1 行目)
+        エラーメッセージに出す行の番号 (見出しが 1 行目)
 
     Returns
     ----------
@@ -449,7 +449,7 @@ def make_step(row: dict, action: Any, observation: Any) -> dict:
 
 def episode_ends(rows: list[dict]) -> list[bool]:
     """
-    エピソードごとに, 最後の行が終わりの印を持つかを返す関数
+    エピソードごとに, 最後の行が終わりの目印を持つかを返す関数
 
     Parameters
     ----------
@@ -671,7 +671,7 @@ def summarize_weights(
     results: list[dict], notes: list[str]
 ) -> dict[str, Any]:
     """
-    エピソードごとの重みから, 3 つの見積もりと重みのばらつきの印を
+    エピソードごとの重みから, 3 つの見積もりと重みのばらつきの目印を
     まとめる関数
 
     Parameters
@@ -733,7 +733,7 @@ def summarize_weights(
             "全てのエピソードの重みが 0 なので, 重み付きの見積もり (value)"
             " は決まりません. 見積もる方策に近い方策で記録してください"
         )
-    # 有効なサンプルの数が少ないかの印 (重み付きの見積もりが決まる場合だけ)
+    # 有効なサンプルの数が少ないかの目印 (重み付きの見積もりが決まる場合だけ)
     low_ess = value is not None and ess < LOW_ESS_RATIO * count
     if low_ess:
         notes.append(

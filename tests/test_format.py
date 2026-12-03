@@ -151,7 +151,7 @@ def test_run_directory_matches_format(
         assert (run_dir / name).is_file(), name
     assert not (run_dir / "progress.json").exists()
 
-    # source.yaml の項目と版
+    # source.yaml の項目とバージョン
     source = OmegaConf.to_container(OmegaConf.load(run_dir / "source.yaml"))
     assert set(source) == documented_keys("### source.yaml")
     assert source["format_version"] == SOURCE_FORMAT_VERSION == 1
@@ -161,13 +161,13 @@ def test_run_directory_matches_format(
     assert source["dataset"] is None
     assert source["job"] is None
 
-    # run.json の項目と版
+    # run.json の項目とバージョン
     status = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     assert set(status) == documented_keys("### run.json")
     assert status["format_version"] == FORMAT_VERSION == 1
     assert status["status"] == "completed"
 
-    # 学習の後の処理の心拍の項目 (fit を終えたときから書き, 同じプロセスの
+    # 学習の終了処理の心拍の項目 (fit を終えたときから書き, 同じプロセスの
     # 中なので running)
     heartbeat = json.loads(
         (run_dir / "heartbeat.json").read_text(encoding="utf-8")
@@ -383,7 +383,7 @@ def test_optional_files_match_format(
     ----------
     None
     """
-    # ML-EDA の版 2 の説明を置き, config の task からの読み込み
+    # ML-EDA のバージョン 2 の説明を置き, config の task からの読み込み
     dataset = tmp_path / "project" / "outputs" / "dataset"
     dataset.mkdir(parents=True)
     (dataset / "dataset.yaml").write_text(
@@ -398,7 +398,7 @@ def test_optional_files_match_format(
         extra="task:\n  dataset: outputs/dataset\n  method: scratch\n"
     )
 
-    # task.yaml の項目と版. 全ての項目を書き, 欄も文書と同じ
+    # task.yaml の項目とバージョン. 全ての項目を書き, 欄も文書と同じ
     task = load_task(run_dir)
     keys = documented_keys("### task.yaml")
     assert set(task) <= keys
@@ -434,7 +434,7 @@ def test_task_dataset_version_matches_format(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    task.yaml の dataset.format_version に, 文書のとおり版 1 (列の正解の
+    task.yaml の dataset.format_version に, 文書のとおりバージョン 1 (列の正解の
     データセット) を書けることを確かめる関数
 
     Parameters
@@ -448,7 +448,7 @@ def test_task_dataset_version_matches_format(
     ----------
     None
     """
-    # 文書の dataset の行は版 1, 2, 3 を書けると言う
+    # 文書の dataset の行はバージョン 1, 2, 3 を書けると言う
     text = FORMAT_DOC.read_text(encoding="utf-8")
     body = text.split("### task.yaml\n", 1)[1].split("\n#", 1)[0]
     row = next(
@@ -457,7 +457,7 @@ def test_task_dataset_version_matches_format(
     assert "1 以上の整数" in row
     assert "バージョン 1" in row and "2, 3" in row
 
-    # config の task に辞書で書いた版 1 をそのまま書く
+    # config の task に辞書で書いたバージョン 1 をそのまま書く
     run_dir = run_project(
         tmp_path / "project", monkeypatch,
         extra=(
@@ -497,7 +497,7 @@ def test_trajectory_files_match_format(tmp_path: Path) -> None:
     path = save_trajectory(tmp_path, "guarded", trajectory, epoch=2)
     assert path == tmp_path / "trajectories" / "guarded.csv"
 
-    # 説明の項目と版, 表の列は FORMAT.md の表の列の決まり
+    # 説明の項目とバージョン, 表の列は FORMAT.md の表の列の決まり
     info = json.loads(
         (tmp_path / "trajectories" / "guarded.json").read_text(
             encoding="utf-8"

@@ -17,7 +17,7 @@ from ml_found.training.status import now_iso
 # 軌跡の表を置くディレクトリの名前
 TRAJECTORIES_DIR = "trajectories"
 
-# 軌跡の表の説明 (trajectories/<名前>.json) の形式の版
+# 軌跡の表の説明 (trajectories/<名前>.json) の形式のバージョン
 TRAJECTORY_FORMAT_VERSION = 1
 
 # 軌跡の表 (trajectories/<名前>.csv) の大きさの上限 (公開. 読む側も使う).
@@ -59,7 +59,7 @@ def check_max_rows(max_rows: Any, where: str) -> None:
     max_rows: Any
         歩の数の上限
     where: str
-        誤りのメッセージに出す引数の名前
+        エラーメッセージに出す引数の名前
 
     Returns
     ----------
@@ -537,7 +537,7 @@ class Trajectory:
 
     def mark_full(self) -> None:
         """
-        上限に達した印を付け, 途中のエピソードを捨てる関数
+        上限に達した目印を付け, 途中のエピソードを捨てる関数
 
         Parameters
         ----------
@@ -940,7 +940,7 @@ def save_trajectory(
         len(trajectory.episodes) - len(chunks)
     )
 
-    # 実験のディレクトリの外に書かないように, リンクの置き場には書かない
+    # 実験のディレクトリの外に書かないように, リンクの保存場所には書かない
     folder = run_dir / TRAJECTORIES_DIR
     if folder.is_symlink():
         raise ValueError(f"軌跡の保存先がリンクです: {folder}")

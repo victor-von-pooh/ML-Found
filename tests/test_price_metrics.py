@@ -269,7 +269,7 @@ def test_tensor_candidates_are_read_as_decimal(dtype: torch.dtype) -> None:
 
 def test_tensor_inputs() -> None:
     """
-    勾配の付いたテンソルも受け, 数の並びと同じ値になることを確かめる関数
+    勾配の付いたテンソルも受け付け, 数の並びと同じ値になることを確かめる関数
 
     Parameters
     ----------
@@ -327,7 +327,7 @@ def test_python_lists_are_read_as_float64() -> None:
 ])
 def test_elasticity_invalid_inputs(now: list, up: list) -> None:
     """
-    空, 形の違い, 負の数, nan, 無限大の予測が誤りになることを確かめる関数
+    空, 形の違い, 負の数, nan, 無限大の予測がエラーになることを確かめる関数
 
     Parameters
     ----------
@@ -340,7 +340,7 @@ def test_elasticity_invalid_inputs(now: list, up: list) -> None:
     ----------
     None
     """
-    # 誤りの確認
+    # エラーの確認
     with pytest.raises(ValueError):
         price_elasticity(now, up)
 
@@ -369,7 +369,7 @@ def test_elasticity_invalid_inputs(now: list, up: list) -> None:
 ])
 def test_profit_invalid_inputs(kwargs: dict) -> None:
     """
-    値段, 候補, 予測した数, 原価, 上限の誤りを確かめる関数
+    値段, 候補, 予測した数, 原価, 上限のエラーを確かめる関数
 
     Parameters
     ----------

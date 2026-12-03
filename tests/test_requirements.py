@@ -237,7 +237,7 @@ class NoCommand:
         path: None
             無いことを表す None
         """
-        # コマンドが無い印
+        # コマンドが無い目印
         path = None
 
         return path
@@ -258,7 +258,7 @@ class SomeCommand:
         path: str
             仮のパス
         """
-        # コマンドがある印の仮のパス
+        # コマンドがある目印の仮のパス
         path = f"/bin/{name}"
 
         return path
@@ -303,7 +303,7 @@ class NoCuda:
         available: bool
             いつも False
         """
-        # 使えない印
+        # 使えない目印
         available = False
 
         return available
@@ -356,7 +356,7 @@ def test_register_requirement() -> None:
 
 def test_register_requirement_errors() -> None:
     """
-    登録の書き方の誤りと, ML-Found の機能の上書きを止めることを確かめる関数
+    登録の書き方のエラーと, ML-Found の機能の上書きを止めることを確かめる関数
 
     Parameters
     ----------
@@ -505,12 +505,12 @@ def test_environment_packages() -> None:
 
 class FixedVersion:
     def __init__(self, version: Optional[str]):
-        # 返す版の文字を保存
+        # 返すバージョンの文字を保存
         self.version = version
 
     def __call__(self, distribution: str) -> Optional[str]:
         """
-        どのパッケージにも決めた版を返す関数
+        どのパッケージにも決めたバージョンを返す関数
 
         Parameters
         ----------
@@ -520,9 +520,9 @@ class FixedVersion:
         Returns
         ----------
         version: Optional[str]
-            決めた版の文字
+            決めたバージョンの文字
         """
-        # 決めた版
+        # 決めたバージョン
         version = self.version
 
         return version
@@ -554,17 +554,17 @@ def test_version_at_least(
     version: str, minimum: str, expected: Optional[bool]
 ) -> None:
     """
-    版の比べ方が PEP 440 の順に従い, ローカルの版を比べないことを
+    バージョンの比べ方が PEP 440 の順に従い, ローカルのバージョンを比べないことを
     確かめる関数
 
     Parameters
     ----------
     version: str
-        入っている版の文字
+        入っているバージョンの文字
     minimum: str
-        版の下限
+        バージョンの下限
     expected: Optional[bool]
-        期待する結果 (読めない版は None)
+        期待する結果 (読めないバージョンは None)
 
     Returns
     ----------
@@ -575,12 +575,12 @@ def test_version_at_least(
 
 def test_require_outdated_package(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    版が下限より古い場合に, 入れ方を添えて止まることを確かめる関数
+    バージョンが下限より古い場合に, 入れ方を添えて止まることを確かめる関数
 
     Parameters
     ----------
     monkeypatch: pytest.MonkeyPatch
-        gymnasium があり, 版が古いことにするのに使う
+        gymnasium があり, バージョンが古いことにするのに使う
 
     Returns
     ----------
@@ -591,7 +591,7 @@ def test_require_outdated_package(monkeypatch: pytest.MonkeyPatch) -> None:
         requirements, "module_version", FixedVersion("0.29.1")
     )
 
-    # 版が足りないことと, 入っていない時と同じ入れ方の案内
+    # バージョンが足りないことと, 入っていない時と同じ入れ方の案内
     with pytest.raises(MissingRequirementError) as info:
         require("rl")
     message = str(info.value)
@@ -602,7 +602,7 @@ def test_require_outdated_package(monkeypatch: pytest.MonkeyPatch) -> None:
     assert info.value.missing == []
     assert info.value.outdated == ["gymnasium (0.29.1. 1.0 以上が必要)"]
 
-    # 一覧では入っていない判定で, 入っている版と下限と説明を返す
+    # 一覧では入っていない判定で, 入っているバージョンと下限と説明を返す
     entry = describe_requirements(["rl"])[0]
     assert entry["available"] is False
     check = entry["checks"][0]
@@ -616,13 +616,13 @@ def test_require_missing_and_outdated(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    無いものと版が足りないものが両方ある場合に, 分けて案内することを
+    無いものとバージョンが足りないものが両方ある場合に, 分けて案内することを
     確かめる関数
 
     Parameters
     ----------
     monkeypatch: pytest.MonkeyPatch
-        mujoco を隠し, gymnasium の版が古いことにするのに使う
+        mujoco を隠し, gymnasium のバージョンが古いことにするのに使う
 
     Returns
     ----------
@@ -647,14 +647,14 @@ def test_unreadable_version_is_available(
     monkeypatch: pytest.MonkeyPatch, version: Optional[str]
 ) -> None:
     """
-    版を読めない場合は止めず, 確かめていないことを残すことを確かめる関数
+    バージョンを読めない場合は止めず, 確かめていないことを残すことを確かめる関数
 
     Parameters
     ----------
     monkeypatch: pytest.MonkeyPatch
-        gymnasium があり, 版を読めないことにするのに使う
+        gymnasium があり, バージョンを読めないことにするのに使う
     version: Optional[str]
-        読めた版の文字 (パッケージの情報が無い場合は None)
+        読めたバージョンの文字 (パッケージの情報が無い場合は None)
 
     Returns
     ----------
@@ -674,13 +674,13 @@ def test_register_requirement_min_version(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    プロジェクトの機能にも版の下限と版を読むパッケージの名前を書け,
+    プロジェクトの機能にもバージョンの下限とバージョンを読むパッケージの名前を書け,
     誤った書き方は止めることを確かめる関数
 
     Parameters
     ----------
     monkeypatch: pytest.MonkeyPatch
-        版を決めるのに使う
+        バージョンを決めるのに使う
 
     Returns
     ----------
@@ -702,7 +702,7 @@ def test_register_requirement_min_version(
     finally:
         unregister_requirement("fake")
 
-    # module 以外の版の下限と, 読めない版の文字はエラー
+    # module 以外のバージョンの下限と, 読めないバージョンの文字はエラー
     pip = {"kind": "pip", "packages": ["x"]}
     with pytest.raises(ValueError, match="kind が module の場合だけ"):
         register_requirement(
@@ -715,7 +715,7 @@ def test_register_requirement_min_version(
             pip
         )
 
-    # 版の指定, 追加の依存, 空白を含むパッケージの名前はエラー
+    # バージョンの指定, 追加の依存, 空白を含むパッケージの名前はエラー
     for distribution in ["x[extra]", "x>=1.0", "x y", " x", ""]:
         with pytest.raises(ValueError, match="distribution"):
             register_requirement(
@@ -742,7 +742,7 @@ class FoundAll:
         found: bool
             いつも True
         """
-        # ある印
+        # ある目印
         found = True
 
         return found
@@ -755,7 +755,7 @@ class RecordVersion:
 
     def __call__(self, distribution: str) -> str:
         """
-        呼ばれたパッケージの名前を残し, 古い版を返す関数
+        呼ばれたパッケージの名前を残し, 古いバージョンを返す関数
 
         Parameters
         ----------
@@ -765,9 +765,9 @@ class RecordVersion:
         Returns
         ----------
         version: str
-            古い版の文字
+            古いバージョンの文字
         """
-        # 名前の記録と古い版
+        # 名前の記録と古いバージョン
         self.calls.append(distribution)
         version = "1.5"
 
@@ -776,7 +776,7 @@ class RecordVersion:
 
 def pyproject_minimums() -> dict[str, str]:
     """
-    pyproject.toml の任意の依存から, パッケージごとの版の下限を読む関数
+    pyproject.toml の任意の依存から, パッケージごとのバージョンの下限を読む関数
 
     Python 3.10 には tomllib が無いので, 引用符で囲んだ指定を正規表現で
     読む
@@ -788,7 +788,7 @@ def pyproject_minimums() -> dict[str, str]:
     Returns
     ----------
     minimums: dict[str, str]
-        パッケージの名前と下限 (>= の後の版)
+        パッケージの名前と下限 (>= の後のバージョン)
     """
     # optional-dependencies の節だけを読む
     path = Path(__file__).resolve().parents[1] / "pyproject.toml"
@@ -806,7 +806,7 @@ def pyproject_minimums() -> dict[str, str]:
 
 def test_min_versions_match_pyproject() -> None:
     """
-    登録簿の版の下限と pip の指定の下限が, pyproject.toml の任意の依存の
+    登録簿のバージョンの下限と pip の指定の下限が, pyproject.toml の任意の依存の
     下限と同じことを確かめる関数
 
     Parameters

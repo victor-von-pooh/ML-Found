@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 from ml_found.training.status import now_iso, write_json
 
-# 学習の後の処理の心拍を書くファイルの名前
+# 学習の終了処理の心拍を書くファイルの名前
 HEARTBEAT_FILE = "heartbeat.json"
 
 # 心拍を書き直す間隔 (秒)
@@ -39,13 +39,13 @@ class PostHeartbeat:
         self.stop_event = threading.Event()
         self.lock = threading.Lock()
 
-        # 終えたかの印と, 書き込みの失敗を 1 回だけ警告するための印を用意
+        # 終えたかの目印と, 書き込みの失敗を 1 回だけ警告するための目印を用意
         self.ended = False
         self.warned = False
 
     def write(self, sync: bool = False) -> None:
         """
-        心拍のファイルを書き込み, 失敗しても後の処理を止めない関数
+        心拍のファイルを書き込み, 失敗しても終了処理を止めない関数
 
         Parameters
         ----------
@@ -56,7 +56,7 @@ class PostHeartbeat:
         ----------
         None
         """
-        # 心拍は補助の機能なので, ディスクの不足などでは後の処理を続行
+        # 心拍は補助の機能なので, ディスクの不足などでは終了処理を続行
         self.beat += 1
         self.data["beat"] = self.beat
         self.data["updated_at"] = now_iso()
@@ -115,7 +115,7 @@ class PostHeartbeat:
         ----------
         None
         """
-        # 終えた後に書かないように, 鍵の中で印を確かめてから書き込み
+        # 終えた後に書かないように, 鍵の中で目印を確かめてから書き込み
         while not self.stop_event.wait(self.interval):
             with self.lock:
                 if self.ended:
@@ -141,7 +141,7 @@ class PostHeartbeat:
         if os.getpid() != self.pid:
             return False
 
-        # 合図を送ってスレッドの終わりを待ち, 終えた印の付け替え
+        # 合図を送ってスレッドの終わりを待ち, 終えた目印の付け替え
         self.stop_event.set()
         thread = self.thread
         if thread is not None and thread is not threading.current_thread():
@@ -160,7 +160,7 @@ class PostHeartbeat:
 
     def end(self) -> None:
         """
-        後の処理を終えたことを心拍のファイルに書き, 書き直しを止める関数
+        終了処理を終えたことを心拍のファイルに書き, 書き直しを止める関数
 
         Parameters
         ----------
@@ -220,10 +220,10 @@ def end_heartbeats() -> None:
     ----------
     None
     """
-    # 終える間に入れ物が変わるので, 写しの順に終了
+    # 終える間に入れ物が変わるので, コピーの順に終了
     for heartbeat in list(ACTIVE):
         heartbeat.end()
 
 
-# プロセスが普通に終わるときの, 後の処理を終えたことの書き込み
+# プロセスが普通に終わるときの, 終了処理を終えたことの書き込み
 atexit.register(end_heartbeats)

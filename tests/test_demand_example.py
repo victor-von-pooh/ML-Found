@@ -7,13 +7,13 @@ import pytest
 
 from ml_found import load_evaluations
 
-# 時間をまたぐ量の判断の例のスクリプト
+# 需要の予測と発注の例のスクリプト
 SCRIPT = Path(__file__).resolve().parents[1] / "examples/demand/train.py"
 
 
 def test_demand_example_runs(tmp_path: Path) -> None:
     """
-    時間をまたぐ量の判断の例が短い学習で動き, 分位点の損失を監視して,
+    需要の予測と発注の例が短い学習で動き, 分位点の損失を監視して,
     指標の表, 水準ごとの表, 行ごとの表を書き, 見込みの損の比が数で出る
     ことを確かめる関数
 

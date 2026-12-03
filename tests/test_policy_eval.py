@@ -57,7 +57,7 @@ class ClosingEnv(ToyEnv):
         # 親クラスのコンストラクタを呼び出す
         super(ClosingEnv, self).__init__()
 
-        # 閉じたかの印を保存
+        # 閉じたかの目印を保存
         self.closed = False
 
     def close(self) -> None:
@@ -251,7 +251,7 @@ def test_evaluate_policy_rows_go_to_save_evaluation(tmp_path: Path) -> None:
 
 def test_evaluate_policy_argument_checks(tmp_path: Path) -> None:
     """
-    エピソード数, 種, 歩数の上限, 方策の返す値の誤りを拒むことを確かめる
+    エピソード数, 種, 歩数の上限, 方策の返す値のエラーを拒むことを確かめる
     関数
 
     Parameters
@@ -272,11 +272,11 @@ def test_evaluate_policy_argument_checks(tmp_path: Path) -> None:
         with pytest.raises(ValueError):
             evaluate_policy(policy, ToyEnv(), **kwargs)
 
-    # status の無い結果を返す方策は誤り
+    # status の無い結果を返す方策はエラー
     with pytest.raises(ValueError, match="status"):
         evaluate_policy(BrokenPolicy(), ToyEnv(), episodes=1)
 
-    # ok なのに行動を返さない方策も誤り (stop と取り違えない)
+    # ok なのに行動を返さない方策もエラー (stop と取り違えない)
     with pytest.raises(ValueError, match="行動を返しません"):
         evaluate_policy(NoActionPolicy(), ToyEnv(), episodes=1)
 

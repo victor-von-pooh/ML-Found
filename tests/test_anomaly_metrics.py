@@ -183,7 +183,7 @@ def test_infinite_scores_are_ties() -> None:
 ])
 def test_invalid_inputs(scores: Any, labels: Any, message: str) -> None:
     """
-    nan の度合い, 0 と 1 でない正解, 形の誤り, 空の入力が誤りになることを
+    nan の度合い, 0 と 1 でない正解, 形のエラー, 空の入力がエラーになることを
     確かめる関数
 
     Parameters
@@ -193,13 +193,13 @@ def test_invalid_inputs(scores: Any, labels: Any, message: str) -> None:
     labels: Any
         正解
     message: str
-        誤りのメッセージに含まれる文字
+        エラーメッセージに含まれる文字
 
     Returns
     ----------
     None
     """
-    # 2 つの関数とも同じ誤り
+    # 2 つの関数とも同じエラー
     with pytest.raises(ValueError, match=message):
         average_precision(scores, labels)
     with pytest.raises(ValueError, match=message):
@@ -209,7 +209,7 @@ def test_invalid_inputs(scores: Any, labels: Any, message: str) -> None:
 @pytest.mark.parametrize("k", [0, -1, 1.5, True, "3", None])
 def test_invalid_k(k: Any) -> None:
     """
-    1 以上の整数でない K が誤りになることを確かめる関数
+    1 以上の整数でない K がエラーになることを確かめる関数
 
     Parameters
     ----------

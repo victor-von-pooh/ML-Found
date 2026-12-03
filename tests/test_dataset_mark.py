@@ -103,7 +103,7 @@ def run_start(
 
 def mark(value: object, project: Path) -> object:
     """
-    data.dataset に場所を書いた config で印を求める関数
+    data.dataset に場所を書いた config で目印を求める関数
 
     Parameters
     ----------

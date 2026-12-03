@@ -107,7 +107,7 @@ def has_loader_state(loader: Any) -> bool:
 
 def clone_to_cpu(value: Any) -> Any:
     """
-    テンソルを含む状態を, cpu の写しにする関数
+    テンソルを含む状態を, cpu のコピーにする関数
 
     Parameters
     ----------
@@ -117,9 +117,9 @@ def clone_to_cpu(value: Any) -> Any:
     Returns
     ----------
     cloned: Any
-        テンソルを cpu に写した同じ形のもの, それ以外の値は深い写し
+        テンソルを cpu に写した同じ形のもの, それ以外の値は深いコピー
     """
-    # 入れ物は中身を順に写し, テンソルは cpu に写して他は深い写し
+    # 入れ物は中身を順に写し, テンソルは cpu に写して他は深いコピー
     if isinstance(value, torch.Tensor):
         cloned = value.detach().cpu().clone()
     elif isinstance(value, dict):
@@ -134,7 +134,7 @@ def clone_to_cpu(value: Any) -> Any:
 
 
 class StopWithinEpoch(Exception):
-    # エポックの途中で止める要求を受けたことを伝える例外
+    # エポックの途中で止める要求を受け付けたことを伝える例外
     pass
 
 
@@ -603,7 +603,7 @@ class Trainer:
         # モデルをデバイスに移して保存
         self.model = model.to(self.device)
 
-        # config に学習を始める前に読む重みがあれば, EMA の写しを作る前に
+        # config に学習を始める前に読む重みがあれば, EMA のコピーを作る前に
         # 読み込み
         # (再開する場合も, 再開元に無い学習しないパラメータの値に使用)
         self.init_weights_report: Optional[dict] = None
@@ -614,7 +614,7 @@ class Trainer:
             )
 
         # config で EMA を使う場合は, 重みの指数移動平均を持つモデルを作成
-        # (学習するモデルの写しを同じデバイスに用意)
+        # (学習するモデルのコピーを同じデバイスに用意)
         self.ema_model: Optional[optim.swa_utils.AveragedModel] = None
         ema_cfg = self.trainer_cfg.ema
         if ema_cfg.decay is not None:
@@ -739,30 +739,30 @@ class Trainer:
         self.current_batch: Any = None
         self.last_grad_norm: Optional[Union[float, dict[str, float]]] = None
 
-        # 学習のバッチがエポックの最後のものかどうかの印 (勾配の端数の更新用)
+        # 学習のバッチがエポックの最後のものかどうかの目印 (勾配の端数の更新用)
         self.last_batch_of_epoch = False
 
-        # closure の中で step を呼んでいるかどうかの印を用意
+        # closure の中で step を呼んでいるかどうかの目印を用意
         # closure は step を何度も呼ぶので, 予測を貯める処理などを飛ばすのに使用
         self.in_closure = False
 
         # 外から読める実験の状態と進み具合を書く仕組みの作成
         self.run_status = RunStatus(experiment.run_dir, self.logger)
 
-        # 学習の後の処理の心拍 (fit を終えたときに作る) の入れ物を用意
+        # 学習の終了処理の心拍 (fit を終えたときに作る) の入れ物を用意
         self.heartbeat: Optional[PostHeartbeat] = None
 
-        # 外からの要求で学習を止めたかどうかの印を用意
+        # 外からの要求で学習を止めたかどうかの目印を用意
         self.stopped_by_request = False
 
         # step の extra で返した, 平均せずに記録だけする値の入れ物を用意
         self.epoch_extra: dict[str, float] = {}
 
-        # バッチのサンプル数を推定できなかったことを 1 回だけ警告するための印
+        # バッチのサンプル数を推定できなかったことを 1 回だけ警告するための目印
         self.warned_batch_size = False
 
         # エポックの途中で止めたときに戻す, 学習を始めた時点の重みと,
-        # 戻せずに途中までの重みが残ったかどうかの印を用意
+        # 戻せずに途中までの重みが残ったかどうかの目印を用意
         self.start_state: Optional[dict] = None
         self.epoch_start_step = 0
         self.partial_weights = False
@@ -1030,7 +1030,7 @@ class Trainer:
         """
         エポックの終わりに呼ぶ関数を加える関数
 
-        関数はエポックごとに, epoch (エポック), record (記録の写し),
+        関数はエポックごとに, epoch (エポック), record (記録のコピー),
         improved (ベストモデルを更新したか), best_epoch, best_value,
         early_stopping (Early Stopping で止めるか), judged (検証して判定した
         エポックか) の辞書を受け取る. 真の値
@@ -1076,7 +1076,7 @@ class Trainer:
         stop: bool
             どれかの関数が真の値を返して止める要求をしたかどうか
         """
-        # 関数ごとに写しを渡し, 記録を書き換えられないように用意
+        # 関数ごとにコピーを渡し, 記録を書き換えられないように用意
         stop = False
         for fn in self.callbacks:
             info = {
@@ -1494,11 +1494,11 @@ class Trainer:
 
     def update_named(self) -> None:
         """
-        名前付きの Optimizer で, 損失ごとに受け持つパラメータの勾配を求めて
+        名前付きの Optimizer で, 損失ごとに担当するパラメータの勾配を求めて
         更新する関数
 
         全ての損失の勾配を, 更新の前の同じパラメータで求めてから, config に
-        書いた順に更新する (同時の更新). 勾配は受け持つパラメータだけに求める
+        書いた順に更新する (同時の更新). 勾配は担当するパラメータだけに求める
         ので, 例えば生成器の損失の勾配は識別器のパラメータに入らない
 
         Parameters
@@ -1514,7 +1514,7 @@ class Trainer:
         if losses is None:
             raise ValueError("optimizers の損失が取り出されていません")
 
-        # 損失ごとに, 受け持つパラメータだけの勾配を計算
+        # 損失ごとに, 担当するパラメータだけの勾配を計算
         # 計算グラフは, 最後の損失の勾配を求めるまで保持
         names = list(self.optimizer)
         grads = {}
@@ -1573,7 +1573,7 @@ class Trainer:
             with torch.no_grad():
                 self.optimizer.step(self.make_loss_closure())
 
-        # 名前付きの Optimizer は, 損失ごとに受け持つパラメータの勾配を求めて更新
+        # 名前付きの Optimizer は, 損失ごとに担当するパラメータの勾配を求めて更新
         elif self.named:
             self.update_named()
 
@@ -1632,7 +1632,7 @@ class Trainer:
                     if parameter.grad is not None:
                         parameter.grad.mul_(scale)
 
-        # クリップしてから更新し, 更新の後の処理
+        # クリップしてから更新し, 更新の終了処理
         self.last_grad_norm = self.clip_gradients()
         self.optimizer.step()
         self.after_update()
@@ -2102,7 +2102,7 @@ class Trainer:
         Returns
         ----------
         light: dict
-            学習しないパラメータを除いた写し (他の値は共有)
+            学習しないパラメータを除いたコピー (他の値は共有)
         """
         # 今のモデルの学習しないパラメータを, 重みの辞書ごとに除外
         frozen = frozen_parameters(self.model)
@@ -2914,7 +2914,7 @@ class Trainer:
 
     def optimizer_info(self) -> list[dict]:
         """
-        run.json に書く, Optimizer ごとの名前, クラス, 受け持つ部分, Scheduler
+        run.json に書く, Optimizer ごとの名前, クラス, 担当する部分, Scheduler
         と引数をまとめる関数
 
         Parameters
@@ -2934,7 +2934,7 @@ class Trainer:
             info = []
             return info
 
-        # 名前付きの場合は config の順に, 受け持つ部分と Scheduler を付加
+        # 名前付きの場合は config の順に, 担当する部分と Scheduler を付加
         if self.named:
             schedulers = (
                 dict(self.scheduler.items())
@@ -2967,7 +2967,7 @@ class Trainer:
 
     def log_named_settings(self) -> None:
         """
-        名前付きの Optimizer ごとの受け持つ部分と Scheduler を記録する関数
+        名前付きの Optimizer ごとの担当する部分と Scheduler を記録する関数
 
         Parameters
         ----------
@@ -3423,7 +3423,7 @@ class Trainer:
         history: History
             エポックごとの記録
         """
-        # 前の fit の後の処理の心拍は, この Trainer のものなら消し, 他の
+        # 前の fit の終了処理の心拍は, この Trainer のものなら消し, 他の
         # Trainer のものなら終了
         if self.heartbeat is not None:
             self.heartbeat.cancel()
@@ -3454,8 +3454,8 @@ class Trainer:
             final_weights=self.final_weights
         )
 
-        # スクリプトが続ける学習の後の処理 (評価, 推論の一式の書き出し
-        # など) の間, 動いている印を書き続ける心拍の開始
+        # スクリプトが続ける学習の終了処理 (評価, 推論の一式の書き出し
+        # など) の間, 動いている目印を書き続ける心拍の開始
         self.heartbeat = PostHeartbeat(self.run_status.run_dir, self.logger)
         self.heartbeat.start()
 
@@ -3463,7 +3463,7 @@ class Trainer:
 
     def end_post(self) -> None:
         """
-        学習の後の処理を終えたことを heartbeat.json に書く関数
+        学習の終了処理を終えたことを heartbeat.json に書く関数
 
         プロセスが普通に終われば自動で書くので, ノートブックのように
         プロセスが残り続ける場合に呼ぶ
@@ -3636,7 +3636,7 @@ class Trainer:
 
     def training_state(self) -> dict:
         """
-        エポックの途中で止めたときに戻すための, 学習の状態の写しを作る関数
+        エポックの途中で止めたときに戻すための, 学習の状態のコピーを作る関数
 
         Parameters
         ----------
@@ -3646,7 +3646,7 @@ class Trainer:
         ----------
         state: dict
             モデル, Optimizer, Scheduler, 更新回数, 乱数, loader (環境の
-            状態と乱数), 継承したクラスが加えた状態 (テンソルは cpu の写し)
+            状態と乱数), 継承したクラスが加えた状態 (テンソルは cpu のコピー)
         """
         # チェックポイントと同じ名前で, 戻すのに必要なものだけを写す
         state = clone_to_cpu({
@@ -4013,7 +4013,7 @@ class Trainer:
         続きの学習の始めの状態にする関数
 
         前の fit の終わりにベストモデルなどの重みに置き換えた場合は, 置き換える
-        前 (最後のエポック) の重みに戻し, Early Stopping は止めた印と
+        前 (最後のエポック) の重みに戻し, Early Stopping は止めた目印と
         我慢の回数を戻す. Optimizer, Scheduler, 更新回数, 記録, ベストモデルは
         そのまま続ける
 
@@ -4030,7 +4030,7 @@ class Trainer:
             self.model.load_state_dict(self.continue_weights)
             self.continue_weights = None
 
-        # Early Stopping の止めた印と我慢の回数の初期化
+        # Early Stopping の止めた目印と我慢の回数の初期化
         if self.early_stopping is not None:
             self.early_stopping.counter = 0
             self.early_stopping.stopped = False
@@ -4056,7 +4056,7 @@ class Trainer:
         # 監視する指標の決定
         monitor = self.get_monitor(valid_loader is not None)
 
-        # 同じ Trainer で fit を繰り返す場合に備えて, 中断の印を初期化
+        # 同じ Trainer で fit を繰り返す場合に備えて, 中断の目印を初期化
         self.stopped_by_request = False
 
         # チェックポイントに状態を保存する loader (環境の状態と乱数など)
@@ -4176,7 +4176,7 @@ class Trainer:
         self.start_state = self.training_state()
         self.epoch_start_step = self.global_step
 
-        # 学習を始めた印 (この後に fit を呼び直すと続きの学習) と監視する指標
+        # 学習を始めた目印 (この後に fit を呼び直すと続きの学習) と監視する指標
         self.loop_started = True
         self.last_monitor = monitor
 

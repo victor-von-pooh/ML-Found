@@ -17,9 +17,9 @@ def to_values(values: Any, name: str, nonnegative: bool) -> torch.Tensor:
     values: Any
         行ごとの値の 1 次元の並び
     name: str
-        エラーのメッセージに出す値の名前
+        エラーメッセージに出す値の名前
     nonnegative: bool
-        0 以上の数だけを受けるか (False の場合は有限の数なら受ける)
+        0 以上の数だけを受け付けるか (False の場合は有限の数なら受け付ける)
 
     Returns
     ----------
@@ -50,15 +50,15 @@ def check_finite(values: torch.Tensor, name: str, nonnegative: bool) -> None:
     values: torch.Tensor
         確かめる値
     name: str
-        エラーのメッセージに出す値の名前
+        エラーメッセージに出す値の名前
     nonnegative: bool
-        0 以上の数だけを受けるか
+        0 以上の数だけを受け付けるか
 
     Returns
     ----------
     None
     """
-    # 0 以上の数は値段を変える判断と同じ確認
+    # 0 以上の数は価格の最適化と同じ確認
     if nonnegative:
         check_values(values, name, positive=False)
     elif not bool(torch.isfinite(values).all()):
@@ -122,7 +122,7 @@ def to_cost(value: Any, name: str) -> float:
     value: Any
         損 (有限の正の数)
     name: str
-        エラーのメッセージに出す値の名前
+        エラーメッセージに出す値の名前
 
     Returns
     ----------
@@ -139,7 +139,7 @@ def to_cost(value: Any, name: str) -> float:
 
 def pinball_loss(actual: Any, quantiles: Any, levels: Any) -> dict[str, Any]:
     """
-    時間をまたぐ量の判断の分位点の損失を数える関数
+    需要の予測と発注の分位点の損失を数える関数
 
     Parameters
     ----------
@@ -260,7 +260,7 @@ def check_prediction(quantiles: Any) -> None:
     ----------
     None
     """
-    # 勾配を流すので浮動小数点数のテンソルだけを受ける
+    # 勾配を流すので浮動小数点数のテンソルだけを受け付ける
     if not isinstance(quantiles, torch.Tensor):
         raise ValueError(
             "分位点の予測はテンソルにしてください "
@@ -314,7 +314,7 @@ def order_cost(
     baseline: Any = None
 ) -> dict[str, Any]:
     """
-    時間をまたぐ量の判断の発注の数の見込みの損を数える関数
+    需要の予測と発注の発注の数の見込みの損を数える関数
 
     Parameters
     ----------
@@ -387,7 +387,7 @@ def check_length(
     values: torch.Tensor
         行ごとの売れる数
     name: str
-        エラーのメッセージに出す値の名前
+        エラーメッセージに出す値の名前
 
     Returns
     ----------

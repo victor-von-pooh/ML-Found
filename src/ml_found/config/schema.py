@@ -46,7 +46,7 @@ class SchedulerConfig:
 @dataclass
 class NamedOptimizerConfig:
     # optimizers に名前付きで書く Optimizer の 1 つ分
-    # クラス名と引数, 受け持つモデルの部分 (model の属性の名前, . で区切って
+    # クラス名と引数, 担当するモデルの部分 (model の属性の名前, . で区切って
     # 入れ子も可), この Optimizer に付ける Scheduler
     name: str = "Adam"
     params: dict[str, Any] = field(default_factory=lambda: {"lr": 1e-3})

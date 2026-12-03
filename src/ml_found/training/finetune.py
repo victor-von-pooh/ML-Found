@@ -11,7 +11,7 @@ from torch import nn
 # 選べる計算の精度 (bf16 は順伝播と損失を自動の混合精度で計算)
 PRECISIONS = ("fp32", "bf16")
 
-# 誤りの文と train.log に並べるキーの数の上限
+# エラーメッセージと train.log に並べるキーの数の上限
 MAX_LISTED_KEYS = 10
 
 
@@ -139,7 +139,7 @@ def read_init_weights(path: str, project_dir: Path) -> dict:
 
     # 任意のコードが動かないようにテンソルと基本的な型だけを読み込み
     # 大きなファイルでもメモリに読み込まないように参照 (古い形は参照なし)
-    # weights_only が拒む型 (読むとコードを動かせる値) を含むファイルは誤り
+    # weights_only が拒む型 (読むとコードを動かせる値) を含むファイルはエラー
     not_weights = ValueError(
         "trainer.init_weights.path は state_dict か ML-Found のチェックポイント"
         f"ではありません: {path!r}"
@@ -234,7 +234,7 @@ def load_init_weights(
             f"{source_prefix!r} で始まる重みがありません"
         )
 
-    # モデルにあるキーと無いキーに分け, 形の違いは誤り
+    # モデルにあるキーと無いキーに分け, 形の違いはエラー
     model_state = model.state_dict()
     loaded = [key for key in selected if key in model_state]
     unused = [key for key in selected if key not in model_state]
@@ -323,7 +323,7 @@ def omit_keys(
     Returns
     ----------
     light: Optional[dict]
-        学習しないパラメータを除いた写し (値は共有)
+        学習しないパラメータを除いたコピー (値は共有)
     """
     if weights is None:
         return weights
@@ -354,7 +354,7 @@ def complete_weights(
     prefix: str = ""
         重みの辞書のキーの前置き (EMA の module. など)
     label: str = "model"
-        誤りの文に出す重みの名前
+        エラーメッセージに出す重みの名前
     copy: bool = False
         補う値を cpu に複製するか (学習で書き換わらないように保持する場合)
 
@@ -380,7 +380,7 @@ def complete_weights(
             f"{listed(problems)}"
         )
 
-    # 除いたもの以外で足りない重みは, 再開元に無いので誤り
+    # 除いたもの以外で足りない重みは, 再開元に無いのでエラー
     lacking = [
         key for key in reference
         if key not in partial and key[len(prefix):] not in frozen

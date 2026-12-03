@@ -11,7 +11,7 @@ from typing import Any, Optional
 
 from ml_found.utils.files import read_plain_file
 
-# 実験の状態を書くファイルの形式の版 (項目の意味を変えるか消す場合と,
+# 実験の状態を書くファイルの形式のバージョン (項目の意味を変えるか消す場合と,
 # 実験のディレクトリの他のファイルの形を変える場合に上げる. docs/FORMAT.md)
 FORMAT_VERSION = 1
 
@@ -103,14 +103,14 @@ class RunStatus:
         self.duration_base = 0.0
 
         # 最後に run.json を書いた時刻 (エポックごとの更新の間隔の確保に使用) と,
-        # 間隔の中で書かずに残した更新があるかの印
+        # 間隔の中で書かずに残した更新があるかの目印
         self.last_update = -math.inf
         self.pending = False
 
         # 最後にエポックの途中の中断の要求を確かめた時刻を用意
         self.last_stop_check = -math.inf
 
-        # 書き込みの失敗を 1 回だけ警告するための印を用意
+        # 書き込みの失敗を 1 回だけ警告するための目印を用意
         self.warned = False
 
     def write(self, name: str, data: dict, sync: bool = False) -> None:
@@ -169,7 +169,7 @@ class RunStatus:
             所要時間は前の fit までの分に足す
         optimizers: Optional[list] = None
             Optimizer ごとの name (名前付きの場合の名前, 1 つの場合は None),
-            optimizer (クラスの名前), modules (受け持つ部分, 1 つの場合は
+            optimizer (クラスの名前), modules (担当する部分, 1 つの場合は
             None), scheduler (クラスの名前, 使わない場合は None),
             scheduler_params (Scheduler の主な引数, 使わない場合は None) の
             辞書のリスト. Trainer を作れなかった場合は None

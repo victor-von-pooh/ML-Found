@@ -388,7 +388,7 @@ def test_requires_only_in_default(tmp_path: Path) -> None:
 )
 def test_requires_invalid(tmp_path: Path, value: str, message: str) -> None:
     """
-    requires の書き方の誤りと登録簿に無い名前が, 出力先を作る前に分かり
+    requires の書き方のエラーと登録簿に無い名前が, 出力先を作る前に分かり
     やすいエラーになることを確かめる関数
 
     Parameters

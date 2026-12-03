@@ -235,7 +235,7 @@ def test_copy_spec_on_start(
     log = (run_dir / "train.log").read_text(encoding="utf-8")
     assert "model_spec.yaml にコピーしました" in log
 
-    # 元の権限は写さないので, 学習のスクリプトが同じ名前で写し直せる
+    # 元の権限は写さないので, 学習のスクリプトが同じ名前でコピーし直せる
     assert os.access(copied, os.W_OK)
     shutil.copy(spec, copied)
     assert copied.read_text(encoding="utf-8") == SPEC_TEXT
@@ -245,7 +245,7 @@ def test_build_from_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    Experiment の model_spec_path の写しが, 元の定義を書き換えた後も
+    Experiment の model_spec_path のコピーが, 元の定義を書き換えた後も
     source.yaml の sha256 と一致することを確かめる関数
 
     Parameters
@@ -269,7 +269,7 @@ def test_build_from_copy(
     )
     spec.write_text("changed: true\n", encoding="utf-8")
 
-    # 写しから読んだ定義は記録の sha256 と一致し, 元の場所とは違う
+    # コピーから読んだ定義は記録の sha256 と一致し, 元の場所とは違う
     assert experiment.model_spec_path == experiment.run_dir / MODEL_SPEC_FILE
     content = experiment.model_spec_path.read_bytes()
     record = read_record(experiment.run_dir)
@@ -277,7 +277,7 @@ def test_build_from_copy(
     assert content != spec.read_bytes()
 
     # 元のファイルの場所は, 定義の中の相対の参照 (外部の重みなど) を辿る
-    # 起点. 写しのディレクトリからは辿れない
+    # 起点. コピーのディレクトリからは辿れない
     assert experiment.model_spec_source == (
         project.resolve() / "models" / "model.yaml"
     )
@@ -317,7 +317,7 @@ def test_no_copy_path(
 
 def test_copied_spec_path_by_status(tmp_path: Path) -> None:
     """
-    copied 以外の status (write_failed など) では写しと元のファイルの
+    copied 以外の status (write_failed など) ではコピーと元のファイルの
     場所を返さないことを確かめる関数
 
     Parameters
@@ -380,7 +380,7 @@ def test_no_spec(
     assert not (run_dir / MODEL_SPEC_FILE).exists()
     assert read_record(run_dir) is None
 
-    # 文字でない値だけは, 書き方の誤りとして train.log に書く
+    # 文字でない値だけは, 書き方のエラーとして train.log に書く
     log = (run_dir / "train.log").read_text(encoding="utf-8")
     assert ("パスの文字列でない" in log) == ("spec: 3" in spec)
 
@@ -662,7 +662,7 @@ def test_invalid_places_and_write_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    読めない書き方の場所と写しの書き込みの失敗で, 止まらずに理由を残す
+    読めない書き方の場所とコピーの書き込みの失敗で, 止まらずに理由を残す
     ことを確かめる関数
 
     Parameters
@@ -744,7 +744,7 @@ def test_reads_before_run_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    出力先を作る前に定義を読み, 写しと sha256 が学習を始めるときの中身
+    出力先を作る前に定義を読み, コピーと sha256 が学習を始めるときの中身
     であることを確かめる関数
 
     Parameters

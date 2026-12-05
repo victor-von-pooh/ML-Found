@@ -155,6 +155,15 @@ DERIVED_KEYS = {"mode_worse", "default_min_lr"}
 # Scheduler が Optimizer のパラメータグループに書き込む引数の値
 SCHEDULER_GROUP_KEYS = ("max_lr", "min_lr", "base_momentum", "max_momentum")
 
+# loss が nan か無限大になったときの, よくある原因と確かめること (エラーの
+# 文は学習の画面に出る)
+NONFINITE_LOSS_HINT = (
+    "よくある原因は、データセットに欠損 (nan) か無限大が残っていることと、"
+    "学習率が大きすぎることです。"
+    "データセットを作った前処理で欠損と無限大が残っていないかを確かめ、"
+    "残っていなければ学習率を下げて学習し直してください。"
+)
+
 
 def scheduler_classes(
     scheduler: Optional[optim.lr_scheduler.LRScheduler]
@@ -1272,9 +1281,12 @@ class Trainer:
         if not isinstance(loss, torch.Tensor):
             raise ValueError("loss は torch.Tensor で返してください")
 
-        # 損失が発散していないことの確認
+        # 損失が発散していないことの確認 (よくある原因と確かめることを添える)
         if not math.isfinite(to_float(loss)):
-            raise ValueError(f"{phase} の loss が {to_float(loss)} になりました")
+            raise ValueError(
+                f"{phase} の loss が {to_float(loss)} になりました。"
+                + NONFINITE_LOSS_HINT
+            )
 
         return loss
 

@@ -552,6 +552,35 @@ def test_resume_with_different_monitor(tmp_path: Path) -> None:
         trainer.fit(make_loader())
 
 
+def test_nan_loss_hint(tmp_path: Path) -> None:
+    """
+    データセットに欠損が残って loss が nan になると, よくある原因と確かめる
+    ことを添えたエラーになることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 入力の 1 つが欠損の DataLoader
+    x = torch.linspace(-1, 1, 16).unsqueeze(1)
+    x[3, 0] = float("nan")
+    loader = DataLoader(TensorDataset(x, 2 * x + 1), batch_size=16)
+    experiment = make_experiment(tmp_path, "trainer:\n  epochs: 1\n")
+    trainer = Trainer(nn.Linear(1, 1), experiment, regression_step)
+
+    with pytest.raises(ValueError) as caught:
+        trainer.fit(loader)
+    message = str(caught.value)
+    assert message.startswith("train の loss が nan になりました。")
+    assert "データセットに欠損 (nan) か無限大が残っている" in message
+    assert "学習率を下げて" in message
+
+
 def test_nan_monitor(tmp_path: Path) -> None:
     """
     監視する指標が nan になるとエラーになることを確かめる関数

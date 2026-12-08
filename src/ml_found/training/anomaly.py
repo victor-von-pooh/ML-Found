@@ -30,23 +30,23 @@ def to_vectors(
     if scores.dim() != 1 or labels.dim() != 1:
         raise ValueError(
             f"異常スコアと正解は 1 次元にしてください ({tuple(scores.shape)} と "
-            f"{tuple(labels.shape)})"
+            f"{tuple(labels.shape)})。"
         )
     if scores.shape[0] != labels.shape[0]:
         raise ValueError(
             f"異常スコアと正解の長さが違います ({scores.shape[0]} と "
-            f"{labels.shape[0]})"
+            f"{labels.shape[0]})。"
         )
     if scores.shape[0] == 0:
-        raise ValueError("異常スコアと正解が空です")
+        raise ValueError("異常スコアと正解が空です。")
 
     # 値の確認
     if bool(torch.isnan(scores).any()):
         raise ValueError(
-            "異常スコアに nan があります. 欠損のある行は渡す前に除いてください"
+            "異常スコアに nan があります。欠損のある行は渡す前に除いてください。"
         )
     if not bool(((labels == 0) | (labels == 1)).all()):
-        raise ValueError("正解は真偽値か, 0 と 1 だけにしてください")
+        raise ValueError("正解は真偽値か、0 と 1 だけにしてください。")
     vectors = (scores, labels)
 
     return vectors
@@ -136,13 +136,13 @@ def precision_at_k(scores: Any, labels: Any, k: int) -> float:
     """
     # K の確認
     if isinstance(k, bool):
-        raise ValueError(f"k は 1 以上の整数にしてください ({k!r})")
+        raise ValueError(f"k は 1 以上の整数にしてください ({k!r})。")
     try:
         k = operator.index(k)
     except TypeError:
-        raise ValueError(f"k は 1 以上の整数にしてください ({k!r})") from None
+        raise ValueError(f"k は 1 以上の整数にしてください ({k!r})。") from None
     if k < 1:
-        raise ValueError(f"k は 1 以上の整数にしてください ({k!r})")
+        raise ValueError(f"k は 1 以上の整数にしてください ({k!r})。")
 
     # 入力の確認と同点のまとまり
     scores, labels = to_vectors(scores, labels)

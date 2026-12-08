@@ -22,12 +22,12 @@ ADVANCED = {
 
 # Optimizer の説明 (無いものは説明なしで, 引数だけを返す設定)
 OPTIMIZER_NOTES = {
-    "Adam": "勾配の 1 次と 2 次のモーメントで学習率を調整する. 多くの問題で最初に試す選択肢",
-    "AdamW": "Adam の重み減衰を勾配から切り離したもの. Transformer などで標準的",
-    "SGD": "確率的勾配降下法. momentum と組み合わせて画像分類などで使う",
+    "Adam": "勾配の 1 次と 2 次のモーメントで学習率を調整する。多くの問題で最初に試す選択肢",
+    "AdamW": "Adam の重み減衰を勾配から切り離したもの。Transformer などで標準的",
+    "SGD": "確率的勾配降下法。momentum と組み合わせて画像分類などで使う",
     "RMSprop": "勾配の 2 乗の移動平均で学習率を調整する",
-    "LBFGS": "準ニュートン法. 小さなデータのフルバッチ学習向け (closure を自動で渡す)",
-    "Adagrad": "引数ごとに, 過去の勾配の 2 乗の和で学習率を下げる",
+    "LBFGS": "準ニュートン法。小さなデータのフルバッチ学習向け (closure を自動で渡す)",
+    "Adagrad": "パラメータごとに、過去の勾配の 2 乗の和で学習率を下げる",
     "Adadelta": "Adagrad の学習率が下がり続ける問題を移動平均で抑えたもの",
     "Adamax": "Adam の 2 次のモーメントを無限ノルムにしたもの",
     "NAdam": "Adam に Nesterov の加速を加えたもの",
@@ -39,7 +39,7 @@ OPTIMIZER_NOTES = {
 
 # そのままでは ML-Found で使えない Optimizer と理由
 UNSUPPORTED = {
-    "Muon": "2 次元の重みだけを受け付けるので, 他の Optimizer と組み合わせが必要",
+    "Muon": "2 次元の重みだけを受け付けるので、他の Optimizer と組み合わせが必要",
     "SparseAdam": "疎な勾配 (nn.Embedding の sparse=True など) だけを受け付ける"
 }
 
@@ -95,7 +95,7 @@ CLASS_PARAM_NOTES: dict[tuple[str, str], dict[str, Any]] = {
         "description": "これより小さい学習率の変化は無視", "minimum": 0.0
     },
     ("ReduceLROnPlateau", "mode"): {
-        "description": "監視する指標の向き. 省略すると ML-Found が trainer.mode を使用"
+        "description": "監視する指標の向き。省略すると ML-Found が trainer.mode を使用"
     },
     ("CyclicLR", "mode"): {
         "description": "周期の形 (triangular, triangular2, exp_range)"
@@ -104,14 +104,14 @@ CLASS_PARAM_NOTES: dict[tuple[str, str], dict[str, Any]] = {
     # 以下は PyTorch が初期化で確かめる範囲か, 外れると学習中に 0 除算になる範囲
     # 範囲は両端を含み, 端を含まない場合は exclusive_minimum などで指定
     ("OneCycleLR", "total_steps"): {
-        "description": "全ステップ数. 省略すると epochs と steps_per_epoch から",
+        "description": "全ステップ数。省略すると epochs と steps_per_epoch から",
         "minimum": 1
     },
     ("OneCycleLR", "epochs"): {
-        "description": "エポック数. 省略すると trainer.epochs", "minimum": 1
+        "description": "エポック数。省略すると trainer.epochs", "minimum": 1
     },
     ("OneCycleLR", "steps_per_epoch"): {
-        "description": "1 エポックのステップ数. 省略すると学習用データのバッチ数",
+        "description": "1 エポックのステップ数。省略すると学習用データのバッチ数",
         "minimum": 1
     },
     ("OneCycleLR", "pct_start"): {
@@ -362,9 +362,9 @@ def describe_params(cls: type) -> list[ParamSpec]:
         )
         description = notes.get("description", "")
         if param.name in auto_total_params(cls):
-            auto_note = "auto と書くと, 学習を始めるときに学習全体のステップ数で補う"
+            auto_note = "auto と書くと、学習を始めるときに学習全体のステップ数で補う"
             description = (
-                f"{description}. {auto_note}" if description else auto_note
+                f"{description}。{auto_note}" if description else auto_note
             )
         specs.append(
             ParamSpec(
@@ -449,17 +449,17 @@ def register_optimizer(
         raise TypeError(f"Optimizer のクラスを渡してください: {cls!r}")
     if cls.__module__.startswith("torch."):
         raise ValueError(
-            f"torch のクラス {cls.__name__} は登録できません (そのまま使えます)"
+            f"torch のクラス {cls.__name__} は登録できません (そのまま使えます)。"
         )
     name = name or cls.__name__
     if hasattr(optim, name):
         raise ValueError(
-            f"{name} は torch.optim の名前と重なるので, 別の名前にしてください"
+            f"{name} は torch.optim の名前と重なるので、別の名前にしてください。"
         )
     for other, registered in REGISTERED_OPTIMIZERS.items():
         if registered is cls and other != name:
             raise ValueError(
-                f"{cls.__name__} は {other} の名前で登録済みです"
+                f"{cls.__name__} は {other} の名前で登録済みです。"
             )
 
     # 引数の名前と, 説明と範囲の書き方を確認してから登録
@@ -467,7 +467,7 @@ def register_optimizer(
     known = {spec.name for spec in describe_params(cls)}
     unknown = sorted(set(notes) - known)
     if unknown:
-        raise ValueError(f"{cls.__name__} に引数 {unknown} がありません")
+        raise ValueError(f"{cls.__name__} に引数 {unknown} がありません。")
     for param, note in notes.items():
         if not isinstance(note, dict) or set(note) - NOTE_KEYS:
             raise ValueError(
@@ -481,7 +481,7 @@ def register_optimizer(
     if has_range and not is_checkable(cls):
         raise ValueError(
             f"{cls.__name__} は任意の名前の引数 (**kwargs) か位置だけの引数を"
-            "受け取るので, 範囲を確かめられません"
+            "受け取るので、範囲を確認できません。"
         )
     REGISTERED_OPTIMIZERS[name] = cls
     REGISTERED_NOTES[name] = (description, notes)
@@ -784,7 +784,7 @@ def check_param_values(cls: type, params: Any) -> None:
             raise ValueError(
                 f"{cls.__name__} の引数の値にエラーがあります: "
                 f"{', '.join(wrong)} には auto と書けません "
-                f"(auto と書ける引数: {allowed_text})"
+                f"(auto と書ける引数: {allowed_text})。"
             )
 
     # 範囲は torch のクラスの引数の意味で決めたので, 自作のクラス (同じ名前の
@@ -850,7 +850,7 @@ def check_params(cls: type, names: set[str]) -> None:
     if unknown:
         raise ValueError(
             f"{cls.__name__} に無い引数です: {', '.join(unknown)} "
-            f"(使える引数: {', '.join(sorted(valid))})"
+            f"(使える引数: {', '.join(sorted(valid))})。"
         )
 
     # 必須の引数の確認
@@ -883,7 +883,7 @@ def param_names(params: Any, section: str) -> set[str]:
         引数の名前 (値は読まないので, 補間や ??? があっても可)
     """
     if not isinstance(params, (dict, DictConfig)):
-        raise ValueError(f"{section}.params は「引数の名前: 値」の形で書いてください")
+        raise ValueError(f"{section}.params は「引数の名前: 値」の形で書いてください。")
     names = {str(key) for key in params.keys()}
 
     return names

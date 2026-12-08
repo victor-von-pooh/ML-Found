@@ -739,7 +739,7 @@ def test_register_optimizer(tmp_path: Path) -> None:
     for notes in ({"lr": {"minimun": 0.0}}, {"lr": 0.0}):
         with pytest.raises(ValueError, match="辞書"):
             register_optimizer(ProjectSGD, param_notes=notes)
-    with pytest.raises(ValueError, match="範囲を確かめられません"):
+    with pytest.raises(ValueError, match="範囲を確認できません"):
         register_optimizer(
             KwargsSGD, param_notes={"lr": {"minimum": 0.0}}
         )

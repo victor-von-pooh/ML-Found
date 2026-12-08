@@ -382,7 +382,7 @@ def test_requires_only_in_default(tmp_path: Path) -> None:
         ("[1]", "リストで書いて"),
         ("['']", "リストで書いて"),
         ("{rl: true}", "リストで書いて"),
-        ("[nothing_like_this]", "登録簿にありません. 登録済み: .*rl"),
+        ("[nothing_like_this]", "登録簿にありません。登録済み: .*rl"),
         ("['${missing}']", "解決できません")
     ]
 )

@@ -234,11 +234,11 @@ def to_plain(value: Any, where: str) -> Any:
     # テンソルと NumPy の数は Python の数に変換
     if isinstance(value, torch.Tensor):
         if value.numel() != 1:
-            raise ValueError(f"{where} の値は 1 つの数にしてください")
+            raise ValueError(f"{where} の値は 1 つの数にしてください。")
         value = value.item()
     elif isinstance(value, (np.ndarray, np.generic)):
         if np.size(value) != 1:
-            raise ValueError(f"{where} の値は 1 つの数にしてください")
+            raise ValueError(f"{where} の値は 1 つの数にしてください。")
         value = value.item()
     if value is None or isinstance(value, (bool, str)):
         plain = value
@@ -247,7 +247,7 @@ def to_plain(value: Any, where: str) -> Any:
         plain = None if math.isinf(value) or math.isnan(value) else value
         return plain
     raise ValueError(
-        f"{where} の値は数, 文字, 真偽値, None にしてください: {value!r}"
+        f"{where} の値は数、文字、真偽値、None にしてください: {value!r}"
     )
 
 
@@ -300,7 +300,7 @@ def table_records(table: Any) -> tuple[list[str], list[dict]]:
         # 列の名前から値の並びの辞書は, 長さをそろえて行に変換
         lengths = {len(value) for value in table.values()}
         if len(lengths) != 1:
-            raise ValueError("表の列の長さがそろっていません")
+            raise ValueError("表の列の長さがそろっていません。")
         size = lengths.pop()
         records = [
             {key: value[index] for key, value in table.items()}
@@ -314,8 +314,8 @@ def table_records(table: Any) -> tuple[list[str], list[dict]]:
         records = list(table)
     else:
         raise ValueError(
-            "表は次のどれかにしてください: 行の辞書の並び, 列の名前から値の"
-            "並びへの辞書, 1 行の辞書, DataFrame"
+            "表は次のどれかにしてください: 行の辞書の並び、列の名前から値の"
+            "並びへの辞書、1 行の辞書、DataFrame。"
         )
 
     # 列の名前の順は最初に現れた順, 値は JSON に書ける値
@@ -397,10 +397,10 @@ def conflict_message(
         if column not in written
     ]
     message = (
-        f"better の向きが, 同じ指標の列 {item} で食い違います "
-        f"(書いた列 {', '.join(direct) or '無し'}, "
-        f"広げた列 {', '.join(spread) or '無し'}). "
-        "同じ指標の列は同じ向きにしてください"
+        f"better の向きが、同じ指標の列 {item} で食い違います "
+        f"(書いた列 {', '.join(direct) or '無し'}、"
+        f"広げた列 {', '.join(spread) or '無し'})。"
+        "同じ指標の列は同じ向きにしてください。"
     )
 
     return message
@@ -486,7 +486,7 @@ def check_better(better: Any, columns: list[str]) -> dict[str, str]:
             if len(columns) > MAX_SHOWN_COLUMNS:
                 shown += f" ほか {len(columns) - MAX_SHOWN_COLUMNS} 列"
             raise ValueError(
-                f"better の列 {column!r} は表にありません (表の列: {shown})"
+                f"better の列 {column!r} は表にありません (表の列: {shown})。"
             )
         if not isinstance(value, str) or value not in BETTER_VALUES:
             raise ValueError(
@@ -587,7 +587,7 @@ def save_evaluation(
     if kind == "curve" and x not in columns:
         raise ValueError(f"曲線の横軸 x は表の列にしてください: {x!r}")
     if kind == "table" and x is not None:
-        raise ValueError("x は kind が curve の場合だけ書けます")
+        raise ValueError("x は kind が curve の場合だけ書けます。")
     if epoch is not None and (
         not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 0
     ):
@@ -745,7 +745,7 @@ def image_array(value: Any) -> np.ndarray:
         array.ndim == 3 and array.shape[-1] not in CHANNELS
     ):
         raise ValueError(
-            "画像は (高さ, 幅), (高さ, 幅, チャンネル), (チャンネル, 高さ, 幅) "
+            "画像は (高さ, 幅)、(高さ, 幅, チャンネル)、(チャンネル, 高さ, 幅) "
             f"の形にしてください (チャンネルは 1, 3, 4): {array.shape}"
         )
 
@@ -753,7 +753,7 @@ def image_array(value: Any) -> np.ndarray:
     # nan と無限大は黙って黒や白にせずエラー
     if np.issubdtype(array.dtype, np.floating) or array.dtype == bool:
         if not np.isfinite(array).all():
-            raise ValueError("画像に nan か無限大の値があります")
+            raise ValueError("画像に nan か無限大の値があります。")
         scaled = np.clip(array.astype(np.float64), 0.0, 1.0) * 255.0
         pixels = np.rint(scaled).astype(np.uint8)
     elif np.issubdtype(array.dtype, np.integer):
@@ -809,18 +809,18 @@ def write_audio(path: Path, value: Any, sample_rate: Optional[int]) -> None:
         or sample_rate < 1
     ):
         raise ValueError(
-            f"音の見本には, 1 以上の整数を sample_rate に渡してください: "
+            f"音の見本には、1 以上の整数を sample_rate に渡してください: "
             f"{sample_rate!r}"
         )
     # 整数の音は幅 (16 bit, 32 bit など) で -1 から 1 の値が変わるのでエラー
     array = to_array(value)
     if not np.issubdtype(array.dtype, np.floating):
         raise ValueError(
-            "音は -1 から 1 の小数の配列にしてください (整数の音は, 型の最大値"
+            "音は -1 から 1 の小数の配列にしてください (整数の音は、型の最大値"
             f"で割って小数にします): {array.dtype}"
         )
     if not np.isfinite(array).all():
-        raise ValueError("音に nan か無限大の値があります")
+        raise ValueError("音に nan か無限大の値があります。")
     array = array.astype(np.float64)
     if array.ndim == 1:
         array = array[None]
@@ -833,8 +833,8 @@ def write_audio(path: Path, value: Any, sample_rate: Optional[int]) -> None:
     # (サンプル数, チャンネル) の取り違えの確認 (チャンネルは 8 まで)
     if array.shape[0] > MAX_CHANNELS or array.shape[0] > array.shape[1]:
         raise ValueError(
-            "音は (チャンネル, サンプル数) の形にしてください. (サンプル数, "
-            f"チャンネル) なら .T で入れ替えます: {array.shape}"
+            "音は (チャンネル, サンプル数) の形にしてください。(サンプル数, "
+            f"チャンネル) の形なら .T で入れ替えてください: {array.shape}"
         )
 
     # -1 から 1 を 16 bit の整数にし, チャンネルを交互に並べて書き込み
@@ -867,7 +867,7 @@ def write_point_cloud(path: Path, value: Any) -> None:
             f"点群は (点の数, 3) の形にしてください: {array.shape}"
         )
     if not np.isfinite(array).all():
-        raise ValueError("点群に nan か無限大の座標があります")
+        raise ValueError("点群に nan か無限大の座標があります。")
     header = (
         "ply\nformat ascii 1.0\n"
         f"element vertex {array.shape[0]}\n"
@@ -947,7 +947,7 @@ def mask_array(value: Any) -> np.ndarray:
     if (mask.min() < 0 or mask.max() >= MASK_IDS):
         raise ValueError(
             f"領域の番号は 0 から {MASK_IDS - 1} にしてください: "
-            f"{int(mask.min())} から {int(mask.max())}"
+            f"{int(mask.min())} から {int(mask.max())}。"
         )
 
     return mask
@@ -977,7 +977,7 @@ def class_names(classes: Any) -> dict[int, Optional[str]]:
         pairs = list(enumerate(classes))
     else:
         raise ValueError(
-            "classes は名前のリストか, 番号から名前の辞書にしてください: "
+            "classes は名前のリストか、番号から名前の辞書にしてください: "
             f"{classes!r}"
         )
 
@@ -1077,8 +1077,8 @@ def check_convention(convention: Any) -> Optional[dict]:
         text = json.dumps(convention, ensure_ascii=False, allow_nan=False)
     except (TypeError, ValueError) as error:
         raise ValueError(
-            "convention は JSON にできる値 (数, 文字, 真偽値, None, リスト, "
-            f"辞書. nan と無限大は不可) にしてください: {error}"
+            "convention は JSON にできる値 (数、文字、真偽値、None、リスト、"
+            f"辞書) にしてください。nan と無限大は使えません: {error}"
         ) from error
     checked = json.loads(text)
 
@@ -1120,7 +1120,7 @@ def sample_kind(value: Any, kind: Optional[str]) -> str:
         return decided
     raise ValueError(
         "配列の見本には kind (image, audio, point_cloud, mask) を渡して"
-        "ください"
+        "ください。"
     )
 
 
@@ -1169,13 +1169,13 @@ def sample_folder(root: Path, name: str) -> Path:
     # とのぶつかりはエラー
     folder = root / name
     if name == SAMPLES_INDEX:
-        raise ValueError(f"見本の名前に {SAMPLES_INDEX} は使えません")
+        raise ValueError(f"見本の名前に {SAMPLES_INDEX} は使えません。")
     if root.exists() and not root.is_dir():
-        raise ValueError(f"{root} がディレクトリではありません")
+        raise ValueError(f"{root} がディレクトリではありません。")
     if folder.exists() and not folder.is_dir():
         raise ValueError(
-            f"見本の名前 {name} は samples/ の直下のファイルとぶつかります. "
-            "別の名前にしてください"
+            f"見本の名前 {name} は samples/ の直下のファイルとぶつかります。"
+            "別の名前にしてください。"
         )
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -1211,7 +1211,7 @@ def write_sample_file(
         shutil.copyfile(source, temp)
     elif kind == "text":
         if not isinstance(value, str):
-            raise ValueError("文の見本は文字にしてください")
+            raise ValueError("文の見本は文字にしてください。")
         temp.write_text(value, encoding="utf-8")
     elif kind == "image":
         write_image(temp, value)
@@ -1221,7 +1221,7 @@ def write_sample_file(
         write_point_cloud(temp, value)
     else:
         raise ValueError(
-            "kind が file の見本は, ファイルのパス (pathlib.Path) を渡してください"
+            "kind が file の見本は、ファイルのパス (pathlib.Path) を渡してください。"
         )
 
 
@@ -1278,8 +1278,8 @@ def read_samples_index(path: Path) -> tuple[list[dict], int]:
             os.close(dir_fd)
     if content is None:
         raise ValueError(
-            "見本の一覧が, リンク, 通常のファイル以外, "
-            f"{MAX_SAMPLES_INDEX_BYTES} バイトを超えるファイルのどれかか, "
+            "見本の一覧が、リンク、通常のファイル以外、"
+            f"{MAX_SAMPLES_INDEX_BYTES} バイトを超えるファイルのどれかか、"
             f"読めません: {path}"
         )
     data = json.loads(content.decode("utf-8"))
@@ -1471,15 +1471,15 @@ def save_sample(
     if decided == "mask":
         if isinstance(value, os.PathLike):
             raise ValueError(
-                "kind が mask の見本は, 番号の配列を渡してください "
-                "(色分けは ML-Found が行う)"
+                "kind が mask の見本は、番号の配列を渡してください "
+                "(色分けは ML-Found が行う)。"
             )
         mask = mask_array(value)
         table = class_table(mask, classes)
         content = mask_pixels(mask)
         written = "image"
     elif classes is not None:
-        raise ValueError("classes は kind が mask の場合だけ渡せます")
+        raise ValueError("classes は kind が mask の場合だけ渡せます。")
 
     # 一覧の読み書きは同じプロセスのスレッドの間で 1 つずつ.
     # 一覧を先に読むのは, samples/ がリンクの場合に外へディレクトリを
@@ -1492,9 +1492,9 @@ def save_sample(
         path = folder / f"{stem}{suffix}"
         if version > SAMPLES_FORMAT_VERSION:
             raise ValueError(
-                f"{index_path} のバージョン {version} は, この ML-Found が知っている"
-                f"バージョン {SAMPLES_FORMAT_VERSION} より新しいです. ML-Found を"
-                "新しくしてください"
+                f"{index_path} のバージョン {version} は、この ML-Found が知っている"
+                f"バージョン {SAMPLES_FORMAT_VERSION} より新しいです。ML-Found を"
+                "新しくしてください。"
             )
 
         # 一時ファイルに書いてから置き換え (書きかけを読ませないため)

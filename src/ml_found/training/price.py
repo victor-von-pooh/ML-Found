@@ -54,10 +54,10 @@ def to_vector(values: Any, name: str, positive: bool = False) -> torch.Tensor:
     vector = to_float64(values)
     if vector.dim() != 1:
         raise ValueError(
-            f"{name}は 1 次元にしてください ({tuple(vector.shape)})"
+            f"{name}は 1 次元にしてください ({tuple(vector.shape)})。"
         )
     if vector.shape[0] == 0:
-        raise ValueError(f"{name}が空です")
+        raise ValueError(f"{name}が空です。")
 
     # 値の確認
     check_values(vector, name, positive)
@@ -85,12 +85,12 @@ def check_values(values: torch.Tensor, name: str, positive: bool) -> None:
     # 有限の値と符号の確認
     if not bool(torch.isfinite(values).all()):
         raise ValueError(
-            f"{name}に nan か無限大があります. 欠損のある行は渡す前に除いてください"
+            f"{name}に nan か無限大があります。欠損のある行は渡す前に除いてください。"
         )
     if positive and not bool((values > 0).all()):
-        raise ValueError(f"{name}は正の数にしてください")
+        raise ValueError(f"{name}は正の数にしてください。")
     if not positive and not bool((values >= 0).all()):
-        raise ValueError(f"{name}は 0 以上の数にしてください")
+        raise ValueError(f"{name}は 0 以上の数にしてください。")
 
 
 def decimal_value(value: Any, name: str) -> Fraction:
@@ -110,7 +110,7 @@ def decimal_value(value: Any, name: str) -> Fraction:
         10 進の表記どおりの分数 (0.1 は 1/10)
     """
     # 真偽値と数でない値, nan と無限大の確認
-    message = f"{name}は有限の数にしてください ({value!r})"
+    message = f"{name}は有限の数にしてください ({value!r})。"
     if isinstance(value, bool) or not isinstance(
         value, (numbers.Real, Decimal)
     ):
@@ -142,7 +142,7 @@ def to_candidates(candidates: Any) -> list[Fraction]:
         if candidates.dim() != 1:
             raise ValueError(
                 "値段の候補は 1 次元にしてください "
-                f"({tuple(candidates.shape)})"
+                f"({tuple(candidates.shape)})。"
             )
         candidates = candidates.detach().to("cpu")
         if candidates.dtype == torch.bfloat16:
@@ -152,22 +152,22 @@ def to_candidates(candidates: Any) -> list[Fraction]:
         values = list(candidates)
     except TypeError:
         raise ValueError(
-            f"値段の候補は割合の並びにしてください ({candidates!r})"
+            f"値段の候補は割合の並びにしてください ({candidates!r})。"
         ) from None
     ratios = [decimal_value(v, "値段の候補の割合") for v in values]
 
     # 空, 範囲, 重なり, 今の値段の確認
     if len(ratios) == 0:
-        raise ValueError("値段の候補が空です")
+        raise ValueError("値段の候補が空です。")
     if any(ratio <= -1 for ratio in ratios):
         raise ValueError(
-            f"値段の候補の割合は -1 より大きくしてください ({values!r})"
+            f"値段の候補の割合は -1 より大きくしてください ({values!r})。"
         )
     if len(set(ratios)) != len(ratios):
-        raise ValueError(f"値段の候補に同じ割合があります ({values!r})")
+        raise ValueError(f"値段の候補に同じ割合があります ({values!r})。")
     if 0 not in ratios:
         raise ValueError(
-            f"値段の候補に今の値段 (割合 0) を含めてください ({values!r})"
+            f"値段の候補に今の値段 (割合 0) を含めてください ({values!r})。"
         )
 
     return ratios
@@ -194,7 +194,7 @@ def to_limit(max_change: Any) -> Optional[Fraction]:
     if limit < 0:
         raise ValueError(
             f"変える幅の上限 max_change は 0 以上にしてください "
-            f"({max_change!r})"
+            f"({max_change!r})。"
         )
 
     return limit
@@ -223,8 +223,8 @@ def price_elasticity(units_now: Any, units_up: Any) -> dict[str, Any]:
     units_up = to_vector(units_up, "1 % 上げた値段での予測した数")
     if units_now.shape != units_up.shape:
         raise ValueError(
-            "今の値段での予測数と, 1 % 上げた値段での予測数の長さが違います "
-            f"({units_now.shape[0]}, {units_up.shape[0]})"
+            "今の値段での予測数と、1 % 上げた値段での予測数の長さが違います "
+            f"({units_now.shape[0]}, {units_up.shape[0]})。"
         )
 
     # 1 % 上げたときの予測した数の変わる割合 (今の予測が 0 の商品は nan)
@@ -333,7 +333,7 @@ def profit_lift(
     if tuple(units.shape) != expected:
         raise ValueError(
             "予測した数は (商品の数, 候補の数) の形にしてください "
-            f"({tuple(units.shape)}, {expected})"
+            f"({tuple(units.shape)}, {expected})。"
         )
     check_values(units, "予測した数", positive=False)
 
@@ -345,7 +345,7 @@ def profit_lift(
         if cost.shape != price.shape:
             raise ValueError(
                 "今の値段と原価の長さが違います "
-                f"({price.shape[0]}, {cost.shape[0]})"
+                f"({price.shape[0]}, {cost.shape[0]})。"
             )
 
     # 候補の値段ごとの見込みの利益

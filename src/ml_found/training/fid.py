@@ -18,7 +18,7 @@ class InceptionFeatures(nn.Module):
         if dims not in INCEPTION_BLOCKS:
             raise ValueError(
                 f"dims は {sorted(INCEPTION_BLOCKS)} のどれかにしてください"
-                f" ({dims!r})"
+                f" ({dims!r})。"
             )
 
         # pytorch-fid の Inception (初めて作るときに学習済みの重みを取得)
@@ -74,7 +74,7 @@ class FeatureStatistics:
         elif features.shape[1] != self.total.shape[0]:
             raise ValueError(
                 f"特徴量の次元が前と違います ({features.shape[1]} と "
-                f"{self.total.shape[0]})"
+                f"{self.total.shape[0]})。"
             )
         self.count += features.shape[0]
         self.total += features.sum(dim=0)
@@ -160,7 +160,7 @@ def frechet_distance(
     )
     if not shapes_ok:
         raise ValueError(
-            "平均は (D,), 共分散は (D, D) の同じ D の形にしてください"
+            "平均は (D,), 共分散は (D, D) の同じ D の形にしてください。"
         )
 
     # 平均の差と, 共分散の積の平方根のトレース
@@ -215,7 +215,7 @@ class FrechetInceptionDistance:
             images.shape[1] not in (1, 3)
         ):
             raise ValueError(
-                "画像は (N, 3, H, W) か (N, 1, H, W) のテンソルにしてください"
+                "画像は (N, 3, H, W) か (N, 1, H, W) のテンソルにしてください。"
             )
         images = images.detach().to(self.device, torch.float32)
         if images.numel() > 0 and not (
@@ -223,7 +223,7 @@ class FrechetInceptionDistance:
             and images.max() <= 1
         ):
             raise ValueError(
-                "画像の値は [0, 1] にしてください ([-1, 1] なら (x + 1) / 2)"
+                "画像の値は [0, 1] にしてください ([-1, 1] なら (x + 1) / 2)。"
             )
 
         # 白黒は 3 つのチャンネルにコピーし, 勾配を計算せずに推論モードで特徴を抽出
@@ -334,8 +334,8 @@ class FrechetInceptionDistance:
         for label, stats in [("本物", self.real), ("生成", self.fake)]:
             if stats.count < 2:
                 raise ValueError(
-                    f"{label}の画像が足りません ({stats.count} 枚. "
-                    "2 枚以上が必要)"
+                    f"{label}の画像が足りません ({stats.count} 枚、"
+                    "2 枚以上が必要)。"
                 )
 
         # 平均と共分散のフレシェ距離

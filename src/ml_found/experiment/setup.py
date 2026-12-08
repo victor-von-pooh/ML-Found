@@ -122,7 +122,7 @@ def check_trainer_config(cfg: DictConfig) -> None:
     if trainer_cfg.resume_scheduler == "config" and cfg.get("optimizers"):
         raise ValueError(
             "optimizers を使う場合は trainer.resume_scheduler: config を使えません"
-            " (再開元の Scheduler の状態を使います)"
+            " (再開元の Scheduler の状態を使います)。"
         )
 
     # EMA の減衰率は null か, 0 より大きく 1 より小さい数に制限
@@ -132,7 +132,7 @@ def check_trainer_config(cfg: DictConfig) -> None:
         or not 0.0 < decay < 1.0
     ):
         raise ValueError(
-            "trainer.ema.decay は null か, 0 より大きく 1 より小さい数に"
+            "trainer.ema.decay は null か、0 より大きく 1 より小さい数に"
             f"してください: {decay}"
         )
 
@@ -163,7 +163,7 @@ def check_trainer_config(cfg: DictConfig) -> None:
     ):
         message = (
             "trainer.checkpoint.last_with_best: false と save_best: false を"
-            "合わせると, 再開した学習ではベストモデルの重みに戻せません"
+            "合わせると、再開した学習ではベストモデルの重みに戻せません。"
         )
         warnings.warn(message, stacklevel=2)
 
@@ -174,7 +174,7 @@ def check_trainer_config(cfg: DictConfig) -> None:
             and not trainer_cfg.eval_train
         ):
             raise ValueError(
-                f"{name} は trainer.eval_train: true の場合だけ記録されます"
+                f"{name} は trainer.eval_train: true の場合だけ記録されます。"
             )
 
     # 同じ値の場合に比べる指標の向きは min か max に制限
@@ -191,15 +191,15 @@ def check_trainer_config(cfg: DictConfig) -> None:
     if trainer_cfg.manual_optimization and uses_grad:
         raise ValueError(
             "manual_optimization では grad_clip_norm と log_grad_norm は"
-            "使えません"
+            "使えません。"
         )
 
     # 勾配を使わない Optimizer (config で指定したもの) も同じ組み合わせは不可
     optimizer_cls = resolve_optimizer_class(cfg.optimizer.name)
     if not class_uses_gradients(optimizer_cls) and uses_grad:
         raise ValueError(
-            f"{cfg.optimizer.name} は勾配を使わないので, trainer.grad_clip_norm"
-            " と log_grad_norm は使えません"
+            f"{cfg.optimizer.name} は勾配を使わないので、trainer.grad_clip_norm"
+            " と log_grad_norm は使えません。"
         )
 
     # 勾配の蓄積と計算の精度と, 学習を始める前に読む重みの設定の確認
@@ -216,12 +216,12 @@ def check_trainer_config(cfg: DictConfig) -> None:
     if not trainer_cfg.select_best and trainer_cfg.early_stopping.use:
         raise ValueError(
             "trainer.select_best: false では trainer.early_stopping.use は"
-            "使えません (改善を判定しないため)"
+            "使えません (改善を判定しないため)。"
         )
     if not trainer_cfg.select_best and trainer_cfg.monitor_tiebreak:
         raise ValueError(
             "trainer.select_best: false では trainer.monitor_tiebreak は"
-            "使えません (ベストモデルを選ばないため)"
+            "使えません (ベストモデルを選ばないため)。"
         )
 
 
@@ -264,7 +264,7 @@ def check_accumulation(cfg: DictConfig, optimizer_cls: type) -> None:
         )
     else:
         return
-    raise ValueError(f"trainer.accumulate_grad_batches ({count}) は {reason}")
+    raise ValueError(f"trainer.accumulate_grad_batches ({count}) は {reason}。")
 
 
 def check_init_weights_config(init_cfg: DictConfig) -> None:
@@ -284,7 +284,7 @@ def check_init_weights_config(init_cfg: DictConfig) -> None:
     path = init_cfg.path
     if path is not None and (not isinstance(path, str) or not path.strip()):
         raise ValueError(
-            "trainer.init_weights.path は null か, 空でないファイルの場所に"
+            "trainer.init_weights.path は null か、空でないファイルの場所に"
             f"してください: {path!r}"
         )
     for name in ("source_prefix", "target_prefix"):
@@ -370,7 +370,7 @@ def check_resume_path(cfg: DictConfig, project_dir: Path) -> None:
     if not resolved.exists():
         raise FileNotFoundError(
             f"trainer.resume_from のファイルがありません: {resolved} "
-            "(相対パスはプロジェクトのディレクトリを基準にします)"
+            "(相対パスはプロジェクトのディレクトリを基準にします)。"
         )
 
     # 重みだけのチェックポイント (best_weights_only の best.pt) は再開に使えない
@@ -381,15 +381,15 @@ def check_resume_path(cfg: DictConfig, project_dir: Path) -> None:
     if isinstance(state, dict) and state.get("weights_only"):
         raise ValueError(
             f"{resolved} は重みだけのチェックポイント (best_weights_only) なので"
-            "再開には使えません. last.pt を指定してください"
+            "再開には使えません。last.pt を指定してください。"
         )
 
     # final_model.pt のような学習の状態を含まないファイルも再開に使えない
     if not isinstance(state, dict) or "monitor" not in state:
         raise ValueError(
             f"{resolved} は学習を再開するためのチェックポイントではありません "
-            "(final_model.pt など, モデルの重みだけがあるファイル). "
-            "last.pt を指定してください"
+            "(final_model.pt など、モデルの重みだけがあるファイル)。"
+            "last.pt を指定してください。"
         )
 
 
@@ -416,9 +416,9 @@ def config_task(cfg: DictConfig, project_dir: Path) -> Optional[dict]:
         return None
     if not any(key in TASK_KEYS for key in section.keys()):
         warnings.warn(
-            "config の task に task.yaml の項目が無いので, task.yaml を"
-            "書きません (プロジェクトの項目として扱います. 項目の名前のエラー"
-            f"なら直してください: {', '.join(TASK_KEYS)})",
+            "config の task に task.yaml の項目が無いので、task.yaml を"
+            "書きません (プロジェクトの項目として扱います。項目の名前のエラー"
+            f"なら直してください: {', '.join(TASK_KEYS)})。",
             stacklevel=3
         )
         return None
@@ -514,9 +514,9 @@ def read_requires(cfg: DictConfig) -> list[str]:
     unknown = [name for name in value if name not in REQUIREMENTS]
     if unknown:
         raise ValueError(
-            f"requires の {', '.join(unknown)} は登録簿にありません. "
+            f"requires の {', '.join(unknown)} は登録簿にありません。"
             f"登録済み: {', '.join(sorted(REQUIREMENTS))} (プロジェクトの"
-            "機能は start_experiment の前に register_requirement で登録)"
+            "機能は start_experiment の前に register_requirement で登録)。"
         )
     names = list(value)
 

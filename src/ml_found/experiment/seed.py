@@ -68,8 +68,8 @@ def encode_state(value: Any, path: str, label: str = "乱数の状態") -> Any:
     else:
         raise TypeError(
             f"{label} {path} に保存できない型 {type(value).__name__} が"
-            "あります. テンソル, 数値, 文字列, None, NumPy の配列と, それらの"
-            "リスト, タプル, 辞書だけで作ってください"
+            "あります。テンソル、数値、文字列、None、NumPy の配列と、それらの"
+            "リスト、タプル、辞書だけで作ってください。"
         )
 
     return encoded
@@ -304,13 +304,13 @@ def set_rng_state(state: dict) -> list[str]:
     if missing:
         messages.append(
             f"乱数 {missing} の状態が保存されていないので戻せません "
-            "(登録する前に保存したチェックポイントなど). シードで固定した"
-            "最初の状態から使い直します"
+            "(登録する前に保存したチェックポイントなど)。シードで固定した"
+            "最初の状態から使い直します。"
         )
     if unknown:
         messages.append(
-            f"保存された乱数 {unknown} は登録されていないので戻せません. "
-            "register_rng で登録してください"
+            f"保存された乱数 {unknown} は登録されていないので戻せません。"
+            "register_rng で登録してください。"
         )
     for name, rng in EXTRA_RNGS.items():
         if name in extra:

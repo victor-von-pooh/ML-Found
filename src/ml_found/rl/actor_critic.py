@@ -26,14 +26,14 @@ def state_values(
     # 価値の関数の無いモデルと, 大きさの合わない出力はエラー
     if not callable(getattr(model, "value", None)):
         raise ValueError(
-            "ActorCriticStep のモデルは, 観測から状態の価値を返す value "
-            "を持ってください"
+            "ActorCriticStep のモデルは、観測から状態の価値を返す value "
+            "を持ってください。"
         )
     values = model.value(observations).reshape(-1)
     if values.numel() != observations.shape[0]:
         raise ValueError(
             f"value の出力の要素数 {values.numel()} が観測の数 "
-            f"{observations.shape[0]} と違います"
+            f"{observations.shape[0]} と違います。"
         )
 
     return values

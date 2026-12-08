@@ -23,13 +23,13 @@ def check_k(k: Any) -> int:
     """
     # 真偽値, 整数でない値, 0 以下の値はエラー
     if isinstance(k, bool):
-        raise ValueError(f"k は 1 以上の整数にしてください ({k!r})")
+        raise ValueError(f"k は 1 以上の整数にしてください ({k!r})。")
     try:
         checked = operator.index(k)
     except TypeError:
-        raise ValueError(f"k は 1 以上の整数にしてください ({k!r})") from None
+        raise ValueError(f"k は 1 以上の整数にしてください ({k!r})。") from None
     if checked < 1:
-        raise ValueError(f"k は 1 以上の整数にしてください ({k!r})")
+        raise ValueError(f"k は 1 以上の整数にしてください ({k!r})。")
 
     return checked
 
@@ -57,7 +57,7 @@ def to_items(value: Any, name: str, ordered: bool) -> list:
     if isinstance(value, (np.ndarray, torch.Tensor)):
         if value.ndim != 1:
             raise ValueError(
-                f"{name}は 1 次元にしてください ({tuple(value.shape)})"
+                f"{name}は 1 次元にしてください ({tuple(value.shape)})。"
             )
         if isinstance(value, torch.Tensor):
             value = value.detach().cpu()
@@ -67,10 +67,10 @@ def to_items(value: Any, name: str, ordered: bool) -> list:
     # 文字列と, 順の要る場合の集合はエラー
     allowed = (list, tuple) if ordered else (list, tuple, set, frozenset)
     if isinstance(value, (str, bytes)) or not isinstance(value, allowed):
-        kinds = "リストかタプル" if ordered else "集合, リストかタプル"
+        kinds = "リストかタプル" if ordered else "集合、リストかタプル"
         raise ValueError(
-            f"{name}は{kinds}, 1 次元の NumPy の配列かテンソルにしてください "
-            f"({type(value).__name__})"
+            f"{name}は{kinds}、1 次元の NumPy の配列かテンソルにしてください "
+            f"({type(value).__name__})。"
         )
     items = list(value)
 
@@ -103,7 +103,7 @@ def user_pairs(top: Any, relevant: Any) -> list[tuple[Any, Any]]:
         return pairs
     if top_map or relevant_map:
         raise ValueError(
-            "並べたアイテムと正解は, 両方とも辞書か, 両方とも並びにしてください"
+            "並べたアイテムと正解は、両方とも辞書か、両方とも並びにしてください。"
         )
 
     # 並びどうしの, 同じ位置の利用者での組
@@ -112,13 +112,13 @@ def user_pairs(top: Any, relevant: Any) -> list[tuple[Any, Any]]:
             value, (list, tuple)
         ):
             raise ValueError(
-                f"{name}は利用者ごとの値のリストかタプル, または辞書に"
-                f"してください ({type(value).__name__})"
+                f"{name}はユーザーごとの値のリストかタプル、または辞書に"
+                f"してください ({type(value).__name__})。"
             )
     if len(top) != len(relevant):
         raise ValueError(
             f"並べたアイテムと正解の利用者の数が違います ({len(top)} と "
-            f"{len(relevant)})"
+            f"{len(relevant)})。"
         )
     pairs = list(zip(top, relevant))
 
@@ -144,7 +144,7 @@ def item_set(items: list) -> set:
         unique = set(items)
     except TypeError as error:
         raise ValueError(
-            f"アイテムは番号や名前のような値にしてください ({error})"
+            f"アイテムは番号や名前のような値にしてください ({error})。"
         ) from None
 
     return unique
@@ -171,7 +171,7 @@ def check_repeated(ranked: list, k: int) -> None:
     for item in ranked:
         if item in earlier:
             raise ValueError(
-                f"上位 {k} 件の中に同じアイテムが 2 度あります ({item!r})"
+                f"上位 {k} 件の中に同じアイテムが 2 度あります ({item!r})。"
             )
         earlier.add(item)
 
@@ -203,8 +203,8 @@ def user_hits(
     # 正解のある利用者ごとの, 上位 K 件の正解の順位と正解の数
     hits = []
     for ranked, wanted in pairs:
-        ranked = to_items(ranked, "利用者ごとの並べたアイテム", True)[:k]
-        wanted = item_set(to_items(wanted, "利用者ごとの正解", False))
+        ranked = to_items(ranked, "ユーザーごとの並べたアイテム", True)[:k]
+        wanted = item_set(to_items(wanted, "ユーザーごとの正解", False))
         check_repeated(ranked, k)
         if not wanted:
             continue

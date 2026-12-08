@@ -64,7 +64,7 @@ def normalize_optimizers(cfg: DictConfig) -> None:
     # . と / を含まない文字列に限定
     if not isinstance(cfg.optimizers, DictConfig):
         raise ValueError(
-            "optimizers は, Optimizer の名前から設定への辞書にしてください"
+            "optimizers は、Optimizer の名前から設定への辞書にしてください。"
         )
     for name in list(cfg.optimizers.keys()):
         if not isinstance(name, str) or not name or any(
@@ -72,7 +72,7 @@ def normalize_optimizers(cfg: DictConfig) -> None:
         ):
             raise ValueError(
                 f"optimizers の名前 {name!r} は . / と空白を含まない文字列に"
-                "してください"
+                "してください。"
             )
         entry = cfg.optimizers[name]
         if not isinstance(entry, DictConfig):
@@ -173,9 +173,9 @@ def build_default(default_path: str) -> DictConfig:
     raw = load_yaml(default_path)
     if raw.get("optimizers") and "optimizer" in raw:
         raise ValueError(
-            "default の config に optimizer と optimizers の両方が書かれています. "
-            "Optimizer が 1 つなら optimizer, 名前付きで複数使うなら optimizers "
-            "の一方にしてください"
+            "default の config に optimizer と optimizers の両方が書かれています。"
+            "Optimizer が 1 つなら optimizer、名前付きで複数使うなら optimizers "
+            "の一方にしてください。"
         )
 
     # プロジェクトの default のマージと, 名前付きの Optimizer の形の確認
@@ -225,7 +225,7 @@ def check_structure(
     if isinstance(experiment, dict) != isinstance(default, dict):
         raise ValueError(
             f"{where} で {prefix} の構造は変えられません: "
-            f"default は {default}, experiment は {experiment}"
+            f"default は {default}、experiment は {experiment} です。"
         )
 
     # 辞書の場合は各キーが default にあるかを調べ, 中も順に確認
@@ -283,8 +283,9 @@ def parse_overrides(overrides: Sequence[str]) -> DictConfig:
     for item in overrides:
         if "=" not in item:
             raise ValueError(
-                f"上書きは「項目=値」の形で書いてください: {item} "
-                "(例: trainer.epochs=10. ~ や + の書き方には未対応)"
+                "上書きは「項目=値」の形で書いてください "
+                "(例: trainer.epochs=10)。~ や + の書き方には未対応です: "
+                f"{item}"
             )
 
     # 値は YAML として読み, 読めない場合は分かりやすいエラー
@@ -337,8 +338,8 @@ def merge_experiment(
     ]
     if added:
         raise ValueError(
-            f"experiment で optimizers の名前 {added} は追加できません. 使う "
-            "Optimizer は default の config の optimizers に書いてください"
+            f"experiment で optimizers の名前 {added} は追加できません。使う "
+            "Optimizer は default の config の optimizers に書いてください。"
         )
     # 上書きを重ねた場合は, どちらに書いた項目かをエラーメッセージで区別しない
     where = "experiment か上書き (項目=値)" if overrides else "experiment"
@@ -350,8 +351,8 @@ def merge_experiment(
     # 名前付きの Optimizer を使う default に, optimizer を重ねることは不可
     if default_cfg.optimizers and "optimizer" in experiment:
         raise ValueError(
-            "default の config は optimizers を使っているので, experiment でも "
-            "optimizer ではなく optimizers.<名前> に書いてください"
+            "default の config は optimizers を使っているので、experiment でも "
+            "optimizer ではなく optimizers.<名前> に書いてください。"
         )
 
     # default に無いキーを experiment で書けないように設定

@@ -43,8 +43,13 @@ SKIP_REASONS = {
 # 同じ status でも書いた文字で理由が分かる場合の, train.log に書く説明
 # (末尾が区切りの not_file と, .. の直前が無いかディレクトリでない missing).
 # 記録の場所は正規化して末尾の区切りと .. が消えるので, 書いた文字を添える
-TRAILING_TEXT = "書いたパス {value!r} は末尾が区切り文字で, ディレクトリを指しています"
-CLIMB_TEXT = "書いたパス {value!r} で, .. の直前が無いかディレクトリではありません"
+TRAILING_TEXT = (
+    "書いたパス {value!r} は末尾が区切り文字で、ディレクトリを指しています。"
+)
+CLIMB_TEXT = (
+    "書いたパス {value!r} は、.. の直前の部分が無いか、"
+    "ディレクトリではありません。"
+)
 
 
 @dataclass
@@ -414,14 +419,14 @@ def read_model_spec(cfg: DictConfig, project_dir: Path) -> ModelSpecRead:
     except OmegaConfBaseException as error:
         spec = ModelSpecRead(
             record=None, content=None,
-            notice=f"{MODEL_SPEC_KEY} の参照を解決できないので, モデルの"
+            notice=f"{MODEL_SPEC_KEY} の参照を解決できないので、モデルの"
             f"定義をコピーしません: {str(error).splitlines()[0]!r}"
         )
         return spec
     if value is not None and not isinstance(value, str):
         spec = ModelSpecRead(
             record=None, content=None,
-            notice=f"{MODEL_SPEC_KEY} がパスの文字列でないので, モデルの"
+            notice=f"{MODEL_SPEC_KEY} がパスの文字列でないので、モデルの"
             f"定義をコピーしません: {value!r}"
         )
         return spec

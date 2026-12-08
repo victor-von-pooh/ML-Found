@@ -25,7 +25,7 @@ RUNNING_STATS = ("obs_rms", "return_rms")
 # 状態を持つが戻せない Gymnasium の Wrapper と, 戻せない状態
 UNSAVED_WRAPPERS = {
     "RecordEpisodeStatistics": (
-        "エピソードの統計 (info の episode と数. 学習には使わない)"
+        "エピソードの統計 (info の episode と数。学習には使わない)"
     )
 }
 
@@ -153,14 +153,14 @@ def gaussian_std(model: nn.Module, size: int) -> torch.Tensor:
     # log_std の無いモデルと, 要素の数が合わない log_std はエラー
     if not isinstance(getattr(model, "log_std", None), torch.Tensor):
         raise ValueError(
-            "連続の行動 (Box) の方策のモデルは, 正規分布の対数の標準偏差 "
-            "log_std (nn.Parameter) を持ってください"
+            "連続の行動 (Box) の方策のモデルは、正規分布の対数の標準偏差 "
+            "log_std (nn.Parameter) を持ってください。"
         )
     log_std = model.log_std.reshape(-1)
     if log_std.numel() not in (1, size):
         raise ValueError(
             f"log_std の要素の数 {log_std.numel()} は 1 か行動の要素の数 "
-            f"{size} にしてください"
+            f"{size} にしてください。"
         )
 
     # 発散して標準偏差が 0 か無限大にならないように, 値は決めた範囲に制限
@@ -283,7 +283,7 @@ def to_env_action(action: Any, space: Any) -> Any:
     if np.size(action) != low.size:
         raise ValueError(
             f"モデルの出力の要素数 {np.size(action)} が行動の要素数 "
-            f"{low.size} と違います"
+            f"{low.size} と違います。"
         )
     clipped = np.clip(np.asarray(action, dtype=np.float64), low, high)
     env_action = clipped.astype(np.float32).reshape(tuple(space.shape))
@@ -470,12 +470,12 @@ def action_kind(env: Any) -> str:
     if isinstance(getattr(space, "n", None), (int, np.integer)):
         if shape != ():
             raise ValueError(
-                "強化学習の補助は, 行動を番号で選ぶ環境 (Discrete) か連続の"
+                "強化学習の補助は、行動を番号で選ぶ環境 (Discrete) か連続の"
                 f"行動の環境 (Box) だけに対応します: {space!r}"
             )
         if int(getattr(space, "start", 0)) != 0:
             raise ValueError(
-                "強化学習の補助は, 行動の番号が 0 から始まる環境だけに"
+                "強化学習の補助は、行動の番号が 0 から始まる環境だけに"
                 f"対応します: {space!r}"
             )
         kind = "discrete"
@@ -484,12 +484,12 @@ def action_kind(env: Any) -> str:
     # 下限と上限と形を持つ Box (形が () の Box は未対応)
     if not (hasattr(space, "low") and hasattr(space, "high")):
         raise ValueError(
-            "強化学習の補助は, 行動を番号で選ぶ環境 (Discrete) か連続の"
+            "強化学習の補助は、行動を番号で選ぶ環境 (Discrete) か連続の"
             f"行動の環境 (Box) だけに対応します: {space!r}"
         )
     if not shape:
         raise ValueError(
-            "形が () の Box の行動は未対応です. 形を (1,) にしてください: "
+            "形が () の Box の行動は未対応です。形を (1,) にしてください: "
             f"{space!r}"
         )
     kind = "box"
@@ -515,8 +515,8 @@ def check_box_model(model: nn.Module, exploration: Exploration) -> None:
     # 標準偏差は学習するモデルの log_std, 一様に選ぶ割合は番号で選ぶ行動だけ
     if not isinstance(getattr(model, "log_std", None), nn.Parameter):
         raise ValueError(
-            "連続の行動 (Box) の方策のモデルは, 正規分布の対数の標準偏差 "
-            "log_std を nn.Parameter で持ってください"
+            "連続の行動 (Box) の方策のモデルは、正規分布の対数の標準偏差 "
+            "log_std を nn.Parameter で持ってください。"
         )
     if exploration.epsilon > 0.0:
         raise ValueError(
@@ -598,8 +598,8 @@ def set_env_rng(env: Any, state: dict) -> None:
     bit_generator = BIT_GENERATORS.get(str(state.get("bit_generator")))
     if bit_generator is None or rng is None:
         raise ValueError(
-            "環境の乱数 (np_random) を戻せません. 再開元と同じ環境にして"
-            "ください"
+            "環境の乱数 (np_random) を戻せません。再開元と同じ環境にして"
+            "ください。"
         )
     generator = bit_generator()
     generator.state = state
@@ -850,12 +850,12 @@ def load_env_state(env: Any, states: Optional[list]) -> list[str]:
         # 片方にしか無い (か, 層が違う) 状態の通知
         if layer is not None:
             messages.append(
-                f"再開元に環境の {name} の状態が無いので, その状態は戻しません"
+                f"再開元に環境の {name} の状態が無いので、その状態は戻しません。"
             )
         if entry is not None:
             messages.append(
                 f"再開元の環境の {entry['name']} の状態を受け取る層が無いので"
-                "戻せません. 再開元と同じ Wrapper で包んでください"
+                "戻せません。再開元と同じ Wrapper で包んでください。"
             )
 
     # 状態を持つのに戻せない Wrapper
@@ -863,7 +863,7 @@ def load_env_state(env: Any, states: Optional[list]) -> list[str]:
         reason = UNSAVED_WRAPPERS.get(type(layer).__name__)
         if reason is not None:
             messages.append(
-                f"{type(layer).__name__} の{reason}は戻せません"
+                f"{type(layer).__name__} の{reason}は戻せません。"
             )
 
     return messages
@@ -880,7 +880,7 @@ class RolloutLoader:
     ):
         # エポックの長さはエピソードの数か歩数のどちらか一方
         if (episodes is None) == (steps is None):
-            raise ValueError("episodes と steps のどちらか一方を指定してください")
+            raise ValueError("episodes と steps のどちらか一方を指定してください。")
         check_count("episodes", episodes, optional=True)
         check_count("steps", steps, optional=True)
         check_count("batch_episodes", batch_episodes)
@@ -926,7 +926,7 @@ class RolloutLoader:
         """
         # 歩数で決める場合はエピソードの長さで変わるのでエラー
         if self.episodes is None:
-            raise TypeError("steps で決めた RolloutLoader の長さは分かりません")
+            raise TypeError("steps で決めた RolloutLoader の長さは分かりません。")
         n_batches = math.ceil(self.episodes / self.batch_episodes)
 
         return n_batches
@@ -1019,10 +1019,10 @@ class RolloutLoader:
         elif self.seeded and not hooks:
             # 乱数も state_dict も無い環境は, reset の乱数を戻せないので警告
             messages.append(
-                "環境の乱数 (unwrapped.np_random) が見つからず, state_dict も"
-                "無いので, 環境の乱数は戻せません. 再開した学習は通しで学習"
-                "した場合と一致しないことがあります. 自分で作った Wrapper は "
-                "unwrapped で中の環境を返してください"
+                "環境の乱数 (unwrapped.np_random) が見つからず、state_dict も"
+                "無いので、環境の乱数は戻せません。再開した学習は通しで学習"
+                "した場合と一致しないことがあります。自分で作った Wrapper は "
+                "unwrapped で中の環境を返してください。"
             )
 
         # 探索の設定は, 登録した関数で差し替えた値も続くように再開元のもの
@@ -1036,7 +1036,7 @@ class RolloutLoader:
             ):
                 messages.append(
                     f"探索の設定は再開元の {exploration!r} で続けます "
-                    f"(今の設定は {self.exploration!r})"
+                    f"(今の設定は {self.exploration!r})。"
                 )
             self.exploration = exploration
 
@@ -1062,8 +1062,8 @@ class RolloutLoader:
         # 乱数を進めて結果を変えてしまうのでエラー
         if not self.model.training:
             raise ValueError(
-                "RolloutLoader は学習だけに使えます. trainer.eval_train は "
-                "false にし, 評価には EvaluationLoader を使ってください"
+                "RolloutLoader は学習だけに使えます。trainer.eval_train は "
+                "false にし、評価には EvaluationLoader を使ってください。"
             )
 
         # エピソードの数か歩数がエポックの長さに達するまでの収集

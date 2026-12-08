@@ -57,29 +57,29 @@ DATASET_KEYS = ("path", "name", "format_version")
 # 正解の出どころごとの, 指標が何との一致かの説明
 ORIGIN_NOTES = {
     "process": (
-        "正解は処理 {name} の出力. 指標はこの処理との一致を測り, "
-        "モデルはこの処理を超えられない"
+        "正解は処理 {name} の出力。指標はこの処理との一致を測り、"
+        "モデルはこの処理を超えられない。"
     ),
     "annotation": (
-        "正解は人が付けたもの ({name}). 指標は付けた人との一致を測り, "
-        "付けた人を超えたかは分からない"
+        "正解は人が付けたもの ({name})。指標は付けた人との一致を測り、"
+        "付けた人を超えたかは分からない。"
     ),
-    "measurement": "正解は測った値 ({name}). 指標は測定の誤差を含む",
+    "measurement": "正解は測った値 ({name})。指標は測定の誤差を含む。",
     "synthetic": (
-        "正解は作った正確な値 ({name}). 実際のデータでの性能は別に確認する"
+        "正解は作った正確な値 ({name})。実際のデータでの性能は別に確認する。"
     ),
-    "environment": "環境の報酬で測る. 実機での結果は別に確認する",
+    "environment": "環境の報酬で測る。実機での結果は別に確認する。",
     "self": (
-        "学習したデータそのものが正解 (生成や入力の再構成など). "
-        "指標は学習したデータとの近さを測る"
+        "学習したデータそのものが正解 (生成や入力の再構成など)。"
+        "指標は学習したデータとの近さを測る。"
     ),
-    "unknown": "正解の出どころは分からない. 指標が何との一致を測るかを確認する"
+    "unknown": "正解の出どころは分からない。指標が何との一致を測るかを確認する。"
 }
 
 # 新しいバージョンの task.yaml の正解の出どころの説明
 NEWER_NOTE = (
-    "新しいバージョンの ML-Found が書いた task.yaml なので, 正解の出どころは"
-    "分からないものとして扱う. ML-Found を更新すると読める"
+    "新しいバージョンの ML-Found が書いた task.yaml なので、正解の出どころは"
+    "分からないものとして扱う。ML-Found を更新すると読める。"
 )
 
 
@@ -111,7 +111,7 @@ def check_keys(data: Any, allowed: tuple, where: str) -> dict:
     if unknown:
         raise ValueError(
             f"{where} に不明な項目があります: {unknown} "
-            f"(書ける項目: {', '.join(allowed)})"
+            f"(書ける項目: {', '.join(allowed)})。"
         )
     checked = dict(data)
 
@@ -255,16 +255,16 @@ def check_dataset_version(info: dict, file: Path) -> None:
         return
     if type(version) is int and version == 1:
         raise ValueError(
-            f"{file} はバージョン 1 (列の正解) の dataset.yaml なので, 役割と"
-            "正解の出どころを持ちません. task の role と target を直接"
-            "書き, dataset は辞書 (path, name, format_version: 1) で"
-            "書いてください"
+            f"{file} はバージョン 1 (列の正解) の dataset.yaml なので、役割と"
+            "正解の出どころを持ちません。task の role と target を直接"
+            "書き、dataset は辞書 (path, name, format_version: 1) で"
+            "書いてください。"
         )
     raise ValueError(
-        f"{file} のバージョン ({version!r}) は読めません. 読めるのは ML-EDA の "
+        f"{file} のバージョン ({version!r}) は読めません。読めるのは ML-EDA の "
         "dataset.yaml のバージョン "
         f"{' と '.join(str(v) for v in DATASET_FORMAT_VERSIONS)} だけです"
-        " (新しいバージョンなら ML-Found を更新してください)"
+        " (新しいバージョンなら ML-Found を更新してください)。"
     )
 
 
@@ -298,10 +298,10 @@ def task_from_dataset(
     # ML-EDA がバージョンを変えずに足した欄は無視
     target = info.get("target") or {}
     if not isinstance(target, dict):
-        raise ValueError(f"{file} の target が辞書ではありません")
+        raise ValueError(f"{file} の target が辞書ではありません。")
     origin = target.get("origin") or {"type": "unknown"}
     if not isinstance(origin, dict):
-        raise ValueError(f"{file} の target.origin が辞書ではありません")
+        raise ValueError(f"{file} の target.origin が辞書ではありません。")
     origin = {
         key: value for key, value in origin.items() if key in ORIGIN_KEYS
     }
@@ -339,9 +339,9 @@ def build_origin(origin: Any) -> dict:
     data = check_keys(origin, ORIGIN_KEYS, "task.target.origin")
     if data and data.get("type") is None:
         warnings.warn(
-            "task.target.origin に type が無いので, 正解の出どころは unknown "
-            "(分からない) として書きます. process, annotation, measurement, "
-            "synthetic, environment, self のどれかなら type を書いてください",
+            "task.target.origin に type が無いので、正解の出どころは unknown "
+            "(分からない) として書きます。process, annotation, measurement, "
+            "synthetic, environment, self のどれかなら type を書いてください。",
             stacklevel=4
         )
     built = {
@@ -392,12 +392,12 @@ def build_base(base: Any, method: Optional[str], project_dir: Path) -> dict:
     if method == "scratch" and (experiment or weights):
         raise ValueError(
             "task.method が scratch (一から学習) なのに task.base が"
-            "書かれています"
+            "書かれています。"
         )
     if method in BASED_METHODS and not (experiment or weights):
         warnings.warn(
-            f"task.method が {method} ですが, 元にした実験か重み "
-            "(task.base.experiment か weights) が書かれていません",
+            f"task.method が {method} ですが、元にした実験か重み "
+            "(task.base.experiment か weights) が書かれていません。",
             stacklevel=3
         )
     built = {"experiment": experiment, "weights": weights}
@@ -682,9 +682,9 @@ def load_task(run_dir: Union[str, os.PathLike]) -> Optional[dict]:
     # 超えられない」などの言い切りの元) を分からないものに置き換え
     if version > TASK_FORMAT_VERSION:
         warnings.warn(
-            f"{path} は新しいバージョン ({version}) の ML-Found が書いたものです. "
-            "正解の出どころは分からないものとして扱い, 他は読める項目だけを"
-            "使います",
+            f"{path} は新しいバージョン ({version}) の ML-Found が書いたものです。"
+            "正解の出どころは分からないものとして扱い、他は読める項目だけを"
+            "使います。",
             stacklevel=2
         )
         target = task.get("target")

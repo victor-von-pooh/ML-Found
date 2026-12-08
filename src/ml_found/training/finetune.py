@@ -81,8 +81,8 @@ def check_autocast(precision: str, device: torch.device) -> None:
             reason = f"{type(error).__name__}: {error}"
     if reason is not None:
         raise ValueError(
-            f"trainer.precision: bf16 は {device} で使えません ({reason}). "
-            "fp32 にしてください"
+            f"trainer.precision: bf16 は {device} で使えません ({reason})。"
+            "fp32 にしてください。"
         )
 
 
@@ -134,7 +134,7 @@ def read_init_weights(path: str, project_dir: Path) -> dict:
     if not resolved.is_file():
         raise FileNotFoundError(
             f"trainer.init_weights.path のファイルがありません: {path!r} "
-            "(相対パスはプロジェクトのディレクトリを基準にします)"
+            "(相対パスはプロジェクトのディレクトリを基準にします)。"
         )
 
     # 任意のコードが動かないようにテンソルと基本的な型だけを読み込み
@@ -231,7 +231,7 @@ def load_init_weights(
     if not selected:
         raise ValueError(
             "trainer.init_weights.path に "
-            f"{source_prefix!r} で始まる重みがありません"
+            f"{source_prefix!r} で始まる重みがありません。"
         )
 
     # モデルにあるキーと無いキーに分け, 形の違いはエラー
@@ -240,7 +240,7 @@ def load_init_weights(
     unused = [key for key in selected if key not in model_state]
     missing = [key for key in model_state if key not in selected]
     mismatched = [
-        f"{key} (ファイル {tuple(selected[key].shape)}, モデル "
+        f"{key} (ファイル {tuple(selected[key].shape)}、モデル "
         f"{tuple(model_state[key].shape)})"
         for key in loaded if selected[key].shape != model_state[key].shape
     ]
@@ -252,14 +252,14 @@ def load_init_weights(
     if not loaded:
         raise ValueError(
             "trainer.init_weights.path の重みにモデルと同じ名前のものがありません"
-            f" (付け替えた後のキー: {listed(unused)}). source_prefix と "
-            "target_prefix を確認してください"
+            f" (付け替えた後のキー: {listed(unused)})。source_prefix と "
+            "target_prefix を確認してください。"
         )
     if init_cfg.strict and (missing or unused):
         raise ValueError(
-            "trainer.init_weights.strict: true ですが, キーがそろいません "
-            f"(ファイルに無いモデルの重み: {listed(missing) or '無し'}, "
-            f"モデルに無いファイルの重み: {listed(unused) or '無し'})"
+            "trainer.init_weights.strict: true ですが、キーがそろいません "
+            f"(ファイルに無いモデルの重み: {listed(missing) or '無し'}、"
+            f"モデルに無いファイルの重み: {listed(unused) or '無し'})。"
         )
 
     # 選んだ重みだけを読み込み, 結果を記録
@@ -371,7 +371,7 @@ def complete_weights(
             problems.append(f"{key} (今のモデルに無い)")
         elif list(reference[key].shape) != list(shape):
             problems.append(
-                f"{key} (再開元 {tuple(shape)}, 今のモデル "
+                f"{key} (再開元 {tuple(shape)}、今のモデル "
                 f"{tuple(reference[key].shape)})"
             )
     if problems:

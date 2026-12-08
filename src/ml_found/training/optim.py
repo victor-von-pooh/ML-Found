@@ -32,12 +32,12 @@ def resolve_class(name: str, module: ModuleType) -> type:
         try:
             cls = getattr(importlib.import_module(module_name), class_name)
         except (ImportError, AttributeError) as e:
-            raise ValueError(f"{name} が見つかりません") from e
+            raise ValueError(f"{name} が見つかりません。") from e
         return cls
 
     # クラス名だけの場合は指定されたモジュールから探索
     if not hasattr(module, name):
-        raise ValueError(f"{module.__name__} に {name} がありません")
+        raise ValueError(f"{module.__name__} に {name} がありません。")
     cls = getattr(module, name)
 
     return cls
@@ -89,7 +89,7 @@ def resolve_optimizer_class(name: str) -> type:
         isinstance(optimizer_cls, type)
         and issubclass(optimizer_cls, optim.Optimizer)
     ):
-        raise ValueError(f"{name} は Optimizer ではありません")
+        raise ValueError(f"{name} は Optimizer ではありません。")
 
     return optimizer_cls
 
@@ -114,7 +114,7 @@ def resolve_scheduler_class(name: str) -> type:
         isinstance(scheduler_cls, type)
         and issubclass(scheduler_cls, optim.lr_scheduler.LRScheduler)
     ):
-        raise ValueError(f"{name} は Scheduler ではありません")
+        raise ValueError(f"{name} は Scheduler ではありません。")
 
     return scheduler_cls
 
@@ -159,12 +159,12 @@ def check_plateau(interval: str, plateau_mode: str, mode: str) -> None:
     # ReduceLROnPlateau は監視する指標を見るので, 間隔と向きの統一
     if interval != "epoch":
         raise ValueError(
-            "ReduceLROnPlateau は scheduler.interval を epoch にしてください"
+            "ReduceLROnPlateau は scheduler.interval を epoch にしてください。"
         )
     if plateau_mode != mode:
         raise ValueError(
             f"ReduceLROnPlateau の mode ({plateau_mode}) が "
-            f"trainer.mode ({mode}) と違います"
+            f"trainer.mode ({mode}) と違います。"
         )
 
 
@@ -364,8 +364,8 @@ def check_named_optimizers(cfg: DictConfig) -> None:
         "warmup_start_factor": 0.01
     }:
         raise ValueError(
-            "optimizers を使う場合は, Scheduler と warmup を一番上の scheduler "
-            "ではなく optimizers.<名前>.scheduler に書いてください"
+            "optimizers を使う場合は、Scheduler と warmup を一番上の scheduler "
+            "ではなく optimizers.<名前>.scheduler に書いてください。"
         )
 
     # 担当する部分は 1 つ以上の名前のリスト
@@ -376,7 +376,7 @@ def check_named_optimizers(cfg: DictConfig) -> None:
             isinstance(module, str) and module for module in modules
         ):
             raise ValueError(
-                f"optimizers.{name}.modules に, 担当するモデルの部分 (model の"
+                f"optimizers.{name}.modules に、担当するモデルの部分 (model の"
                 f"属性の名前) を 1 つ以上書いてください: {modules}"
             )
 
@@ -389,7 +389,7 @@ def check_named_optimizers(cfg: DictConfig) -> None:
         ):
             raise ValueError(
                 f"optimizers.{name}: {entry.name} は closure が必要か勾配を"
-                "使わない Optimizer なので, optimizers では使えません"
+                "使わない Optimizer なので、optimizers では使えません。"
             )
         if entry.scheduler.name is not None or entry.scheduler.get(
             "warmup_steps"
@@ -473,7 +473,7 @@ def check_warmup(cfg: DictConfig) -> None:
     factor = cfg.get("warmup_start_factor", 0.01)
     if steps is not None and ratio is not None:
         raise ValueError(
-            "scheduler.warmup_steps と warmup_ratio はどちらか一方にしてください"
+            "scheduler.warmup_steps と warmup_ratio はどちらか一方にしてください。"
         )
     if steps is not None and (
         not isinstance(steps, int) or isinstance(steps, bool) or steps < 0
@@ -497,7 +497,7 @@ def check_warmup(cfg: DictConfig) -> None:
         if issubclass(scheduler_cls, NO_WARMUP_SCHEDULERS):
             raise ValueError(
                 f"{cfg.name} には scheduler.warmup_steps と warmup_ratio を"
-                "使えません"
+                "使えません。"
             )
 
 
@@ -671,8 +671,8 @@ def build_scheduler(
     warmup = cfg.get("warmup_steps")
     if cfg.get("warmup_ratio") is not None and warmup is None:
         raise ValueError(
-            "scheduler.warmup_ratio は学習を始めるときに回数に直すので, "
-            "その前には Scheduler を作れません"
+            "scheduler.warmup_ratio は学習を始めるときに回数に直すので、"
+            "その前には Scheduler を作れません。"
         )
 
     # 名前が指定されていない場合は, warmup だけか不使用
@@ -741,7 +741,7 @@ def step_scheduler(
         if not judged:
             return
         if metric is None:
-            raise ValueError("ReduceLROnPlateau には指標の値が必要です")
+            raise ValueError("ReduceLROnPlateau には指標の値が必要です。")
         scheduler.step(metric)
     else:
         scheduler.step()

@@ -78,7 +78,7 @@ def gaussian_policy(
     if mean.shape[1] != size:
         raise ValueError(
             f"モデルの出力の要素数 {mean.shape[1]} が行動の要素数 "
-            f"{size} と違います"
+            f"{size} と違います。"
         )
     std = gaussian_std(model, size).to(mean)
     distribution = torch.distributions.Normal(mean, std.expand_as(mean))

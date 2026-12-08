@@ -107,12 +107,12 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "url": "https://mujoco.readthedocs.io/en/stable/python.html"
         },
         "note": (
-            "pip で入る. 画面への描画には OpenGL が必要. 画面の無い計算機で描画"
-            "する場合は, 公式の手順にある MUJOCO_GL (egl, osmesa) の設定を見る"
+            "pip で入る。画面への描画には OpenGL が必要。画面の無い計算機で描画"
+            "する場合は、公式の手順にある MUJOCO_GL (egl, osmesa) の設定を見る"
         )
     },
     "ros2": {
-        "description": "ROS 2 (ロボットのシステムとの通信. rclpy)",
+        "description": "ROS 2 (ロボットのシステムとの通信。rclpy)",
         "checks": [
             {"kind": "module", "name": "rclpy"},
             {"kind": "command", "name": "ros2"}
@@ -125,7 +125,7 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "url": "https://docs.ros.org/"
         },
         "note": (
-            "pip では入らない. 公式の手順でディストリビューション (Humble など) を選んで入れ, "
+            "pip では入らない。公式の手順でディストリビューション (Humble など) を選んで入れ、"
             "使う端末で setup のスクリプトを source してから Python を起動する"
         )
     },
@@ -143,8 +143,8 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "url": "https://pytorch.org/get-started/locally/"
         },
         "note": (
-            "NVIDIA のドライバを入れ, 公式の手順で CUDA 付きの PyTorch を"
-            "入れ直す. Mac の GPU は CUDA ではなく mps (experiment.device) を使う"
+            "NVIDIA のドライバを入れ、公式の手順で CUDA 付きの PyTorch を"
+            "入れ直す。Mac の GPU は CUDA ではなく mps (experiment.device) を使う"
         )
     },
     "fid": {
@@ -158,13 +158,13 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "url": "https://github.com/mseitzer/pytorch-fid"
         },
         "note": (
-            "torchvision と scipy も一緒に入る. 初めて使うときに学習済みの"
-            "重み (約 91 MB) を GitHub から取り, PyTorch のキャッシュ "
-            "(TORCH_HOME) に置く. ネットワークの無い計算機では先に取っておく"
+            "torchvision と scipy も一緒に入る。初めて使うときに学習済みの"
+            "重み (約 91 MB) を GitHub から取り、PyTorch のキャッシュ "
+            "(TORCH_HOME) に置く。ネットワークの無い計算機では先に取っておく"
         )
     },
     "eda": {
-        "description": "データの分析 (ML-EDA. データセットの読み込みと前処理)",
+        "description": "データの分析 (ML-EDA でデータセットを読み込み、前処理する)",
         # 書き出したデータセットは parquet なので, 読む pyarrow の確認も
         "checks": [
             {"kind": "module", "name": "ml_eda"},
@@ -180,12 +180,12 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "url": f"{GITHUB}/ML-EDA"
         },
         "note": (
-            "ML-EDA (ML-Fathom) が書き出すデータセットは parquet なので, "
+            "ML-EDA (ML-Fathom) が書き出すデータセットは parquet なので、"
             "読むための pyarrow (追加の依存 parquet) も入れる"
         )
     },
     "modelcontrol": {
-        "description": "モデルの組み立て (ML-ModelControl. モデルの定義から作る)",
+        "description": "モデルの組み立て (ML-ModelControl でモデルの定義から作る)",
         "checks": [{"kind": "module", "name": "ml_modelcontrol"}],
         "match": "all",
         "install": {
@@ -199,7 +199,7 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
         "note": None
     },
     "inference": {
-        "description": "推論 (ML-Inference. 学習したモデルで予測し, 判断に使う)",
+        "description": "推論 (ML-Inference で学習したモデルを使って予測し、判断に使う)",
         "checks": [
             {"kind": "module", "name": "ml_inference"},
             {"kind": "module", "name": "pyarrow"}
@@ -408,7 +408,7 @@ def check_module(check: dict) -> tuple[bool, Optional[str], Optional[str]]:
         error = f"バージョン {version} を読めないので {minimum} 以上かを確認していない"
         return True, error, version
     if not enough:
-        error = f"バージョン {version} は古い. {minimum} 以上が必要"
+        error = f"バージョン {version} は古い。{minimum} 以上が必要"
         return False, error, version
 
     return True, None, version
@@ -546,8 +546,8 @@ def format_missing(
             lines.append(f"説明: {install['url']}")
     else:
         lines.append(
-            f"次にすること: pip では入らないので, 公式の手順 {install['url']} "
-            "に従って入れる"
+            f"次にすること: pip では入らないので、公式の手順 {install['url']} "
+            "に従って入れる。"
         )
     if note:
         lines.append(f"補足: {note}")
@@ -660,7 +660,7 @@ def get_spec(name: str) -> dict:
     # 知らない名前は登録済みの名前を添えてエラー
     if name not in REQUIREMENTS:
         raise ValueError(
-            f"機能 {name} は登録されていません. 登録済み: "
+            f"機能 {name} は登録されていません。登録済み: "
             f"{', '.join(sorted(REQUIREMENTS))}"
         )
     spec = REQUIREMENTS[name]
@@ -693,7 +693,7 @@ def require(feature: str) -> None:
             continue
         if item["version"] is not None and item["min_version"] is not None:
             outdated.append(
-                f"{item['name']} ({item['version']}. "
+                f"{item['name']} (今は {item['version']}、"
                 f"{item['min_version']} 以上が必要)"
             )
         else:
@@ -761,7 +761,7 @@ def check_definition(
     """
     # 確認の方法は 1 つ以上で, 種類ごとに要る項目を持つこと
     if not checks:
-        raise ValueError("checks に確認の方法を 1 つ以上書いてください")
+        raise ValueError("checks に確認の方法を 1 つ以上書いてください。")
     for item in checks:
         if item.get("kind") not in CHECK_KINDS or not item.get("name"):
             raise ValueError(
@@ -770,7 +770,7 @@ def check_definition(
             )
         if item["kind"] == "function" and not callable(item.get("function")):
             raise ValueError(
-                f"function で確認する場合は, 呼び出せる function が必要です: "
+                f"function で確認する場合は、呼び出せる function が必要です: "
                 f"{item!r}"
             )
         check_version_fields(item)
@@ -780,12 +780,12 @@ def check_definition(
     # pip はパッケージを, 公式の手順は URL を持つこと
     if install.get("kind") not in INSTALL_KINDS:
         raise ValueError(
-            f"install の kind は {sorted(INSTALL_KINDS)} のどれかにしてください"
+            f"install の kind は {sorted(INSTALL_KINDS)} のどれかにしてください。"
         )
     if install["kind"] == "pip" and not install.get("packages"):
-        raise ValueError("pip で入れる場合は install に packages を書いてください")
+        raise ValueError("pip で入れる場合は install に packages を書いてください。")
     if install["kind"] == "guide" and not install.get("url"):
-        raise ValueError("公式の手順に案内する場合は install に url を書いてください")
+        raise ValueError("公式の手順に案内する場合は install に url を書いてください。")
 
 
 def check_version_fields(item: dict) -> None:
@@ -857,7 +857,7 @@ def register_requirement(
     """
     # ML-Found が持つ機能の名前は上書きさせず, 書き方を確かめて登録
     if name in BUILTIN_NAMES:
-        raise ValueError(f"機能 {name} は ML-Found が持つので上書きできません")
+        raise ValueError(f"機能 {name} は ML-Found が持つので上書きできません。")
     check_definition(checks, match, install)
     full_install = {"extra": None, "packages": [], "url": None}
     full_install.update(install)
@@ -885,7 +885,7 @@ def unregister_requirement(name: str) -> None:
     """
     # ML-Found が持つ機能はエラー
     if name in BUILTIN_NAMES:
-        raise ValueError(f"機能 {name} は ML-Found が持つので除けません")
+        raise ValueError(f"機能 {name} は ML-Found が持つので除けません。")
     REQUIREMENTS.pop(name, None)
 
 

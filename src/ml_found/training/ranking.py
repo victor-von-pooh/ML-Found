@@ -112,7 +112,7 @@ def user_pairs(top: Any, relevant: Any) -> list[tuple[Any, Any]]:
             value, (list, tuple)
         ):
             raise ValueError(
-                f"{name}は利用者ごとの値のリストかタプル、または辞書に"
+                f"{name}はユーザーごとの値のリストかタプル、または辞書に"
                 f"してください ({type(value).__name__})。"
             )
     if len(top) != len(relevant):
@@ -203,8 +203,8 @@ def user_hits(
     # 正解のある利用者ごとの, 上位 K 件の正解の順位と正解の数
     hits = []
     for ranked, wanted in pairs:
-        ranked = to_items(ranked, "利用者ごとの並べたアイテム", True)[:k]
-        wanted = item_set(to_items(wanted, "利用者ごとの正解", False))
+        ranked = to_items(ranked, "ユーザーごとの並べたアイテム", True)[:k]
+        wanted = item_set(to_items(wanted, "ユーザーごとの正解", False))
         check_repeated(ranked, k)
         if not wanted:
             continue

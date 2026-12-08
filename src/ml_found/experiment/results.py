@@ -834,7 +834,7 @@ def write_audio(path: Path, value: Any, sample_rate: Optional[int]) -> None:
     if array.shape[0] > MAX_CHANNELS or array.shape[0] > array.shape[1]:
         raise ValueError(
             "音は (チャンネル, サンプル数) の形にしてください。(サンプル数, "
-            f"チャンネル) なら .T で入れ替えます: {array.shape}"
+            f"チャンネル) の形なら .T で入れ替えてください: {array.shape}"
         )
 
     # -1 から 1 を 16 bit の整数にし, チャンネルを交互に並べて書き込み
@@ -1078,7 +1078,7 @@ def check_convention(convention: Any) -> Optional[dict]:
     except (TypeError, ValueError) as error:
         raise ValueError(
             "convention は JSON にできる値 (数、文字、真偽値、None、リスト、"
-            f"辞書。nan と無限大は不可) にしてください: {error}"
+            f"辞書) にしてください。nan と無限大は使えません: {error}"
         ) from error
     checked = json.loads(text)
 

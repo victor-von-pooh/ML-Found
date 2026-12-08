@@ -334,7 +334,7 @@ class FrechetInceptionDistance:
         for label, stats in [("本物", self.real), ("生成", self.fake)]:
             if stats.count < 2:
                 raise ValueError(
-                    f"{label}の画像が足りません ({stats.count} 枚。"
+                    f"{label}の画像が足りません ({stats.count} 枚、"
                     "2 枚以上が必要)。"
                 )
 

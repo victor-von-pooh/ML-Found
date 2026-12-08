@@ -625,7 +625,7 @@ def test_dotdot_after_link(tmp_path: Path) -> None:
     record = copy_spec("nosuch/../m.yaml", run_dir, project)
     assert record == {"path": "m.yaml", "status": "missing", "sha256": None}
     message = describe_spec("nosuch/../m.yaml", project)
-    assert "'nosuch/../m.yaml' で、.. の直前が無いか" in message
+    assert "'nosuch/../m.yaml' は、.. の直前の部分が無いか" in message
     assert "ファイルがありません" not in message
     for value in ("m.yaml/", "m.yaml/."):
         assert copy_spec(value, run_dir, project)["status"] == "not_file"

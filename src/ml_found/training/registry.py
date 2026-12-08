@@ -27,7 +27,7 @@ OPTIMIZER_NOTES = {
     "SGD": "確率的勾配降下法。momentum と組み合わせて画像分類などで使う",
     "RMSprop": "勾配の 2 乗の移動平均で学習率を調整する",
     "LBFGS": "準ニュートン法。小さなデータのフルバッチ学習向け (closure を自動で渡す)",
-    "Adagrad": "引数ごとに、過去の勾配の 2 乗の和で学習率を下げる",
+    "Adagrad": "パラメータごとに、過去の勾配の 2 乗の和で学習率を下げる",
     "Adadelta": "Adagrad の学習率が下がり続ける問題を移動平均で抑えたもの",
     "Adamax": "Adam の 2 次のモーメントを無限ノルムにしたもの",
     "NAdam": "Adam に Nesterov の加速を加えたもの",
@@ -481,7 +481,7 @@ def register_optimizer(
     if has_range and not is_checkable(cls):
         raise ValueError(
             f"{cls.__name__} は任意の名前の引数 (**kwargs) か位置だけの引数を"
-            "受け取るので、範囲を確かめられません。"
+            "受け取るので、範囲を確認できません。"
         )
     REGISTERED_OPTIMIZERS[name] = cls
     REGISTERED_NOTES[name] = (description, notes)

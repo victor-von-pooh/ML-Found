@@ -225,7 +225,7 @@ def check_structure(
     if isinstance(experiment, dict) != isinstance(default, dict):
         raise ValueError(
             f"{where} で {prefix} の構造は変えられません: "
-            f"default は {default}、experiment は {experiment}。"
+            f"default は {default}、experiment は {experiment} です。"
         )
 
     # 辞書の場合は各キーが default にあるかを調べ, 中も順に確認

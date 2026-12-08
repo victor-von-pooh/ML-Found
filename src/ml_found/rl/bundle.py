@@ -151,7 +151,7 @@ def reject_constant(name: str) -> Any:
         返らない
     """
     # 守りの範囲を黙って外さないための停止
-    raise ValueError(f"policy.json に {name} は書けません (制限なしは null)")
+    raise ValueError(f"policy.json に {name} は書けません (制限なしは null)。")
 
 
 def space_to_dict(space: Any) -> dict[str, Any]:
@@ -317,7 +317,7 @@ def make_guards(
         if fallback_action is None and act_spec["type"] == "box":
             fallback_action = np.zeros(space_size(act_spec))
         if fallback_action is None:
-            raise ValueError("discrete の fallback_action を指定してください")
+            raise ValueError("discrete の fallback_action を指定してください。")
         if act_spec["type"] == "discrete":
             if int(fallback_action) != fallback_action:
                 raise ValueError(
@@ -353,17 +353,17 @@ def check_guards(guards: dict, obs_spec: dict, act_spec: dict) -> None:
         raise ValueError(f"guards は辞書にしてください: {guards!r}")
     unknown = sorted(set(guards) - GUARD_KEYS)
     if unknown:
-        raise ValueError(f"guards に不明な項目 {unknown} があります")
+        raise ValueError(f"guards に不明な項目 {unknown} があります。")
     fallback = guards.get("fallback")
     if not isinstance(fallback, dict):
         raise ValueError(f"guards の fallback は辞書にしてください: {fallback!r}")
     unknown = sorted(set(fallback) - FALLBACK_KEYS)
     if unknown:
-        raise ValueError(f"fallback に不明な項目 {unknown} があります")
+        raise ValueError(f"fallback に不明な項目 {unknown} があります。")
 
     # 観測は box に限り, 止める条件の要素の数と向きを確認
     if obs_spec["type"] != "box":
-        raise ValueError("観測の空間は box にしてください")
+        raise ValueError("観測の空間は box にしてください。")
     obs_size = space_size(obs_spec)
     obs_low = bounds_from_json(
         guards.get("observation_low"), obs_size, -math.inf,
@@ -374,7 +374,7 @@ def check_guards(guards: dict, obs_spec: dict, act_spec: dict) -> None:
         "observation_high"
     )
     if np.any(obs_low > obs_high):
-        raise ValueError("observation_low が observation_high より大きい要素があります")
+        raise ValueError("observation_low が observation_high より大きい要素があります。")
 
     # 行動の範囲は空間の中で, 空間の種類に合うものだけ
     if act_spec["type"] == "discrete":
@@ -409,7 +409,7 @@ def check_discrete_guards(guards: dict, act_spec: dict) -> None:
     if guards.get("action_low") is not None or (
         guards.get("action_high") is not None
     ):
-        raise ValueError("discrete の行動には action_low と action_high を書けません")
+        raise ValueError("discrete の行動には action_low と action_high を書けません。")
     valid = set(range(act_spec["start"], act_spec["start"] + act_spec["n"]))
     allowed = guards.get("allowed_actions")
     if allowed is not None and (
@@ -427,7 +427,7 @@ def check_discrete_guards(guards: dict, act_spec: dict) -> None:
         usable = valid if allowed is None else set(allowed)
         if not is_int(action) or action not in usable:
             raise ValueError(
-                f"fallback の行動 {action!r} は選んでよい行動にしてください"
+                f"fallback の行動 {action!r} は選んでよい行動にしてください。"
             )
 
 
@@ -448,10 +448,10 @@ def check_box_guards(guards: dict, act_spec: dict) -> None:
     """
     # 選んでよい行動は書けず, 範囲は空間の範囲の中
     if guards.get("allowed_actions") is not None:
-        raise ValueError("box の行動には allowed_actions を書けません")
+        raise ValueError("box の行動には allowed_actions を書けません。")
     low, high = action_limits(guards, act_spec)
     if np.any(low > high):
-        raise ValueError("action_low が action_high より大きい要素があります")
+        raise ValueError("action_low が action_high より大きい要素があります。")
 
     # 決めた行動は範囲の中
     fallback = guards.get("fallback") or {}
@@ -459,19 +459,19 @@ def check_box_guards(guards: dict, act_spec: dict) -> None:
         action = fallback.get("action")
         if not isinstance(action, list) or len(action) != low.size:
             raise ValueError(
-                f"fallback の行動は要素が {low.size} 個のリストにしてください"
+                f"fallback の行動は要素が {low.size} 個のリストにしてください。"
             )
         values = bounds_from_json(action, low.size, math.nan, "fallback")
         if not np.all(np.isfinite(values)) or np.any(
             (values < low) | (values > high)
         ):
             raise ValueError(
-                f"fallback の行動 {action} は行動の範囲の中にしてください"
+                f"fallback の行動 {action} は行動の範囲の中にしてください。"
             )
         if float32_inside(values, low, high) is None:
             raise ValueError(
                 f"fallback の行動 {action} は float32 で行動の範囲の中に"
-                "表せません"
+                "表せません。"
             )
 
 
@@ -573,17 +573,17 @@ def check_spec(spec: dict) -> None:
     """
     # バージョンが無いものと新しいバージョンは, 守りを読み違えないように停止
     if not isinstance(spec, dict):
-        raise ValueError("policy.json は辞書にしてください")
+        raise ValueError("policy.json は辞書にしてください。")
     version = spec.get("format_version")
     if not is_int(version) or version < 1:
         raise ValueError(
-            "policy.json に format_version (1 以上の整数) がありません"
+            "policy.json に format_version (1 以上の整数) がありません。"
         )
     if version > POLICY_FORMAT_VERSION:
         raise ValueError(
             f"policy.json のバージョン {version} はこの ML-Found が読めるバージョン "
-            f"{POLICY_FORMAT_VERSION} より新しいです. ML-Found を新しくして"
-            "ください (安全上の制約を読み違えないように止めます)"
+            f"{POLICY_FORMAT_VERSION} より新しいです。ML-Found を新しくして"
+            "ください (安全上の制約を読み違えないように止めます)。"
         )
 
     # 出力の読み方と行動の空間の組み合わせ, 空間と守り
@@ -871,7 +871,7 @@ def to_action(spec: dict, value: Any) -> Union[int, np.ndarray]:
     low, high = action_limits(spec["guards"], act_spec)
     inside = float32_inside(np.asarray(value, dtype=np.float64), low, high)
     if inside is None:
-        raise ValueError(f"行動 {value} は float32 で範囲の中に表せません")
+        raise ValueError(f"行動 {value} は float32 で範囲の中に表せません。")
     action = inside.reshape(act_spec["shape"])
 
     return action
@@ -1087,7 +1087,7 @@ def load_policy(path: Union[str, Path], model: nn.Module) -> GuardedPolicy:
     if digest != spec["weights_sha256"]:
         raise ValueError(
             f"{spec['weights']} の sha256 が policy.json と違います "
-            "(書き出した後に重みが変わっています)"
+            "(書き出した後に重みが変わっています)。"
         )
     state = torch.load(
         directory / spec["weights"], map_location="cpu", weights_only=True

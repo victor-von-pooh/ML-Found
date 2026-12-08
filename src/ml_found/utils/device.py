@@ -17,15 +17,15 @@ def check_device(device: torch.device) -> None:
     # CUDA が使えない場合や, GPU の番号が存在しない場合はエラー
     if device.type == "cuda":
         if not torch.cuda.is_available():
-            raise ValueError("CUDA が使えません")
+            raise ValueError("CUDA が使えません。")
         if device.index is not None and (
             device.index >= torch.cuda.device_count()
         ):
-            raise ValueError(f"GPU {device.index} がありません")
+            raise ValueError(f"GPU {device.index} がありません。")
 
     # MPS が使えない場合はエラー
     if device.type == "mps" and not torch.backends.mps.is_available():
-        raise ValueError("MPS が使えません")
+        raise ValueError("MPS が使えません。")
 
 
 def get_device(device: str = "auto") -> torch.device:

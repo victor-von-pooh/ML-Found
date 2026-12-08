@@ -483,7 +483,7 @@ def check_extra(extra: Any) -> None:
         return
     if not isinstance(extra, dict):
         raise ValueError(
-            "step の extra は「名前: 値」の辞書で返してください"
+            "step の extra は「名前: 値」の辞書で返してください。"
         )
     for key, value in extra.items():
         # 名前は空でない文字列で, 学習曲線のファイル名と train.log の
@@ -494,7 +494,7 @@ def check_extra(extra: Any) -> None:
         )
         if bad_name:
             raise ValueError(
-                f"extra の名前は空でない文字列で, /, カンマ, = と "
+                f"extra の名前は空でない文字列で、/、カンマ、= と "
                 f"{sorted(RESERVED_EXTRA)} は使えません: {key!r}"
             )
 
@@ -602,9 +602,9 @@ class Trainer:
         late = sorted(set(EXTRA_RNGS) - FIXED_RNGS)
         if late:
             message = (
-                f"乱数 {late} は start_experiment の後に登録したので, シードで"
-                "固定されていません. start_experiment の前に register_rng を"
-                "呼んでください"
+                f"乱数 {late} は start_experiment の後に登録したので、シードで"
+                "固定されていません。start_experiment の前に register_rng を"
+                "呼んでください。"
             )
             self.logger.warning(message)
             warnings.warn(message, stacklevel=3)
@@ -722,8 +722,8 @@ class Trainer:
             or self.trainer_cfg.log_grad_norm
         ):
             raise ValueError(
-                f"{type(self.optimizer).__name__} は勾配を使わないので, "
-                "trainer.grad_clip_norm と log_grad_norm は使えません"
+                f"{type(self.optimizer).__name__} は勾配を使わないので、"
+                "trainer.grad_clip_norm と log_grad_norm は使えません。"
             )
 
         # 勾配の蓄積は, ML-Found が逆伝播して 1 つの Optimizer で更新する場合
@@ -736,10 +736,10 @@ class Trainer:
             or self.trainer_cfg.manual_optimization
         ):
             raise ValueError(
-                "trainer.accumulate_grad_batches は, 勾配を使う 1 つの Optimizer"
+                "trainer.accumulate_grad_batches は、勾配を使う 1 つの Optimizer"
                 " を ML-Found が更新する場合だけ使えます (closure を使う "
-                "Optimizer, 勾配を使わない Optimizer, optimizers, "
-                "manual_optimization では使えません)"
+                "Optimizer、勾配を使わない Optimizer、optimizers、"
+                "manual_optimization では使えません)。"
             )
         # 今の更新に向けて勾配を貯めたバッチの数
         self.accumulated = 0
@@ -801,8 +801,8 @@ class Trainer:
         # 自分で作った Optimizer と Scheduler は, 更新するものが無いので不可
         if optimizer is not None or scheduler is not None:
             raise ValueError(
-                "パラメータが無いモデルは学習しないので, Trainer に "
-                "optimizer と scheduler を渡さないでください"
+                "パラメータが無いモデルは学習しないので、Trainer に "
+                "optimizer と scheduler を渡さないでください。"
             )
 
         # Optimizer と Scheduler は作らず, 学習率の列も無し
@@ -821,9 +821,9 @@ class Trainer:
         epochs = self.trainer_cfg.epochs
         if epochs != 1:
             message = (
-                f"パラメータが無いモデルは学習しないので, trainer.epochs "
-                f"({epochs}) の毎エポックで同じ検証をします. "
-                "trainer.epochs: 1 にしてください"
+                f"パラメータが無いモデルは学習しないので、trainer.epochs "
+                f"({epochs}) の毎エポックで同じ検証をします。"
+                "trainer.epochs: 1 にしてください。"
             )
             self.logger.warning(message)
             warnings.warn(message, stacklevel=4)
@@ -868,7 +868,7 @@ class Trainer:
             scheduler is not None and scheduler.optimizer is not self.optimizer
         ):
             raise ValueError(
-                "scheduler は Trainer が使う optimizer で作ってください"
+                "scheduler は Trainer が使う optimizer で作ってください。"
             )
         self.scheduler = scheduler
 
@@ -902,8 +902,8 @@ class Trainer:
         # 自分で作った Optimizer と Scheduler は, 名前との対応が無いので不可
         if optimizer is not None or scheduler is not None:
             raise ValueError(
-                "config の optimizers を使う場合は, Trainer に optimizer と "
-                "scheduler を渡さないでください"
+                "config の optimizers を使う場合は、Trainer に optimizer と "
+                "scheduler を渡さないでください。"
             )
 
         # 学習するパラメータを Optimizer ごとに分けて作成
@@ -1008,7 +1008,7 @@ class Trainer:
         # 関数が渡されていない場合は継承して上書きが必要
         if self.step_fn is None:
             raise NotImplementedError(
-                "step_fn を渡すか step を上書きしてください"
+                "step_fn を渡すか step を上書きしてください。"
             )
 
         # 渡された関数で計算, 検証では評価に使うモデルを使用
@@ -1159,7 +1159,7 @@ class Trainer:
             unexpected = sorted(actual.keys() - expected.keys())[:5]
             raise ValueError(
                 "eval_model が返すモデルの重みの名前が self.model と違います "
-                f"(足りない: {missing}, 余分: {unexpected})"
+                f"(足りない: {missing}、余分: {unexpected})。"
             )
         for key, value in expected.items():
             other = actual[key]
@@ -1170,7 +1170,7 @@ class Trainer:
             ):
                 raise ValueError(
                     f"eval_model が返すモデルの重み {key} の形が self.model と"
-                    f"違います ({tuple(other.shape)} と {tuple(value.shape)})"
+                    f"違います ({tuple(other.shape)} と {tuple(value.shape)})。"
                 )
 
     def on_epoch_start(self, phase: str) -> None:
@@ -1231,8 +1231,8 @@ class Trainer:
         # 1 として平均すると, 小さなバッチがサンプル数の割に重く効くので警告
         if not self.warned_batch_size:
             message = (
-                "バッチのサンプル数を推定できないので, 1 として指標を平均します. "
-                "step の戻り値に batch_size を入れてください"
+                "バッチのサンプル数を推定できないので、1 として指標を平均します。"
+                "step の戻り値に batch_size を入れてください。"
             )
             self.logger.warning(message)
             warnings.warn(message, stacklevel=2)
@@ -1259,7 +1259,7 @@ class Trainer:
         """
         # 辞書で loss を含んでいることの確認
         if not isinstance(outputs, dict) or "loss" not in outputs:
-            raise ValueError("step は loss を含む辞書を返してください")
+            raise ValueError("step は loss を含む辞書を返してください。")
 
         # 学習曲線の画像のファイル名に使うので / を含む名前を禁止し,
         # バッチごとの平均を求めるので指標は 1 つの値に制限
@@ -1279,7 +1279,7 @@ class Trainer:
         # 逆伝播できるように損失はテンソルに限定
         loss = outputs["loss"]
         if not isinstance(loss, torch.Tensor):
-            raise ValueError("loss は torch.Tensor で返してください")
+            raise ValueError("loss は torch.Tensor で返してください。")
 
         # 損失が発散していないことの確認 (よくある原因と確かめることを添える)
         if not math.isfinite(to_float(loss)):
@@ -1476,13 +1476,13 @@ class Trainer:
             if self.trainer_cfg.manual_optimization:
                 return outputs
             raise ValueError(
-                "optimizers を使う場合は, step の loss を, Optimizer の名前から"
-                f"損失への辞書にしてください ({list(self.optimizer)})"
+                "optimizers を使う場合は、step の loss を、Optimizer の名前から"
+                f"損失への辞書にしてください ({list(self.optimizer)})。"
             )
         if set(losses) != set(self.optimizer):
             raise ValueError(
                 f"step の loss の名前 {sorted(losses)} が optimizers の名前 "
-                f"{sorted(self.optimizer)} と違います"
+                f"{sorted(self.optimizer)} と違います。"
             )
 
         # 名前ごとの損失と合計を, 他の指標と重ならない名前で記録
@@ -1491,12 +1491,12 @@ class Trainer:
             loss = losses[name]
             if not isinstance(loss, torch.Tensor):
                 raise ValueError(
-                    f"loss の {name} は torch.Tensor で返してください"
+                    f"loss の {name} は torch.Tensor で返してください。"
                 )
             key = f"loss_{name}"
             if key in outputs:
                 raise ValueError(
-                    f"optimizers を使う場合は step で {key} を返さないでください"
+                    f"optimizers を使う場合は step で {key} を返さないでください。"
                 )
             expanded[key] = loss.detach()
         expanded["loss"] = sum(losses[name] for name in self.optimizer)
@@ -1524,7 +1524,7 @@ class Trainer:
         # 名前ごとの損失 (expand_named_loss で取り出したもの)
         losses = self.named_losses
         if losses is None:
-            raise ValueError("optimizers の損失が取り出されていません")
+            raise ValueError("optimizers の損失が取り出されていません。")
 
         # 損失ごとに, 担当するパラメータだけの勾配を計算
         # 計算グラフは, 最後の損失の勾配を求めるまで保持
@@ -1535,7 +1535,7 @@ class Trainer:
             if not loss.requires_grad:
                 raise ValueError(
                     f"loss の {name} が勾配を持ちません (パラメータから計算した"
-                    "損失を返してください)"
+                    "損失を返してください)。"
                 )
             # 学習の途中で凍結したパラメータは, 勾配を求めずに対象外
             params = [p for p in self.named_params[name] if p.requires_grad]
@@ -1809,7 +1809,7 @@ class Trainer:
 
         # バッチが 1 つも無い場合は平均を求められないのでエラー
         if n_batches == 0:
-            raise ValueError(f"{phase} の loader が空です")
+            raise ValueError(f"{phase} の loader が空です。")
 
         # エポックの終わりの処理 (継承した場合だけ. FID など高価な評価が
         # 入りうるので, 間隔に関係なく段階を書き出し, 終えたら戻す)
@@ -1833,7 +1833,7 @@ class Trainer:
                 raise ValueError(f"指標の名前に / は使えません: {key}")
             if key in epoch_metrics:
                 raise ValueError(
-                    f"on_epoch_end の指標 {key} が step の指標と重複しています"
+                    f"on_epoch_end の指標 {key} が step の指標と重複しています。"
                 )
             epoch_metrics[key] = to_float(value)
 
@@ -1860,7 +1860,7 @@ class Trainer:
         # step の指標と名前が重なる場合はエラー
         if "grad_norm" in metrics:
             raise ValueError(
-                "log_grad_norm を使う場合は step で grad_norm を返さないでください"
+                "log_grad_norm を使う場合は step で grad_norm を返さないでください。"
             )
 
         # 勾配を計算しなかった場合 (自分で更新する設定など) は追加なし
@@ -1871,7 +1871,7 @@ class Trainer:
                 if key in metrics:
                     raise ValueError(
                         f"log_grad_norm を使う場合は step で {key} を返さないで"
-                        "ください"
+                        "ください。"
                     )
                 metrics[key] = value
         elif self.last_grad_norm is not None:
@@ -1950,7 +1950,7 @@ class Trainer:
         value = record[monitor]
         if not math.isfinite(value):
             raise ValueError(
-                f"監視する指標 {monitor} が {value} になりました"
+                f"監視する指標 {monitor} が {value} になりました。"
             )
 
         return value
@@ -1984,7 +1984,7 @@ class Trainer:
         tiebreak = record[name]
         if not math.isfinite(tiebreak):
             raise ValueError(
-                f"同じ値の場合に比べる指標 {name} が {tiebreak} になりました"
+                f"同じ値の場合に比べる指標 {name} が {tiebreak} になりました。"
             )
 
         return tiebreak
@@ -2167,7 +2167,7 @@ class Trainer:
         unfrozen = sorted(name for name in frozen if name in trainable)
         if unfrozen:
             self.logger.warning(
-                "再開元では凍結していて今は学習する重みを, 今のモデルの値で"
+                "再開元では凍結していて今は学習する重みを、今のモデルの値で"
                 f"補います: {listed(unfrozen)}"
             )
 
@@ -2248,8 +2248,8 @@ class Trainer:
             else:
                 messages.append(
                     f"再開元に {name} の loader の状態 (環境の状態と乱数など) "
-                    "が無いので戻せません. 再開した学習は通しで学習した場合と"
-                    "一致しません"
+                    "が無いので戻せません。再開した学習は通しで学習した場合と"
+                    "一致しません。"
                 )
 
         # 保存した状態を受け取る loader が無い場合も通知
@@ -2257,7 +2257,7 @@ class Trainer:
             if not has_loader_state(self.loaders.get(name)):
                 messages.append(
                     f"再開元の {name} の loader の状態 (環境の状態と乱数など) "
-                    "を受け取る loader が無いので戻せません"
+                    "を受け取る loader が無いので戻せません。"
                 )
 
         # train.log に残し, 再開では警告も表示 (途中で止めたエポックの
@@ -2310,16 +2310,16 @@ class Trainer:
         ema_cfg = self.trainer_cfg.ema
         if self.ema_model is None and state is not None:
             message = (
-                "再開元は EMA を使っていますが, 今回は trainer.ema.decay が "
-                "null なので EMA の状態を使いません. 再開元のベストモデルは "
-                "再開元で検証したモデル (eval_model) の重みと値のままです"
+                "再開元は EMA を使っていますが、今回は trainer.ema.decay が "
+                "null なので EMA の状態を使いません。再開元のベストモデルは "
+                "再開元で検証したモデル (eval_model) の重みと値のままです。"
             )
         elif self.ema_model is not None and state is None:
             reset_ema_model(self.ema_model, self.model)
             message = (
-                "再開元に EMA の状態が無いので, 再開した重みから EMA を始めます."
+                "再開元に EMA の状態が無いので、再開した重みから EMA を始めます。"
                 " 再開元のベストモデルは再開元で検証したモデル (eval_model) の"
-                "重みと値のままです"
+                "重みと値のままです。"
             )
         elif self.ema_model is not None:
             self.ema_model.load_state_dict(state["state"])
@@ -2328,9 +2328,9 @@ class Trainer:
             if old != new:
                 message = (
                     f"再開元と EMA の設定が違います: 再開元は decay={old[0]}, "
-                    f"use_buffers={old[1]}, 今回は decay={new[0]}, "
-                    f"use_buffers={new[1]}. 戻した EMA の重みから今回の設定で"
-                    "続けます"
+                    f"use_buffers={old[1]}、今回は decay={new[0]}, "
+                    f"use_buffers={new[1]}。戻した EMA の重みから今回の設定で"
+                    "続けます。"
                 )
 
         # 違いがあれば train.log にも残して警告
@@ -2398,7 +2398,7 @@ class Trainer:
         if state.get("weights_only"):
             raise ValueError(
                 f"{path} は重みだけのチェックポイント (best_weights_only) なので"
-                "再開には使えません. last.pt を指定してください"
+                "再開には使えません。last.pt を指定してください。"
             )
 
         # 学習するパラメータだけのチェックポイントは, 今のモデルで補完
@@ -2410,8 +2410,8 @@ class Trainer:
         ):
             raise ValueError(
                 f"再開元と監視する指標が違います: 再開元は {state['monitor']} "
-                f"({state['mode']}), 今回は {monitor} "
-                f"({self.trainer_cfg.mode})"
+                f"({state['mode']})、今回は {monitor} "
+                f"({self.trainer_cfg.mode})。"
             )
 
         # 同じ値の場合に比べる指標と向きも同じものに制限
@@ -2430,8 +2430,8 @@ class Trainer:
         ):
             raise ValueError(
                 "再開元と同じ値の場合に比べる指標が違います: 再開元は "
-                f"{old_tiebreak[0]} ({old_tiebreak[1]}), 今回は "
-                f"{new_tiebreak[0]} ({new_tiebreak[1]})"
+                f"{old_tiebreak[0]} ({old_tiebreak[1]})、今回は "
+                f"{new_tiebreak[0]} ({new_tiebreak[1]})。"
             )
 
         # 検証の間隔が変わると, 待つ回数が表すエポック数が変わるので警告
@@ -2440,9 +2440,9 @@ class Trainer:
         new_every = self.trainer_cfg.valid_every_n_epochs
         if old_every != new_every:
             message = (
-                f"再開元と検証の間隔が違います: 再開元は {old_every}, "
-                f"今回は {new_every}. Early Stopping と ReduceLROnPlateau で"
-                "待つ回数は, 判定の回数として数え続けます"
+                f"再開元と検証の間隔が違います: 再開元は {old_every}、"
+                f"今回は {new_every}。Early Stopping と ReduceLROnPlateau で"
+                "待つ回数は、判定の回数として数え続けます。"
             )
             warnings.warn(message, stacklevel=2)
             self.logger.warning(message)
@@ -2452,9 +2452,9 @@ class Trainer:
         saved_no_params = state.get("optimizer") is None
         if saved_no_params != self.no_params:
             raise ValueError(
-                "再開元と今回で, パラメータが無いモデルかどうかが違います"
-                f" (再開元: {'持たない' if saved_no_params else '持つ'}, "
-                f"今回: {'持たない' if self.no_params else '持つ'})"
+                "再開元と今回で、パラメータが無いモデルかどうかが違います"
+                f" (再開元: {'持たない' if saved_no_params else '持つ'}、"
+                f"今回: {'持たない' if self.no_params else '持つ'})。"
             )
 
         # モデル, Optimizer, Scheduler, 記録の復元
@@ -2543,8 +2543,8 @@ class Trainer:
         # 名前付きの Optimizer で保存した状態は読み込み不可
         if "optimizers" in (state.get("optimizer") or {}):
             raise ValueError(
-                "再開元は optimizers を使った学習なので, optimizer の学習の"
-                "状態として読み込めません"
+                "再開元は optimizers を使った学習なので、optimizer の学習の"
+                "状態として読み込めません。"
             )
         fresh_groups = scheduler_group_values(self.optimizer)
         self.optimizer.load_state_dict(state["optimizer"])
@@ -2560,10 +2560,10 @@ class Trainer:
                 change = f"{old_text} から {' + '.join(new)}"
                 if self.trainer_cfg.resume_scheduler != "config":
                     raise ValueError(
-                        f"Scheduler の組み立てが再開元と違う ({change}) ので, "
+                        f"Scheduler の組み立てが再開元と違う ({change}) ので、"
                         "再開元の状態を読み込めません (warmup の有無を変えた"
-                        "場合など). config の値で作り直す場合は "
-                        "trainer.resume_scheduler: config にしてください"
+                        "場合など)。config の値で作り直す場合は "
+                        "trainer.resume_scheduler: config にしてください。"
                     )
                 self.replay_scheduler(state["scheduler"], [change])
             else:
@@ -2608,8 +2608,8 @@ class Trainer:
                 for value in state["scheduler"].get("schedulers", {}).values()
             ):
                 raise ValueError(
-                    "再開元は Scheduler を使った学習ですが, 今回の optimizers "
-                    "には Scheduler がありません"
+                    "再開元は Scheduler を使った学習ですが、今回の optimizers "
+                    "には Scheduler がありません。"
                 )
             return
         saved = state.get("scheduler_classes") or {}
@@ -2619,8 +2619,8 @@ class Trainer:
             if old is not None and old != new:
                 raise ValueError(
                     f"optimizers.{name} の Scheduler の組み立てが再開元と違います"
-                    f": 再開元は {' + '.join(old) or 'なし'}, 今回は "
-                    f"{' + '.join(new) or 'なし'}"
+                    f": 再開元は {' + '.join(old) or 'なし'}、今回は "
+                    f"{' + '.join(new) or 'なし'}。"
                 )
         self.scheduler.load_state_dict(state["scheduler"])
         self.check_named_auto_params()
@@ -2659,7 +2659,7 @@ class Trainer:
                 ) != value:
                     diffs.append(
                         f"optimizers.{name}.scheduler の {param} (再開元 "
-                        f"{getattr(inner, param)}, 補った値 {value})"
+                        f"{getattr(inner, param)}、補った値 {value})"
                     )
             warmup = cfg.optimizers[name].scheduler.get("warmup_steps")
             if name in self.warmup_ratio_labels and isinstance(
@@ -2667,13 +2667,13 @@ class Trainer:
             ) and scheduler._milestones[0] != warmup:
                 diffs.append(
                     f"optimizers.{name}.scheduler の warmup_steps (再開元 "
-                    f"{scheduler._milestones[0]}, 補った値 {warmup})"
+                    f"{scheduler._milestones[0]}、補った値 {warmup})"
                 )
         if diffs:
             raise ValueError(
                 "auto や warmup_ratio で補った Scheduler の引数が再開元と"
-                f"違います: {', '.join(diffs)}. optimizers ではエポック数などを"
-                "変えて再開できないので, 再開元と同じ設定にしてください"
+                f"違います: {', '.join(diffs)}。optimizers ではエポック数などを"
+                "変えて再開できないので、再開元と同じ設定にしてください。"
             )
 
     def warn_select_best_change(self, state: dict) -> None:
@@ -2696,13 +2696,13 @@ class Trainer:
             return
         if new:
             message = (
-                "再開元はベストモデルを選ばない設定 (select_best: false) なので, "
-                "ベストモデルは再開した後のエポックから選びます"
+                "再開元はベストモデルを選ばない設定 (select_best: false) なので、"
+                "ベストモデルは再開した後のエポックから選びます。"
             )
         else:
             message = (
-                "再開元のベストモデルは使わずに, 最後のエポックの重みを残します "
-                "(select_best: false)"
+                "再開元のベストモデルは使わずに、最後のエポックの重みを残します "
+                "(select_best: false)。"
             )
         self.logger.warning(message)
         warnings.warn(message, stacklevel=2)
@@ -2784,9 +2784,9 @@ class Trainer:
 
         # 見つからない場合は, 学習の後にベストモデルへ戻せないことを通知
         message = (
-            f"ベストモデル (エポック {best_epoch}) の重みが last.pt に無く, "
-            f"再開元の {reason}. 再開後に改善しなければ, 最後のエポックの重みが"
-            "残ります"
+            f"ベストモデル (エポック {best_epoch}) の重みが last.pt に無く、"
+            f"再開元の {reason}。再開後に改善しなければ、最後のエポックの重みが"
+            "残ります。"
         )
         self.logger.warning(message)
         warnings.warn(message, stacklevel=2)
@@ -2850,7 +2850,7 @@ class Trainer:
             self.logger.warning(
                 f"再開元の best.pt (エポック {best_epoch}) は再開する状態の"
                 f"ベストモデル (エポック {self.checkpoint.best_epoch}) と違うので"
-                "コピーしません"
+                "コピーしません。"
             )
             return
 
@@ -3169,7 +3169,7 @@ class Trainer:
                 diffs.append("pct_start, three_phase, anneal_strategy のどれか")
             else:
                 diffs.append(
-                    f"{key} (再開元 {loaded_state[key]}, config "
+                    f"{key} (再開元 {loaded_state[key]}、config "
                     f"{fresh_state[key]})"
                 )
 
@@ -3179,7 +3179,7 @@ class Trainer:
             for key in fresh:
                 if key in loaded and fresh[key] != loaded[key]:
                     diffs.append(
-                        f"{key} (グループ {i}, 再開元 {loaded[key]}, "
+                        f"{key} (グループ {i}、再開元 {loaded[key]}、"
                         f"config {fresh[key]})"
                     )
 
@@ -3206,7 +3206,7 @@ class Trainer:
         if isinstance(scheduler, optim.lr_scheduler.SequentialLR):
             scheduler = scheduler._schedulers[-1]
         diffs = [
-            f"{name} (再開元 {getattr(scheduler, name)}, 補った値 {value})"
+            f"{name} (再開元 {getattr(scheduler, name)}、補った値 {value})"
             for name, value in self.auto_values.items()
             if getattr(scheduler, name, value) != value
         ]
@@ -3215,14 +3215,14 @@ class Trainer:
             self.scheduler, optim.lr_scheduler.SequentialLR
         ) and self.scheduler._milestones[0] != warmup:
             diffs.append(
-                f"warmup_steps (再開元 {self.scheduler._milestones[0]}, "
+                f"warmup_steps (再開元 {self.scheduler._milestones[0]}、"
                 f"補った値 {warmup})"
             )
         if diffs:
             raise ValueError(
                 "auto で補った Scheduler の引数が再開元と違います: "
-                f"{', '.join(diffs)}. エポック数などを変えて再開する場合は "
-                "trainer.resume_scheduler: config にしてください"
+                f"{', '.join(diffs)}。エポック数などを変えて再開する場合は "
+                "trainer.resume_scheduler: config にしてください。"
             )
 
     def warn_scheduler_params(self, diffs: list[str]) -> None:
@@ -3244,9 +3244,9 @@ class Trainer:
 
         # 警告とログで通知
         message = (
-            "再開元の Scheduler の引数が config と違うので, "
-            f"再開元の値を使います: {', '.join(diffs)}. config の値を使う"
-            "場合は trainer.resume_scheduler: config にしてください"
+            "再開元の Scheduler の引数が config と違うので、"
+            f"再開元の値を使います: {', '.join(diffs)}。config の値を使う"
+            "場合は trainer.resume_scheduler: config にしてください。"
         )
         warnings.warn(message)
         self.logger.warning(message)
@@ -3274,7 +3274,7 @@ class Trainer:
         # 指標の値に依存する Scheduler は再開元の状態のまま
         if isinstance(self.scheduler, optim.lr_scheduler.ReduceLROnPlateau):
             message = (
-                "ReduceLROnPlateau は進め直せないので, 再開元の Scheduler の"
+                "ReduceLROnPlateau は進め直せないので、再開元の Scheduler の"
                 f"状態を使います: {', '.join(diffs)}"
             )
             warnings.warn(message)
@@ -3296,9 +3296,9 @@ class Trainer:
         total = getattr(self.scheduler, "total_steps", None)
         if total is not None and steps > total:
             raise ValueError(
-                f"再開元は {steps} ステップ進めていて, config の "
+                f"再開元は {steps} ステップ進めていて、config の "
                 f"{type(self.scheduler).__name__} の総ステップ数 ({total}) "
-                "を超えているので, config の引数では作り直せません"
+                "を超えているので、config の引数では作り直せません。"
             )
         with warnings.catch_warnings():
             warnings.filterwarnings(
@@ -3335,8 +3335,8 @@ class Trainer:
             persistent = getattr(loader, "persistent_workers", False)
             if persistent and getattr(loader, "num_workers", 0) > 0:
                 message = (
-                    "persistent_workers=True の DataLoader で再開すると, "
-                    "通しで学習した場合と結果が一致しません"
+                    "persistent_workers=True の DataLoader で再開すると、"
+                    "通しで学習した場合と結果が一致しません。"
                 )
                 warnings.warn(message)
                 self.logger.warning(message)
@@ -3527,7 +3527,7 @@ class Trainer:
             try:
                 per_epoch = self.updates_per_epoch(len(train_loader))
                 if per_epoch == 0:
-                    raise ValueError("train の loader が空です")
+                    raise ValueError("train の loader が空です。")
             except TypeError as error:
                 # バッチ数が要る引数を名前に出して, 書き方を案内
                 _, scheduler_cfg, _, section = targets[0]
@@ -3539,9 +3539,9 @@ class Trainer:
                     if name == "steps_per_epoch" else "値を"
                 )
                 raise ValueError(
-                    f"{scheduler_cfg.name or 'warmup'} の {name} を補えません. "
-                    "train_loader に len() が無いので, "
-                    f"{section} の設定に{hint}書いてください"
+                    f"{scheduler_cfg.name or 'warmup'} の {name} を補えません。"
+                    "train_loader に len() が無いので、"
+                    f"{section} の設定に{hint}書いてください。"
                 ) from error
 
         # Scheduler ごとに引数を補って作成
@@ -3628,8 +3628,8 @@ class Trainer:
                 values[name] = per_epoch
         if any(value < 1 for value in values.values()):
             raise ValueError(
-                f"warmup ({warmup}) が学習全体のステップ数 ({total}) 以上なので, "
-                f"{scheduler_cfg.name} の auto を補えません"
+                f"warmup ({warmup}) が学習全体のステップ数 ({total}) 以上なので、"
+                f"{scheduler_cfg.name} の auto を補えません。"
             )
         prefix = f"{label}." if label else ""
         self.auto_values.update(
@@ -3743,7 +3743,7 @@ class Trainer:
         source = None
         if epoch == self.start_epoch and self.start_state is not None:
             source = self.start_state
-            message += ". 状態は学習を始めた時点のものに戻しました"
+            message += "。状態は学習を始めた時点のものに戻しました"
         elif last_path.exists():
             last = torch.load(
                 last_path, map_location="cpu", weights_only=True, mmap=True
@@ -3755,7 +3755,7 @@ class Trainer:
                 and last.get("global_step") == self.epoch_start_step
             ):
                 source = last
-                message += f". 状態はエポック {epoch - 1} のものに戻しました"
+                message += f"。状態はエポック {epoch - 1} のものに戻しました"
         if source is not None:
             # 評価に使うモデルが別の場合は, 戻したかを重みの変化で判定
             # (config の EMA は状態と一緒に戻すので判定不要)
@@ -3779,8 +3779,8 @@ class Trainer:
             if unchanged:
                 self.partial_weights = True
                 message += (
-                    ". 評価に使うモデル (eval_model) の状態は extra_state_dict "
-                    "に無いので戻せず, final_model.pt は途中までの重みです"
+                    "。評価に使うモデル (eval_model) の状態は extra_state_dict "
+                    "に無いので戻せず、final_model.pt は途中までの重みです。"
                 )
                 self.logger.warning(message)
                 warnings.warn(message, stacklevel=2)
@@ -3794,12 +3794,13 @@ class Trainer:
             and self.checkpoint.best_model_state is not None
         )
         message += (
-            f". エポック {epoch - 1} の last.pt が無い (every_n_epochs で保存し"
-            "なかったなど) ので, 学習の状態は途中までのものです"
+            f"。エポック {epoch - 1} の last.pt が無い (every_n_epochs で保存し"
+            "なかったなど) ので、学習の状態は途中までのものです"
         )
         if not uses_best:
             self.partial_weights = True
             message += " (final_model.pt も途中までの重み)"
+        message += "。"
         self.logger.warning(message)
         warnings.warn(message, stacklevel=2)
 
@@ -3872,15 +3873,15 @@ class Trainer:
             if not continuing and warmup and warmup >= total:
                 message = (
                     f"{subject} ({warmup} 回) が学習全体のステップ数 "
-                    f"({total}) 以上なので, 後続の Scheduler に切り替わりません"
+                    f"({total}) 以上なので、後続の Scheduler に切り替わりません。"
                 )
             elif (
                 not continuing and warmup == 0
                 and label in self.warmup_ratio_labels
             ):
                 message = (
-                    f"{section}.warmup_ratio が小さく, warmup は 0 回に"
-                    "なりました"
+                    f"{section}.warmup_ratio が小さく、warmup は 0 回に"
+                    "なりました。"
                 )
             if message is not None:
                 self.logger.warning(message)
@@ -3941,9 +3942,9 @@ class Trainer:
         """
         prefix = f"optimizers.{label}: " if label else ""
         message = (
-            f"{prefix}{type(scheduler).__name__} の総ステップ数 ({total}) と, "
+            f"{prefix}{type(scheduler).__name__} の総ステップ数 ({total}) と、"
             f"trainer.epochs と学習用データのバッチ数から求めた予定の総ステップ数 "
-            f"({planned}) が違います. 再開した場合は再開元の総ステップ数が使われ"
+            f"({planned}) が違います。再開した場合は再開元の総ステップ数が使われ"
             "ます"
         )
         if not self.named:
@@ -3953,12 +3954,12 @@ class Trainer:
             )
         if self.loop_started:
             message += (
-                ". 同じ Trainer で fit を呼び直した場合は, 前の fit の分も含めた"
+                "。同じ Trainer で fit を呼び直した場合は、前の fit の分も含めた"
                 "予定の総ステップ数で確認します"
             )
         if planned > total:
-            raise ValueError(message)
-        message += " (学習率は最後まで下がりきりません)"
+            raise ValueError(message + "。")
+        message += " (学習率は最後まで下がりきりません)。"
         self.logger.warning(message)
         warnings.warn(message, stacklevel=2)
 
@@ -4010,7 +4011,7 @@ class Trainer:
             )
             message = (
                 f"auto で補った Scheduler の引数 ({filled}) は最初の fit の長さ"
-                "です. 続きの学習では予定の長さを超えて Scheduler を進めます"
+                "です。続きの学習では予定の長さを超えて Scheduler を進めます。"
             )
             self.logger.warning(message)
             warnings.warn(message, stacklevel=4)
@@ -4083,8 +4084,8 @@ class Trainer:
             if monitor != self.last_monitor:
                 raise ValueError(
                     f"前の fit と監視する指標が違います: 前の fit は "
-                    f"{self.last_monitor}, 今回は {monitor}. 続きの学習では"
-                    "同じ指標になるように, 検証用データの有無を揃えてください"
+                    f"{self.last_monitor}、今回は {monitor}。続きの学習では"
+                    "同じ指標になるように、検証用データの有無を揃えてください。"
                 )
             self.prepare_continue()
         else:
@@ -4104,8 +4105,8 @@ class Trainer:
         # パラメータを持たないモデルは学習しないので, 検証用のデータが必要
         if self.no_params and valid_loader is None:
             raise ValueError(
-                "パラメータが無いモデルは学習のフェーズを回さないので, "
-                "fit に検証用のデータ (valid_loader) を渡してください"
+                "パラメータが無いモデルは学習のフェーズを回さないので、"
+                "fit に検証用のデータ (valid_loader) を渡してください。"
             )
 
         # 学習の指標 (train/) は記録しないので, 監視する指標は検証か評価し直し
@@ -4115,9 +4116,9 @@ class Trainer:
         )
         if self.no_params and not monitor.startswith(tuple(prefixes)):
             raise ValueError(
-                f"パラメータが無いモデルは学習のフェーズを回さず, 監視する"
-                f"指標 {monitor} を記録しません. trainer.monitor には "
-                f"{' か '.join(prefixes)} で始まる指標を書いてください"
+                f"パラメータが無いモデルは学習のフェーズを回さず、監視する"
+                f"指標 {monitor} を記録しません。trainer.monitor には "
+                f"{' か '.join(prefixes)} で始まる指標を書いてください。"
             )
 
         # 学習用データの評価し直しは, ワーカーを使い回す DataLoader では
@@ -4128,9 +4129,9 @@ class Trainer:
             and getattr(train_loader, "num_workers", 0) > 0
         ):
             message = (
-                "eval_train を persistent_workers=True の DataLoader と使うと, "
-                "ワーカーの中の乱数が進むので, 学習の結果が eval_train: false "
-                "の場合と一致しません"
+                "eval_train を persistent_workers=True の DataLoader と使うと、"
+                "ワーカーの中の乱数が進むので、学習の結果が eval_train: false "
+                "の場合と一致しません。"
             )
             warnings.warn(message, stacklevel=3)
             self.logger.warning(message)
@@ -4240,8 +4241,8 @@ class Trainer:
                         for phase in ("train", "train_eval", "valid")
                     ):
                         raise ValueError(
-                            f"extra の {name} は指標と同じ名前です. "
-                            "学習曲線で混ざるので, 別の名前にしてください"
+                            f"extra の {name} は指標と同じ名前です。"
+                            "学習曲線で混ざるので、別の名前にしてください。"
                         )
                 record.update(self.epoch_extra)
 
@@ -4315,7 +4316,7 @@ class Trainer:
                 if should_stop:
                     self.logger.info(f"Early Stopping (エポック {epoch})")
                     pbar.write(
-                        f"Early Stopping (エポック {epoch}), "
+                        f"Early Stopping (エポック {epoch})、"
                         f"ベストモデルのエポック: {self.checkpoint.best_epoch}"
                     )
                     break

@@ -86,7 +86,7 @@ def check_trajectory(trajectory: Any) -> None:
     ):
         raise ValueError(
             "trajectory には何も記録していない Trajectory を渡してください "
-            "(1 回の評価に 1 つ)"
+            "(1 回の評価に 1 つ)。"
         )
 
 

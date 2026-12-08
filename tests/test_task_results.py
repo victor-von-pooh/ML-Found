@@ -1561,7 +1561,7 @@ def test_policy_task_values(tmp_path: Path) -> None:
         }
     }
     assert describe_origin(task["target"]["origin"]) == (
-        "環境の報酬で測る. 実機での結果は別に確認する"
+        "環境の報酬で測る。実機での結果は別に確認する"
     )
     log = (experiment.run_dir / "train.log").read_text(encoding="utf-8")
     assert "環境の報酬で測る" in log

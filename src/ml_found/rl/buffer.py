@@ -141,11 +141,11 @@ class ExperienceBuffer:
         """
         # 歩の無いエピソードと, 最後の観測の無い打ち切りはエラー
         if not self.current:
-            raise ValueError("ステップの無いエピソードは終えられません")
+            raise ValueError("ステップの無いエピソードは終えられません。")
         if not terminated and final_observation is None:
             raise ValueError(
-                "打ち切り (terminated=False) では, 最後のステップの後の観測を "
-                "final_observation に渡してください"
+                "打ち切り (terminated=False) では、最後のステップの後の観測を "
+                "final_observation に渡してください。"
             )
 
         # 後ろから割引した報酬の和の計算
@@ -208,9 +208,9 @@ class ExperienceBuffer:
         """
         # 途中のエピソードと空の入れ物はエラー
         if self.current:
-            raise ValueError("途中のエピソードがあります. end_episode を呼んでください")
+            raise ValueError("途中のエピソードがあります。end_episode を呼んでください。")
         if not self.episodes:
-            raise ValueError("終えたエピソードがありません")
+            raise ValueError("終えたエピソードがありません。")
 
         # 1 歩ごととエピソードごとのテンソルに変換
         log_probs = torch.tensor(self.behavior_log_probs, dtype=torch.float32)
@@ -271,7 +271,7 @@ class ExperienceBuffer:
             actions = torch.tensor(self.actions, dtype=torch.long)
             return actions
         if any(is_index):
-            raise ValueError("番号の行動と連続の行動が混ざっています")
+            raise ValueError("番号の行動と連続の行動が混ざっています。")
         actions = torch.from_numpy(np.stack(self.actions))
 
         return actions

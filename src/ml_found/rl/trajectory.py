@@ -166,8 +166,8 @@ def column_names(prefix: str, size: int) -> list[str]:
     if size > MAX_ELEMENTS:
         raise ValueError(
             f"{prefix} の要素の数 {size} が軌跡の表の上限 {MAX_ELEMENTS} を"
-            "超えます. 観測を小さくする Wrapper を使うか, 軌跡を記録しない"
-            "でください"
+            "超えます。観測を小さくする Wrapper を使うか、軌跡を記録しない"
+            "でください。"
         )
     names = [prefix] if size == 0 else [f"{prefix}_{i}" for i in range(size)]
 
@@ -264,7 +264,7 @@ def check_action_prob(action_prob: Any, action: Any) -> None:
     if action is None:
         raise ValueError(
             "行動の無いステップ (安全上の制約で止めた判断) には "
-            "action_prob を書けません"
+            "action_prob を書けません。"
         )
     number = isinstance(
         action_prob, (int, float, np.integer, np.floating)
@@ -914,7 +914,7 @@ def save_trajectory(
     check_name(name, "軌跡")
     if not isinstance(trajectory, Trajectory):
         raise ValueError(
-            "trajectory には Trajectory (EvaluationLoader の trajectory か, "
+            "trajectory には Trajectory (EvaluationLoader の trajectory か、"
             f"evaluate_policy に渡した軌跡) を渡してください: {trajectory!r}"
         )
     if epoch is not None and (

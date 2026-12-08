@@ -37,27 +37,27 @@ def to_uplift_vectors(
     shapes = [tuple(v.shape) for v in (scores, treatment, outcome)]
     if any(len(shape) != 1 for shape in shapes):
         raise ValueError(
-            f"見積もり, 処置, 結果は 1 次元にしてください ({shapes[0]}, "
-            f"{shapes[1]}, {shapes[2]})"
+            f"見積もり、処置、結果は 1 次元にしてください ({shapes[0]}, "
+            f"{shapes[1]}, {shapes[2]})。"
         )
     if len({shape[0] for shape in shapes}) != 1:
         raise ValueError(
-            f"見積もり, 処置, 結果の長さが違います ({shapes[0][0]}, "
-            f"{shapes[1][0]}, {shapes[2][0]})"
+            f"見積もり、処置、結果の長さが違います ({shapes[0][0]}, "
+            f"{shapes[1][0]}, {shapes[2][0]})。"
         )
     if shapes[0][0] == 0:
-        raise ValueError("見積もり, 処置, 結果が空です")
+        raise ValueError("見積もり、処置、結果が空です。")
 
     # 値の確認
     if bool(torch.isnan(scores).any()):
         raise ValueError(
-            "見積もりに nan があります. 欠損のある行は渡す前に除いてください"
+            "見積もりに nan があります。欠損のある行は渡す前に除いてください。"
         )
     if not bool(((treatment == 0) | (treatment == 1)).all()):
-        raise ValueError("処置は真偽値か, 0 と 1 だけにしてください")
+        raise ValueError("処置は真偽値か、0 と 1 だけにしてください。")
     if not bool(torch.isfinite(outcome).all()):
         raise ValueError(
-            "結果に nan か無限大があります. 欠損のある行は渡す前に除いてください"
+            "結果に nan か無限大があります。欠損のある行は渡す前に除いてください。"
         )
 
     # 両方の群の確認
@@ -65,8 +65,8 @@ def to_uplift_vectors(
     if treated == 0 or treated == treatment.shape[0]:
         raise ValueError(
             "処置群と対照群の両方の行が必要です "
-            f"(処置群 {treated} 行, 対照群 "
-            f"{treatment.shape[0] - treated} 行)"
+            f"(処置群 {treated} 行、対照群 "
+            f"{treatment.shape[0] - treated} 行)。"
         )
     vectors = (scores, treatment, outcome)
 
@@ -196,7 +196,7 @@ def thin_points(rows: torch.Tensor, points: Any) -> torch.Tensor:
         残す点の番号 (小さい順. 先頭と最後を含む)
     """
     # 点の数の確認
-    message = f"points は 2 以上の整数にしてください ({points!r})"
+    message = f"points は 2 以上の整数にしてください ({points!r})。"
     if isinstance(points, bool):
         raise ValueError(message)
     try:
@@ -318,7 +318,7 @@ def top_rows(k: float, n: int) -> int:
         K × n の切り捨て
     """
     # 10 進の表記での K (0.3 は 3/10. NumPy の float32 も表記どおり)
-    message = f"k は 0 より大きく 1 以下の割合にしてください ({k!r})"
+    message = f"k は 0 より大きく 1 以下の割合にしてください ({k!r})。"
     if isinstance(k, bool) or not isinstance(k, (numbers.Real, Decimal)):
         raise ValueError(message)
     try:

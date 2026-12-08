@@ -30,10 +30,10 @@ def to_values(values: Any, name: str, nonnegative: bool) -> torch.Tensor:
     vector = to_float64(values)
     if vector.dim() != 1:
         raise ValueError(
-            f"{name}は 1 次元にしてください ({tuple(vector.shape)})"
+            f"{name}は 1 次元にしてください ({tuple(vector.shape)})。"
         )
     if vector.shape[0] == 0:
-        raise ValueError(f"{name}が空です")
+        raise ValueError(f"{name}が空です。")
 
     # 値の確認
     check_finite(vector, name, nonnegative)
@@ -63,7 +63,7 @@ def check_finite(values: torch.Tensor, name: str, nonnegative: bool) -> None:
         check_values(values, name, positive=False)
     elif not bool(torch.isfinite(values).all()):
         raise ValueError(
-            f"{name}に nan か無限大があります. 欠損のある行は渡す前に除いてください"
+            f"{name}に nan か無限大があります。欠損のある行は渡す前に除いてください。"
         )
 
 
@@ -85,7 +85,7 @@ def to_levels(levels: Any) -> list[float]:
     if isinstance(levels, torch.Tensor):
         if levels.dim() != 1:
             raise ValueError(
-                f"分位点の水準は 1 次元にしてください ({tuple(levels.shape)})"
+                f"分位点の水準は 1 次元にしてください ({tuple(levels.shape)})。"
             )
         levels = levels.detach().to("cpu")
         if levels.dtype == torch.bfloat16:
@@ -95,20 +95,20 @@ def to_levels(levels: Any) -> list[float]:
         items = list(levels)
     except TypeError:
         raise ValueError(
-            f"分位点の水準は数の並びにしてください ({levels!r})"
+            f"分位点の水準は数の並びにしてください ({levels!r})。"
         ) from None
     fractions = [decimal_value(v, "分位点の水準") for v in items]
 
     # 空, 範囲, 重なりの確認
     if len(fractions) == 0:
-        raise ValueError("分位点の水準が空です")
+        raise ValueError("分位点の水準が空です。")
     if any(not 0 < level < 1 for level in fractions):
         raise ValueError(
             "分位点の水準は 0 より大きく 1 より小さくしてください "
-            f"({items!r})"
+            f"({items!r})。"
         )
     if len(set(fractions)) != len(fractions):
-        raise ValueError(f"分位点の水準に同じ水準があります ({items!r})")
+        raise ValueError(f"分位点の水準に同じ水準があります ({items!r})。")
 
     return [float(level) for level in fractions]
 
@@ -132,7 +132,7 @@ def to_cost(value: Any, name: str) -> float:
     # 数と正の確認
     cost = decimal_value(value, name)
     if cost <= 0:
-        raise ValueError(f"{name}は正の数にしてください ({value!r})")
+        raise ValueError(f"{name}は正の数にしてください ({value!r})。")
 
     return float(cost)
 
@@ -164,7 +164,7 @@ def pinball_loss(actual: Any, quantiles: Any, levels: Any) -> dict[str, Any]:
     if tuple(quantiles.shape) != expected:
         raise ValueError(
             "分位点の予測は (行の数, 水準の数) の形にしてください "
-            f"({tuple(quantiles.shape)}, {expected})"
+            f"({tuple(quantiles.shape)}, {expected})。"
         )
     check_finite(quantiles, "分位点の予測", nonnegative=False)
 
@@ -214,7 +214,7 @@ class PinballLoss(nn.Module):
         if tuple(quantiles.shape) != expected:
             raise ValueError(
                 "分位点の予測は (行の数, 水準の数) の形にしてください "
-                f"({tuple(quantiles.shape)}, {expected})"
+                f"({tuple(quantiles.shape)}, {expected})。"
             )
         with torch.no_grad():
             check_finite(quantiles, "分位点の予測", nonnegative=False)
@@ -264,11 +264,11 @@ def check_prediction(quantiles: Any) -> None:
     if not isinstance(quantiles, torch.Tensor):
         raise ValueError(
             "分位点の予測はテンソルにしてください "
-            f"({type(quantiles).__name__})"
+            f"({type(quantiles).__name__})。"
         )
     if not quantiles.is_floating_point():
         raise ValueError(
-            f"分位点の予測は浮動小数点数にしてください ({quantiles.dtype})"
+            f"分位点の予測は浮動小数点数にしてください ({quantiles.dtype})。"
         )
 
 
@@ -297,10 +297,10 @@ def to_target(actual: Any, quantiles: torch.Tensor) -> torch.Tensor:
         )
     if vector.dim() != 1:
         raise ValueError(
-            f"実際の値は 1 次元にしてください ({tuple(vector.shape)})"
+            f"実際の値は 1 次元にしてください ({tuple(vector.shape)})。"
         )
     if vector.shape[0] == 0:
-        raise ValueError("実際の値が空です")
+        raise ValueError("実際の値が空です。")
 
     # 値の確認
     with torch.no_grad():
@@ -397,7 +397,7 @@ def check_length(
     if demand.shape != values.shape:
         raise ValueError(
             f"実際の需要と{name}の長さが違います "
-            f"({demand.shape[0]}, {values.shape[0]})"
+            f"({demand.shape[0]}, {values.shape[0]})。"
         )
 
 

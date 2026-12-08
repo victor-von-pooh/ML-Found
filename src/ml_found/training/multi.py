@@ -65,7 +65,7 @@ class NamedOptimizers:
         """
         # closure は Optimizer ごとに損失が違うので受け付けの対象外
         if closure is not None:
-            raise ValueError("optimizers では closure を使えません")
+            raise ValueError("optimizers では closure を使えません。")
         for optimizer in self.optimizers.values():
             optimizer.step()
 
@@ -254,7 +254,7 @@ class NamedSchedulers:
         for name, scheduler in self.schedulers.items():
             if (scheduler is None) != (states[name] is None):
                 raise ValueError(
-                    f"optimizers.{name} の Scheduler の有無が再開元と違います"
+                    f"optimizers.{name} の Scheduler の有無が再開元と違います。"
                 )
             if scheduler is not None:
                 scheduler.load_state_dict(states[name])
@@ -320,14 +320,14 @@ def check_named_state(state: Any, key: str, expected: dict) -> dict:
     # 1 つの Optimizer の状態 (optimizer の設定で保存したもの) は読み込み不可
     if not isinstance(state, dict) or key not in state:
         raise ValueError(
-            "再開元は optimizers を使わない (Optimizer が 1 つの) 学習なので, "
-            "optimizers の学習の状態として読み込めません"
+            "再開元は optimizers を使わない (Optimizer が 1 つの) 学習なので、"
+            "optimizers の学習の状態として読み込めません。"
         )
     states = state[key]
     if set(states) != set(expected):
         raise ValueError(
-            f"再開元と optimizers の名前が違います: 再開元は {sorted(states)}, "
-            f"今回は {sorted(expected)}"
+            f"再開元と optimizers の名前が違います: 再開元は {sorted(states)}、"
+            f"今回は {sorted(expected)}。"
         )
 
     return states
@@ -367,7 +367,7 @@ def split_parameters(
                 part = model.get_submodule(path)
             except AttributeError as error:
                 raise ValueError(
-                    f"optimizers.{name}.modules の {path} がモデルにありません"
+                    f"optimizers.{name}.modules の {path} がモデルにありません。"
                 ) from error
             # 凍結したパラメータも担当する (後で凍結を解いた場合に更新)
             for parameter in part.parameters():
@@ -377,7 +377,7 @@ def split_parameters(
                 if owner is not None:
                     raise ValueError(
                         f"optimizers.{owner} と {name} が同じパラメータを"
-                        f"担当しています ({path} の中)"
+                        f"担当しています ({path} の中)。"
                     )
                 owners[id(parameter)] = name
                 params[name].append(parameter)

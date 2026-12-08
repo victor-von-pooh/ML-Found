@@ -375,7 +375,7 @@ class LrSteps:
         if len(values) != len(self.columns):
             raise ValueError(
                 f"学習率の数 ({len(values)}) が列の数 ({len(self.columns)}) と"
-                "違います"
+                "違います。"
             )
         self.steps.append(step)
         self.epochs.append(epoch)
@@ -497,7 +497,7 @@ class LrSteps:
         missing = [column for column in self.columns if column not in state]
         if missing:
             raise ValueError(
-                f"再開元の更新ごとの学習率に {missing} の記録がありません"
+                f"再開元の更新ごとの学習率に {missing} の記録がありません。"
             )
 
         # 記録の置き換え

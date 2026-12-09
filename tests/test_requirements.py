@@ -324,7 +324,7 @@ class Broken:
             返らない
         """
         # 確認の方法のエラーの再現
-        raise RuntimeError("壊れた確かめ方")
+        raise RuntimeError("壊れた確認の方法")
 
 
 def test_register_requirement() -> None:

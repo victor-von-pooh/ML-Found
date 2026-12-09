@@ -117,7 +117,7 @@ def user_pairs(top: Any, relevant: Any) -> list[tuple[Any, Any]]:
             )
     if len(top) != len(relevant):
         raise ValueError(
-            f"並べたアイテムと正解の利用者の数が違います ({len(top)} と "
+            f"並べたアイテムと正解のユーザーの数が違います ({len(top)} と "
             f"{len(relevant)})。"
         )
     pairs = list(zip(top, relevant))

@@ -1113,6 +1113,17 @@ write_task(experiment, {
 })
 ```
 
+クラスタリングのように正解を使わずに学ぶ実験では, 正解の出どころを書かないと既定の `unknown` (分からない) になり, 画面に「分からない」と出る. ユーザーは問題の設定で「正解は無い」と答えているので, 答えが通じていないように見える. このため, 正解の出どころに `none` (正解が無い) を書く.
+
+```python
+write_task(experiment, {
+    "role": "group",
+    "output": "cluster",
+    "target": {"origin": {"type": "none"}},
+    "method": "scratch"
+})
+```
+
 ```python
 from ml_found import save_evaluation, save_sample, task_from_dataset, write_task
 

@@ -237,12 +237,12 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 
 | 欄 | 型 | 中身 |
 | --- | --- | --- |
-| `type` | 文字 | `process` (今ある処理の出力), `annotation` (人が付けた), `measurement` (測った), `synthetic` (作った正確な正解), `environment` (環境の報酬. シミュレータなど. ML-EDA の `dataset.yaml` には無い値), `self` (学んだデータそのものが正解. 生成や入力の再構成など. ML-EDA の `dataset.yaml` には無い値), `unknown` (分からない. 既定) |
+| `type` | 文字 | `process` (今ある処理の出力), `annotation` (人が付けた), `measurement` (測った), `synthetic` (作った正確な正解), `environment` (環境の報酬. シミュレータなど. ML-EDA の `dataset.yaml` には無い値), `self` (学んだデータそのものが正解. 生成や入力の再構成など. ML-EDA の `dataset.yaml` には無い値), `none` (正解が無い. クラスタリングなど, 正解を使わずに学ぶ実験で使う. ML-EDA の `dataset.yaml` には無い値), `unknown` (分からない. 既定) |
 | `name` | 文字か null | 正解を作った処理 (かツール) の名前 |
 | `settings` | 任意か null | その処理の設定 |
 
 - パス (`base.experiment`, `dataset.path`) は, `source.yaml` と同じく, プロジェクトの中ならプロジェクトからの相対パス (区切りは `/`), 外なら絶対パス
-- 読む側は, `target.origin.type` が `process` なら「指標はその処理との一致を測り, その処理を超えられない」, `annotation` なら「付けた人との一致」, `environment` なら「環境の報酬で測る. 実機での結果は別に確認する」, `self` なら「学んだデータそのものが正解. 指標は学んだデータとの近さを測る」と指標の横に書く (ML-Found の `describe_origin` が文を返す). 知らない値は `unknown` として説明する
+- 読む側は, `target.origin.type` が `process` なら「指標はその処理との一致を測り, その処理を超えられない」, `annotation` なら「付けた人との一致」, `environment` なら「環境の報酬で測る. 実機での結果は別に確認する」, `self` なら「学んだデータそのものが正解. 指標は学んだデータとの近さを測る」, `none` なら「正解は無い (クラスタリングなど)。指標は正解との一致ではなく、グループがどれだけまとまっているかなどを測る。」と指標の横に書く (ML-Found の `describe_origin` が文を返す). 知らない値は `unknown` として説明する
 - **方策の実験の例**: `role: effect`, `output: action`, `target.kind: reward`, `target.origin.type: environment`, `target.origin.name` に環境の名前 (`CartPole-v1` など), `method: scratch`. 方策は問題の設定 (ML-Quest) で効果の見積もりとして扱うので, `role` は `effect` にする
 - **`format_version` は 1 以上の整数**. 文字列 (`'2'`), 小数 (`2.0`), 真偽値の場合と, 無い場合はエラーとして止まる (バージョン 1 と読み違えないため)
 - **新しいバージョンの読み方 (`task.yaml` だけの決まり)**: 知っているバージョンより新しい `task.yaml` は, 他の項目は読める項目だけを使うが, `target.origin` は分からないもの (`unknown`) として扱い, 新しいバージョンであることを画面で知らせる (`load_task` は `target.origin` を `unknown` に置き換え, 返す辞書に `newer_version: true` を足す. `describe_origin` にバージョンを渡すと, 断定しない文を返す). `task.yaml` は「この処理を超えられない」のような断定の根拠になる. 意味が変わったかもしれない欄から断定すると, 誤った説明になるため (他のファイルでは, 表示が欠けるだけで誤った説明にはならない)

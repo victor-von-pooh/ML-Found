@@ -41,10 +41,11 @@ BASED_METHODS = ("head", "partial", "finetune")
 
 # 正解の出どころの種類 (ML-EDA の dataset.yaml のバージョン 2 の値を写したもの.
 # environment は環境の報酬で測る方策用, self は学んだデータそのものが正解の
-# 生成用で, どちらも ML-EDA のバージョン 2 には無い値)
+# 生成用, none は正解を使わずに学ぶクラスタリングなど用で, どれも ML-EDA の
+# バージョン 2 には無い値)
 ORIGIN_TYPES = (
     "process", "annotation", "measurement", "synthetic", "environment",
-    "self", "unknown"
+    "self", "none", "unknown"
 )
 
 # 書ける項目 (不明な項目は typo としてエラー)
@@ -72,6 +73,10 @@ ORIGIN_NOTES = {
     "self": (
         "学習したデータそのものが正解 (生成や入力の再構成など)。"
         "指標は学習したデータとの近さを測る。"
+    ),
+    "none": (
+        "正解は無い (クラスタリングなど)。指標は正解との一致ではなく、グループ"
+        "がどれだけまとまっているかなどを測る。"
     ),
     "unknown": "正解の出どころは分からない。指標が何との一致を測るかを確認する。"
 }

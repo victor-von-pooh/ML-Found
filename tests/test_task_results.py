@@ -213,6 +213,13 @@ def test_task_dataset_version_1(tmp_path: Path) -> None:
     assert task["dataset"]["format_version"] == 1
     assert load_task(experiment.run_dir) == task
 
+    # 正解の無い実験 (クラスタリングなど) は, 出どころを none で書ける
+    task = write_task(experiment, {
+        "role": "group", "output": "cluster",
+        "target": {"origin": {"type": "none"}}
+    })
+    assert load_task(experiment.run_dir)["target"]["origin"]["type"] == "none"
+
 
 @pytest.mark.parametrize("version", [1, 2, 3, 4, None])
 def test_task_dataset_version_written(
@@ -497,6 +504,9 @@ def test_describe_origin() -> None:
     assert "分からない" in describe_origin({"type": "future_type"})
     assert "環境の報酬" in describe_origin({"type": "environment"})
     assert "学習したデータそのもの" in describe_origin({"type": "self"})
+    # 正解の無い実験 (クラスタリングなど) は, 分からないと言わない
+    note = describe_origin({"type": "none"})
+    assert "正解は無い" in note and "分からない" not in note
 
 
 def test_save_evaluation_forms(tmp_path: Path) -> None:

@@ -29,7 +29,7 @@ rollout:
   batch_episodes: 1
   gamma: 0.9
   temperature: 1.0
-  # 学習の環境の報酬に掛ける値 (価値の関数の損失の尺度を調えるため)
+  # 学習の環境の報酬に掛ける値 (価値の関数の loss の尺度を調えるため)
   reward_scale: 0.1
   safety_key: cost
 

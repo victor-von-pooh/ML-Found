@@ -336,7 +336,7 @@ def test_actor_critic_learns_discrete(tmp_path: Path) -> None:
     trainer = Trainer(model, experiment, ActorCriticStep())
     history = trainer.fit(train_loader, valid_loader)
 
-    # 価値の関数の損失も記録し, 最後は全て報酬の出る行動
+    # 価値の関数の loss も記録し, 最後は全て報酬の出る行動
     assert len(history.get("train/value_loss")) == 8
     assert history.get("valid/reward")[-1] == 5.0
 
@@ -429,7 +429,7 @@ def test_estimate_matches_hand_calculation() -> None:
 
 def test_value_loss_decreases_on_fixed_batch() -> None:
     """
-    固定のバッチで数歩更新すると, 価値の関数の損失が下がることを確かめる
+    固定のバッチで数歩更新すると, 価値の関数の loss が下がることを確かめる
     関数
 
     Parameters
@@ -446,7 +446,7 @@ def test_value_loss_decreases_on_fixed_batch() -> None:
     step = ActorCriticStep(gae_lambda=1.0)
     optimizer = torch.optim.Adam(model.parameters(), lr=0.05)
 
-    # 方策と価値の関数の損失の和で更新
+    # 方策と価値の関数の loss の和で更新
     losses = []
     for _ in range(50):
         outputs = step(model, batch, "train")
@@ -526,7 +526,7 @@ def hand_batch() -> dict[str, torch.Tensor]:
     ----------
     batch: dict[str, torch.Tensor]
         3 歩 (2 歩で終了と, 1 歩で打ち切り) のバッチ. returns は
-        REINFORCE の利得にすり替えると損失が変わる値
+        REINFORCE の利得にすり替えると loss が変わる値
     """
     # 1 つ目は 2 歩で終了, 2 つ目は 1 歩で打ち切り (最後の観測は 5)
     batch = {
@@ -549,8 +549,8 @@ def hand_batch() -> dict[str, torch.Tensor]:
 
 def test_policy_loss_uses_estimated_advantages() -> None:
     """
-    学習の損失の方策の勾配の項が, estimate() の利得 (GAE) を使うことを,
-    手で組んだ損失と比べて確かめる関数
+    学習の loss の方策の勾配の項が, estimate() の利得 (GAE) を使うことを,
+    手で組んだ loss と比べて確かめる関数
 
     Parameters
     ----------
@@ -578,7 +578,7 @@ def test_policy_loss_uses_estimated_advantages() -> None:
     batch["behavior_log_probs"] = chosen
     advantages = torch.tensor([0.75, -1.0, 1.5])
 
-    # 標準化しない利得と, 価値の関数の損失を除いた方策の損失
+    # 標準化しない利得と, 価値の関数の loss を除いた方策の loss
     outputs = ActorCriticStep(
         value_coef=0.0, gae_lambda=0.5, normalize=False
     )(model, batch, "train")
@@ -589,7 +589,7 @@ def test_policy_loss_uses_estimated_advantages() -> None:
     reinforce = batch["returns"] - batch["returns"].mean()
     assert not torch.allclose(outputs["loss"], -(reinforce * chosen).mean())
 
-    # 標準化した利得と, 価値の関数の損失 (価値は観測, 目標は利得と価値の和)
+    # 標準化した利得と, 価値の関数の loss (価値は観測, 目標は利得と価値の和)
     outputs = ActorCriticStep(
         value_coef=0.5, gae_lambda=0.5
     )(model, batch, "train")

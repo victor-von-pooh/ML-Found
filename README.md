@@ -9,7 +9,7 @@
 - **default と experiment の 2 段の config**: default を基準とし, experiment には差分だけを書く. default に無い項目を experiment に書くとエラーになるので, default を壊さずに実験できる
 - **実験の記録**: 実行ごとに `outputs/<名前>/<日付>/<時刻>/` を作り, 次のものを残す: config 全体, default との差分, git の commit id, 未コミットの変更の差分, 環境の情報 (OS, PyTorch, パッケージ)
 - **ミニバッチ学習とフルバッチ学習の両対応**: DataLoader でも, グラフ全体のような 1 つのデータでも, 同じ書き方で学習できる
-- **torch の Optimizer と Scheduler をそのまま使える**: クラス名と引数を config に書くだけで, `torch.optim` にあるものを使える. closure が必要な LBFGS も自動で見分ける. Scheduler には, 学習の始めの warmup (`scheduler.warmup_steps`, `warmup_ratio`) も書ける. 学習全体のステップ数に合わせて引数を自動で補うこと (`auto`) もできる. 自分で作って渡した Scheduler は `run.json` に記録する. GAN や Actor-Critic のように, モデルの部分ごとに別の損失と Optimizer で更新する場合は, 複数の Optimizer を書ける
+- **torch の Optimizer と Scheduler をそのまま使える**: クラス名と引数を config に書くだけで, `torch.optim` にあるものを使える. closure が必要な LBFGS も自動で見分ける. Scheduler には, 学習の始めの warmup (`scheduler.warmup_steps`, `warmup_ratio`) も書ける. 学習全体のステップ数に合わせて引数を自動で補うこと (`auto`) もできる. 自分で作って渡した Scheduler は `run.json` に記録する. GAN や Actor-Critic のように, モデルの部分ごとに別の loss と Optimizer で更新する場合は, 複数の Optimizer を書ける
 - **ベストモデルと再開**: 監視する指標が最も良いモデルを保存し, 学習の最後にその重みに戻す. Early Stopping, 勾配クリッピング, チェックポイントからの再開にも対応する
 - **重みの指数移動平均 (EMA)**: `trainer.ema.decay` に減衰率を書くだけで, EMA の重みで検証する. ベストモデルと `final_model.pt` も EMA の重みになる. EMA の状態はチェックポイントに含めるので, 再開しても途中で止めずに学習した場合と結果が一致する
 - **大きな学習済みモデルの微調整**: 次の機能を config に書くだけで使える. 同じ設定で再開すれば, 途中で止めずに学習した場合と結果が一致する
@@ -28,11 +28,11 @@
     - 学習の後に計算した, データ全体での評価 (`save_evaluation`, `load_evaluations`)
     - 入力, 予測, 正解を並べた見本 (`save_sample`, `load_samples`)
 - **課題の型ごとの指標**: 次の指標は docs/DESIGN.md の決まりに従って計算する. 推論の段階 (ML-Inference) は, 同じ見本で同じ値になることを確認する
-    - 異常の検知: 上位 K 件の適合率, PR-AUC (`precision_at_k`, `average_precision`)
+    - 異常の検知: 上位 K 件の precision, PR-AUC (`precision_at_k`, `average_precision`)
     - 効果の見積もり: Qini 曲線, Qini 係数, 上位 K 割での効果の差 (`qini_curve`, `qini_coefficient`, `uplift_at_k`)
     - 価格の最適化: 価格弾力性, 利益の比較 (`price_elasticity`, `profit_lift`)
     - 推薦: Recall@K, NDCG (`recall_at_k`, `ndcg_at_k`)
-    - 需要の予測と発注: 分位点の損失, 発注の数から見込む損失 (`pinball_loss`, `order_cost`). 分位点の損失には, 学習の損失に使う `PinballLoss` もある
+    - 需要の予測と発注: pinball loss, 発注の数から見込む損 (`pinball_loss`, `order_cost`). pinball loss には, 学習の loss に使う `PinballLoss` もある
 - **追加の依存の案内**: 任意の機能ごとに, 必要なもの, 入っているかの確認の方法 (バージョンの下限があればバージョンも), 入れ方の一覧がある. 足りないものがあれば, 次にすることを案内して止まる. 対象の機能は, 強化学習, MuJoCo, ROS 2, CUDA, 生成した画像の FID, 他の段階のライブラリ (ML-EDA, ML-ModelControl, ML-Inference)
 
 ## どのアプリから使われるか
@@ -101,8 +101,8 @@ NewProject/
 | 例 | 中身 |
 | --- | --- |
 | `examples/minibatch/` | DataLoader でのミニバッチ学習 (wine の分類). `ema.yaml` は EMA の重みで検証する差分の config |
-| `examples/anomaly/` | 異常の検知. 正常の行が多い合成の表を使い, 正常の行だけでオートエンコーダーを学習する. 検証データでの上位 K 件の適合率と PR-AUC (`precision_at_k`, `average_precision`) を監視する. `save_evaluation` で, 指標の表, 異常スコアの分布の曲線, 異常スコアが上位の行の要約の表を書く |
-| `examples/demand/` | 需要の予測と発注. 商品ごと, 日ごとの販売数 (合成) から, 予測期間の販売数の合計の分位点を学習し (`PinballLoss`), 検証データでの分位点の損失を監視する. 品切れの損失と売れ残りの損失の比で決まる水準の分位点を, 発注の数とする. `order_cost` で, 前の期間と同じ数を発注した場合と見込まれる損失を比べ, 指標の表, 水準ごとの表, 行ごとの表を書く |
+| `examples/anomaly/` | 異常の検知. 正常の行が多い合成の表を使い, 正常の行だけでオートエンコーダーを学習する. 検証データでの上位 K 件の precision と PR-AUC (`precision_at_k`, `average_precision`) を監視する. `save_evaluation` で, 指標の表, 異常スコアの分布の曲線, 異常スコアが上位の行の要約の表を書く |
+| `examples/demand/` | 需要の予測と発注. 商品ごと, 日ごとの販売数 (合成) から, 予測期間の販売数の合計の分位点を学習し (`PinballLoss`), 検証データでの pinball loss を監視する. 品切れの損と売れ残りの損の比で決まる水準の分位点を, 発注の数とする. `order_cost` で, 決めた発注の数と, 前の期間と同じ数を発注した場合とで見込まれる損を比べ, 指標の表, 水準ごとの表, 行ごとの表を書く |
 | `examples/fullbatch/` | グラフ全体を 1 つのデータとして学習するフルバッチ学習 |
 | `examples/cartpole/` | CartPole を REINFORCE で学習し, 安全上の制約と一緒に方策を書き出す (`rl` が必要) |
 | `examples/pendulum/` | Pendulum の連続値の行動を選ぶ方策を `ActorCriticStep` で学習し, 安全上の制約と一緒に書き出す (`rl` が必要) |
@@ -165,15 +165,15 @@ from ml_found import Trainer, load_project_config, start_experiment
 
 def step(model: nn.Module, batch: tuple, phase: str) -> dict:
     """
-    1 バッチ分の損失と正解率を求める関数 (引数と戻り値の説明は省略)
+    1 バッチ分の loss と accuracy を求める関数 (引数と戻り値の説明は省略)
     """
-    # 予測して損失を求める
+    # 予測して loss を求める
     x, y = batch
     logits = model(x)
     ce = nn.CrossEntropyLoss()
     loss = ce(logits, y)
 
-    # 正解率を求めて損失とまとめる
+    # accuracy を求めて loss とまとめる
     acc = (logits.argmax(dim=1) == y).float().mean()
     outputs = {"loss": loss, "acc": acc}
 

@@ -13,7 +13,7 @@ from ml_found import (
 )
 from test_trainer import make_experiment, make_loader, regression_step
 
-# docs/DESIGN.md の照合の見本 (度合い, 正解, PR-AUC, K ごとの適合率)
+# docs/DESIGN.md の照合の見本 (度合い, 正解, PR-AUC, K ごとの precision)
 SAMPLES = {
     "ties": (
         [0.9, 0.8, 0.8, 0.5, 0.3, 0.3], [1, 0, 1, 0, 1, 0], 13 / 18,
@@ -44,7 +44,7 @@ def test_documented_samples(name: str) -> None:
     ----------
     None
     """
-    # PR-AUC と K ごとの適合率
+    # PR-AUC と K ごとの precision
     scores, labels, expected, at_k = SAMPLES[name]
     value = average_precision(scores, labels)
     assert isinstance(value, float)
@@ -263,7 +263,7 @@ def test_public_names() -> None:
 class AnomalyTrainer(Trainer):
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときだけ, 決まった見本の PR-AUC と上位 K 件の適合率を返す関数
+        検証のときだけ, 決まった見本の PR-AUC と上位 K 件の precision を返す関数
 
         Parameters
         ----------

@@ -33,7 +33,7 @@ def test_restore_best_false(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 損失が大きいほど良いとして, ベストを最初のエポックに設定
+    # loss が大きいほど良いとして, ベストを最初のエポックに設定
     experiment = make_experiment(
         tmp_path,
         "trainer:\n  epochs: 4\n  mode: max\n  restore_best: false\n"
@@ -84,7 +84,7 @@ def test_every_n_epochs(tmp_path: Path) -> None:
 
 def input_grad_step(model: nn.Module, batch: tuple, phase: str) -> dict:
     """
-    入力に対する微分を損失に使う step の関数
+    入力に対する微分を loss に使う step の関数
 
     Parameters
     ----------
@@ -106,7 +106,7 @@ def input_grad_step(model: nn.Module, batch: tuple, phase: str) -> dict:
     pred = model(x)
     dx = torch.autograd.grad(pred.sum(), x, create_graph=True)[0]
 
-    # 予測の誤差と, 微分を 2 に近づける項の和を損失に設定
+    # 予測の誤差と, 微分を 2 に近づける項の和を loss に設定
     mse = nn.MSELoss()
     outputs = {"loss": mse(pred, y) + mse(dx, torch.full_like(dx, 2.0))}
 
@@ -143,7 +143,7 @@ def test_valid_grad(tmp_path: Path) -> None:
 
 def noisy_step(model: nn.Module, batch: tuple, phase: str) -> dict:
     """
-    損失に乱数を含む step の関数
+    loss に乱数を含む step の関数
 
     Parameters
     ----------
@@ -279,7 +279,7 @@ class ManualTrainer(Trainer):
         outputs: dict
             勾配の流れない平均二乗誤差
         """
-        # 損失を求め, 学習時は自分で逆伝播して更新
+        # loss を求め, 学習時は自分で逆伝播して更新
         outputs = regression_step(self.model, batch, phase)
         loss = outputs["loss"]
         if phase == "train":
@@ -287,7 +287,7 @@ class ManualTrainer(Trainer):
             loss.backward()
             self.optimizer.step()
 
-        # ML-Found には勾配の流れない損失を返す
+        # ML-Found には勾配の流れない loss を返す
         outputs["loss"] = loss.detach()
 
         return outputs
@@ -306,7 +306,7 @@ def test_manual_optimization(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 勾配の流れない損失でもエラーにならず, 更新回数はカウント
+    # 勾配の流れない loss でもエラーにならず, 更新回数はカウント
     experiment = make_experiment(
         tmp_path, "trainer:\n  epochs: 2\n  manual_optimization: true\n"
     )
@@ -333,7 +333,7 @@ class ExtraStateTrainer(Trainer):
         Parameters
         ----------
         loss: torch.Tensor
-            1 バッチ分の損失
+            1 バッチ分の loss
 
         Returns
         ----------
@@ -490,10 +490,10 @@ def test_error_logged(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 損失を返さない step で学習を始めるとエラー
+    # loss を返さない step で学習を始めるとエラー
     def broken_step(model: nn.Module, batch: tuple, phase: str) -> dict:
         """
-        損失を返さない step の関数
+        loss を返さない step の関数
 
         Parameters
         ----------
@@ -661,7 +661,7 @@ def test_resume_skips_newer_best(tmp_path: Path) -> None:
     None
     """
     # 3 エポックごとの保存で, エポック 5 で止まると last.pt はエポック 3,
-    # best.pt は損失が下がり続けるのでエポック 4 の状態
+    # best.pt は loss が下がり続けるのでエポック 4 の状態
     first = make_experiment(
         tmp_path / "first",
         "trainer:\n  epochs: 6\n  checkpoint:\n    every_n_epochs: 3\n"
@@ -764,7 +764,7 @@ def test_in_closure_flag(tmp_path: Path) -> None:
     class FlagTrainer(Trainer):
         def step(self, batch: Any, phase: str) -> dict:
             """
-            in_closure を記録してから損失を求める関数
+            in_closure を記録してから loss を求める関数
 
             Parameters
             ----------
@@ -776,7 +776,7 @@ def test_in_closure_flag(tmp_path: Path) -> None:
             Returns
             ----------
             outputs: dict
-                平均二乗誤差と平均絶対誤差
+                平均二乗誤差と MAE
             """
             # 目印を記録して元の step で計算
             self.flags.append(self.in_closure)
@@ -1043,7 +1043,7 @@ def test_tiebreak_errors(tmp_path: Path) -> None:
 
 
 class RandomSearch(torch.optim.Optimizer):
-    # 勾配を使わない Optimizer (損失が下がる場合だけ乱数で動かした値を採用)
+    # 勾配を使わない Optimizer (loss が下がる場合だけ乱数で動かした値を採用)
     uses_gradients = False
 
     def __init__(self, params: Any, lr: float = 0.1):
@@ -1052,19 +1052,19 @@ class RandomSearch(torch.optim.Optimizer):
 
     def step(self, closure: Callable[[], torch.Tensor]) -> torch.Tensor:
         """
-        パラメータを乱数で動かし, 損失が下がった場合だけ残す関数
+        パラメータを乱数で動かし, loss が下がった場合だけ残す関数
 
         Parameters
         ----------
         closure: Callable[[], torch.Tensor]
-            今のパラメータの損失を求める関数
+            今のパラメータの loss を求める関数
 
         Returns
         ----------
         loss: torch.Tensor
-            更新した後の損失
+            更新した後の loss
         """
-        # 今の損失を求めてから, 全てのパラメータを動かして比較
+        # 今の loss を求めてから, 全てのパラメータを動かして比較
         loss = closure()
         saved = []
         for group in self.param_groups:
@@ -1073,7 +1073,7 @@ class RandomSearch(torch.optim.Optimizer):
                 param.add_(torch.randn_like(param) * group["lr"])
         new_loss = closure()
 
-        # 損失が下がらなければ元に戻す
+        # loss が下がらなければ元に戻す
         if new_loss >= loss:
             params = [
                 param for group in self.param_groups
@@ -1088,7 +1088,7 @@ class RandomSearch(torch.optim.Optimizer):
 
 def test_gradient_free_optimizer(tmp_path: Path) -> None:
     """
-    勾配を使わないと宣言した Optimizer では, 逆伝播をせず損失だけを求める
+    勾配を使わないと宣言した Optimizer では, 逆伝播をせず loss だけを求める
     closure を渡して学習することを確かめる関数
 
     Parameters

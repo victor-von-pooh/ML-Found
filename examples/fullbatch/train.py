@@ -132,7 +132,7 @@ def make_graph(cfg: DictConfig) -> dict:
 
 def step(model: nn.Module, batch: dict, phase: str) -> dict:
     """
-    phase に応じたノードだけで損失と正解率を求める関数
+    phase に応じたノードだけで loss と accuracy を求める関数
 
     Parameters
     ----------
@@ -146,7 +146,7 @@ def step(model: nn.Module, batch: dict, phase: str) -> dict:
     Returns
     ----------
     outputs: dict
-        交差エントロピー損失と正解率
+        cross-entropy loss と accuracy
     """
     # グラフ全体で予測し, phase に応じたノードだけの取り出し
     logits = model(batch["x"], batch["adj"])
@@ -154,11 +154,11 @@ def step(model: nn.Module, batch: dict, phase: str) -> dict:
     logits = logits[mask]
     y = batch["y"][mask]
 
-    # 損失の計算
+    # loss の計算
     ce = nn.CrossEntropyLoss()
     loss = ce(logits, y)
 
-    # 最もスコアの高いクラスを予測として正解率を求め, 損失と集約
+    # 最もスコアの高いクラスを予測として accuracy を求め, loss と集約
     acc = (logits.argmax(dim=1) == y).float().mean()
     outputs = {"loss": loss, "acc": acc}
 
@@ -188,4 +188,4 @@ best_epoch = trainer.checkpoint.best_epoch
 best_acc = history.get("valid/acc")[best_epoch - 1]
 print(f"保存先: {experiment.run_dir}")
 print(f"ベストモデルのエポック: {best_epoch}")
-print(f"ベストモデルの, 検証用データでの正解率: {best_acc:.4f}")
+print(f"ベストモデルの, 検証用データでの accuracy: {best_acc:.4f}")

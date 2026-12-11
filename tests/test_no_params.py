@@ -64,7 +64,7 @@ class DistanceTrainer(Trainer):
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        度合いの平均を損失として返す関数
+        度合いの平均を loss として返す関数
 
         Parameters
         ----------
@@ -360,7 +360,7 @@ def test_resume_without_parameters(tmp_path: Path) -> None:
 
     def linear_step(model: nn.Module, batch: tuple, phase: str) -> dict:
         """
-        出力の平均を損失として返す関数
+        出力の平均を loss として返す関数
 
         Parameters
         ----------
@@ -407,7 +407,7 @@ def test_model_with_parameters_unchanged(tmp_path: Path) -> None:
 
     def frozen_step(model: nn.Module, batch: tuple, phase: str) -> dict:
         """
-        勾配の流れない損失を返す関数
+        勾配の流れない loss を返す関数
 
         Parameters
         ----------

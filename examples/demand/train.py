@@ -188,14 +188,14 @@ class DemandTrainer(Trainer):
         # 親クラスのコンストラクタを呼び出す
         super(DemandTrainer, self).__init__(model, experiment, None)
 
-        # 検証用の行と先の期間の合計, 水準と分位点の損失を保存
+        # 検証用の行と先の期間の合計, 水準と pinball loss を保存
         self.valid = valid
         self.levels = levels
         self.criterion = PinballLoss(levels)
 
     def step(self, batch: tuple, phase: str) -> dict:
         """
-        1 バッチ分の分位点の損失を求める関数
+        1 バッチ分の pinball loss を求める関数
 
         Parameters
         ----------
@@ -207,7 +207,7 @@ class DemandTrainer(Trainer):
         Returns
         ----------
         outputs: dict
-            分位点の損失 (loss)
+            pinball loss (loss)
         """
         # 学習は学習しているモデル, 検証は評価のモデル
         x, y = batch
@@ -218,7 +218,7 @@ class DemandTrainer(Trainer):
 
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときに, 検証用の全ての行の分位点の損失の平均を数える関数
+        検証のときに, 検証用の全ての行の pinball loss の平均を数える関数
 
         Parameters
         ----------
@@ -287,7 +287,7 @@ def save_results(
     Returns
     ----------
     metrics: dict
-        テスト用の分位点の損失, 発注の数の損と比
+        テスト用の pinball loss, 発注の数の損と比
     """
     # 水準 τ (10 進の表記どおり) の分位点を発注の数に (在庫は 0)
     levels = list(cfg.model.levels)
@@ -298,7 +298,7 @@ def save_results(
     order = np.round(level_quantile(levels, quantiles, tau))
     order = np.maximum(order, 0.0)
 
-    # 分位点の損失と, 前の期間と同じ数の発注との見込みの損の比べ
+    # pinball loss と, 前の期間と同じ数の発注との見込みの損の比べ
     pinball = pinball_loss(test["y"], quantiles, levels)
     cost = order_cost(
         test["y"], order, shortage_cost=cfg.order.shortage_cost,
@@ -316,7 +316,7 @@ def save_results(
     save_evaluation(
         experiment, "demand_test", metrics, "test",
         description="テストデータでの評価. 需要の 0.5 分位点の誤差, "
-                    "分位点損失, 発注の見込み損失 (前の期間と同じ数を"
+                    "pinball loss, 発注の見込みの損 (前の期間と同じ数を"
                     "発注した場合との比較)",
         baseline="前の期間と同じ数の発注",
         better={"mae": "lower", "pinball_loss": "lower",
@@ -324,12 +324,12 @@ def save_results(
                 "order_cost_saving": "higher"}
     )
     save_evaluation(experiment, "pinball_levels_test", pinball["levels"],
-                    "test", description="水準ごとの分位点の損失",
+                    "test", description="水準ごとの pinball loss",
                     better={"loss": "lower"})
     save_evaluation(experiment, "order_items_test", {
         "demand": test["y"].tolist(), "order": order.tolist(),
         **cost["items"]
-    }, "test", description="行ごとの需要, 発注数, 不足数, 余剰数, 損失")
+    }, "test", description="行ごとの需要, 発注数, 不足数, 余剰数, 損")
 
     return metrics
 
@@ -347,7 +347,7 @@ levels = list(cfg.model.levels)
 model = DemandQuantiles(rows["train"]["x"].shape[1], cfg.model.hidden,
                         len(levels))
 
-# 分位点の損失で学び, 検証用の分位点の損失でベストモデルを選ぶ
+# pinball loss で学び, 検証用の pinball loss でベストモデルを選ぶ
 trainer = DemandTrainer(model, experiment, rows["valid"], levels)
 trainer.fit(make_loader(rows["train"], cfg.data.batch_size, True),
             make_loader(rows["valid"], cfg.data.batch_size, False))
@@ -356,6 +356,6 @@ trainer.fit(make_loader(rows["train"], cfg.data.batch_size, True),
 metrics = save_results(experiment, trainer.eval_model(), rows["test"], cfg)
 print(f"保存先: {experiment.run_dir}")
 print(f"ベストモデルのエポック: {trainer.checkpoint.best_epoch}")
-print(f"テストデータでの分位点損失: {metrics['pinball_loss']:.3f}, "
-      f"発注の見込み損失の比 (前の期間と同じ数を発注した場合に対して): "
+print(f"テストデータでの pinball loss: {metrics['pinball_loss']:.3f}, "
+      f"発注の見込みの損の比 (前の期間と同じ数を発注した場合に対して): "
       f"{metrics['order_cost_ratio']:.3f}")

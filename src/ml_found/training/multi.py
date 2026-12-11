@@ -63,7 +63,7 @@ class NamedOptimizers:
         ----------
         None
         """
-        # closure は Optimizer ごとに損失が違うので受け付けの対象外
+        # closure は Optimizer ごとに loss が違うので受け付けの対象外
         if closure is not None:
             raise ValueError("optimizers では closure を使えません。")
         for optimizer in self.optimizers.values():

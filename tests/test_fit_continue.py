@@ -101,8 +101,8 @@ def test_fit_again_from_last_weights(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 検証の損失がエポック 1 で最小になり, その後は悪くなる設定
-    # (学習の損失は train と valid の順に 1 つずつ消費)
+    # 検証の loss がエポック 1 で最小になり, その後は悪くなる設定
+    # (学習の loss は train と valid の順に 1 つずつ消費)
     losses = [1.0, 0.1, 1.0, 0.5, 1.0, 0.9] + [1.0, 1.0] * 3
     experiment = make_experiment(
         tmp_path,
@@ -330,7 +330,7 @@ def test_fit_again_after_interrupt(tmp_path: Path) -> None:
         Returns
         ----------
         outputs: dict
-            平均二乗誤差と平均絶対誤差
+            平均二乗誤差と MAE
         """
         if phase == "train":
             calls["train"] += 1

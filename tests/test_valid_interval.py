@@ -68,7 +68,7 @@ class Recorder:
 
 def constant_step(model: nn.Module, batch: tuple, phase: str) -> dict:
     """
-    勾配が 0 で常に同じ損失を返す関数
+    勾配が 0 で常に同じ loss を返す関数
 
     Parameters
     ----------
@@ -82,9 +82,9 @@ def constant_step(model: nn.Module, batch: tuple, phase: str) -> dict:
     Returns
     ----------
     outputs: dict
-        値が 1 の損失
+        値が 1 の loss
     """
-    # モデルの出力に 0 を掛けて, 勾配が 0 の一定の損失
+    # モデルの出力に 0 を掛けて, 勾配が 0 の一定の loss
     outputs = {"loss": model(batch[0]).sum() * 0 + 1.0}
 
     return outputs
@@ -280,7 +280,7 @@ def test_plateau_skipped_but_step_lr_runs(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 損失が一定で, patience 0 の ReduceLROnPlateau (判定のたびに下げる)
+    # loss が一定で, patience 0 の ReduceLROnPlateau (判定のたびに下げる)
     experiment = make_experiment(
         tmp_path / "plateau",
         "optimizer:\n  name: SGD\n  params:\n    lr: 0.1\n"

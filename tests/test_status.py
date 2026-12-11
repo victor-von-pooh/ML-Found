@@ -100,7 +100,7 @@ def test_progress_while_training(tmp_path: Path) -> None:
         Returns
         ----------
         outputs: dict
-            平均二乗誤差と平均絶対誤差
+            平均二乗誤差と MAE
         """
         # 学習中のファイルの内容の記録
         seen.append({
@@ -247,7 +247,7 @@ def test_stop_request(tmp_path: Path) -> None:
         Returns
         ----------
         outputs: dict
-            平均二乗誤差と平均絶対誤差
+            平均二乗誤差と MAE
         """
         # 最初の学習のエポック 2 の途中で, 1 回だけ止める要求の作成
         if trainer.epoch == 2 and not requested:
@@ -308,7 +308,7 @@ def test_failed_status(tmp_path: Path) -> None:
         Returns
         ----------
         outputs: dict
-            平均二乗誤差と平均絶対誤差
+            平均二乗誤差と MAE
         """
         # エポック 2 でエラーの発生
         if trainer.epoch == 2:
@@ -359,7 +359,7 @@ def test_interrupted_status(tmp_path: Path) -> None:
         Returns
         ----------
         outputs: dict
-            平均二乗誤差と平均絶対誤差
+            平均二乗誤差と MAE
         """
         # エポック 2 で Ctrl-C を押した場合の再現
         if trainer.epoch == 2:
@@ -391,7 +391,7 @@ def test_early_stopping_status(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 損失が大きいほど良いとして, すぐに改善しなくなる設定
+    # loss が大きいほど良いとして, すぐに改善しなくなる設定
     experiment = make_experiment(
         tmp_path,
         "trainer:\n  epochs: 20\n  mode: max\n"
@@ -434,7 +434,7 @@ def test_stop_on_last_epoch_and_with_early_stopping(tmp_path: Path) -> None:
     trainer.fit(make_loader(), make_loader())
     assert read_json(one.run_dir / "run.json")["status"] == "completed"
 
-    # 損失が大きいほど良いとすると, エポック 2 で改善せず Early Stopping
+    # loss が大きいほど良いとすると, エポック 2 で改善せず Early Stopping
     # 同じエポック 2 の途中で STOP を置いても, Early Stopping を優先して完了
     both = make_experiment(
         tmp_path / "both",
@@ -458,7 +458,7 @@ def test_stop_on_last_epoch_and_with_early_stopping(tmp_path: Path) -> None:
         Returns
         ----------
         outputs: dict
-            平均二乗誤差と平均絶対誤差
+            平均二乗誤差と MAE
         """
         # エポック 2 の途中で止める要求の作成
         if trainer.epoch == 2:
@@ -683,7 +683,7 @@ def test_write_failure_keeps_original_error(
             Returns
             ----------
             outputs: dict
-                平均二乗誤差と平均絶対誤差
+                平均二乗誤差と MAE
             """
             # エポック 2 でエラーの発生
             if trainer.epoch == 2:
@@ -710,7 +710,7 @@ def test_resume_early_stopped_status(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 損失が大きいほど良いとして, エポック 2 で止まる学習
+    # loss が大きいほど良いとして, エポック 2 で止まる学習
     text = (
         "trainer:\n  epochs: 20\n  mode: max\n"
         "  early_stopping:\n    use: true\n    patience: 1\n"

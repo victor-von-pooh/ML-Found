@@ -86,7 +86,7 @@ def tie_groups(
 
 def average_precision(scores: Any, labels: Any) -> float:
     """
-    異常の検知の PR-AUC (平均の適合率) を数える関数
+    異常の検知の PR-AUC (平均の precision) を数える関数
 
     Parameters
     ----------
@@ -98,7 +98,7 @@ def average_precision(scores: Any, labels: Any) -> float:
     Returns
     ----------
     value: float
-        同点の行を 1 つのしきい値にまとめ, 補間せずに数えた平均の適合率.
+        同点の行を 1 つのしきい値にまとめ, 補間せずに数えた平均の precision.
         正解の異常が無い場合は 0
     """
     # 入力の確認と同点のまとまり
@@ -108,7 +108,7 @@ def average_precision(scores: Any, labels: Any) -> float:
     if total == 0:
         return 0.0
 
-    # しきい値ごとの適合率と, 再現率の増え分の積の和
+    # しきい値ごとの precision と, recall の増え分の積の和
     precision = positives.cumsum(0) / sizes.cumsum(0)
     value = float((positives / total * precision).sum())
 
@@ -117,7 +117,7 @@ def average_precision(scores: Any, labels: Any) -> float:
 
 def precision_at_k(scores: Any, labels: Any, k: int) -> float:
     """
-    異常の検知の上位 K 件の適合率を数える関数
+    異常の検知の上位 K 件の precision を数える関数
 
     Parameters
     ----------

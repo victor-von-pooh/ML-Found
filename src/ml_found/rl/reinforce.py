@@ -273,7 +273,7 @@ class ReinforceStep:
         self, model: nn.Module, batch: dict[str, torch.Tensor], phase: str
     ) -> dict:
         """
-        REINFORCE (基準付き) の損失と, エピソードの指標を求める関数
+        REINFORCE (基準付き) の loss と, エピソードの指標を求める関数
 
         Parameters
         ----------
@@ -288,7 +288,7 @@ class ReinforceStep:
         Returns
         ----------
         outputs: dict
-            学習では方策の勾配の損失, 検証では報酬の和の平均の符号を
+            学習では方策の勾配の loss, 検証では報酬の和の平均の符号を
             反転した値を loss に入れ, 報酬, 歩数, 安全の違反の指標と
             方策のエントロピー (entropy) を加える
         """
@@ -308,7 +308,7 @@ class ReinforceStep:
         # あっても探索の無い設定では比は 1
         chosen, entropy, ratio = self.chosen(model, batch)
 
-        # 基準付きの方策の勾配の損失
+        # 基準付きの方策の勾配の loss
         advantage = self.advantages(batch["returns"])
         loss = -(ratio * advantage * chosen).mean()
         loss = loss - self.entropy_coef * entropy

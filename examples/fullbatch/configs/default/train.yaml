@@ -11,7 +11,7 @@ optimizer:
 
 trainer:
   epochs: 200
-  # 正解率は大きい方が良いので max に設定
+  # accuracy は大きい方が良いので max に設定
   monitor: valid/acc
   mode: max
   early_stopping:

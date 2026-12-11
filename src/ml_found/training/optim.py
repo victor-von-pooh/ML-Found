@@ -199,7 +199,7 @@ CLOSURE_OPTIMIZERS = (optim.LBFGS,)
 
 def requires_closure(optimizer: optim.Optimizer) -> bool:
     """
-    Optimizer の step が損失を計算し直す closure を必要とするかを判定する関数
+    Optimizer の step が loss を計算し直す closure を必要とするかを判定する関数
 
     次の順に決める. クラスの属性 requires_closure (自作のクラスが宣言する),
     torch の Optimizer の仕様 (LBFGS), step のシグネチャ (closure が既定値の
@@ -227,7 +227,7 @@ def class_uses_gradients(optimizer_cls: type) -> bool:
 
     Nelder-Mead 法のような勾配を使わない Optimizer は, クラスの属性
     uses_gradients = False で宣言する. その場合 ML-Found は逆伝播をせず,
-    損失だけを求める closure を step に渡す
+    loss だけを求める closure を step に渡す
 
     Parameters
     ----------
@@ -380,7 +380,7 @@ def check_named_optimizers(cfg: DictConfig) -> None:
                 f"属性の名前) を 1 つ以上書いてください: {modules}"
             )
 
-        # 損失ごとに勾配を求めて更新するので, closure が必要なものと
+        # loss ごとに勾配を求めて更新するので, closure が必要なものと
         # 勾配を使わないものは不可
         with named_errors(str(name)):
             optimizer_cls = resolve_optimizer_class(entry.name)

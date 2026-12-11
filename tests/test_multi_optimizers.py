@@ -60,7 +60,7 @@ class TwoParts(nn.Module):
 
 def named_step(model: nn.Module, batch: tuple, phase: str) -> dict:
     """
-    名前ごとの損失を返す step の関数
+    名前ごとの loss を返す step の関数
 
     first は 1 層目の出力を y に近づけ, second は全体の出力を y に近づける
 
@@ -76,9 +76,9 @@ def named_step(model: nn.Module, batch: tuple, phase: str) -> dict:
     Returns
     ----------
     outputs: dict
-        名前ごとの損失と平均絶対誤差
+        名前ごとの loss と MAE
     """
-    # 1 層目と全体の出力から, 名前ごとの損失を計算
+    # 1 層目と全体の出力から, 名前ごとの loss を計算
     x, y = batch
     hidden = model.first(x)
     pred = model.second(hidden)
@@ -148,7 +148,7 @@ def read_rows(path: Path) -> list[dict]:
 
 def test_named_optimizers_update_own_parts(tmp_path: Path) -> None:
     """
-    名前付きの Optimizer が, それぞれの損失の勾配で担当する部分だけを
+    名前付きの Optimizer が, それぞれの loss の勾配で担当する部分だけを
     更新することを確かめる関数
 
     Parameters
@@ -170,7 +170,7 @@ def test_named_optimizers_update_own_parts(tmp_path: Path) -> None:
     loader = make_loader(n=8, batch_size=8)
     trainer.fit(loader)
 
-    # 期待値: first は first の損失だけ, second は second の損失だけの勾配
+    # 期待値: first は first の loss だけ, second は second の loss だけの勾配
     x, y = next(iter(loader))
     hidden = expected.first(x)
     pred = expected.second(hidden)
@@ -198,7 +198,7 @@ def test_named_optimizers_update_own_parts(tmp_path: Path) -> None:
 
 def test_named_records_losses_and_lrs(tmp_path: Path) -> None:
     """
-    名前ごとの損失, 合計の損失, 名前ごとの学習率と勾配のノルムを記録する
+    名前ごとの loss, 合計の loss, 名前ごとの学習率と勾配のノルムを記録する
     ことを確かめる関数
 
     Parameters
@@ -368,10 +368,10 @@ def test_named_config_errors(tmp_path: Path) -> None:
             TwoParts(), {"a": ["first"], "b": ["second", "first"]}
         )
 
-    # 名前の違う損失
+    # 名前の違う loss
     def wrong_step(model: nn.Module, batch: tuple, phase: str) -> dict:
         """
-        名前を書き間違えた損失を返す step の関数
+        名前を書き間違えた loss を返す step の関数
 
         Parameters
         ----------
@@ -385,9 +385,9 @@ def test_named_config_errors(tmp_path: Path) -> None:
         Returns
         ----------
         outputs: dict
-            名前を書き間違えた損失
+            名前を書き間違えた loss
         """
-        # second の損失を除いた辞書に置き換え
+        # second の loss を除いた辞書に置き換え
         outputs = named_step(model, batch, phase)
         outputs["loss"] = {"first": outputs["loss"]["first"]}
 

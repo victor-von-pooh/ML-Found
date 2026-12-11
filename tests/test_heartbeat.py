@@ -257,7 +257,7 @@ def test_refit_and_next_experiment(tmp_path: Path) -> None:
         Returns
         ----------
         outputs: dict
-            平均二乗誤差と平均絶対誤差
+            平均二乗誤差と MAE
         """
         seen.append((first.run_dir / HEARTBEAT_FILE).exists())
         outputs = regression_step(model, batch, phase)

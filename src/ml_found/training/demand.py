@@ -139,7 +139,7 @@ def to_cost(value: Any, name: str) -> float:
 
 def pinball_loss(actual: Any, quantiles: Any, levels: Any) -> dict[str, Any]:
     """
-    需要の予測と発注の分位点の損失を数える関数
+    需要の予測と発注の pinball loss を数える関数
 
     Parameters
     ----------
@@ -153,8 +153,8 @@ def pinball_loss(actual: Any, quantiles: Any, levels: Any) -> dict[str, Any]:
     Returns
     ----------
     result: dict[str, Any]
-        levels (列 level, loss の水準ごとの損失の平均), mean (全ての行と
-        水準の損失の平均) の辞書
+        levels (列 level と loss. 水準ごとの loss の平均), mean (全ての行と
+        水準の loss の平均) の辞書
     """
     # 実際の値, 水準, 予測の確認
     actual = to_values(actual, "実際の値", nonnegative=True)
@@ -192,7 +192,7 @@ class PinballLoss(nn.Module):
 
     def forward(self, actual: Any, quantiles: torch.Tensor) -> torch.Tensor:
         """
-        分位点の損失を勾配の付くスカラーのテンソルで数える関数
+        pinball loss を勾配の付くスカラーのテンソルで数える関数
 
         Parameters
         ----------
@@ -205,7 +205,7 @@ class PinballLoss(nn.Module):
         Returns
         ----------
         loss: torch.Tensor
-            全ての行と水準の損失の平均 (予測と同じ装置と型のスカラー)
+            全ての行と水準の loss の平均 (予測と同じ装置と型のスカラー)
         """
         # 予測と実際の値の確認 (実際の値は予測と同じ装置と型に)
         check_prediction(quantiles)
@@ -343,8 +343,8 @@ def order_cost(
     # 需要, 売れる数, 損の確認
     demand = to_values(demand, "実際の需要", nonnegative=True)
     order = to_values(order, "売れる数", nonnegative=True)
-    shortage = to_cost(shortage_cost, "品切れの損失 shortage_cost")
-    holding = to_cost(holding_cost, "売れ残りの損失 holding_cost")
+    shortage = to_cost(shortage_cost, "品切れの損 shortage_cost")
+    holding = to_cost(holding_cost, "売れ残りの損 holding_cost")
     check_length(demand, order, "売れる数")
 
     # 行ごとの足りない数, 余った数, 損

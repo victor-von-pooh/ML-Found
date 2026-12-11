@@ -10,7 +10,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "examples/anomaly/train.py"
 
 def test_anomaly_example_runs(tmp_path: Path) -> None:
     """
-    異常の検知の例が短い学習で動き, 検証用の上位 K 件の適合率を監視して,
+    異常の検知の例が短い学習で動き, 検証用の上位 K 件の precision を監視して,
     指標の表, 度合いの分布の曲線, 上位の行の要約の表を書くことを確かめる
     関数
 
@@ -30,7 +30,7 @@ def test_anomaly_example_runs(tmp_path: Path) -> None:
         capture_output=True, text=True, timeout=300
     )
     assert result.returncode == 0, result.stderr
-    assert "テストデータでの上位 20 件の適合率" in result.stdout
+    assert "テストデータでの上位 20 件の precision" in result.stdout
 
     # 監視する指標と, 学習の記録の検証用の指標
     run_dirs = [path.parent for path in tmp_path.rglob("run.json")]

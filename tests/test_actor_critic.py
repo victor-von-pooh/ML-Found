@@ -372,7 +372,7 @@ def test_actor_critic_learns_box_and_exports(tmp_path: Path) -> None:
     assert rewards[0] < -0.5
     assert max(rewards) > -0.05
 
-    # 価値の関数の重みも一式に入り, 同じ組み立てのモデルに読み直せる
+    # 価値の関数の重みも方策パッケージに入り, 同じ組み立てのモデルに読み直せる
     env = BoxEnv()
     directory = export_policy(
         tmp_path / "policy", model, env.observation_space, env.action_space

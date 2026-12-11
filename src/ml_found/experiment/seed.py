@@ -4,7 +4,7 @@ from typing import Any, Callable
 import numpy as np
 import torch
 
-# 利用者が登録した外部ライブラリの乱数 (名前ごとに固定, 取得, 復元の関数)
+# ユーザーが登録した外部ライブラリの乱数 (名前ごとに固定, 取得, 復元の関数)
 EXTRA_RNGS: dict[str, dict[str, Callable]] = {}
 
 # fix_seed (start_experiment) で固定した外部ライブラリの乱数の名前

@@ -9,10 +9,10 @@ import numpy as np
 import torch
 from torch import nn
 
-# 方策の一式 (policy.json) の形のバージョン
+# 方策パッケージ (policy.json) の形のバージョン
 POLICY_FORMAT_VERSION = 1
 
-# 一式のファイルの名前
+# 方策パッケージのファイルの名前
 SPEC_FILE = "policy.json"
 WEIGHTS_FILE = "policy.pt"
 
@@ -602,7 +602,7 @@ def check_spec(spec: dict) -> None:
         )
     check_guards(spec.get("guards"), obs_spec, act_spec)
 
-    # 重みは一式の中の決まったファイルだけで, 中身の sha256 を持つこと
+    # 重みは方策パッケージの中の決まったファイルだけで, 中身の sha256 を持つこと
     if spec.get("weights") != WEIGHTS_FILE:
         raise ValueError(
             f"policy.json の weights は {WEIGHTS_FILE} にしてください: "
@@ -673,12 +673,12 @@ def export_policy(
     metadata: Optional[dict] = None
 ) -> Path:
     """
-    方策の重み, 観測と行動の空間, 守りを一式のディレクトリに書き出す関数
+    方策の重み, 観測と行動の空間, 守りを方策パッケージのディレクトリに書き出す関数
 
     Parameters
     ----------
     path: Union[str, Path]
-        一式のディレクトリ (実験のディレクトリの policy/ を推奨)
+        方策パッケージのディレクトリ (実験のディレクトリの policy/ を推奨)
     model: nn.Module
         方策のモデル (discrete なら行動ごとのスコア, box なら行動を出す)
     observation_space: Any
@@ -735,12 +735,12 @@ def export_policy(
 
 def read_policy_spec(path: Union[str, Path]) -> dict[str, Any]:
     """
-    一式のディレクトリから policy.json を読んで確かめる関数
+    方策パッケージのディレクトリから policy.json を読んで確かめる関数
 
     Parameters
     ----------
     path: Union[str, Path]
-        一式のディレクトリ
+        方策パッケージのディレクトリ
 
     Returns
     ----------
@@ -1063,7 +1063,7 @@ class GuardedPolicy:
 
 def load_policy(path: Union[str, Path], model: nn.Module) -> GuardedPolicy:
     """
-    一式を読み, 守りを当てて行動を返す方策を作る関数
+    方策パッケージを読み, 守りを当てて行動を返す方策を作る関数
 
     実機での実行はツールの外. 返す方策は, 観測から行動と守りの結果を返す
     だけで, 環境や機械には触れない
@@ -1071,9 +1071,9 @@ def load_policy(path: Union[str, Path], model: nn.Module) -> GuardedPolicy:
     Parameters
     ----------
     path: Union[str, Path]
-        一式のディレクトリ
+        方策パッケージのディレクトリ
     model: nn.Module
-        書き出したときと同じ組み立てのモデル (重みは一式から読む. cpu で動かす)
+        書き出したときと同じ組み立てのモデル (重みは方策パッケージから読む. cpu で動かす)
 
     Returns
     ----------

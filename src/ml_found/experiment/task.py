@@ -585,7 +585,7 @@ def describe_origin(
     note: str
         人が読む説明. 出どころが分からない場合もその旨を返す
     """
-    # 新しいバージョンは欄の意味が変わったかもしれないので, 言い切らない知らせ
+    # 新しいバージョンは欄の意味が変わったかもしれないので, 言い切らない通知
     if isinstance(format_version, int) and (
         format_version > TASK_FORMAT_VERSION
     ):

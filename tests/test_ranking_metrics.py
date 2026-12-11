@@ -52,9 +52,9 @@ def skeleton_metrics(top: list, relevant: list, k: int) -> tuple:
     Parameters
     ----------
     top: list
-        利用者ごとの並べた品物
+        ユーザーごとの並べた品物
     relevant: list
-        利用者ごとの正解の品物の集合
+        ユーザーごとの正解の品物の集合
     k: int
         上位から数える品物の数
 
@@ -63,7 +63,7 @@ def skeleton_metrics(top: list, relevant: list, k: int) -> tuple:
     values: tuple
         Recall@K と NDCG@K
     """
-    # 正解の無い利用者は除き, 数える利用者がいなければ 0
+    # 正解の無いユーザーは除き, 数えるユーザーがいなければ 0
     recalls, ndcgs = [], []
     for items, wanted in zip(top, relevant):
         if not wanted:
@@ -109,7 +109,7 @@ def test_documented_samples(name: str) -> None:
 
 def test_empty_users() -> None:
     """
-    利用者が 0 人の場合に 0 になることを確かめる関数
+    ユーザーが 0 人の場合に 0 になることを確かめる関数
 
     Parameters
     ----------
@@ -129,7 +129,7 @@ def test_empty_users() -> None:
 @pytest.mark.parametrize("seed", range(5))
 def test_matches_skeleton(seed: int) -> None:
     """
-    正解の無い利用者, 上位が空の利用者, K より多い正解を含む乱数の見本で,
+    正解の無いユーザー, 上位が空のユーザー, K より多い正解を含む乱数の見本で,
     骨組みと同じ数え方の値になることを確かめる関数
 
     Parameters
@@ -141,7 +141,7 @@ def test_matches_skeleton(seed: int) -> None:
     ----------
     None
     """
-    # 30 人の利用者と 20 個の品物
+    # 30 人のユーザーと 20 個の品物
     generator = random.Random(seed)
     top, relevant = [], []
     for _ in range(30):
@@ -156,8 +156,8 @@ def test_matches_skeleton(seed: int) -> None:
 
 def test_mapping_inputs() -> None:
     """
-    辞書の場合は並べた品物の辞書の利用者を数え, 正解の辞書にいない
-    利用者は正解が無いとみなすことを確かめる関数
+    辞書の場合は並べた品物の辞書のユーザーを数え, 正解の辞書にいない
+    ユーザーは正解が無いとみなすことを確かめる関数
 
     Parameters
     ----------
@@ -167,7 +167,7 @@ def test_mapping_inputs() -> None:
     ----------
     None
     """
-    # 見本の mixed の辞書と, 並べていない利用者 e の正解
+    # 見本の mixed の辞書と, 並べていないユーザー e の正解
     top, relevant, at_k = SAMPLES["mixed"]
     users = ["a", "b", "c", "d"]
     top_map = dict(zip(users, top))
@@ -287,7 +287,7 @@ def test_invalid_k(k: Any) -> None:
     ----------
     None
     """
-    # 利用者のいない場合もエラー
+    # ユーザーのいない場合もエラー
     for top, relevant in [([[1]], [{1}]), ([], [])]:
         with pytest.raises(ValueError, match="k は 1 以上の整数"):
             recall_at_k(top, relevant, k)

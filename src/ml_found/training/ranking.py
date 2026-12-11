@@ -36,7 +36,7 @@ def check_k(k: Any) -> int:
 
 def to_items(value: Any, name: str, ordered: bool) -> list:
     """
-    1 人の利用者の品物を確かめて Python の値の並びにする関数
+    1 人のユーザーの品物を確かめて Python の値の並びにする関数
 
     Parameters
     ----------
@@ -79,22 +79,22 @@ def to_items(value: Any, name: str, ordered: bool) -> list:
 
 def user_pairs(top: Any, relevant: Any) -> list[tuple[Any, Any]]:
     """
-    利用者ごとの並べた品物と正解の組を作る関数
+    ユーザーごとの並べた品物と正解の組を作る関数
 
     Parameters
     ----------
     top: Any
-        利用者ごとの並べた品物の並びか, 利用者から並べた品物への辞書
+        ユーザーごとの並べた品物の並びか, ユーザーから並べた品物への辞書
     relevant: Any
-        利用者ごとの正解の品物の並びか, 利用者から正解の品物への辞書
+        ユーザーごとの正解の品物の並びか, ユーザーから正解の品物への辞書
 
     Returns
     ----------
     pairs: list[tuple[Any, Any]]
-        数える候補の利用者ごとの (並べた品物, 正解) の組. 辞書の場合は
-        並べた品物の辞書の利用者だけで, 正解の無い利用者は空の正解
+        数える候補のユーザーごとの (並べた品物, 正解) の組. 辞書の場合は
+        並べた品物の辞書のユーザーだけで, 正解の無いユーザーは空の正解
     """
-    # 辞書どうしの, 並べた品物の辞書の利用者での組
+    # 辞書どうしの, 並べた品物の辞書のユーザーでの組
     top_map = isinstance(top, Mapping)
     relevant_map = isinstance(relevant, Mapping)
     if top_map and relevant_map:
@@ -106,7 +106,7 @@ def user_pairs(top: Any, relevant: Any) -> list[tuple[Any, Any]]:
             "並べたアイテムと正解は、両方とも辞書か、両方とも並びにしてください。"
         )
 
-    # 並びどうしの, 同じ位置の利用者での組
+    # 並びどうしの, 同じ位置のユーザーでの組
     for value, name in [(top, "並べたアイテム"), (relevant, "正解")]:
         if isinstance(value, (str, bytes)) or not isinstance(
             value, (list, tuple)
@@ -157,7 +157,7 @@ def check_repeated(ranked: list, k: int) -> None:
     Parameters
     ----------
     ranked: list
-        1 人の利用者の上位 K 件の品物
+        1 人のユーザーの上位 K 件の品物
     k: int
         上位から数える品物の数
 
@@ -180,27 +180,27 @@ def user_hits(
     top: Any, relevant: Any, k: int
 ) -> list[tuple[list[int], int]]:
     """
-    数える利用者ごとに, 上位 K 件の正解の順位と正解の数を求める関数
+    数えるユーザーごとに, 上位 K 件の正解の順位と正解の数を求める関数
 
     Parameters
     ----------
     top: Any
-        利用者ごとの並べた品物 (順位の順)
+        ユーザーごとの並べた品物 (順位の順)
     relevant: Any
-        利用者ごとの正解の品物
+        ユーザーごとの正解の品物
     k: int
         上位から数える品物の数
 
     Returns
     ----------
     hits: list[tuple[list[int], int]]
-        正解のある利用者ごとの, 上位 K 件の正解の順位 (1 から) と正解の数
+        正解のあるユーザーごとの, 上位 K 件の正解の順位 (1 から) と正解の数
     """
-    # K の確認と利用者ごとの組
+    # K の確認とユーザーごとの組
     k = check_k(k)
     pairs = user_pairs(top, relevant)
 
-    # 正解のある利用者ごとの, 上位 K 件の正解の順位と正解の数
+    # 正解のあるユーザーごとの, 上位 K 件の正解の順位と正解の数
     hits = []
     for ranked, wanted in pairs:
         ranked = to_items(ranked, "ユーザーごとの並べたアイテム", True)[:k]
@@ -222,10 +222,10 @@ def recall_at_k(top: Any, relevant: Any, k: int) -> float:
     Parameters
     ----------
     top: Any
-        利用者ごとの並べた品物 (順位の順) の並びか, 利用者から並べた品物
+        ユーザーごとの並べた品物 (順位の順) の並びか, ユーザーから並べた品物
         への辞書
     relevant: Any
-        利用者ごとの正解の品物の並びか, 利用者から正解の品物への辞書
+        ユーザーごとの正解の品物の並びか, ユーザーから正解の品物への辞書
         (top と同じ形)
     k: int
         上位から数える品物の数
@@ -234,9 +234,9 @@ def recall_at_k(top: Any, relevant: Any, k: int) -> float:
     ----------
     value: float
         上位 K 件に入った正解の数を正解の全数で割った値の, 正解のある
-        利用者の平均. 数える利用者がいない場合は 0
+        ユーザーの平均. 数えるユーザーがいない場合は 0
     """
-    # 利用者ごとの値の平均
+    # ユーザーごとの値の平均
     hits = user_hits(top, relevant, k)
     if not hits:
         return 0.0
@@ -253,10 +253,10 @@ def ndcg_at_k(top: Any, relevant: Any, k: int) -> float:
     Parameters
     ----------
     top: Any
-        利用者ごとの並べた品物 (順位の順) の並びか, 利用者から並べた品物
+        ユーザーごとの並べた品物 (順位の順) の並びか, ユーザーから並べた品物
         への辞書
     relevant: Any
-        利用者ごとの正解の品物の並びか, 利用者から正解の品物への辞書
+        ユーザーごとの正解の品物の並びか, ユーザーから正解の品物への辞書
         (top と同じ形)
     k: int
         上位から数える品物の数
@@ -266,9 +266,9 @@ def ndcg_at_k(top: Any, relevant: Any, k: int) -> float:
     value: float
         上位 K 件の正解の順位 r ごとの 1 / log2(r + 1) の和を, 正解を
         上から min(K, 正解の数) 件並べたときの和で割った値の, 正解の
-        ある利用者の平均. 数える利用者がいない場合は 0
+        あるユーザーの平均. 数えるユーザーがいない場合は 0
     """
-    # 利用者ごとの DCG と理想の DCG の比の平均
+    # ユーザーごとの DCG と理想の DCG の比の平均
     k = check_k(k)
     hits = user_hits(top, relevant, k)
     if not hits:

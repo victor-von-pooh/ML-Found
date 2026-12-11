@@ -30,7 +30,7 @@ def remember_source(
     overrides: Optional[Sequence[str]]
 ) -> None:
     """
-    config を作るのに使ったファイルと上書きを, config に結び付けて覚える関数
+    config を作るのに使ったファイルと上書きを, config に結び付けて記録する関数
 
     Parameters
     ----------
@@ -176,7 +176,7 @@ def build_source(
         load_config などを使わずに作った config では, default, experiment,
         overrides は None
     """
-    # 読み込み関数が覚えた情報を, プロジェクトからの相対パスに変換
+    # 読み込み関数が記録した情報を, プロジェクトからの相対パスに変換
     remembered = SOURCES.get(id(cfg))
     source: dict[str, Any] = {
         "format_version": SOURCE_FORMAT_VERSION,

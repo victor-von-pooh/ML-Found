@@ -118,7 +118,7 @@ policy_dir = export_policy(
     }
 )
 
-# 書き出した一式を metadata の引数で組み立て直したモデルに読み直し,
+# 書き出した方策パッケージを metadata の引数で組み立て直したモデルに読み直し,
 # 守り付きで動かした結果を守る指標の表に保存
 policy = load_policy(policy_dir, PolicyNet(**model_args))
 observation, _ = valid_env.reset(seed=cfg.env.valid_seed)

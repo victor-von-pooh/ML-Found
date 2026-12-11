@@ -347,7 +347,7 @@ def test_make_env_without_gymnasium(
 
 def box_spec() -> dict:
     """
-    box の行動の一式の中身を作る関数
+    box の行動の方策パッケージの中身を作る関数
 
     Parameters
     ----------
@@ -520,7 +520,7 @@ def test_make_guards_errors() -> None:
 
 def test_bundle_round_trip(tmp_path: Path) -> None:
     """
-    一式を書き出して読み直すと, 同じ重みと守りで行動を返すことを確かめる関数
+    方策パッケージを書き出して読み直すと, 同じ重みと守りで行動を返すことを確かめる関数
 
     Parameters
     ----------
@@ -570,7 +570,7 @@ def test_bundle_round_trip(tmp_path: Path) -> None:
 
 def test_bundle_newer_version_stops(tmp_path: Path) -> None:
     """
-    新しいバージョンとバージョンの無い一式は, 読み違えないように止めることを確かめる関数
+    新しいバージョンとバージョンの無い方策パッケージは, 読み違えないように止めることを確かめる関数
 
     Parameters
     ----------

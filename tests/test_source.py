@@ -192,7 +192,7 @@ def test_source_keeps_existing(tmp_path: Path) -> None:
 
 def test_source_registry_released(tmp_path: Path) -> None:
     """
-    config が消えると, 覚えた起動のしかたも消えることを確かめる関数
+    config が消えると, 記録した起動のしかたも消えることを確かめる関数
 
     Parameters
     ----------
@@ -203,7 +203,7 @@ def test_source_registry_released(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 読み込んだ config の id で覚え, config が消えたら削除
+    # 読み込んだ config の id で記録し, config が消えたら削除
     make_project(tmp_path)
     cfg, _ = load_config(
         str(tmp_path / "configs" / "default" / "train.yaml"),

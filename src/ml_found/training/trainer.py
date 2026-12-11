@@ -3466,7 +3466,7 @@ class Trainer:
             final_weights=self.final_weights
         )
 
-        # スクリプトが続ける学習の終了処理 (評価, 推論の一式の書き出し
+        # スクリプトが続ける学習の終了処理 (評価, 推論パッケージの書き出し
         # など) の間, 動いている目印を書き続ける心拍の開始
         self.heartbeat = PostHeartbeat(self.run_status.run_dir, self.logger)
         self.heartbeat.start()

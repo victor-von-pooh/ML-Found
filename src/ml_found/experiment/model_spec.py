@@ -62,7 +62,7 @@ class ModelSpecRead:
     content: Optional[bytes]
 
     # model.spec が文字でないか参照を解決できない場合の, train.log に書く
-    # 知らせ
+    # 通知
     notice: Optional[str]
 
     # 写さなかった理由の, status の説明の代わりに train.log に書く説明
@@ -606,7 +606,7 @@ def describe_model_spec(
         写した場合は写した先と sha256, 写さなかった場合は理由.
         model.spec が無いか空の場合は None
     """
-    # 書き方のエラーの知らせと, 改行で偽の行を作れないように repr の場所
+    # 書き方のエラーの通知と, 改行で偽の行を作れないように repr の場所
     if spec.notice is not None:
         message: Optional[str] = spec.notice
         return message

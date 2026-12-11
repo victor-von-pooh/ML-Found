@@ -297,7 +297,7 @@ def group_episodes(
     Returns
     ----------
     result: tuple[list[list[dict]], list[str]]
-        エピソードごとの歩の並びと, 利用者に知らせること
+        エピソードごとの歩の並びと, ユーザーに知らせること
     """
     # 列の確認と, 観測と行動の列と型 (説明が無ければ値から)
     if not rows:
@@ -350,7 +350,7 @@ def group_episodes(
         )
         episodes[-1].append(step)
 
-    # 終わりの目印の無いエピソード (利用者の表の途中で切ったもの) を数える
+    # 終わりの目印の無いエピソード (ユーザーの表の途中で切ったもの) を数える
     open_episodes = sum(not ended for ended in episode_ends(rows))
     if skipped:
         notes.append(
@@ -601,7 +601,7 @@ def unscaled_mean(
     what: str
         知らせる文に出す見積もりの名前
     notes: list[str]
-        利用者に知らせることを足す並び
+        ユーザーに知らせることを足す並び
 
     Returns
     ----------
@@ -638,7 +638,7 @@ def per_decision_value(
     results: list[dict]
         episode_weights の結果の並び
     notes: list[str]
-        利用者に知らせることを足す並び
+        ユーザーに知らせることを足す並び
 
     Returns
     ----------
@@ -679,7 +679,7 @@ def summarize_weights(
     results: list[dict]
         episode_weights の結果の並び
     notes: list[str]
-        利用者に知らせることを足す並び
+        ユーザーに知らせることを足す並び
 
     Returns
     ----------

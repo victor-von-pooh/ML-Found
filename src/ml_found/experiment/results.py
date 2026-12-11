@@ -380,7 +380,7 @@ def conflict_message(
     sources: dict[str, str]
         向きを届けた列から向き
     written: dict[str, str]
-        利用者が書いた向き
+        ユーザーが書いた向き
 
     Returns
     ----------

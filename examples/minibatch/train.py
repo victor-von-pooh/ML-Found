@@ -111,7 +111,7 @@ def step(model: nn.Module, batch: tuple, phase: str) -> dict:
     Returns
     ----------
     outputs: dict
-        交差エントロピー loss と accuracy
+        cross-entropy loss と accuracy
     """
     # 予測して loss の計算
     x, y = batch

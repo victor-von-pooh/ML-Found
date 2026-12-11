@@ -146,7 +146,7 @@ def step(model: nn.Module, batch: dict, phase: str) -> dict:
     Returns
     ----------
     outputs: dict
-        交差エントロピー loss と accuracy
+        cross-entropy loss と accuracy
     """
     # グラフ全体で予測し, phase に応じたノードだけの取り出し
     logits = model(batch["x"], batch["adj"])

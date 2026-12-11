@@ -760,7 +760,7 @@ save_evaluation(
 
 ### 需要の予測と発注の pinball loss と見込みのコスト
 
-需要の予測と発注とは, 商品ごとの日ごとの販売数の記録から予測期間の需要を分位点で予測し, 品切れのコストと売れ残りのコストの比から決まる分位点で, 発注数を決める問題である. その評価は, `pinball_loss` (pinball loss) と `order_cost` (発注数の見込みのコスト) で求める. どちらも, 学習したモデルの予測と, 呼ぶ側が決めた発注数を受け取り, 予測と発注数の決定そのものは行わない. 水準 τ = `shortage_cost` / (`shortage_cost` + `holding_cost`) の分位点を選び, 在庫数を引いて 0 から上限の間に収めるのは, 呼ぶ側の雛形と推論の段階である. 需要の点予測の誤差は, 通常の回帰の指標 (mae など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 価格の最適化の指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する. pinball loss で学習し, 発注数を決めて評価の表に残す流れは, `examples/demand/` に例がある.
+需要の予測と発注とは, 商品ごとの日ごとの販売数の記録から予測期間の需要を分位点で予測し, 品切れのコストと売れ残りのコストの比から決まる分位点で, 発注数を決める問題である. その評価は, `pinball_loss` と `order_cost` (発注数の見込みのコスト) で求める. どちらも, 学習したモデルの予測と, 呼ぶ側が決めた発注数を受け取り, 予測と発注数の決定そのものは行わない. 水準 τ = `shortage_cost` / (`shortage_cost` + `holding_cost`) の分位点を選び, 在庫数を引いて 0 から上限の間に収めるのは, 呼ぶ側の雛形と推論の段階である. 需要の点予測の誤差は, 通常の回帰の指標 (mae など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 価格の最適化の指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する. pinball loss で学習し, 発注数を決めて評価の表に残す流れは, `examples/demand/` に例がある.
 
 ```python
 from ml_found import order_cost, pinball_loss, save_evaluation

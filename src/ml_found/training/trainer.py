@@ -1477,7 +1477,7 @@ class Trainer:
                 return outputs
             raise ValueError(
                 "optimizers を使う場合は、step の loss を、Optimizer の名前から"
-                f"loss への辞書にしてください ({list(self.optimizer)})。"
+                f" loss への辞書にしてください ({list(self.optimizer)})。"
             )
         if set(losses) != set(self.optimizer):
             raise ValueError(
@@ -1535,7 +1535,7 @@ class Trainer:
             if not loss.requires_grad:
                 raise ValueError(
                     f"loss の {name} が勾配を持ちません (パラメータから計算した"
-                    "loss を返してください)。"
+                    " loss を返してください)。"
                 )
             # 学習の途中で凍結したパラメータは, 勾配を求めずに対象外
             params = [p for p in self.named_params[name] if p.requires_grad]

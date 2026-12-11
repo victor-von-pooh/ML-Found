@@ -705,7 +705,7 @@ class Trainer:
         self.epoch = 0
         self.global_step = 0
 
-        # LBFGS のように損失を計算し直す closure が必要な Optimizer かどうかと,
+        # LBFGS のように loss を計算し直す closure が必要な Optimizer かどうかと,
         # 勾配を使わない Optimizer かどうかを保存
         # (名前付きの Optimizer は, どちらでもないことを config の確認で保証)
         # (パラメータを持たないモデルは更新しないので, どちらも見ない)
@@ -987,7 +987,7 @@ class Trainer:
 
     def step(self, batch: Any, phase: str) -> dict:
         """
-        1 バッチ分の損失と指標を求める関数
+        1 バッチ分の loss と指標を求める関数
 
         Parameters
         ----------
@@ -1243,7 +1243,7 @@ class Trainer:
 
     def check_outputs(self, outputs: Any, phase: str) -> torch.Tensor:
         """
-        step の戻り値が正しいことを確かめて損失を取り出す関数
+        step の戻り値が正しいことを確かめて loss を取り出す関数
 
         Parameters
         ----------
@@ -1255,7 +1255,7 @@ class Trainer:
         Returns
         ----------
         loss: torch.Tensor
-            1 バッチ分の損失
+            1 バッチ分の loss
         """
         # 辞書で loss を含んでいることの確認
         if not isinstance(outputs, dict) or "loss" not in outputs:
@@ -1276,12 +1276,12 @@ class Trainer:
                     f"形状 {tuple(value.shape)}"
                 )
 
-        # 逆伝播できるように損失はテンソルに限定
+        # 逆伝播できるように loss はテンソルに限定
         loss = outputs["loss"]
         if not isinstance(loss, torch.Tensor):
             raise ValueError("loss は torch.Tensor で返してください。")
 
-        # 損失が発散していないことの確認 (よくある原因と確かめることを添える)
+        # loss が発散していないことの確認 (よくある原因と確かめることを添える)
         if not math.isfinite(to_float(loss)):
             raise ValueError(
                 f"{phase} の loss が {to_float(loss)} になりました。"
@@ -1340,7 +1340,7 @@ class Trainer:
 
     def make_closure(self) -> Callable[[], torch.Tensor]:
         """
-        保存した学習時のバッチで損失と勾配を計算し直す関数を作る関数
+        保存した学習時のバッチで loss と勾配を計算し直す関数を作る関数
 
         Parameters
         ----------
@@ -1353,7 +1353,7 @@ class Trainer:
         """
         def closure() -> torch.Tensor:
             """
-            勾配を初期化して損失を計算し直し, 逆伝播とクリップを行う関数
+            勾配を初期化して loss を計算し直し, 逆伝播とクリップを行う関数
 
             Parameters
             ----------
@@ -1362,9 +1362,9 @@ class Trainer:
             Returns
             ----------
             loss: torch.Tensor
-                計算し直した損失
+                計算し直した loss
             """
-            # 勾配を計算する範囲で損失を計算し直して逆伝播
+            # 勾配を計算する範囲で loss を計算し直して逆伝播
             self.optimizer.zero_grad()
             self.in_closure = True
             try:
@@ -1385,7 +1385,7 @@ class Trainer:
 
     def make_loss_closure(self) -> Callable[[], torch.Tensor]:
         """
-        保存した学習時のバッチで, 勾配を使わずに損失だけを計算し直す関数を
+        保存した学習時のバッチで, 勾配を使わずに loss だけを計算し直す関数を
         作る関数
 
         Parameters
@@ -1399,7 +1399,7 @@ class Trainer:
         """
         def closure() -> torch.Tensor:
             """
-            勾配を計算せずに損失を計算し直す関数
+            勾配を計算せずに loss を計算し直す関数
 
             Parameters
             ----------
@@ -1408,9 +1408,9 @@ class Trainer:
             Returns
             ----------
             loss: torch.Tensor
-                計算し直した損失
+                計算し直した loss
             """
-            # 勾配を計算しない範囲で, 今のパラメータの損失を計算
+            # 勾配を計算しない範囲で, 今のパラメータの loss を計算
             self.in_closure = True
             try:
                 with torch.no_grad(), self.autocast():
@@ -1451,7 +1451,7 @@ class Trainer:
 
     def expand_named_loss(self, outputs: Any) -> Any:
         """
-        名前付きの Optimizer の場合に, step が返した名前ごとの損失を取り出し,
+        名前付きの Optimizer の場合に, step が返した名前ごとの loss を取り出し,
         記録する指標 (loss_<名前> と合計の loss) に展開する関数
 
         Parameters
@@ -1471,13 +1471,13 @@ class Trainer:
             return outputs
         losses = outputs.get("loss")
 
-        # 自分で更新する設定では 1 つの損失も可, それ以外は名前ごとの辞書
+        # 自分で更新する設定では 1 つの loss も可, それ以外は名前ごとの辞書
         if not isinstance(losses, dict):
             if self.trainer_cfg.manual_optimization:
                 return outputs
             raise ValueError(
                 "optimizers を使う場合は、step の loss を、Optimizer の名前から"
-                f"損失への辞書にしてください ({list(self.optimizer)})。"
+                f"loss への辞書にしてください ({list(self.optimizer)})。"
             )
         if set(losses) != set(self.optimizer):
             raise ValueError(
@@ -1485,7 +1485,7 @@ class Trainer:
                 f"{sorted(self.optimizer)} と違います。"
             )
 
-        # 名前ごとの損失と合計を, 他の指標と重ならない名前で記録
+        # 名前ごとの loss と合計を, 他の指標と重ならない名前で記録
         expanded = dict(outputs)
         for name in self.optimizer:
             loss = losses[name]
@@ -1506,12 +1506,12 @@ class Trainer:
 
     def update_named(self) -> None:
         """
-        名前付きの Optimizer で, 損失ごとに担当するパラメータの勾配を求めて
+        名前付きの Optimizer で, loss ごとに担当するパラメータの勾配を求めて
         更新する関数
 
-        全ての損失の勾配を, 更新の前の同じパラメータで求めてから, config に
+        全ての loss の勾配を, 更新の前の同じパラメータで求めてから, config に
         書いた順に更新する (同時の更新). 勾配は担当するパラメータだけに求める
-        ので, 例えば生成器の損失の勾配は識別器のパラメータに入らない
+        ので, 例えば生成器の loss の勾配は識別器のパラメータに入らない
 
         Parameters
         ----------
@@ -1521,13 +1521,13 @@ class Trainer:
         ----------
         None
         """
-        # 名前ごとの損失 (expand_named_loss で取り出したもの)
+        # 名前ごとの loss (expand_named_loss で取り出したもの)
         losses = self.named_losses
         if losses is None:
-            raise ValueError("optimizers の損失が取り出されていません。")
+            raise ValueError("optimizers の loss が取り出されていません。")
 
-        # 損失ごとに, 担当するパラメータだけの勾配を計算
-        # 計算グラフは, 最後の損失の勾配を求めるまで保持
+        # loss ごとに, 担当するパラメータだけの勾配を計算
+        # 計算グラフは, 最後の loss の勾配を求めるまで保持
         names = list(self.optimizer)
         grads = {}
         for index, name in enumerate(names):
@@ -1535,7 +1535,7 @@ class Trainer:
             if not loss.requires_grad:
                 raise ValueError(
                     f"loss の {name} が勾配を持ちません (パラメータから計算した"
-                    "損失を返してください)。"
+                    "loss を返してください)。"
                 )
             # 学習の途中で凍結したパラメータは, 勾配を求めずに対象外
             params = [p for p in self.named_params[name] if p.requires_grad]
@@ -1559,7 +1559,7 @@ class Trainer:
 
     def update_parameters(self, loss: torch.Tensor) -> None:
         """
-        損失から勾配を求めてパラメータを更新する関数
+        loss から勾配を求めてパラメータを更新する関数
 
         学習のバッチごとに呼ぶ. 勾配を貯める設定 (accumulate_grad_batches が
         2 以上) では, 貯める数か, エポックの最後のバッチに達した回だけ更新し,
@@ -1568,7 +1568,7 @@ class Trainer:
         Parameters
         ----------
         loss: torch.Tensor
-            1 バッチ分の損失
+            1 バッチ分の loss
 
         Returns
         ----------
@@ -1578,23 +1578,23 @@ class Trainer:
         if self.trainer_cfg.manual_optimization:
             self.last_grad_norm = None
 
-        # 勾配を使わない Optimizer は, 損失だけを求める関数を渡して更新
+        # 勾配を使わない Optimizer は, loss だけを求める関数を渡して更新
         # (パラメータを直接書き換えられるように, 勾配の記録を止めて実行)
         elif not self.use_gradients:
             self.last_grad_norm = None
             with torch.no_grad():
                 self.optimizer.step(self.make_loss_closure())
 
-        # 名前付きの Optimizer は, 損失ごとに担当するパラメータの勾配を求めて更新
+        # 名前付きの Optimizer は, loss ごとに担当するパラメータの勾配を求めて更新
         elif self.named:
             self.update_named()
 
-        # closure が必要な Optimizer は損失を計算し直す関数を渡して更新
+        # closure が必要な Optimizer は loss を計算し直す関数を渡して更新
         elif self.use_closure:
             self.optimizer.step(self.make_closure())
 
         # 勾配を貯める場合は, 決めた数か, エポックの最後のバッチまで貯めて更新
-        # (損失を貯める数で割り, 貯めた勾配が損失の平均の勾配になるように)
+        # (loss を貯める数で割り, 貯めた勾配が loss の平均の勾配になるように)
         elif self.accumulate_grad_batches > 1:
             if self.accumulated == 0:
                 self.optimizer.zero_grad()
@@ -1634,7 +1634,7 @@ class Trainer:
         ----------
         None
         """
-        # 端数は, 損失を割った数と貯めた数の比で勾配を補正
+        # 端数は, loss を割った数と貯めた数の比で勾配を補正
         count = self.accumulated
         self.accumulated = 0
         if count < self.accumulate_grad_batches:
@@ -3105,11 +3105,11 @@ class Trainer:
         elif self.named:
             self.logger.info(
                 "更新の手順: 名前付きの Optimizer ごとに, その Optimizer が担当する"
-                "パラメータについてだけ, 損失の勾配を求め, config の順に更新"
+                "パラメータについてだけ, loss の勾配を求め, config の順に更新"
             )
         elif not self.use_gradients:
             self.logger.info(
-                "更新の手順: 勾配を使わず, 損失を求める closure を Optimizer "
+                "更新の手順: 勾配を使わず, loss を求める closure を Optimizer "
                 "に渡して更新"
             )
         elif self.use_closure:

@@ -183,7 +183,7 @@ class ClassSpec:
     params: list[ParamSpec] = field(default_factory=list)
     supported: bool = True
     note: str = ""
-    # step に損失を計算し直す closure が必要か (LBFGS など, ML-Found が渡す)
+    # step に loss を計算し直す closure が必要か (LBFGS など, ML-Found が渡す)
     requires_closure: bool = False
     # 勾配を使うか (Nelder-Mead 法のような勾配を使わない Optimizer は False)
     uses_gradients: bool = True

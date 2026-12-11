@@ -331,7 +331,7 @@ def test_failed_run_directory(
         Returns
         ----------
         outputs: dict
-            平均二乗誤差と平均絶対誤差
+            平均二乗誤差と MAE
         """
         # 1 エポックは 4 バッチなので, 2 エポック目の最初のバッチでエラー
         if phase == "train":

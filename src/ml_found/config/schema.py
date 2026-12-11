@@ -137,11 +137,11 @@ class TrainerConfig:
     # 学習後にベストモデルの重みに戻すかどうか, false の場合は最後の重みのまま
     restore_best: bool = True
 
-    # 監視する指標でベストモデルを選ぶかどうか. GAN のように損失で良し悪しを
+    # 監視する指標でベストモデルを選ぶかどうか. GAN のように loss で良し悪しを
     # 決められない学習では false にし, best.pt を作らず最後の重みを残す
     select_best: bool = True
 
-    # 検証時にも勾配を計算するかどうか (入力に対する微分を損失に使う場合など)
+    # 検証時にも勾配を計算するかどうか (入力に対する微分を loss に使う場合など)
     valid_grad: bool = False
 
     # 検証の前に乱数を固定するシード, null の場合は固定なし
@@ -163,7 +163,7 @@ class TrainerConfig:
     # 何バッチ分の勾配を貯めてから 1 回更新するか (1 の場合は毎バッチ更新)
     accumulate_grad_batches: int = 1
 
-    # 計算の精度, fp32 か bf16 (bf16 は順伝播と損失を自動の混合精度で計算)
+    # 計算の精度, fp32 か bf16 (bf16 は順伝播と loss を自動の混合精度で計算)
     precision: str = "fp32"
 
     # 学習を再開するチェックポイントのパス, null の場合は最初から学習

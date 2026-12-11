@@ -13,7 +13,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "examples/demand/train.py"
 
 def test_demand_example_runs(tmp_path: Path) -> None:
     """
-    需要の予測と発注の例が短い学習で動き, 分位点の損失を監視して,
+    需要の予測と発注の例が短い学習で動き, pinball loss を監視して,
     指標の表, 水準ごとの表, 行ごとの表を書き, 見込みの損の比が数で出る
     ことを確かめる関数
 
@@ -33,9 +33,9 @@ def test_demand_example_runs(tmp_path: Path) -> None:
         capture_output=True, text=True, timeout=300
     )
     assert result.returncode == 0, result.stderr
-    assert "見込み損失の比" in result.stdout
+    assert "見込みの損の比" in result.stdout
 
-    # 監視する指標は検証用の分位点の損失
+    # 監視する指標は検証用の pinball loss
     run_dirs = [path.parent for path in tmp_path.rglob("run.json")]
     assert len(run_dirs) == 1
     run_dir = run_dirs[0]

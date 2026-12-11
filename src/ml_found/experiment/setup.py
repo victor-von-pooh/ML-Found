@@ -255,12 +255,12 @@ def check_accumulation(cfg: DictConfig, optimizer_cls: type) -> None:
     if cfg.trainer.manual_optimization:
         reason = "manual_optimization では使えません (step の中で更新するため)"
     elif cfg.get("optimizers"):
-        reason = "optimizers では使えません (損失ごとに勾配を求めるため)"
+        reason = "optimizers では使えません (loss ごとに勾配を求めるため)"
     elif not class_uses_gradients(optimizer_cls):
         reason = f"{cfg.optimizer.name} は勾配を使わないので使えません"
     elif class_requires_closure(optimizer_cls):
         reason = (
-            f"{cfg.optimizer.name} は closure で損失を計算し直すので使えません"
+            f"{cfg.optimizer.name} は closure で loss を計算し直すので使えません"
         )
     else:
         return

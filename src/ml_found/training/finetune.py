@@ -8,7 +8,7 @@ from omegaconf import DictConfig
 import torch
 from torch import nn
 
-# 選べる計算の精度 (bf16 は順伝播と損失を自動の混合精度で計算)
+# 選べる計算の精度 (bf16 は順伝播と loss を自動の混合精度で計算)
 PRECISIONS = ("fp32", "bf16")
 
 # エラーメッセージと train.log に並べるキーの数の上限

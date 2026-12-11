@@ -103,7 +103,7 @@ def regression_step(model: nn.Module, batch: tuple, phase: str) -> dict:
     Returns
     ----------
     outputs: dict
-        平均二乗誤差と平均絶対誤差
+        平均二乗誤差と MAE
     """
     # 予測して誤差の計算
     x, y = batch
@@ -116,24 +116,24 @@ def regression_step(model: nn.Module, batch: tuple, phase: str) -> dict:
 
 def scripted_step(losses: list) -> Callable[[nn.Module, tuple, str], dict]:
     """
-    呼ばれるたびに決めておいた損失を返す step を作る関数
+    呼ばれるたびに決めておいた loss を返す step を作る関数
 
     Parameters
     ----------
     losses: list
-        順に返す損失の値
+        順に返す loss の値
 
     Returns
     ----------
     step: Callable[[nn.Module, tuple, str], dict]
-        決めておいた損失を返す step
+        決めておいた loss を返す step
     """
     # 呼ばれた回数のカウント
     values = iter(losses)
 
     def step(model: nn.Module, batch: tuple, phase: str) -> dict:
         """
-        決めておいた損失を返す関数
+        決めておいた loss を返す関数
 
         Parameters
         ----------
@@ -147,7 +147,7 @@ def scripted_step(losses: list) -> Callable[[nn.Module, tuple, str], dict]:
         Returns
         ----------
         outputs: dict
-            決めておいた損失
+            決めておいた loss
         """
         # 勾配が 0 になるようにモデルの出力に 0 を掛けて加算
         outputs = {"loss": model(batch[0]).sum() * 0 + next(values)}
@@ -159,7 +159,7 @@ def scripted_step(losses: list) -> Callable[[nn.Module, tuple, str], dict]:
 
 def test_fit_minibatch(tmp_path: Path) -> None:
     """
-    ミニバッチ学習で損失が下がり, 結果が保存されることを確かめる関数
+    ミニバッチ学習で loss が下がり, 結果が保存されることを確かめる関数
 
     Parameters
     ----------
@@ -369,13 +369,13 @@ def test_resume_keeps_best(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 損失が 3, 2, 1 と下がる 3 エポックを学習
+    # loss が 3, 2, 1 と下がる 3 エポックを学習
     first = make_experiment(tmp_path / "first", "trainer:\n  epochs: 3\n")
     Trainer(nn.Linear(1, 1), first, scripted_step([3.0, 2.0, 1.0])).fit(
         [(torch.ones(1, 1),)]
     )
 
-    # 損失が 1.5 に悪化する 4 エポック目を再開して学習
+    # loss が 1.5 に悪化する 4 エポック目を再開して学習
     text = (
         "trainer:\n  epochs: 4\n"
         f"  resume_from: {first.run_dir / 'last.pt'}\n"
@@ -405,7 +405,7 @@ def test_resume_early_stopping(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 損失が変わらず, 2 回待つと 3 エポック目で止まる設定
+    # loss が変わらず, 2 回待つと 3 エポック目で止まる設定
     text = "  early_stopping:\n    use: true\n    patience: 2\n"
 
     # 2 エポックで止めてから再開
@@ -491,7 +491,7 @@ def test_resume_chain_keeps_best_weights(tmp_path: Path) -> None:
     ----------
     None
     """
-    # best.pt を残さずに, 損失が 3, 1, 2 となる 3 エポックを学習
+    # best.pt を残さずに, loss が 3, 1, 2 となる 3 エポックを学習
     first = make_experiment(
         tmp_path / "first",
         "trainer:\n  epochs: 3\n  checkpoint:\n    save_best: false\n"
@@ -597,7 +597,7 @@ def test_nan_monitor(tmp_path: Path) -> None:
     # 監視する指標だけが nan になる step を用意
     def nan_auc_step(model: nn.Module, batch: tuple, phase: str) -> dict:
         """
-        損失と nan の指標を返す関数
+        loss と nan の指標を返す関数
 
         Parameters
         ----------
@@ -1406,12 +1406,12 @@ def test_one_cycle_steps_resume(tmp_path: Path) -> None:
 
 def moving_step(losses: list) -> Callable[[nn.Module, tuple, str], dict]:
     """
-    決めておいた損失の値を返しつつ, 重みは実際の誤差で動く step を作る関数
+    決めておいた loss の値を返しつつ, 重みは実際の誤差で動く step を作る関数
 
     Parameters
     ----------
     losses: list
-        順に返す損失の値
+        順に返す loss の値
 
     Returns
     ----------
@@ -1422,7 +1422,7 @@ def moving_step(losses: list) -> Callable[[nn.Module, tuple, str], dict]:
 
     def step(model: nn.Module, batch: tuple, phase: str) -> dict:
         """
-        決めておいた値の損失を, 二乗誤差の勾配が流れる形で返す関数
+        決めておいた値の loss を, 二乗誤差の勾配が流れる形で返す関数
 
         Parameters
         ----------
@@ -1436,7 +1436,7 @@ def moving_step(losses: list) -> Callable[[nn.Module, tuple, str], dict]:
         Returns
         ----------
         outputs: dict
-            決めておいた値の損失
+            決めておいた値の loss
         """
         mse = ((model(batch[0]) - batch[1]) ** 2).mean()
         outputs = {"loss": mse + (next(values) - mse.detach())}
@@ -1460,12 +1460,12 @@ def test_light_checkpoints(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 損失が 2 エポック目で最小になり, その後は悪化する学習 (重みは毎回動く)
+    # loss が 2 エポック目で最小になり, その後は悪化する学習 (重みは毎回動く)
     losses = [3.0, 1.0, 2.0, 4.0]
 
     def run(name: str, text: str, epochs: int, resume: str = "") -> Trainer:
         """
-        決まった損失の推移で学習する関数
+        決まった loss の推移で学習する関数
 
         Parameters
         ----------
@@ -1934,7 +1934,7 @@ def test_step_extra(tmp_path: Path) -> None:
     class ScheduleTrainer(Trainer):
         def step(self, batch: tuple, phase: str) -> dict:
             """
-            損失と, エポックで決まる重みを extra で返す関数
+            loss と, エポックで決まる重みを extra で返す関数
 
             Parameters
             ----------
@@ -1946,7 +1946,7 @@ def test_step_extra(tmp_path: Path) -> None:
             Returns
             ----------
             outputs: dict
-                損失と, 記録だけする重み
+                loss と, 記録だけする重み
             """
             outputs = regression_step(self.model, batch, phase)
             outputs["extra"] = {"weight": 0.1 * self.epoch}
@@ -1985,7 +1985,7 @@ def test_step_extra(tmp_path: Path) -> None:
                 Returns
                 ----------
                 outputs: dict
-                    損失と誤った extra
+                    loss と誤った extra
                 """
                 outputs = regression_step(self.model, batch, phase)
                 outputs["extra"] = extra
@@ -2012,7 +2012,7 @@ def test_warn_unknown_batch_size(tmp_path: Path) -> None:
     """
     def step(model: nn.Module, batch: dict, phase: str) -> dict:
         """
-        テンソルを含まないバッチから損失を求める関数
+        テンソルを含まないバッチから loss を求める関数
 
         Parameters
         ----------
@@ -2026,7 +2026,7 @@ def test_warn_unknown_batch_size(tmp_path: Path) -> None:
         Returns
         ----------
         outputs: dict
-            損失
+            loss
         """
         x = torch.tensor([[float(batch["x"])]])
         outputs = {"loss": (model(x) ** 2).mean()}
@@ -2056,7 +2056,7 @@ def test_select_best_false(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 損失が 2 エポック目で最小になり, その後は悪化する学習 (重みは毎回動く)
+    # loss が 2 エポック目で最小になり, その後は悪化する学習 (重みは毎回動く)
     experiment = make_experiment(
         tmp_path / "ok",
         "optimizer:\n  name: SGD\n  params:\n    lr: 0.1\n"
@@ -2217,7 +2217,7 @@ class EMATrainer(Trainer):
         Returns
         ----------
         outputs: dict
-            平均二乗誤差と平均絶対誤差
+            平均二乗誤差と MAE
         """
         # 検証では評価に使うモデルで予測し, 使ったモデルを記録
         model = self.model if phase == "train" else self.eval_model()
@@ -2234,7 +2234,7 @@ class EMATrainer(Trainer):
         Parameters
         ----------
         loss: torch.Tensor
-            1 バッチ分の損失
+            1 バッチ分の loss
 
         Returns
         ----------
@@ -2689,7 +2689,7 @@ def test_register_rng(tmp_path: Path) -> None:
 
     def step(model: nn.Module, batch: tuple, phase: str) -> dict:
         """
-        外部ライブラリの乱数で揺らした損失を返す関数
+        外部ライブラリの乱数で揺らした loss を返す関数
 
         Parameters
         ----------
@@ -2703,9 +2703,9 @@ def test_register_rng(tmp_path: Path) -> None:
         Returns
         ----------
         outputs: dict
-            平均二乗誤差に外部ライブラリの乱数を足した損失
+            平均二乗誤差に外部ライブラリの乱数を足した loss
         """
-        # 損失に乱数を足して, 乱数の違いが記録に出るように計算
+        # loss に乱数を足して, 乱数の違いが記録に出るように計算
         outputs = regression_step(model, batch, phase)
         outputs["loss"] = outputs["loss"] + float(library["rng"].random())
 
@@ -2827,7 +2827,7 @@ def test_eval_train(tmp_path: Path) -> None:
         Returns
         ----------
         outputs: dict
-            平均二乗誤差と平均絶対誤差
+            平均二乗誤差と MAE
         """
         # フェーズと, そのときのモデルの状態を記録して計算
         # extra は学習と評価し直しで違う値を返し, 検証では返さない

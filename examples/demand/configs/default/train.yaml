@@ -10,7 +10,7 @@ optimizer:
 
 trainer:
   epochs: 60
-  # 検証用の分位点の損失でベストモデルを選ぶ (小さいほど良い)
+  # 検証用の pinball loss でベストモデルを選ぶ (小さいほど良い)
   monitor: valid/pinball_loss
   mode: min
 

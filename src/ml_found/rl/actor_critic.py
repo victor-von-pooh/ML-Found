@@ -164,11 +164,11 @@ class ActorCriticStep(ReinforceStep):
                 f"gae_lambda は 0 以上 1 以下にしてください: {gae_lambda}"
             )
 
-        # 価値の損失の重みと, 利得の見積もりの重みを保存
+        # 価値の loss の重みと, 利得の見積もりの重みを保存
         self.value_coef = value_coef
         self.gae_lambda = gae_lambda
 
-        # 価値の関数の損失
+        # 価値の関数の loss
         self.value_loss = nn.MSELoss()
 
     def estimate(
@@ -219,7 +219,7 @@ class ActorCriticStep(ReinforceStep):
         self, model: nn.Module, batch: dict[str, torch.Tensor], phase: str
     ) -> dict:
         """
-        Actor-Critic (価値の関数で利得を見積もる方法) の損失と,
+        Actor-Critic (価値の関数で利得を見積もる方法) の loss と,
         エピソードの指標を求める関数
 
         Parameters
@@ -235,12 +235,12 @@ class ActorCriticStep(ReinforceStep):
         Returns
         ----------
         outputs: dict
-            学習では方策の勾配の損失 + value_coef × 価値の関数の損失 -
+            学習では方策の勾配の loss + value_coef × 価値の関数の loss -
             entropy_coef × エントロピー, 検証では報酬の和の平均の符号を
             反転した値を loss に入れ, 報酬, 歩数, 安全の違反の指標と,
             方策のエントロピー (entropy. 学習ではバッチの観測ごとの平均,
             検証では評価で通った観測ごとの平均), 学習では価値の関数の
-            損失 (value_loss) を加える
+            loss (value_loss) を加える
         """
         # 検証は ReinforceStep と同じ指標
         if phase != "train":

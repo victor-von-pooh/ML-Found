@@ -17,7 +17,7 @@ from test_trainer import make_experiment
 
 NAN = math.nan
 
-# docs/DESIGN.md の分位点の損失の見本 (実際の値, 予測, 水準,
+# docs/DESIGN.md の pinball loss の見本 (実際の値, 予測, 水準,
 # 水準ごとの平均, 全体の平均)
 PINBALL_SAMPLES = {
     "one_level": (
@@ -59,7 +59,7 @@ ORDER_SAMPLES = {
 }
 
 
-# 分位点の損失のエラーの入力 (実際の値, 予測, 水準)
+# pinball loss のエラーの入力 (実際の値, 予測, 水準)
 PINBALL_INVALID = [
     ([], [], [0.5]),
     ([[1.0]], [[1.0]], [0.5]),
@@ -86,7 +86,7 @@ PINBALL_INVALID = [
 @pytest.mark.parametrize("name", sorted(PINBALL_SAMPLES))
 def test_pinball_samples(name: str) -> None:
     """
-    docs/DESIGN.md の分位点の損失の見本で, 手で数えた値が返ることを
+    docs/DESIGN.md の pinball loss の見本で, 手で数えた値が返ることを
     確かめる関数
 
     Parameters
@@ -341,7 +341,7 @@ def test_order_invalid_inputs(kwargs: dict) -> None:
 
 def test_results_can_be_saved(tmp_path: Path) -> None:
     """
-    分位点の損失と見込みの損の値を, そのまま評価の表に書いて読めることを
+    pinball loss と見込みの損の値を, そのまま評価の表に書いて読めることを
     確かめる関数
 
     Parameters
@@ -388,7 +388,7 @@ def test_results_can_be_saved(tmp_path: Path) -> None:
 
 def test_public_names() -> None:
     """
-    2 つの関数と学習の損失が公開の __all__ にあることを確かめる関数
+    2 つの関数と学習の loss が公開の __all__ にあることを確かめる関数
 
     Parameters
     ----------
@@ -433,7 +433,7 @@ def test_train_loss_samples(
     name: str, device: str, dtype: torch.dtype
 ) -> None:
     """
-    学習の損失が見本の pinball_loss の mean と同じ値になり, 予測と同じ
+    学習の loss が見本の pinball_loss の mean と同じ値になり, 予測と同じ
     装置と型のスカラーで勾配が予測に流れることを確かめる関数
 
     Parameters
@@ -513,7 +513,7 @@ def test_train_loss_inputs() -> None:
 
 def test_train_loss_learns_quantiles() -> None:
     """
-    学習の損失で定数の予測を学ぶと, 水準ごとの分位点に近づくことを
+    学習の loss で定数の予測を学ぶと, 水準ごとの分位点に近づくことを
     確かめる関数
 
     Parameters

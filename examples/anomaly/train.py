@@ -174,7 +174,7 @@ class AnomalyTrainer(Trainer):
             正常の行の再構成の二乗誤差の平均 (loss) と, 平均に重みを付ける
             正常の行の数 (batch_size)
         """
-        # 異常の行は損失に入れない (検証用に混ぜた正解の付いた異常)
+        # 異常の行は loss に入れない (検証用に混ぜた正解の付いた異常)
         x, y = batch
         model = self.model if phase == "train" else self.eval_model()
         normal = y == 0
@@ -190,7 +190,7 @@ class AnomalyTrainer(Trainer):
 
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときに, 検証用の全ての行の度合いの上位 K 件の適合率と
+        検証のときに, 検証用の全ての行の度合いの上位 K 件の precision と
         PR-AUC を数える関数
 
         Parameters
@@ -263,7 +263,7 @@ def save_results(
     Returns
     ----------
     metrics: dict
-        テスト用の上位 K 件の適合率と PR-AUC
+        テスト用の上位 K 件の precision と PR-AUC
     """
     # 指標の表
     x, y = test
@@ -276,7 +276,7 @@ def save_results(
     }
     save_evaluation(
         experiment, "anomaly_test", metrics, "test",
-        description="テストデータの異常スコアで見た, 上位 K 件の適合率と PR-AUC",
+        description="テストデータの異常スコアで見た, 上位 K 件の precision と PR-AUC",
         better={"precision_at_k": "higher", "average_precision": "higher"}
     )
 
@@ -317,7 +317,7 @@ data = make_data(cfg)
 model = TabularAutoencoder(cfg.data.features, cfg.model.hidden,
                            cfg.model.bottleneck)
 
-# 正常の行だけで学び, 検証用の上位 K 件の適合率でベストモデルを選ぶ
+# 正常の行だけで学び, 検証用の上位 K 件の precision でベストモデルを選ぶ
 trainer = AnomalyTrainer(model, experiment, data["valid"], cfg.anomaly.k)
 train_loader = make_loader(data["train"], cfg.data.batch_size, True)
 valid_loader = make_loader(data["valid"], cfg.data.batch_size, False)
@@ -327,6 +327,6 @@ trainer.fit(train_loader, valid_loader)
 metrics = save_results(experiment, trainer.eval_model(), data["test"], cfg)
 print(f"保存先: {experiment.run_dir}")
 print(f"ベストモデルのエポック: {trainer.checkpoint.best_epoch}")
-print(f"テストデータでの上位 {metrics['k']} 件の適合率: "
+print(f"テストデータでの上位 {metrics['k']} 件の precision: "
       f"{metrics['precision_at_k']:.3f}, PR-AUC: "
       f"{metrics['average_precision']:.3f}")

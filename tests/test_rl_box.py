@@ -384,7 +384,7 @@ def test_box_multi_dim_and_log_std() -> None:
     with pytest.raises(ValueError, match="出力の要素数"):
         next(iter(RolloutLoader(MultiBoxEnv(), model, episodes=1)))
 
-    # 発散した log_std でも標準偏差は範囲の中で, 損失は有限
+    # 発散した log_std でも標準偏差は範囲の中で, loss は有限
     model = GaussianNet(1, 4)
     with torch.no_grad():
         model.log_std.fill_(1e6)

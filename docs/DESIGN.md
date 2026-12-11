@@ -48,7 +48,7 @@ PyTorch のモデルを config に従って自動で学習させる, 基盤の�
 | プロジェクト (project) | config と学習のスクリプトがあるディレクトリ. ML-Found を submodule として取り込む. 形は [FORMAT.md](FORMAT.md) の「プロジェクトの形」にある |
 | config | 学習の設定. 既定の `configs/default/train.yaml` に, そこからの差分の `configs/experiment/train.yaml` を重ね, 「項目=値」で上書きする |
 | 実験 (experiment) | 1 回の学習. 出力先 `<output_dir>/<name>/<日付>/<時刻>/` (実験のディレクトリ) に, config, 記録, チェックポイント, 状態を残す (下の「出力」) |
-| step | 1 バッチ分の計算 (順伝播, 損失, 指標) をする関数 `step(model, batch, phase)`. プロジェクトが書く (下の「学習スクリプトと step の決まり」) |
+| step | 1 バッチ分の計算 (順伝播, loss, 指標) をする関数 `step(model, batch, phase)`. プロジェクトが書く (下の「学習スクリプトと step の決まり」) |
 | チェックポイント (checkpoint) | 再開に使う `last.pt` と, ベストモデルの `best.pt`. 次の状態がある: モデル, Optimizer, Scheduler, 記録, 乱数, loader (強化学習では環境の乱数と状態) |
 | ベストモデル (best) | 監視する指標 (`trainer.monitor`) が最も良かったエポックの重み. 学習の後の `final_model.pt` は, 既定ではこの重みになる |
 | 方策パッケージ (policy) | 強化学習で学習した方策をまとめたもの (`policy/`). 方策の重み, モデルを組み立て直すための引数, 書き出した安全上の制約を含む (下の「方策の書き出しと安全上の制約」) |
@@ -72,8 +72,8 @@ ML-Found/
 │   └── utils/              # デバイス, バッチの転送, 学習曲線, パラメータの一覧, 追加の依存の登録簿, 出力先のファイルをリンクを辿らずに読む関数
 ├── examples/
 │   ├── minibatch/          # wine データセットの分類. DataLoader で学習する例
-│   ├── anomaly/            # 合成した表での異常検知. 正常な行だけでオートエンコーダーを学習し, 上位 K 件の適合率と PR-AUC を監視して, 評価の表に残す
-│   ├── demand/             # 合成した日ごとの販売数から, 予測期間の需要を分位点で学習する. 水準 τ の分位点で発注数を決め, 前の期間と同じ数を発注した場合と見込みの損失を比べて, 評価の表に残す
+│   ├── anomaly/            # 合成した表での異常検知. 正常な行だけでオートエンコーダーを学習し, 上位 K 件の precision と PR-AUC を監視して, 評価の表に残す
+│   ├── demand/             # 合成した日ごとの販売数から, 予測期間の需要を分位点で学習する. 水準 τ の分位点で発注数を決め, 前の期間と同じ数を発注した場合と見込みの損を比べて, 評価の表に残す
 │   ├── fullbatch/          # グラフのノード分類. マスクで学習用と検証用を分ける例
 │   ├── cartpole/           # CartPole の方策を学習し, 安全上の制約と一緒に書き出す (追加の依存 rl)
 │   └── pendulum/           # Pendulum の連続値の行動の方策を Actor-Critic で学習する. 安全上の制約と一緒に書き出し, 制約をかけて評価する (追加の依存 rl)
@@ -246,7 +246,7 @@ else:
 - `loss` が nan か無限大になったら, エラーで止める. エラーの文には, よくある原因 (データセットに残った欠損 (nan) か無限大, 大きすぎる学習率) と確かめることを書く. この文は ML-Dashboard の画面に出るので, 利用者が次に何を見ればよいかを分かるようにするため
 - 指標は 1 つの値にし, 名前には `/` を使わない (学習曲線の画像のファイル名に使うため)
 - 指標は, バッチのサンプル数で重み付けして平均する. サンプル数は自動で推定するが, 戻り値に `batch_size` を入れるとその値を使う. 推定できない場合 (テンソルを含まないバッチなど) は 1 として扱い, `train.log` に警告を 1 回出す
-- 重み付き平均してよいのは, 損失, MAE, 正解率のように「サンプルごとの値の平均」になる指標だけである. RMSE, AUC, F1 のようにエポック全体から求める指標は, 下の `on_epoch_end` で求める
+- 重み付き平均してよいのは, loss, MAE, accuracy のように「サンプルごとの値の平均」になる指標だけである. RMSE, AUC, F1 のようにエポック全体から求める指標は, 下の `on_epoch_end` で求める
 - 平均せずに記録だけしたい値 (KL の重みのようなスケジュールの値など) は, 戻り値の `extra` に「名前: 値」の辞書で入れる. `train/` や `valid/` を付けずに, エポックの最後に返した値を `history.csv` の列に記録する (学習率の `lr` と同じ扱い). 検証でも返した場合は, 検証の値が残る (`trainer.eval_train` の評価し直しで返した値は記録しない). 名前は空でない文字列にする. 次の名前は使えない: `/`, カンマ, `=` を含む名前, `epoch`, `lr`, `optimizers` を使う場合の `lr_<名前>`, 指標と同じ名前 (`loss` など. 学習曲線で混ざるため). 値は数か, 要素が 1 つのテンソル. `extra` という名前の指標は返せない
 
 ## 8. フルバッチ学習
@@ -276,7 +276,7 @@ history = trainer.fit([graph], [graph])
 | `on_epoch_end(phase)` | エポックの学習または検証の後 | AUC など, バッチの平均では求められない指標を辞書で返す. 指標は `train/` や `valid/` (評価し直しでは `train_eval/`) を付けて記録される. `valid` では検証するエポックだけで呼ばれるので, 重い評価は `phase == "valid"` のときに書く (「検証の間隔」) |
 
 継承したクラスの中では, `self.epoch` (今のエポック) と `self.global_step` (パラメータの更新回数) を参照できる.
-`step_fn` を渡す形では引数にエポックが渡らない. エポックに応じて損失を変える場合 (KL annealing など) は, 継承して `self.epoch` を使う.
+`step_fn` を渡す形では引数にエポックが渡らない. エポックに応じて loss を変える場合 (KL annealing など) は, 継承して `self.epoch` を使う.
 
 `__init__` を上書きする場合は, 親クラスに `step_fn` などを渡してから自分の属性を足す.
 
@@ -380,9 +380,9 @@ experiment = start_experiment(cfg, diff, str(project_dir))
 ## 11. 更新の手順
 
 - 勾配法の Optimizer は, `zero_grad`, `loss.backward()`, 勾配のクリッピング, `optimizer.step()` の順に更新する. 勾配を蓄積する設定 (`trainer.accumulate_grad_batches`) では, 決めた数のバッチの勾配を蓄積してから, 1 回クリップして更新する (「大きな学習済みモデルの微調整」)
-- LBFGS のように `step` に closure が必要な Optimizer は自動で判別し, 同じバッチで損失と勾配を計算し直す closure を渡す. 判別に使うものは, 順に次の通り. クラスの属性 `requires_closure` (自作の Optimizer が `True` か `False` で宣言する), torch の Optimizer の仕様 (LBFGS. `describe_optimizers()` の `requires_closure` と同じ), `step` の `closure` が既定値の無い引数かどうか. 自作の Optimizer で, `closure` に既定値があるのに実際には必要な場合は, クラスの本体に `requires_closure = True` と書く (property や `__init__` の中で付けた属性は見ない). closure では `step` が何度も呼ばれる. `step` で予測を蓄積するなどの処理は, closure の中では `self.in_closure` が `True` になることを使って飛ばす
-- Nelder-Mead 法のような勾配を使わない Optimizer では, クラスの本体に `uses_gradients = False` と書く. このとき ML-Found は学習でも勾配を計算せず (逆伝播しない), 今のパラメータでの損失を求める closure を `step` に渡す (`step` は勾配の記録を止めて呼ぶので, パラメータを直接書き換えてよい). `trainer.grad_clip_norm` や `log_grad_norm` とは一緒に使えない (config で指定した場合は, 出力先を作る前にエラーになる). `trainer.valid_grad` は検証だけに効く. `manual_optimization: true` の場合はそちらが優先され, 学習でも勾配を記録し, `step` の中で自分で更新する. 登録簿の仕様でも `uses_gradients` を返す
-- 複数の Optimizer を使う場合は, 下の「複数の Optimizer」のように, config の `optimizers` に名前付きで書く. 更新の順番が込み入る場合 (識別器を更新した後の値で生成器の損失を求めるなど) は, `trainer.manual_optimization: true` にして `step` の中で更新する. このとき ML-Found は逆伝播, 勾配のクリッピング, 更新を行わず, 更新回数と Scheduler (`interval` に応じて step ごとかエポックごと) だけを進める (`grad_clip_norm` や `log_grad_norm` と同時に使うとエラーになる). `step` は勾配の流れない損失 (`loss.detach()`) を返してよい
+- LBFGS のように `step` に closure が必要な Optimizer は自動で判別し, 同じバッチで loss と勾配を計算し直す closure を渡す. 判別に使うものは, 順に次の通り. クラスの属性 `requires_closure` (自作の Optimizer が `True` か `False` で宣言する), torch の Optimizer の仕様 (LBFGS. `describe_optimizers()` の `requires_closure` と同じ), `step` の `closure` が既定値の無い引数かどうか. 自作の Optimizer で, `closure` に既定値があるのに実際には必要な場合は, クラスの本体に `requires_closure = True` と書く (property や `__init__` の中で付けた属性は見ない). closure では `step` が何度も呼ばれる. `step` で予測を蓄積するなどの処理は, closure の中では `self.in_closure` が `True` になることを使って飛ばす
+- Nelder-Mead 法のような勾配を使わない Optimizer では, クラスの本体に `uses_gradients = False` と書く. このとき ML-Found は学習でも勾配を計算せず (逆伝播しない), 今のパラメータでの loss を求める closure を `step` に渡す (`step` は勾配の記録を止めて呼ぶので, パラメータを直接書き換えてよい). `trainer.grad_clip_norm` や `log_grad_norm` とは一緒に使えない (config で指定した場合は, 出力先を作る前にエラーになる). `trainer.valid_grad` は検証だけに効く. `manual_optimization: true` の場合はそちらが優先され, 学習でも勾配を記録し, `step` の中で自分で更新する. 登録簿の仕様でも `uses_gradients` を返す
+- 複数の Optimizer を使う場合は, 下の「複数の Optimizer」のように, config の `optimizers` に名前付きで書く. 更新の順番が込み入る場合 (識別器を更新した後の値で生成器の loss を求めるなど) は, `trainer.manual_optimization: true` にして `step` の中で更新する. このとき ML-Found は逆伝播, 勾配のクリッピング, 更新を行わず, 更新回数と Scheduler (`interval` に応じて step ごとかエポックごと) だけを進める (`grad_clip_norm` や `log_grad_norm` と同時に使うとエラーになる). `step` は勾配の流れない loss (`loss.detach()`) を返してよい
 - パラメータを 1 つも持たないモデル (`model.parameters()` が空) は勾配で学習しないので, `Trainer` は Optimizer と Scheduler を作らない. 例えば, 距離に基づく異常スコアのモデルがこれに当たる (学習用の正常な行の中心と精度行列をバッファに持ち, 新しい行の近さから異常スコアを出す). config の `optimizer`, `scheduler`, `optimizers` は, 書いてあってもエラーにしない. 値は他の実験と同じく `start_experiment` で確認する (クラス名のエラーなどは出力先を作る前に止まる) が, 学習には使わない. 使わないことは `train.log` に 1 行書く. 自分で作った Optimizer と Scheduler は渡せない (`Trainer` を作るときにエラーになる). バッファは `fit` の前にプロジェクトで求めておく
     - **fit**: 学習のフェーズ (`train`) は回さない (更新は 0 回で, `global_step` は 0 のまま). 判定するエポックごとに, 検証 (`step`, `on_epoch_start`, `on_epoch_end` に渡る `phase` は `valid`) と, `trainer.eval_train: true` の場合は評価し直しだけを行う. 検証用のデータが必要になる. 監視する指標は `valid/` (`eval_train: true` の場合は `train_eval/` も) で始まるものにする (`train/` は記録しないため). 検証用のデータを渡さない場合と, それ以外の監視する指標を書いた場合は, 学習を始める前に `fit` がエラーで止まり, `run.json` は `failed` になる
     - **エポック数**: 毎エポック同じ検証になるので, `trainer.epochs: 1` にする. 1 でない場合もエラーにはせず, 毎エポック同じ検証をして, `train.log` に警告を 1 行書く
@@ -391,7 +391,7 @@ experiment = start_experiment(cfg, diff, str(project_dir))
 
 ## 12. 複数の Optimizer
 
-GAN (生成器と識別器) や強化学習の Actor-Critic のように, モデルの部分ごとに別の損失と別の Optimizer で更新する場合は, `optimizer` と `scheduler` の代わりに `optimizers` に名前付きで書く.
+GAN (生成器と識別器) や強化学習の Actor-Critic のように, モデルの部分ごとに別の loss と別の Optimizer で更新する場合は, `optimizer` と `scheduler` の代わりに `optimizers` に名前付きで書く.
 
 ```yaml
 # configs/default/train.yaml
@@ -409,7 +409,7 @@ optimizers:
       params: {step_size: 10}
 ```
 
-`step` は, `loss` に Optimizer の名前ごとの損失の辞書を入れて返す (`Trainer` に渡す関数でも, 継承したクラスの `step` でもよい).
+`step` は, `loss` に Optimizer の名前ごとの loss の辞書を入れて返す (`Trainer` に渡す関数でも, 継承したクラスの `step` でもよい).
 
 ```python
 bce = nn.BCEWithLogitsLoss()
@@ -428,21 +428,21 @@ def step(model, batch, phase):
     return {"loss": {"discriminator": d_loss, "generator": g_loss}}
 ```
 
-- **更新**: ML-Found は, 損失ごとに, 担当する部分のパラメータだけの勾配を求める (`torch.autograd.grad`). その後 Optimizer ごとに勾配をクリップし, config に書いた順に更新する. 全ての損失の勾配は, 更新前の同じパラメータで求める (同時の更新). 例えば, 生成器の損失の勾配は識別器のパラメータに入らないので, 上の例の `d_loss` で `fake.detach()` を使わなくてもよい. 損失が届かないパラメータの勾配は `None` になり, その更新では Optimizer がそのパラメータを飛ばす (weight decay や momentum も進まない). クリップでは, Optimizer ごとのパラメータを, それぞれ `trainer.grad_clip_norm` に収める
+- **更新**: ML-Found は, loss ごとに, 担当する部分のパラメータだけの勾配を求める (`torch.autograd.grad`). その後 Optimizer ごとに勾配をクリップし, config に書いた順に更新する. 全ての loss の勾配は, 更新前の同じパラメータで求める (同時の更新). 例えば, 生成器の loss の勾配は識別器のパラメータに入らないので, 上の例の `d_loss` で `fake.detach()` を使わなくてもよい. loss が届かないパラメータの勾配は `None` になり, その更新では Optimizer がそのパラメータを飛ばす (weight decay や momentum も進まない). クリップでは, Optimizer ごとのパラメータを, それぞれ `trainer.grad_clip_norm` に収める
 - **担当する部分**: `modules` は, `model.get_submodule` で探す名前のリスト (空のリストと, モデル全体を表す `''` は不可). その中のパラメータを担当する. 凍結したパラメータも担当し, 学習の途中で凍結を解くと更新する. 途中で凍結したものは勾配を求めない. 学習するパラメータ (`requires_grad`) は, どれかの Optimizer が担当する必要がある. 次の場合は, `Trainer` を作るとき (出力先を作った後) にエラーになる: どれにも入らない学習するパラメータ, 2 つ以上に入るパラメータ, モデルに無い名前, パラメータを 1 つも担当しない Optimizer
-- **記録**: 次の値を記録する. 名前ごとの損失 (`train/loss_<名前>`, 検証では `valid/loss_<名前>`), その合計 (`train/loss`, `valid/loss`), 名前ごとの学習率 (`lr_<名前>`. `lr_steps.csv` の列も同じ), `log_grad_norm` の場合は名前ごとのクリップ前の勾配のノルム (`train/grad_norm_<名前>`). 合計の `loss` が既定の監視する指標になる. GAN のように損失の合計が良し悪しを表さない場合は, `trainer.monitor` を書くか, `trainer.select_best: false` にする. `step` は `loss_<名前>` と `grad_norm_<名前>` を返せず, `extra` は `lr_<名前>` を返せない. 名前ごとの損失は, 勾配がある `torch.Tensor` にする
+- **記録**: 次の値を記録する. 名前ごとの loss (`train/loss_<名前>`, 検証では `valid/loss_<名前>`), その合計 (`train/loss`, `valid/loss`), 名前ごとの学習率 (`lr_<名前>`. `lr_steps.csv` の列も同じ), `log_grad_norm` の場合は名前ごとのクリップ前の勾配のノルム (`train/grad_norm_<名前>`). 合計の `loss` が既定の監視する指標になる. GAN のように loss の合計が良し悪しを表さない場合は, `trainer.monitor` を書くか, `trainer.select_best: false` にする. `step` は `loss_<名前>` と `grad_norm_<名前>` を返せず, `extra` は `lr_<名前>` を返せない. 名前ごとの loss は, 勾配がある `torch.Tensor` にする
 - **Scheduler**: `interval` は, Scheduler を付けた全ての Optimizer で同じにする. `auto`, warmup, `OneCycleLR` で補う引数は, Scheduler ごとに補う (補う前と, Scheduler を付けない名前では, `self.scheduler["名前"]` は `None`)
 - **保存と再開**: Optimizer と Scheduler の状態は, 名前ごとにチェックポイントに保存し, 再開できる. 名前と, 名前ごとの Scheduler の組み立て (有無, クラス, warmup の有無) は再開元と同じにする. 1 つの Optimizer で学習した `last.pt` から名前付きで再開することはできず, その逆もできない. `auto` や `warmup_ratio` で補った値が再開元と違う場合 (エポック数を変えた場合など) はエラーになる. それ以外の Scheduler の引数の違いは確認せず, 再開元の状態を使う (`trainer.resume_scheduler: config` は使えない)
 - **config の書き方**: 名前は, `.`, `/`, 空白を含まない文字列にする. `optimizers` は default の config に書く. experiment と上書きでは, 既にある名前の項目だけを変えられる (名前の追加と削除はできない). `optimizer` と `optimizers` は一方だけを書く (default に両方を書いた場合と, `optimizers` を使う default に対して experiment で `optimizer` を書いた場合はエラー). 一番上の `scheduler` は既定値のまま使わない (変えるとエラー). 使わない `optimizer` の既定値は `config.yaml` に残る. 名前ごとの `name` と `params` を省略すると, `Adam` と `{lr: 0.001}` になる
 - **ログ**: `train.log` に次を書く. `Optimizer:` (名前ごとの Optimizer), `Scheduler: discriminator=なし, generator=StepLR`, `Optimizer <名前> が担当する部分: [...] (学習するパラメータ数: ...)`, 名前ごとの Scheduler の状態
-- **継承したクラス**: 名前ごとの Optimizer は `self.optimizer["generator"]` で, Scheduler は `self.scheduler["generator"]` で取り出せる (`self.optimizer` と `self.scheduler` は, 名前ごとのものをまとめたもの). `update_parameters` は合計の損失を受け取る. 名前ごとの損失は `self.named_losses` にある
+- **継承したクラス**: 名前ごとの Optimizer は `self.optimizer["generator"]` で, Scheduler は `self.scheduler["generator"]` で取り出せる (`self.optimizer` と `self.scheduler` は, 名前ごとのものをまとめたもの). `update_parameters` は合計の loss を受け取る. 名前ごとの loss は `self.named_losses` にある
 - **使えないもの**: closure が必要な Optimizer (LBFGS など), 勾配を使わない Optimizer (`manual_optimization` でも不可), `Trainer` に渡す自作の Optimizer と Scheduler. これらは出力先を作る前に確認する (`modules` の書き方, 一番上の `scheduler`, `interval` の違い, `resume_scheduler: config` も同じ)
-- **`trainer.manual_optimization: true`**: ML-Found は更新を行わない. `step` は, 名前ごとの損失の辞書 (`loss_<名前>` と合計を記録する) か, 1 つの損失を返す. 更新の順番が込み入る場合 (識別器を更新した後の値で生成器の損失を求めるなど) に使う
+- **`trainer.manual_optimization: true`**: ML-Found は更新を行わない. `step` は, 名前ごとの loss の辞書 (`loss_<名前>` と合計を記録する) か, 1 つの loss を返す. 更新の順番が込み入る場合 (識別器を更新した後の値で生成器の loss を求めるなど) に使う
 
 ## 13. 検証の設定
 
 - PINN のように検証でも入力に対する微分を使う場合は, `trainer.valid_grad: true` にする
-- 拡散モデルのように損失が乱数を含む場合は, `trainer.valid_seed` を決めると, 毎エポック同じ乱数で検証する. これでベストモデルの判定が乱数で揺れなくなる. 検証の後は学習の乱数の状態に戻すので, 学習には影響しない. 固定するのは Python, NumPy, torch の全体の乱数である. そのため, 自分の `generator` を渡した DataLoader の乱数と, ワーカーを使い回す DataLoader のワーカーの乱数は固定されない. `register_rng` で登録した乱数 (下の「外部ライブラリの乱数」) は固定の対象になる
+- 拡散モデルのように loss が乱数を含む場合は, `trainer.valid_seed` を決めると, 毎エポック同じ乱数で検証する. これでベストモデルの判定が乱数で揺れなくなる. 検証の後は学習の乱数の状態に戻すので, 学習には影響しない. 固定するのは Python, NumPy, torch の全体の乱数である. そのため, 自分の `generator` を渡した DataLoader の乱数と, ワーカーを使い回す DataLoader のワーカーの乱数は固定されない. `register_rng` で登録した乱数 (下の「外部ライブラリの乱数」) は固定の対象になる
 - Dropout などで学習時と推論時の振る舞いが違うモデルでは, `train/` の指標は学習中の振る舞いでの値になる. `trainer.eval_train: true` にすると, 各エポックの学習の後に, 学習用データを推論モードで評価し直し, `train_eval/` を付けて記録する (`train_eval/loss` など). 推論モードでは勾配を計算せず, `valid_grad` と `valid_seed` は検証と同じく効く. これで学習用と検証用の指標を同じ条件で比べられる
     - 評価し直しの前後で乱数の状態 (全体の乱数, `register_rng` で登録した乱数, DataLoader と sampler に渡した `generator`) を戻す. そのため, データを並べ替える DataLoader でも学習そのものは変わらない. ただし `persistent_workers=True` の DataLoader では, 使い回すワーカーの中の乱数 (データ拡張など) が進むので, 学習の結果が変わる (学習を始めるときに警告が出る)
     - `step` が評価し直しで返した `extra` は記録しない (学習中の値が残る)
@@ -453,7 +453,7 @@ def step(model, batch, phase):
 
 ## 14. 検証の間隔
 
-FID, Chamfer 距離, 検索の再現率のような重い評価を毎エポック行わない場合は, `trainer.valid_every_n_epochs` で検証の間隔を空ける. 検証するのは, エポックの番号 (1 から数えた通し番号) が間隔で割り切れるエポックと, 予定の最後のエポック (`trainer.epochs`. `fit` を呼び直した場合はその `fit` の最後) だけである. 例えば 7 エポックで間隔が 3 なら, エポック 3, 6, 7 を検証する. 既定の 1 では毎エポック検証する.
+FID, Chamfer 距離, 検索の recall のような重い評価を毎エポック行わない場合は, `trainer.valid_every_n_epochs` で検証の間隔を空ける. 検証するのは, エポックの番号 (1 から数えた通し番号) が間隔で割り切れるエポックと, 予定の最後のエポック (`trainer.epochs`. `fit` を呼び直した場合はその `fit` の最後) だけである. 例えば 7 エポックで間隔が 3 なら, エポック 3, 6, 7 を検証する. 既定の 1 では毎エポック検証する.
 
 ```yaml
 trainer:
@@ -518,9 +518,9 @@ class GenerativeTrainer(Trainer):
 - 学習済みの重み (`pt_inception-2015-12-05-6726825d.pth`, 約 91 MB) は, 特徴抽出のモデルを渡さずに `FrechetInceptionDistance` を作るとき (pytorch-fid の Inception を作るとき) に, pytorch-fid の GitHub のリリースからダウンロードする. 保存先は PyTorch のキャッシュ (`TORCH_HOME`. 既定は `~/.cache/torch/hub/checkpoints`) で, 2 回目からはキャッシュを使う. ネットワークにつながらない計算機では, ネットワークのある所で一度作り, キャッシュをコピーしておく
 - 利用条件: pytorch-fid は Apache License 2.0. 重みは, TensorFlow の FID の公式の実装 (TTUR, Apache License 2.0) が使う Inception (TensorFlow が配布した `inception-2015-12-05`) を PyTorch に移植したもので, 重みに別の条件は書かれていない. ImageNet で学習した重みなので, 公開や商用に使う場合は ImageNet の利用条件も確認する. 重みは ML-Found に含めず, 利用者の計算機にダウンロードする
 
-### 異常検知の上位 K 件の適合率と PR-AUC
+### 異常検知の上位 K 件の precision と PR-AUC
 
-異常検知の評価は, `precision_at_k` (上位 K 件の適合率) と `average_precision` (PR-AUC. 平均適合率) で求める. 正常な行だけで学習する流れと, 評価の表の残し方の形は, `examples/anomaly/` に例がある. 前者では, `step` で正常な行だけを損失に入れ, 重み付き平均に使う `batch_size` として正常な行の数を返す. 後者では, 指標の表, 異常スコアの分布の曲線, 上位の行の要約の表を残す.
+異常検知の評価は, `precision_at_k` (上位 K 件の precision) と `average_precision` (PR-AUC. 平均 precision) で求める. 正常な行だけで学習する流れと, 評価の表の残し方の形は, `examples/anomaly/` に例がある. 前者では, `step` で正常な行だけを loss に入れ, 重み付き平均に使う `batch_size` として正常な行の数を返す. 後者では, 指標の表, 異常スコアの分布の曲線, 上位の行の要約の表を残す.
 
 入力は, 行ごとの異常スコア (大きいほど異常) と, 異常か正常かの正解である. 学習の段階では `on_epoch_end` の指標に, 学習の後は `save_evaluation` の表の値に使う. 戻り値は Python の `float` で, torch だけで計算する (scikit-learn と scipy に依存しない). 推論の段階 (ML-Inference) は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する.
 
@@ -551,11 +551,11 @@ save_evaluation(
 
 PR-AUC は, scikit-learn の `average_precision_score` と同じ方法で求める. ただし, 無限大の異常スコアを受け付ける点だけは, scikit-learn (無限大をエラーにする) より広い.
 
-- 異常スコアの高い順に並べ, 同じ異常スコアの行はまとめて 1 つのしきい値とする. しきい値 t ごとに, 異常スコアが t 以上の行について, 適合率 P(t) と再現率 R(t) を求める
-- PR-AUC = Σ (R(t) - R(前のしきい値)) × P(t). 最初のしきい値の前の再現率は 0 とする. 曲線は補間せず, 同点の行の並び順にも依らない
+- 異常スコアの高い順に並べ, 同じ異常スコアの行はまとめて 1 つのしきい値とする. しきい値 t ごとに, 異常スコアが t 以上の行について, precision P(t) と recall R(t) を求める
+- PR-AUC = Σ (R(t) - R(前のしきい値)) × P(t). 最初のしきい値の前の recall は 0 とする. 曲線は補間せず, 同点の行の並び順にも依らない
 - 正解に異常が 1 件も無い場合は 0 (`average_precision_score` と同じ値. 警告は出さない)
 
-上位 K 件の適合率の決まりは次の通り.
+上位 K 件の precision の決まりは次の通り.
 
 - 異常スコアの高い順の上位 K 件のうち, 異常な行の割合. `k` は 1 以上の整数 (真偽値はエラー)
 - K 件目の境界に同点がある場合は, 境界より上の行を全て数える. 境界の同点の行からは, 残りの枠の数だけを, 同点の行の中の異常の割合で数える (同点を無作為に並べた場合の期待値). 同点の行の並び順に依らない. 異常の数が小数になる場合がある
@@ -638,7 +638,7 @@ Qini 曲線と Qini 係数は, scikit-uplift (0.5.1) の `qini_curve` と `qini_
 
 ### 価格の最適化の弾力性と利益の比較
 
-価格の最適化とは, 試しに値段を変えたときの売れ行きの記録から, 値段を入力に含めて販売数を予測し, 決めた値段の候補の中から, 利益が最も大きい値段を商品ごとに選ぶ問題である. その評価は, `price_elasticity` (価格弾力性) と `profit_lift` (選んだ値段と今の値段での見込みの利益の比較) で求める. どちらも, 学習したモデルが予測した販売数を受け取り, 予測そのものは行わない. 候補の値段ごとに値段の列だけを変えて予測するのは, 呼ぶ側の雛形と推論の段階である. 販売数の予測の誤差は, 通常の回帰の指標 (損失の `valid/loss` など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 効果の見積もりの指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する.
+価格の最適化とは, 試しに値段を変えたときの売れ行きの記録から, 値段を入力に含めて販売数を予測し, 決めた値段の候補の中から, 利益が最も大きい値段を商品ごとに選ぶ問題である. その評価は, `price_elasticity` (価格弾力性) と `profit_lift` (選んだ値段と今の値段での見込みの利益の比較) で求める. どちらも, 学習したモデルが予測した販売数を受け取り, 予測そのものは行わない. 候補の値段ごとに値段の列だけを変えて予測するのは, 呼ぶ側の雛形と推論の段階である. 販売数の予測の誤差は, 通常の回帰の指標 (loss の `valid/loss` など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 効果の見積もりの指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する.
 
 ```python
 import torch
@@ -758,9 +758,9 @@ save_evaluation(
 | 正解が K 件より多い | `[[3, 1, 2, 7]]` | `[{1, 2, 3, 4, 5}]` | K = 2 は Recall 2/5, NDCG 1 (上位 2 件が全て正解). K = 3 は Recall 3/5, NDCG 1. K = 4 は Recall 3/5, NDCG (1 + 1 / log2 3 + 1/2) / (1 + 1 / log2 3 + 1/2 + 1 / log2 5). K = 6 (並べた 4 件より多い) は Recall 3/5, NDCG (1 + 1 / log2 3 + 1/2) / (1 + 1 / log2 3 + 1/2 + 1 / log2 5 + 1 / log2 6) (理想の DCG は min(6, 5) = 5 件で求める) |
 | 対象の利用者がいない | `[[1, 2], []]` | `[set(), set()]` | K = 1 と K = 2 の Recall と NDCG は 0 |
 
-### 需要の予測と発注の分位点の損失と見込みのコスト
+### 需要の予測と発注の pinball loss と見込みのコスト
 
-需要の予測と発注とは, 商品ごとの日ごとの販売数の記録から予測期間の需要を分位点で予測し, 品切れのコストと売れ残りのコストの比から決まる分位点で, 発注数を決める問題である. その評価は, `pinball_loss` (分位点の損失) と `order_cost` (発注数の見込みのコスト) で求める. どちらも, 学習したモデルの予測と, 呼ぶ側が決めた発注数を受け取り, 予測と発注数の決定そのものは行わない. 水準 τ = `shortage_cost` / (`shortage_cost` + `holding_cost`) の分位点を選び, 在庫数を引いて 0 から上限の間に収めるのは, 呼ぶ側の雛形と推論の段階である. 需要の点予測の誤差は, 通常の回帰の指標 (mae など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 価格の最適化の指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する. 分位点の損失で学習し, 発注数を決めて評価の表に残す流れは, `examples/demand/` に例がある.
+需要の予測と発注とは, 商品ごとの日ごとの販売数の記録から予測期間の需要を分位点で予測し, 品切れのコストと売れ残りのコストの比から決まる分位点で, 発注数を決める問題である. その評価は, `pinball_loss` (pinball loss) と `order_cost` (発注数の見込みのコスト) で求める. どちらも, 学習したモデルの予測と, 呼ぶ側が決めた発注数を受け取り, 予測と発注数の決定そのものは行わない. 水準 τ = `shortage_cost` / (`shortage_cost` + `holding_cost`) の分位点を選び, 在庫数を引いて 0 から上限の間に収めるのは, 呼ぶ側の雛形と推論の段階である. 需要の点予測の誤差は, 通常の回帰の指標 (mae など) で測る. 学習の段階では `on_epoch_end` の指標と `save_evaluation` の表に, 推論の段階 (ML-Inference) では結論の値に使う. 価格の最適化の指標と同じく torch だけで計算する. ML-Inference は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する. pinball loss で学習し, 発注数を決めて評価の表に残す流れは, `examples/demand/` に例がある.
 
 ```python
 from ml_found import order_cost, pinball_loss, save_evaluation
@@ -796,17 +796,17 @@ save_evaluation(experiment, "order_items", cost["items"], "test")
 - 次の値は, テンソル, NumPy の配列, 数の並びのいずれかで渡す: 実際の値 (需要), 分位点の予測, 販売可能数 (在庫数 + 発注数), 比較用の販売可能数 (在庫数 + 比較用の発注数). 勾配の付いたテンソルと GPU 上のテンソルも受け付け, CPU の float64 に変換して計算する. 行数が 0 の場合と, 形が合わない場合はエラー. 整数でない数も受け付ける (予測期間の需要の分位点は, 整数とは限らないため)
 - 欠損値 (nan) と無限大はエラー. 欠損した行は渡す前に除く
 - 実際の値, 販売可能数, 比較用の販売可能数は 0 以上の数 (需要, 在庫数, 発注数は負にならないため). 負の数はエラー
-- 分位点の予測は, 有限の数なら負の数も受け付ける (モデルの出力を 0 で切る前の値でも, 損失は決まるため). 水準の順に大きくなっていなくてもよい (分位点の交差もそのまま計算する)
+- 分位点の予測は, 有限の数なら負の数も受け付ける (モデルの出力を 0 で切る前の値でも, loss は決まるため). 水準の順に大きくなっていなくてもよい (分位点の交差もそのまま計算する)
 - 分位点の水準は 1 次元の並びで, 0 より大きく 1 より小さい有限の数にする. 次の場合はエラー: 0 と 1, 範囲外の値, 同じ水準が 2 つある場合, 空の場合, 真偽値, 文字列. 予測の列は水準と同じ順にする. 水準を大きさの順に並べる必要はない. 数の並び, NumPy の配列, テンソル, `Decimal` は 10 進の表記どおりに読む (価格の最適化の候補と同じ. float32 の 0.1 も 0.1 として扱う)
 - 品切れのコスト `shortage_cost` と売れ残りのコスト `holding_cost` は, 商品 1 つあたりの, 同じ通貨単位の有限の正の数 (Python と NumPy の数か `Decimal`. 10 進の表記どおりに読む). 0 以下はエラー (どちらかが 0 だと, 選ぶ分位点の水準 τ が 0 か 1 になり, 分位点で決まらないため). 全ての行で同じ値を使う
 - 比較用の発注数 `baseline` は任意 (`None` なら比較しない). 呼ぶ側が, 前の期間の実際の需要などを渡す
 
-分位点の損失の決まりは次の通り.
+pinball loss の決まりは次の通り.
 
-- 行ごと, 水準ごとの損失 = max(q (y - ŷ), (q - 1) (y - ŷ)). y は実際の値, ŷ は水準 q の予測. 予測が実際より小さいと差の q 倍が, 大きいと差の 1 - q 倍が損失になる
-- 戻り値は次の辞書. `levels` は, 列 `level` (渡した順の水準) と `loss` (水準ごとの, 全ての行の損失の平均) がある辞書で, `save_evaluation` の表にそのまま渡せる. `mean` は, 全ての行と水準の損失の平均 (水準ごとの平均の平均と同じ). どちらも小さいほど良い
+- 行ごと, 水準ごとの loss = max(q (y - ŷ), (q - 1) (y - ŷ)). y は実際の値, ŷ は水準 q の予測. 予測が実際より小さいと差の q 倍が, 大きいと差の 1 - q 倍が loss になる
+- 戻り値は次の辞書. `levels` は, 列 `level` (渡した順の水準) と `loss` (水準ごとの, 全ての行の loss の平均) がある辞書で, `save_evaluation` の表にそのまま渡せる. `mean` は, 全ての行と水準の loss の平均 (水準ごとの平均の平均と同じ). どちらも小さいほど良い
 
-学習の損失には `PinballLoss` を使う. `pinball_loss` は評価用なので, 勾配を外して Python の数を返す. そのため step の損失には使えない. `PinballLoss` は `torch.nn.Module` で, 作るときに水準を受け取る. 実際の値と分位点の予測から, 勾配の付いたスカラーのテンソルを返す. 計算方法は `pinball_loss` と同じで, 値は `pinball_loss` の `mean` と一致する (下の例). 評価の値と学習の損失の計算方法がずれないよう, 雛形は損失を自分で書かずにこれを使う.
+学習の loss には `PinballLoss` を使う. `pinball_loss` は評価用なので, 勾配を外して Python の数を返す. そのため step の loss には使えない. `PinballLoss` は `torch.nn.Module` で, 作るときに水準を受け取る. 実際の値と分位点の予測から, 勾配の付いたスカラーのテンソルを返す. 計算方法は `pinball_loss` と同じで, 値は `pinball_loss` の `mean` と一致する (下の例). 評価の値と学習の loss の計算方法がずれないよう, 雛形は loss を自分で書かずにこれを使う.
 
 ```python
 from ml_found import PinballLoss
@@ -821,7 +821,7 @@ def step(model, batch, phase):
 ```
 
 - 水準の決まり (範囲, 重複, 空, 10 進の表記どおりに読むこと) は `pinball_loss` と同じで, 作るときに確認する. 水準は `levels` (渡した順の数の並び) に持つ. 重みではないので, `state_dict` とチェックポイントには入らない
-- 分位点の予測は, (行数, 水準の数) の浮動小数点数のテンソルにする (勾配を流すため). 数の並び, NumPy の配列, 整数のテンソルはエラー. 損失は予測と同じデバイスと型で計算し, 予測と同じデバイスと型のスカラーを返す (float32 の予測は float32 のまま, GPU 上の予測は GPU 上のまま計算し, CPU の float64 には変換しない)
+- 分位点の予測は, (行数, 水準の数) の浮動小数点数のテンソルにする (勾配を流すため). 数の並び, NumPy の配列, 整数のテンソルはエラー. loss は予測と同じデバイスと型で計算し, 予測と同じデバイスと型のスカラーを返す (float32 の予測は float32 のまま, GPU 上の予測は GPU 上のまま計算し, CPU の float64 には変換しない)
 - 実際の値は, テンソル, NumPy の配列, 数の並びのいずれかで, 予測と同じデバイスと型に変換して計算する. 1 次元で行数が予測と同じであることと, 0 以上の有限の数であることは, `pinball_loss` と同じ決まり. 実際の値のテンソルに勾配がある場合は, 実際の値にも勾配が流れる
 - 分位点の予測の nan と無限大はエラー (`pinball_loss` と同じ). 値を確認するため, 呼ぶたびに GPU から真偽値を 1 つ読む
 - 予測の勾配は, 予測が実際より大きい要素では (1 - q), 小さい要素では -q を, 行数 × 水準の数で割った値になる. 差が 0 の要素では, 2 つの傾きの平均 (0.5 - q) を同じ数で割った値になる
@@ -836,12 +836,12 @@ def step(model, batch, phase):
     - `saving`: `baseline_total` - `total` (正なら, 比較用の発注数よりコストが小さい). 比較しない場合は nan
     - `ratio`: `total` / `baseline_total` (1 より小さいと, 比較用の発注数より良い). 比較しない場合と, `baseline_total` が 0 の場合は nan (比がコストの増減を表さないため. `saving` で比べる). `save_evaluation` では null になり, 監視する指標にするとエラーになるので, その場合は `total` を監視する
 
-照合用の例 (手で計算した値. ML-Inference も同じ値を確認する) は次の通り. まず分位点の損失の例を示す. 予測は, 行ごとに水準の順で並べる. `PinballLoss` の戻り値も, 予測の型 (float64 と float32) とデバイスによらず `mean` と同じ値になる.
+照合用の例 (手で計算した値. ML-Inference も同じ値を確認する) は次の通り. まず pinball loss の例を示す. 予測は, 行ごとに水準の順で並べる. `PinballLoss` の戻り値も, 予測の型 (float64 と float32) とデバイスによらず `mean` と同じ値になる.
 
 | 例 | 実際の値 | 予測 | 水準 | 値 |
 | --- | --- | --- | --- | --- |
-| 水準が 1 つ | `[10, 4, 7]` | `[[8], [6], [7]]` | `[0.5]` | 差 y - ŷ は 2, -2, 0 で, 損失は 1, 1, 0. `loss` = `[2/3]`, `mean` = 2/3 |
-| 水準が複数 | `[10, 4, 0]` | `[[6, 9, 13], [2, 5, 4], [-1, 0, 2]]` | `[0.1, 0.5, 0.9]` | 1 行目の損失は 0.4, 0.5, 0.3 (0.9 は差が -3 なので 0.1 × 3). 2 行目は 0.2, 0.5, 0 (0.5 と 0.9 の予測が交差). 3 行目は 0.1, 0, 0.2 (予測 -1 も受け付ける). `loss` = `[7/30, 1/3, 1/6]`, `mean` = 11/45 |
+| 水準が 1 つ | `[10, 4, 7]` | `[[8], [6], [7]]` | `[0.5]` | 差 y - ŷ は 2, -2, 0 で, loss は 1, 1, 0. `loss` = `[2/3]`, `mean` = 2/3 |
+| 水準が複数 | `[10, 4, 0]` | `[[6, 9, 13], [2, 5, 4], [-1, 0, 2]]` | `[0.1, 0.5, 0.9]` | 1 行目の loss は 0.4, 0.5, 0.3 (0.9 は差が -3 なので 0.1 × 3). 2 行目は 0.2, 0.5, 0 (0.5 と 0.9 の予測が交差). 3 行目は 0.1, 0, 0.2 (予測 -1 も受け付ける). `loss` = `[7/30, 1/3, 1/6]`, `mean` = 11/45 |
 
 見込みのコストの例は次の通り.
 
@@ -939,7 +939,7 @@ trainer.fit(train_loader, valid_loader)   # エポック 4 から 6 (続き)
 `fit` の後の `trainer.model` は, ベストモデルの重みになっている (`trainer.restore_best: true` かつ `select_best: true` の場合). `trainer.ema.decay` を使った場合は EMA のモデルの重みに, `eval_model` を上書きした場合はそのメソッドが返すモデルの重みになる.
 後から使う場合は `final_model.pt` を読み込む. `final_model.pt` は cpu のテンソルで保存するので, 学習したデバイスに関わらず読み込める.
 
-GAN のように, 損失がモデルの良し悪しの指標にならない場合がある. このときは `trainer.select_best: false` にすると, ベストモデルを選ばず (`best.pt` も作らない), 最後のエポックの重みが残る. β-VAE などのように学習の途中で損失の定義が変わる場合は, ベストモデルを記録しつつ最後の重みも残したいことがある. このときは `trainer.restore_best: false` にする.
+GAN のように, loss がモデルの良し悪しの指標にならない場合がある. このときは `trainer.select_best: false` にすると, ベストモデルを選ばず (`best.pt` も作らない), 最後のエポックの重みが残る. β-VAE などのように学習の途中で loss の定義が変わる場合は, ベストモデルを記録しつつ最後の重みも残したいことがある. このときは `trainer.restore_best: false` にする.
 
 ```python
 import torch
@@ -1003,7 +1003,7 @@ trainer:
 # configs/default/train.yaml
 trainer:
   accumulate_grad_batches: 4     # 4 バッチの勾配を貯めて 1 回更新
-  precision: bf16                # 順伝播と損失を bfloat16 の自動混合精度で計算
+  precision: bf16                # 順伝播と loss を bfloat16 の自動混合精度で計算
   init_weights:
     path: weights/pretrained.pt  # 始める前に読む重み (プロジェクトからの相対パス)
     source_prefix: encoder.      # ファイルのキーのうち, この接頭辞で始まるものを
@@ -1015,13 +1015,13 @@ trainer:
 
 **勾配の蓄積** (`trainer.accumulate_grad_batches`. 1 以上の整数, 既定 1): 指定した数のバッチの勾配を貯めてから, 1 回更新する. メモリに載る小さなバッチで, 大きなバッチと同じ更新をするため.
 
-- 各バッチの損失を貯める数で割ってから逆伝播するので, 貯めた勾配は損失の平均の勾配になる (バッチの大きさがそろっていれば, 合わせた大きなバッチの勾配と同じ). 勾配のクリッピングと `train/grad_norm` の記録は, 貯めた勾配に対して 1 回行う
+- 各バッチの loss を貯める数で割ってから逆伝播するので, 貯めた勾配は loss の平均の勾配になる (バッチの大きさがそろっていれば, 合わせた大きなバッチの勾配と同じ). 勾配のクリッピングと `train/grad_norm` の記録は, 貯めた勾配に対して 1 回行う
 - エポックの最後の端数 (バッチ数が割り切れない場合) も 1 回更新し, 勾配は貯めた数での平均に直す. 勾配はエポックをまたがない. 再開とエポックの途中での停止はエポックの区切りで決まるので, 中断せずに学習した場合と一致する. バッチ数が無い loader では, エポックの終わりに端数の分を更新する
 - 更新回数 (`global_step`), `scheduler.interval: step` の Scheduler, EMA, 更新ごとの学習率の記録は, 実際に更新した回だけ進む. 学習全体のステップ数 (`auto`, `warmup_ratio`, `OneCycleLR` の総ステップ数) は, エポックごとの更新の回数 (バッチ数を貯める数で割って切り上げた数) から補う. 指標はバッチごとに記録する (変わらない)
 - 使えるのは, 勾配を使う 1 つの Optimizer を ML-Found が更新する場合だけ. 次と一緒に書くと, 出力先を作る前にエラーになる: closure を使う Optimizer (LBFGS など), 勾配を使わない Optimizer, `optimizers`, `manual_optimization`. 自分で作って渡した Optimizer では, `Trainer` の作成時にエラーになる
 - BatchNorm の統計量はバッチごとに更新されるので, 大きなバッチで学習した場合とは一致しない
 
-**混合精度** (`trainer.precision`. `fp32` か `bf16`, 既定 `fp32`): `bf16` では, 学習, 検証, 学習用データの再評価の `step` (closure の中も含む) を, `torch.autocast(device_type, dtype=torch.bfloat16)` の中で呼ぶ. 重み, 勾配, Optimizer の状態, チェックポイント, `final_model.pt` は, モデルの重みの型 (普通は float32) のまま. bfloat16 は float32 と同じ指数の範囲があるので, 損失のスケーリング (`GradScaler`) は使わない. 逆伝播は, PyTorch の推奨に従い autocast の外で行う. 損失を float32 で計算したい場合は, `step` の中で `pred.float()` にしてから損失を計算する.
+**混合精度** (`trainer.precision`. `fp32` か `bf16`, 既定 `fp32`): `bf16` では, 学習, 検証, 学習用データの再評価の `step` (closure の中も含む) を, `torch.autocast(device_type, dtype=torch.bfloat16)` の中で呼ぶ. 重み, 勾配, Optimizer の状態, チェックポイント, `final_model.pt` は, モデルの重みの型 (普通は float32) のまま. bfloat16 は float32 と同じ指数の範囲があるので, loss のスケーリング (`GradScaler`) は使わない. 逆伝播は, PyTorch の推奨に従い autocast の外で行う. loss を float32 で計算したい場合は, `step` の中で `pred.float()` にしてから loss を計算する.
 
 - 学習のデバイスで bf16 を使えるかは, 出力先を作る前に確認する (`check_precision`). 小さな行列の積を実際に計算し, 結果が bfloat16 になるかを調べる. bfloat16 に対応しない GPU と, 自動混合精度が無いデバイスではエラーになる. 使えるのは cpu, cuda (対応する GPU), mps
 - 再開した場合と, 同じ `Trainer` で `fit` を呼び直した場合は, 同じ精度なら中断せずに学習した場合と一致する. 精度を変えて再開してもよい (エラーにはしない)
@@ -1277,10 +1277,10 @@ class GaussianPolicy(nn.Module):
     - 環境の乱数のシードは, 最初の `reset` にだけ渡す. その後は環境の乱数を続けて使う
     - `max_episode_steps` で, 1 エピソードのステップ数を打ち切れる
     - 環境の打ち切り (TimeLimit など) と `max_episode_steps` で打ち切ったエピソードも, 終わったもの (最後のステップの後の報酬を 0) として報酬の和を計算する (モンテカルロ法の REINFORCE. 打ち切りの後の価値を足すのは, 下の `ActorCriticStep`)
-- **探索**: `Exploration(temperature, epsilon)` は, 方策の分布を温度で平らにし, `epsilon` の割合で一様に行動を選ぶ. 実際に選んだ確率を記録し, `ReinforceStep` は方策の確率との比 (1 で打ち切る) で重みを補正する. 比に使う方策の確率は, 行動を選んだときと同じ推論モードで計算する. そのため Dropout があっても, 既定の温度 1, `epsilon` 0 では更新の前の比は 1 になる (損失の勾配は学習モードで計算する). 学習の途中で探索の設定を変える場合は, `add_callback` で登録した関数で `train_loader.exploration` を差し替える
+- **探索**: `Exploration(temperature, epsilon)` は, 方策の分布を温度で平らにし, `epsilon` の割合で一様に行動を選ぶ. 実際に選んだ確率を記録し, `ReinforceStep` は方策の確率との比 (1 で打ち切る) で重みを補正する. 比に使う方策の確率は, 行動を選んだときと同じ推論モードで計算する. そのため Dropout があっても, 既定の温度 1, `epsilon` 0 では更新の前の比は 1 になる (loss の勾配は学習モードで計算する). 学習の途中で探索の設定を変える場合は, `add_callback` で登録した関数で `train_loader.exploration` を差し替える
 - **評価**: `EvaluationLoader` は, 学習とは別の環境で, 毎回 `seed`, `seed + 1`, ... のシードでエピソードを始め, 最もスコアの高い行動で動かす (エポックの間で結果を比べられる). 全てのエピソードを 1 つのバッチにする. `record_trajectory=True` にすると, 1 ステップごとの軌跡も記録する (下の「評価の軌跡の表」)
-- **指標**: エピソードごとに次の値を求め, エピソードの数で重み付けして平均する: 報酬の和 (`reward`), ステップ数 (`length`), 安全上の違反の数 (`violations`). 違反の数は, 環境が `info` の `safety_key` (既定 `cost`) に 0 より大きい値を入れたステップの数. `success_key` (`is_success` など) を指定すると, 最後のステップの値から成功の割合 (`success`) も記録する. 学習と検証では, 方策の損失 (`loss`) とエントロピー (`entropy`) も記録する
-- **損失**: `ReinforceStep` は, バッチの平均をベースラインにした REINFORCE. 学習の `loss` は方策勾配の損失で, 検証の `loss` は評価での報酬の和の平均の符号を反転した値. 2 つは意味が違うので, 監視する指標は `trainer.monitor: valid/reward` と `trainer.mode: max` にする. 検証では, 評価で通った観測ごとの方策のエントロピーの平均 (`valid/entropy`) も記録する
+- **指標**: エピソードごとに次の値を求め, エピソードの数で重み付けして平均する: 報酬の和 (`reward`), ステップ数 (`length`), 安全上の違反の数 (`violations`). 違反の数は, 環境が `info` の `safety_key` (既定 `cost`) に 0 より大きい値を入れたステップの数. `success_key` (`is_success` など) を指定すると, 最後のステップの値から成功の割合 (`success`) も記録する. 学習と検証では, 方策の loss (`loss`) とエントロピー (`entropy`) も記録する
+- **loss**: `ReinforceStep` は, バッチの平均をベースラインにした REINFORCE. 学習の `loss` は方策勾配の loss で, 検証の `loss` は評価での報酬の和の平均の符号を反転した値. 2 つは意味が違うので, 監視する指標は `trainer.monitor: valid/reward` と `trainer.mode: max` にする. 検証では, 評価で通った観測ごとの方策のエントロピーの平均 (`valid/entropy`) も記録する
 - **報酬が上限で並ぶ場合**: CartPole のように報酬の和に上限がある環境では, 評価の報酬が上限に達すると, 後のエポックは全て同じ値になる. するとベストモデルは, 最初に上限に達したエポックのままになる
     - `valid/loss` と `valid/length` は `valid/reward` と一緒に動くので, `trainer.monitor_tiebreak` に指定しても差が付かない. 報酬とは別に動く指標を指定する
     - 推奨は `trainer.monitor_tiebreak: train/reward` と `trainer.monitor_tiebreak_mode: max`. 探索を含む学習のエピソードでも高い報酬を得る方策を選ぶ (学習の環境の乱数で値は揺れる)
@@ -1288,7 +1288,7 @@ class GaussianPolicy(nn.Module):
 - **行動空間**: 行動を番号で選ぶ環境 (Discrete. 番号は 0 から) と, 連続値の行動の環境 (Box) に対応する. 他の空間 (MultiBinary など) はエラーになる
 - **連続値の行動**: 方策は正規分布にする
     - モデルは, 観測から行動の平均 (要素の数は行動空間の要素の数) を返し, 観測によらない対数の標準偏差 `log_std` (要素ごとか 1 つの `nn.Parameter`) がある. `log_std` が無ければ, `RolloutLoader` と step がエラーになる
-    - 標準偏差は, `log_std` の値を -20 以上 2 以下に制限してから計算する. 発散して標準偏差が 0 か無限大になり, 損失が inf や nan になるのを避けるため
+    - 標準偏差は, `log_std` の値を -20 以上 2 以下に制限してから計算する. 発散して標準偏差が 0 か無限大になり, loss が inf や nan になるのを避けるため
     - 範囲の外に出た `log_std` も, 勾配は 0 にならない (値だけを制限し, 勾配はそのまま通す). そのため更新で範囲の中に戻れる. ただし範囲の外で, さらに外へ向かう勾配 (標準偏差を広げるか狭める向き) が続くと, `log_std` の元の値は動き続ける (使う値は範囲の端のまま). 範囲の中に戻るまでの更新の回数は, 外に出た量が大きいほど増える. 無限大になった `log_std` は, 使う値を範囲の端にし, 勾配を 0 にする (戻せないので, モデルを作り直す)
     - 形が () の Box には対応しない (形を (1,) にする)
     - 学習では, 平均と標準偏差 (`Exploration` の温度を掛ける) の正規分布から行動を選ぶ. 評価 (`EvaluationLoader`) では平均を選ぶ. `epsilon` は番号で選ぶ行動にだけ使え, 連続値の行動ではエラーにする
@@ -1384,10 +1384,10 @@ history = trainer.fit(train_loader, valid_loader)
     - 最後のステップの後の価値は, 環境が終了したエピソードでは 0, 打ち切ったエピソード (TimeLimit と `max_episode_steps`) では最後のステップの後の観測の価値にする
     - `gamma` は `RolloutLoader` の値を, バッチの `gamma` から読む
     - 足し合わせの計算は, GPU で 1 ステップずつの小さな処理を並べないように, まとめて行う. 報酬と価値の勾配を切り, CPU の 64 ビットの配列にまとめる. バッチの全てのステップを後ろから 1 回で足し合わせ (エピソードの最後のステップで区切る), 報酬と同じデバイスと型のテンソルに戻す
-- **損失と指標**: 学習の `loss` は, 方策勾配の損失 + `value_coef ×` 価値関数の損失 - `entropy_coef ×` エントロピー. 方策勾配の損失では, アドバンテージを `normalize` で標準化する. 価値関数の損失は, アドバンテージと価値の和を目標値にした平均 2 乗誤差. 検証は `ReinforceStep` と同じ
+- **loss と指標**: 学習の `loss` は, 方策勾配の loss + `value_coef ×` 価値関数の loss - `entropy_coef ×` エントロピー. 方策勾配の loss では, アドバンテージを `normalize` で標準化する. 価値関数の loss は, アドバンテージと価値の和を目標値にした平均 2 乗誤差. 検証は `ReinforceStep` と同じ
     - 記録する指標: `train/loss`, `train/value_loss`, `train/entropy`, `train/reward`, `train/length`, `train/violations`, `valid/loss` (評価での報酬の和の平均の符号を反転した値), `valid/entropy`, `valid/reward`, `valid/length`, `valid/violations` (`success_key` を指定した場合は `success` も)
     - 監視する指標は, `trainer.monitor: valid/reward` と `trainer.mode: max` にする
-- **報酬のスケール**: 価値関数の損失は, 報酬のスケールの 2 乗に比例して大きくなる. 1 ステップの報酬が大きい環境 (Pendulum は -16 から 0) では, 次のどちらかをする
+- **報酬のスケール**: 価値関数の loss は, 報酬のスケールの 2 乗に比例して大きくなる. 1 ステップの報酬が大きい環境 (Pendulum は -16 から 0) では, 次のどちらかをする
     - 学習の環境の報酬を縮める (Gymnasium の `TransformReward` など). 検証の環境は元の報酬のままにすると, `valid/reward` が元のスケールで記録される
     - `value_coef` と `trainer.grad_clip_norm` で, 価値関数の勾配の大きさを調整する
 
@@ -1609,7 +1609,7 @@ ML-Found が使う項目と既定値.
 | `trainer.grad_clip_norm` | `null` | 勾配のノルムの上限. `null` の場合はクリッピングしない. 対象は Optimizer が更新するパラメータだけ (`optimizers` の場合は Optimizer ごと) |
 | `trainer.log_grad_norm` | `false` | クリップ前の勾配のノルムを `train/grad_norm` (`optimizers` の場合は `train/grad_norm_<名前>`) として記録するかどうか |
 | `trainer.restore_best` | `true` | 学習後にベストモデルの重みに戻すかどうか. `false` の場合は最後のエポックの重みが残る |
-| `trainer.select_best` | `true` | 監視する指標でベストモデルを選ぶかどうか. GAN のように損失で良し悪しを決められない学習では `false` にする. このとき `best.pt` は作らず, `final_model.pt` に最後のエポックの重みを残す. `false` は Early Stopping, `monitor_tiebreak` と一緒に使えない (監視する指標は, 発散の検出と ReduceLROnPlateau に使う). ベストモデルを選ぶ設定で保存した `last.pt` から `false` で再開すると, 再開元のベストモデルは使わない |
+| `trainer.select_best` | `true` | 監視する指標でベストモデルを選ぶかどうか. GAN のように loss で良し悪しを決められない学習では `false` にする. このとき `best.pt` は作らず, `final_model.pt` に最後のエポックの重みを残す. `false` は Early Stopping, `monitor_tiebreak` と一緒に使えない (監視する指標は, 発散の検出と ReduceLROnPlateau に使う). ベストモデルを選ぶ設定で保存した `last.pt` から `false` で再開すると, 再開元のベストモデルは使わない |
 | `trainer.valid_grad` | `false` | 検証時にも勾配を計算するかどうか |
 | `trainer.valid_seed` | `null` | 検証の前に乱数を固定するシード. 検証の後は, 学習の乱数の状態に戻す |
 | `trainer.eval_train` | `false` | 学習の後に学習用データを推論モードで再評価し, `train_eval/` を付けて記録するかどうか |
@@ -1643,10 +1643,10 @@ ReduceLROnPlateau は, `trainer.monitor` の値で学習率を下げる.
 
 監視する指標が nan や inf になった場合は, エラーで止まる.
 
-監視する指標が最良値とちょうど同じ値の場合は, 改善とみなさない. そのため, 正解率のように同じ値を取りやすい指標を監視すると, ベストモデルは最初にその値に達したエポックのままになり, Early Stopping も止まりやすい.
+監視する指標が最良値とちょうど同じ値の場合は, 改善とみなさない. そのため, accuracy のように同じ値を取りやすい指標を監視すると, ベストモデルは最初にその値に達したエポックのままになり, Early Stopping も止まりやすい.
 
 - `trainer.monitor_tiebreak` に `valid/loss` などを指定すると, 同じ値の場合はその指標で比べる. 比べた結果は, ベストモデルの判定と Early Stopping の両方に使う
-- バッチごとの平均の丸め誤差で, 同じ正解率がわずかに違う値になることがある. そのため相対誤差 1e-6 以内は同じ値とみなす
+- バッチごとの平均の丸め誤差で, 同じ accuracy がわずかに違う値になることがある. そのため相対誤差 1e-6 以内は同じ値とみなす
 - Early Stopping では, 最良値より悪くないが改善が `min_delta` 未満の場合も, 比べる指標で判定する (`min_delta` は Early Stopping にだけ使い, ベストモデルの判定には使わない)
 - 比べる指標が nan や inf になった場合も, エラーで止まる
 - 再開するときは, 比べる指標とその向きを再開元と同じにする (違う場合はエラー). この設定が入る前のチェックポイントから再開した場合は, 次に監視する指標が改善するまで比べない
@@ -1775,7 +1775,7 @@ Python のコードでエポックごとの結果を受け取る場合は, `trai
 ```python
 def notify(info: dict) -> bool:
     print(info["epoch"], info["record"]["valid/loss"])
-    # 検証用の損失が十分に下がったら止める
+    # 検証用の loss が十分に下がったら止める
     return info["record"]["valid/loss"] < 0.01
 
 

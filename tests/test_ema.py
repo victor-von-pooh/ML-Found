@@ -89,7 +89,7 @@ class BufferCheckTrainer(Trainer):
         Parameters
         ----------
         loss: torch.Tensor
-            1 バッチ分の損失
+            1 バッチ分の loss
 
         Returns
         ----------
@@ -621,7 +621,7 @@ def test_ema_resume_raw_eval_best(tmp_path: Path) -> None:
     """
     def make_step() -> object:
         """
-        学習は平均二乗誤差, 検証はエポックごとに決めた損失を返す step を
+        学習は平均二乗誤差, 検証はエポックごとに決めた loss を返す step を
         作る関数
 
         Parameters
@@ -637,7 +637,7 @@ def test_ema_resume_raw_eval_best(tmp_path: Path) -> None:
 
         def step(model: nn.Module, batch: tuple, phase: str) -> dict:
             """
-            学習時は平均二乗誤差, 検証時は決めた損失を返す関数
+            学習時は平均二乗誤差, 検証時は決めた loss を返す関数
 
             Parameters
             ----------
@@ -651,9 +651,9 @@ def test_ema_resume_raw_eval_best(tmp_path: Path) -> None:
             Returns
             ----------
             outputs: dict
-                損失
+                loss
             """
-            # 検証では決めた損失, 学習では平均二乗誤差
+            # 検証では決めた loss, 学習では平均二乗誤差
             if phase == "valid":
                 outputs = {"loss": torch.tensor(next(values))}
                 return outputs

@@ -165,7 +165,7 @@ write_task(experiment, {
 })
 
 # 学習用と評価用の環境は別 (Gymnasium が無ければ入れ方を示して止まる)
-# 学習の環境だけ報酬を縮め (価値の関数の損失の尺度を調えるため),
+# 学習の環境だけ報酬を縮め (価値の関数の loss の尺度を調えるため),
 # 評価の環境は元の報酬のまま (train/reward は縮めた尺度, valid/reward と
 # 守り付きの評価は元の尺度)
 train_env = ScaledReward(make_env(cfg.env.id), cfg.rollout.reward_scale)

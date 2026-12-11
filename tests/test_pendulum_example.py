@@ -49,7 +49,7 @@ def test_pendulum_example_runs(tmp_path: Path) -> None:
     assert spec["guards"]["fallback"] == {"kind": "action", "action": [0.0]}
     assert spec["metadata"]["algorithm"] == "ActorCritic"
 
-    # 守り付きの評価の表と, 価値の関数の損失の記録
+    # 守り付きの評価の表と, 価値の関数の loss の記録
     run_dir = run_dirs[0].parent
     assert list(run_dir.rglob("guarded_episodes*"))
     history = (run_dir / "history.csv").read_text(encoding="utf-8")

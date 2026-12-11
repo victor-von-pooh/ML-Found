@@ -97,7 +97,7 @@ def make_loaders(cfg: DictConfig) -> tuple[DataLoader, DataLoader]:
 
 def step(model: nn.Module, batch: tuple, phase: str) -> dict:
     """
-    1 バッチ分の損失と正解率を求める関数
+    1 バッチ分の loss と accuracy を求める関数
 
     Parameters
     ----------
@@ -111,15 +111,15 @@ def step(model: nn.Module, batch: tuple, phase: str) -> dict:
     Returns
     ----------
     outputs: dict
-        交差エントロピー損失と正解率
+        交差エントロピー loss と accuracy
     """
-    # 予測して損失の計算
+    # 予測して loss の計算
     x, y = batch
     logits = model(x)
     ce = nn.CrossEntropyLoss()
     loss = ce(logits, y)
 
-    # 最もスコアの高いクラスを予測として正解率を求め, 損失と集約
+    # 最もスコアの高いクラスを予測として accuracy を求め, loss と集約
     acc = (logits.argmax(dim=1) == y).float().mean()
     outputs = {"loss": loss, "acc": acc}
 
@@ -148,4 +148,4 @@ best_epoch = trainer.checkpoint.best_epoch
 best_acc = history.get("valid/acc")[best_epoch - 1]
 print(f"保存先: {experiment.run_dir}")
 print(f"ベストモデルのエポック: {best_epoch}")
-print(f"ベストモデルの, 検証用データでの正解率: {best_acc:.4f}")
+print(f"ベストモデルの, 検証用データでの accuracy: {best_acc:.4f}")

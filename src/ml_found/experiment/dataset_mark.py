@@ -18,8 +18,8 @@ DATASET_KEY = "data.dataset"
 DATASET_FILE = "dataset.yaml"
 
 
-# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ
-# (進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す)
+# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ.
+# 進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す
 def hash_file(path: Path) -> tuple[Optional[str], Optional[str]]:
     """
     普通のファイルの中身の sha256 を, 全体を持たずに求める関数
@@ -67,8 +67,8 @@ def hash_file(path: Path) -> tuple[Optional[str], Optional[str]]:
     return digest.hexdigest(), None
 
 
-# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ
-# (進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す)
+# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ.
+# 進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す
 def read_dataset_mark(cfg: DictConfig, project_dir: Path) -> Optional[dict]:
     """
     config の data.dataset のデータセットの目印を求める関数

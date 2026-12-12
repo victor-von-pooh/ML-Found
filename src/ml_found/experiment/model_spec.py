@@ -73,8 +73,8 @@ class ModelSpecRead:
     source: Optional[Path] = None
 
 
-# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ
-# (進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す)
+# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ.
+# 進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す
 def is_link(path: Path) -> bool:
     """
     場所がシンボリックリンクか Windows のジャンクションかを判定する関数
@@ -103,8 +103,8 @@ def is_link(path: Path) -> bool:
     return linked
 
 
-# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ
-# (進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す)
+# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ.
+# 進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す
 def check_climbs(path: Path) -> Optional[str]:
     """
     正規化する前の場所の .. が, OS の辿り方と同じ場所に上がるかを確かめる
@@ -168,8 +168,8 @@ def has_link(path: Path, project_dir: Path) -> bool:
     return linked
 
 
-# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ
-# (進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す)
+# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ.
+# 進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す
 def rebase_on_project(path: Path, root: Path) -> Path:
     """
     プロジェクトの別の書き方から辿った絶対パスを, 解決したプロジェクトの
@@ -335,8 +335,8 @@ def read_spec_bytes(
     return content, reason
 
 
-# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ
-# (進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す)
+# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ.
+# 進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す
 def locate_spec(value: str, root: Path) -> tuple[Path, Path, str]:
     """
     config に書いた場所を, 確認に使う絶対パスと記録する文字にする関数

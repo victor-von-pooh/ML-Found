@@ -9,6 +9,7 @@ from typing import Callable, Optional
 import pytest
 from omegaconf import OmegaConf
 from torch import nn
+import yaml
 
 from ml_found.config.loader import load_project_config
 from ml_found.config.source import JOB_ENV, SOURCE_FORMAT_VERSION
@@ -17,6 +18,10 @@ from ml_found.experiment.results import (
     save_sample
 )
 from ml_found.experiment.setup import start_experiment
+from ml_found.experiment.name import (
+    NAME_FILE, NAME_FORMAT_VERSION, read_experiment_name,
+    write_experiment_name
+)
 from ml_found.experiment.task import TASK_FORMAT_VERSION, load_task
 from ml_found.rl import TRAJECTORY_FORMAT_VERSION, Trajectory, save_trajectory
 from ml_found.training.status import FORMAT_VERSION
@@ -204,9 +209,10 @@ def test_run_directory_matches_format(
     assert diff["trainer.epochs"] == {"default": 3, "experiment": 2}
 
     # 書かなかった任意のファイルは無く, 読む側では分からないものの扱い
-    for name in ("task.yaml", "evaluations", "samples"):
+    for name in ("task.yaml", "name.yaml", "evaluations", "samples"):
         assert not (run_dir / name).exists(), name
     assert load_task(run_dir) is None
+    assert read_experiment_name(run_dir) is None
     assert load_evaluations(run_dir) == []
     assert load_samples(run_dir) == []
 
@@ -408,6 +414,12 @@ def test_optional_files_match_format(
     assert set(task["dataset"]) == {"path", "name", "format_version"}
     assert task["format_version"] == TASK_FORMAT_VERSION == 1
     assert task["dataset"]["path"] == "outputs/dataset"
+
+    # name.yaml の項目とバージョン (外のシステムが学習の後に書く)
+    write_experiment_name(run_dir, "rain の列を足した")
+    named = yaml.safe_load((run_dir / NAME_FILE).read_text(encoding="utf-8"))
+    assert set(named) == documented_keys("### name.yaml")
+    assert named["format_version"] == NAME_FORMAT_VERSION == 1
 
     # evaluations/<名前>.json の項目
     save_evaluation(run_dir, "per_group", {"group": ["a"], "iou": [0.5]},

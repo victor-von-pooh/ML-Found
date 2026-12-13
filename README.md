@@ -28,7 +28,7 @@
     - 学習の後に計算した, データ全体での評価 (`save_evaluation`, `load_evaluations`)
     - 入力, 予測, 正解を並べた見本 (`save_sample`, `load_samples`)
 - **課題の型ごとの指標**: 次の指標は docs/DESIGN.md の決まりに従って計算する. 推論の段階 (ML-Inference) は, 同じ見本で同じ値になることを確認する
-    - 異常の検知: 上位 K 件の precision, PR-AUC (`precision_at_k`, `average_precision`)
+    - 異常の検知: Precision@K, PR-AUC (`precision_at_k`, `average_precision`)
     - 効果の見積もり: Qini 曲線, Qini 係数, 上位 K 割での効果の差 (`qini_curve`, `qini_coefficient`, `uplift_at_k`)
     - 価格の最適化: 価格弾力性, 利益の比較 (`price_elasticity`, `profit_lift`)
     - 推薦: Recall@K, NDCG (`recall_at_k`, `ndcg_at_k`)
@@ -101,7 +101,7 @@ NewProject/
 | 例 | 中身 |
 | --- | --- |
 | `examples/minibatch/` | DataLoader でのミニバッチ学習 (wine の分類). `ema.yaml` は EMA の重みで検証する差分の config |
-| `examples/anomaly/` | 異常の検知. 正常の行が多い合成の表を使い, 正常の行だけでオートエンコーダーを学習する. 検証データでの上位 K 件の precision と PR-AUC (`precision_at_k`, `average_precision`) を監視する. `save_evaluation` で, 指標の表, 異常スコアの分布の曲線, 異常スコアが上位の行の要約の表を書く |
+| `examples/anomaly/` | 異常の検知. 正常の行が多い合成の表を使い, 正常の行だけでオートエンコーダーを学習する. 検証データでの Precision@K と PR-AUC (`precision_at_k`, `average_precision`) を監視する. `save_evaluation` で, 指標の表, 異常スコアの分布の曲線, 異常スコアが上位の行の要約の表を書く |
 | `examples/demand/` | 需要の予測と発注. 商品ごと, 日ごとの販売数 (合成) から, 予測期間の販売数の合計の分位点を学習し (`PinballLoss`), 検証データでの pinball loss を監視する. 品切れの損と売れ残りの損の比で決まる水準の分位点を, 発注の数とする. `order_cost` で, 決めた発注の数と, 前の期間と同じ数を発注した場合とで見込まれる損を比べ, 指標の表, 水準ごとの表, 行ごとの表を書く |
 | `examples/fullbatch/` | グラフ全体を 1 つのデータとして学習するフルバッチ学習 |
 | `examples/cartpole/` | CartPole を REINFORCE で学習し, 安全上の制約と一緒に方策を書き出す (`rl` が必要) |

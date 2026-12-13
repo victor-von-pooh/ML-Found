@@ -73,7 +73,7 @@ ML-Found/
 │   └── utils/              # デバイス, バッチの転送, 学習曲線, パラメータの一覧, 追加の依存の登録簿, 出力先のファイルをリンクを辿らずに読む関数
 ├── examples/
 │   ├── minibatch/          # wine データセットの分類. DataLoader で学習する例
-│   ├── anomaly/            # 合成した表での異常検知. 正常な行だけでオートエンコーダーを学習し, 上位 K 件の precision と PR-AUC を監視して, 評価の表に残す
+│   ├── anomaly/            # 合成した表での異常検知. 正常な行だけでオートエンコーダーを学習し, Precision@K と PR-AUC を監視して, 評価の表に残す
 │   ├── demand/             # 合成した日ごとの販売数から, 予測期間の需要を分位点で学習する. 水準 τ の分位点で発注数を決め, 前の期間と同じ数を発注した場合と見込みの損を比べて, 評価の表に残す
 │   ├── fullbatch/          # グラフのノード分類. マスクで学習用と検証用を分ける例
 │   ├── cartpole/           # CartPole の方策を学習し, 安全上の制約と一緒に書き出す (追加の依存 rl)
@@ -519,9 +519,9 @@ class GenerativeTrainer(Trainer):
 - 学習済みの重み (`pt_inception-2015-12-05-6726825d.pth`, 約 91 MB) は, 特徴抽出のモデルを渡さずに `FrechetInceptionDistance` を作るとき (pytorch-fid の Inception を作るとき) に, pytorch-fid の GitHub のリリースからダウンロードする. 保存先は PyTorch のキャッシュ (`TORCH_HOME`. 既定は `~/.cache/torch/hub/checkpoints`) で, 2 回目からはキャッシュを使う. ネットワークにつながらない計算機では, ネットワークのある所で一度作り, キャッシュをコピーしておく
 - 利用条件: pytorch-fid は Apache License 2.0. 重みは, TensorFlow の FID の公式の実装 (TTUR, Apache License 2.0) が使う Inception (TensorFlow が配布した `inception-2015-12-05`) を PyTorch に移植したもので, 重みに別の条件は書かれていない. ImageNet で学習した重みなので, 公開や商用に使う場合は ImageNet の利用条件も確認する. 重みは ML-Found に含めず, 利用者の計算機にダウンロードする
 
-### 異常検知の上位 K 件の precision と PR-AUC
+### 異常検知の Precision@K と PR-AUC
 
-異常検知の評価は, `precision_at_k` (上位 K 件の precision) と `average_precision` (PR-AUC. 平均 precision) で求める. 正常な行だけで学習する流れと, 評価の表の残し方の形は, `examples/anomaly/` に例がある. 前者では, `step` で正常な行だけを loss に入れ, 重み付き平均に使う `batch_size` として正常な行の数を返す. 後者では, 指標の表, 異常スコアの分布の曲線, 上位の行の要約の表を残す.
+異常検知の評価は, `precision_at_k` (Precision@K. 異常スコアの上位 K 件のうち異常な行の割合) と `average_precision` (PR-AUC. 平均 precision) で求める. 正常な行だけで学習する流れと, 評価の表の残し方の形は, `examples/anomaly/` に例がある. 前者では, `step` で正常な行だけを loss に入れ, 重み付き平均に使う `batch_size` として正常な行の数を返す. 後者では, 指標の表, 異常スコアの分布の曲線, 上位の行の要約の表を残す.
 
 入力は, 行ごとの異常スコア (大きいほど異常) と, 異常か正常かの正解である. 学習の段階では `on_epoch_end` の指標に, 学習の後は `save_evaluation` の表の値に使う. 戻り値は Python の `float` で, torch だけで計算する (scikit-learn と scipy に依存しない). 推論の段階 (ML-Inference) は ML-Found に依存せず, 下の照合用の例で同じ値になることを自分のテストで確認する.
 
@@ -556,7 +556,7 @@ PR-AUC は, scikit-learn の `average_precision_score` と同じ方法で求め�
 - PR-AUC = Σ (R(t) - R(前のしきい値)) × P(t). 最初のしきい値の前の recall は 0 とする. 曲線は補間せず, 同点の行の並び順にも依らない
 - 正解に異常が 1 件も無い場合は 0 (`average_precision_score` と同じ値. 警告は出さない)
 
-上位 K 件の precision の決まりは次の通り.
+Precision@K の決まりは次の通り.
 
 - 異常スコアの高い順の上位 K 件のうち, 異常な行の割合. `k` は 1 以上の整数 (真偽値はエラー)
 - K 件目の境界に同点がある場合は, 境界より上の行を全て数える. 境界の同点の行からは, 残りの枠の数だけを, 同点の行の中の異常の割合で数える (同点を無作為に並べた場合の期待値). 同点の行の並び順に依らない. 異常の数が小数になる場合がある

@@ -1213,7 +1213,7 @@ save_sample(experiment, "cloud", points, kind="point_cloud",
 - `dir_fd` を使える環境では, `evaluations/` をリンクを辿らずに開き, そのファイル記述子を基準にファイルを調べて開く (確認した後に `evaluations/` を入れ替えられても, 外を読まないため). 実験のディレクトリより上の階層の入れ替えは確認しない
 - `load_task` (1 MiB まで) と, `load_samples` と `save_sample` が読む `samples/index.json` (20 MiB まで) も, 同じ読み方で読む. 読まなかった `task.yaml` は無いものとして `None` を返す. 読まなかった一覧は読めない一覧として扱う (`load_samples` は直下の画像だけを返し, `save_sample` はエラーで止まる)
 - `samples/` 自体がリンクの場合, ML-Found は見本を読み書きしない. `load_samples` は一覧も直下の画像も読まずに空のリストを返し, `save_sample` は外にディレクトリを作る前に止まる
-- 実験の名前 (`name.yaml`) は `read_experiment_name(run_dir)` で読む (64 KiB まで. 読み方は `load_task` と同じ). 無いファイル, 壊れたファイル, 新しいバージョンのファイルは名前が無いものとして `None` を返す (画面を止めないため). `write_experiment_name(run_dir, title)` は一時ファイルから置き換えて書き, `title` が `None` か空白だけならファイルを消す. 名前は 200 文字まで
+- 実験の名前 (`name.yaml`) は `read_experiment_name(run_dir)` で読む (64 KiB まで. 読み方は `load_task` と同じ). 無いファイル, 壊れたファイル, 新しいバージョンのファイルは名前が無いものとして `None` を返す (画面を止めないため). `write_experiment_name(run_dir, title)` は一時ファイルに書いてから置き換えて, `title` が `None` か空白だけならファイルを消す. 名前は 200 文字までで, 200 文字を超える `title` は読むときも名前が無いものとする
 - `describe_origin(task["target"]["origin"])` は, 指標が何との一致度かを説明する文を返す (画面が指標の横に出すため)
 - 新しいバージョンの ML-Found が書いた `task.yaml` は, `load_task` が正解の出どころを不明 (`unknown`) に置き換え, `newer_version: true` を付けて返す. 意味が変わったかもしれない欄をもとに「処理を超えられない」と断定しないため. バージョンが整数でない `task.yaml` はエラーになる
 

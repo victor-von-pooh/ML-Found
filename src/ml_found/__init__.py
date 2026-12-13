@@ -33,6 +33,6 @@ __all__ = [
     "order_cost", "original_coordinates", "pinball_loss", "precision_at_k",
     "price_elasticity", "profit_lift", "qini_coefficient", "qini_curve",
     "read_experiment_name", "recall_at_k", "register_rng", "require",
-    "save_evaluation", "save_sample", "start_experiment", "task_from_dataset", "unregister_rng",
-    "uplift_at_k", "write_experiment_name", "write_task"
+    "save_evaluation", "save_sample", "start_experiment", "task_from_dataset",
+    "unregister_rng", "uplift_at_k", "write_experiment_name", "write_task"
 ]

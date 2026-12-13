@@ -17,13 +17,11 @@ from ml_found.experiment.task import (
 
 __all__ = [
     "MAX_EVALUATION_BYTES", "NAME_FORMAT_VERSION", "SAMPLES_FORMAT_VERSION",
-    "Experiment",
-    "check_experiment_name", "check_init_weights", "check_precision",
-    "check_resume_path", "check_trainer_config",
+    "Experiment", "check_experiment_name", "check_init_weights",
+    "check_precision", "check_resume_path", "check_trainer_config",
     "describe_origin", "load_evaluations", "load_samples", "load_task",
     "original_coordinates", "read_experiment_name", "read_samples_index",
-    "register_rng",
-    "save_evaluation", "save_sample", "start_experiment",
+    "register_rng", "save_evaluation", "save_sample", "start_experiment",
     "task_from_dataset", "unregister_rng", "write_experiment_name",
     "write_task"
 ]

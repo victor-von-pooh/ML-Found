@@ -613,7 +613,7 @@ def test_public_names() -> None:
 class UpliftTrainer(Trainer):
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときだけ, 決まった見本の Qini の係数と上位 K 割の効果の差を
+        検証のときだけ, 決まった見本の Qini 係数と上位 K 割の効果の差を
         返す関数
 
         Parameters

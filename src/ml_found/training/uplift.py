@@ -267,7 +267,7 @@ def qini_curve(
 
 def qini_coefficient(scores: Any, treatment: Any, outcome: Any) -> float:
     """
-    効果の見積もりの Qini の係数を数える関数
+    効果の見積もりの Qini 係数を数える関数
 
     Parameters
     ----------

@@ -10,7 +10,7 @@ optimizer:
 
 trainer:
   epochs: 60
-  # 検証用の上位 K 件の precision でベストモデルを選ぶ (大きいほど良い)
+  # 検証用の Precision@K でベストモデルを選ぶ (大きいほど良い)
   monitor: valid/precision_at_k
   mode: max
   # precision が同じなら PR-AUC の大きい方
@@ -36,7 +36,7 @@ model:
   bottleneck: 2
 
 anomaly:
-  # 上位 K 件の precision の K (人が 1 回に確かめる件数)
+  # Precision@K の K (人が 1 回に確かめる件数)
   k: 20
   # 評価に残す, 度合いの上位の行の数と, 度合いの分布の区間の数
   top: 10

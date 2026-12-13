@@ -117,7 +117,7 @@ def average_precision(scores: Any, labels: Any) -> float:
 
 def precision_at_k(scores: Any, labels: Any, k: int) -> float:
     """
-    異常の検知の上位 K 件の precision を数える関数
+    異常の検知の Precision@K を数える関数
 
     Parameters
     ----------

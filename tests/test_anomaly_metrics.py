@@ -263,7 +263,7 @@ def test_public_names() -> None:
 class AnomalyTrainer(Trainer):
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときだけ, 決まった見本の PR-AUC と上位 K 件の precision を返す関数
+        検証のときだけ, 決まった見本の PR-AUC と Precision@K を返す関数
 
         Parameters
         ----------

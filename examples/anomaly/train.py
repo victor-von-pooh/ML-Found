@@ -190,7 +190,7 @@ class AnomalyTrainer(Trainer):
 
     def on_epoch_end(self, phase: str) -> dict:
         """
-        検証のときに, 検証用の全ての行の度合いの上位 K 件の precision と
+        検証のときに, 検証用の全ての行の度合いの Precision@K と
         PR-AUC を数える関数
 
         Parameters
@@ -263,7 +263,7 @@ def save_results(
     Returns
     ----------
     metrics: dict
-        テスト用の上位 K 件の precision と PR-AUC
+        テスト用の Precision@K と PR-AUC
     """
     # 指標の表
     x, y = test
@@ -276,7 +276,7 @@ def save_results(
     }
     save_evaluation(
         experiment, "anomaly_test", metrics, "test",
-        description="テストデータの異常スコアで見た, 上位 K 件の precision と PR-AUC",
+        description="テストデータの異常スコアで見た, Precision@K と PR-AUC",
         better={"precision_at_k": "higher", "average_precision": "higher"}
     )
 
@@ -317,7 +317,7 @@ data = make_data(cfg)
 model = TabularAutoencoder(cfg.data.features, cfg.model.hidden,
                            cfg.model.bottleneck)
 
-# 正常の行だけで学び, 検証用の上位 K 件の precision でベストモデルを選ぶ
+# 正常の行だけで学び, 検証用の Precision@K でベストモデルを選ぶ
 trainer = AnomalyTrainer(model, experiment, data["valid"], cfg.anomaly.k)
 train_loader = make_loader(data["train"], cfg.data.batch_size, True)
 valid_loader = make_loader(data["valid"], cfg.data.batch_size, False)
@@ -327,6 +327,6 @@ trainer.fit(train_loader, valid_loader)
 metrics = save_results(experiment, trainer.eval_model(), data["test"], cfg)
 print(f"保存先: {experiment.run_dir}")
 print(f"ベストモデルのエポック: {trainer.checkpoint.best_epoch}")
-print(f"テストデータでの上位 {metrics['k']} 件の precision: "
+print(f"テストデータ (上位 {metrics['k']} 件) の Precision@K: "
       f"{metrics['precision_at_k']:.3f}, PR-AUC: "
       f"{metrics['average_precision']:.3f}")

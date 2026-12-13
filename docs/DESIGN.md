@@ -23,6 +23,7 @@ PyTorch のモデルを config に従って自動で学習させる, 基盤の�
 | --- | --- | --- |
 | プロジェクトの形 (`configs/default`, `configs/experiment`, 学習のスクリプト) | 持つ (ML-Dashboard と ML-Quest の雛形が使う) | バージョン 1 |
 | 実験のディレクトリ (`config.yaml`, `source.yaml`, `run.json`, `progress.json`, `heartbeat.json`, `history.csv`, `final_model.pt` など) | 持つ (ML-Dashboard と ML-Inference が読む) | バージョン 1. ファイルごとのバージョンは FORMAT.md にある |
+| 実験の名前 (`name.yaml`) | 持つ (ML-Dashboard が書き, ML-Dashboard と ML-Provide が読む. 読み書きの関数は `read_experiment_name` と `write_experiment_name`) | バージョン 1 (独自のバージョン). 新しいバージョンは名前が無いものとして読む |
 | 何の実験か (`task.yaml`), データ全体の評価 (`evaluations/`), 見本 (`samples/`) | 持つ (ML-Dashboard が読む) | FORMAT.md の「task.yaml」「evaluations」「samples」. 見本の一覧はバージョン 2 (点群の `shift` は ML-EDA の書き出しと同じ向き). バージョン 1 も読む |
 | 方策パッケージ (`policy/`) | 持つ (`policy.json` と `apply_guards` を使えば, 他の段階も同じ安全上の制約をかけられる) | バージョン 1 |
 | 評価の軌跡の表 (`trajectories/<名前>.csv` と, 説明の `<名前>.json`) | 持つ (ML-EDA が読み, ML-Fathom が分析する. 利用者の手元の表も同じ列の決まりで読めるように, 一般的な表の形にする. ML-Found も, 方策の価値の推定 (`estimate_policy_value`) で自分の書いた表を読む) | バージョン 1 |
@@ -1212,6 +1213,7 @@ save_sample(experiment, "cloud", points, kind="point_cloud",
 - `dir_fd` を使える環境では, `evaluations/` をリンクを辿らずに開き, そのファイル記述子を基準にファイルを調べて開く (確認した後に `evaluations/` を入れ替えられても, 外を読まないため). 実験のディレクトリより上の階層の入れ替えは確認しない
 - `load_task` (1 MiB まで) と, `load_samples` と `save_sample` が読む `samples/index.json` (20 MiB まで) も, 同じ読み方で読む. 読まなかった `task.yaml` は無いものとして `None` を返す. 読まなかった一覧は読めない一覧として扱う (`load_samples` は直下の画像だけを返し, `save_sample` はエラーで止まる)
 - `samples/` 自体がリンクの場合, ML-Found は見本を読み書きしない. `load_samples` は一覧も直下の画像も読まずに空のリストを返し, `save_sample` は外にディレクトリを作る前に止まる
+- 実験の名前 (`name.yaml`) は `read_experiment_name(run_dir)` で読む (64 KiB まで. 読み方は `load_task` と同じ). 無いファイル, 壊れたファイル, 新しいバージョンのファイルは名前が無いものとして `None` を返す (画面を止めないため). `write_experiment_name(run_dir, title)` は一時ファイルから置き換えて書き, `title` が `None` か空白だけならファイルを消す. 名前は 200 文字まで
 - `describe_origin(task["target"]["origin"])` は, 指標が何との一致度かを説明する文を返す (画面が指標の横に出すため)
 - 新しいバージョンの ML-Found が書いた `task.yaml` は, `load_task` が正解の出どころを不明 (`unknown`) に置き換え, `newer_version: true` を付けて返す. 意味が変わったかもしれない欄をもとに「処理を超えられない」と断定しないため. バージョンが整数でない `task.yaml` はエラーになる
 
@@ -1726,6 +1728,7 @@ ReduceLROnPlateau は, `trainer.monitor` の値で学習率を下げる.
 | `final_model.pt` | ベストモデルの重みだけを, cpu のテンソルで保存したもの. `restore_best: false` か `select_best: false` の場合は最後のエポックの重み. `trainer.ema.decay` を使った場合は EMA の重み, `eval_model` を上書きした場合はそのモデルの重み |
 | `run.json` | 実験の状態と結果 (項目は表の下に書く). 学習を始めたときに作り, エポックごと, 再開したとき, 終了時に更新する. エポックごとの更新は 1 秒以上の間隔を空け, 間隔の中の更新は次の進捗の書き込みと一緒に書く. `Trainer` の作成で失敗した場合と, `start_experiment` の後に `fit` の外 (データの読み込みやモデルの作成など) で処理されなかったエラーでスクリプトが止まった場合も, `failed` (キーボードの割り込みでは `stopped`) で書く |
 | `task.yaml` | 任意. 何の実験か (役割, 出力の意味, 正解の種類と出どころ, 作り方, 元にしたもの, データセット). config の `task` か `write_task` で書く (「何の実験か, データ全体の評価, 見本」) |
+| `name.yaml` | 任意. 学習・評価の段階が実験に付けた名前 (`title`). 学習では書かない. `write_experiment_name` で書き, `read_experiment_name` で読む (FORMAT.md の「name.yaml」) |
 | `evaluations/` | 任意. `save_evaluation` で書いたデータ全体の評価 (`<名前>.json`) |
 | `samples/` | 任意. `save_sample` で書いた見本と一覧 (`index.json`) |
 | `trajectories/` | 任意. `save_trajectory` で書いた強化学習の評価の軌跡の表 (`<名前>.csv`) と説明 (`<名前>.json`) (「評価の軌跡の表」) |

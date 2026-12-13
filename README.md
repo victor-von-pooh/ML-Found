@@ -1,6 +1,6 @@
 # ML-Found
 
-「機械学習を全て GUI 上で行う」うちの「モデルの学習・評価」の段階のライブラリ. PyTorch のモデルを config に従って学習させ, 実験ごとに記録を残す. 画面のアプリは [ML-Dashboard](https://github.com/victor-von-pooh/ML-Dashboard).
+「機械学習を全て GUI 上で行う」うちの「学習・評価」の段階のライブラリ. PyTorch のモデルを config に従って学習させ, 実験ごとに記録を残す. 画面のアプリは [ML-Dashboard](https://github.com/victor-von-pooh/ML-Dashboard).
 
 ## できること
 

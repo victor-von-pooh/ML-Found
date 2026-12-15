@@ -38,6 +38,62 @@ def test_import_in_fresh_process(module: str) -> None:
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize("hide_torch", [False, True])
+def test_names_without_torch(hide_torch: bool) -> None:
+    """
+    パッケージと SKIP_REASONS を読むだけでは PyTorch を読み込まず,
+    PyTorch が無い環境でも読めることを確かめる関数
+
+    Parameters
+    ----------
+    hide_torch: bool
+        真なら, torch を読めない環境にしてから読む
+
+    Returns
+    ----------
+    None
+    """
+    # 名前の表だけを使う画面 (ML-Dashboard) の読み方を新しいプロセスで試す.
+    # sys.modules に None を置くと, その名前の import は ImportError になる
+    hide = "sys.modules['torch'] = None; " if hide_torch else ""
+    code = (
+        f"import sys; {hide}"
+        "import ml_found, ml_found.config, ml_found.utils.files; "
+        "from ml_found.experiment import SKIP_REASONS; "
+        "import ml_found.experiment.model_spec; "
+        "print(sys.modules.get('torch') is not None, bool(SKIP_REASONS))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["False", "True"]
+
+
+def test_unknown_name_is_attribute_error() -> None:
+    """
+    公開していない名前は AttributeError になり, サブモジュールは from で
+    読めることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    with pytest.raises(AttributeError):
+        getattr(ml_found, "no_such_name")
+
+    # 公開の名前の一覧に無いサブモジュールの読み込み
+    from ml_found.experiment import results
+
+    assert "SKIP_REASONS" in dir(ml_found.experiment)
+    assert results.MAX_EVALUATION_BYTES > 0
+
+
 def test_public_api() -> None:
     """
     学習に必要なものがトップレベルから使えることを確かめる関数

@@ -40,6 +40,8 @@ PyTorch のモデルを config に従って自動で学習させる, 基盤の�
 - `ml_found.config`: 「項目=値」の上書きの読み方 (`parse_overrides`) と, torch のクラスに渡す引数がある項目の名前 (`params_sections`. 名前付きの Optimizer の項目も含む)
 - `ml_found.rl`: 方策の重みのハッシュ (`file_sha256`). 評価の軌跡の説明のバージョンと大きさの上限 (`TRAJECTORY_FORMAT_VERSION`, `MAX_TRAJECTORY_INFO_BYTES`). 画面が軌跡の一覧を作るために説明を自分で読む場合も, 同じ上限を使う. 記録した軌跡からの方策の価値の推定 (`estimate_policy_value`)
 
+パッケージ (`ml_found`, `ml_found.experiment`, `ml_found.utils`) は, 公開の名前を初めて使うときに, その名前を持つモジュールを読む. パッケージを読むだけでは PyTorch を読み込まない. `SKIP_REASONS` のような名前だけを使う画面が, 起動のときに torch を読まずに済むようにするためである. `ml_found.experiment.model_spec` と `ml_found.config` も torch を読まない (テストで, torch を読めない環境でも読めることを確かめる)
+
 学習を始める前の確認は 1 つの関数にまとめず, 個別に公開する. 確認の順と扱いが, 最初のエラーで止まる `start_experiment` と画面とで違うためである. 例えば画面は, 必須の引数の不足を止めずに注意として出す (学習のスクリプトが `start_experiment` の前に補う場合がある). デバイスのエラーも, 残りの確認を済ませてから返す. 仮の Optimizer は cpu で作る.
 
 ## 3. 用語

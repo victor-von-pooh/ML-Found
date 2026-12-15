@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from torch import nn
 
+from ml_found.training import RUN_STATUS_NAMES, UNKNOWN_RUN_STATUS_NAME
 from ml_found.training.callbacks import load_checkpoint
 from ml_found.training.trainer import Trainer
 from test_trainer import make_experiment, make_loader, regression_step
@@ -733,3 +734,20 @@ def test_resume_early_stopped_status(tmp_path: Path) -> None:
     assert status["completed_epochs"] == 2
     assert status["best_epoch"] == trainer.checkpoint.best_epoch
     assert status["best_value"] == trainer.checkpoint.best_value
+
+
+def test_run_status_names() -> None:
+    """
+    実験の状態の名前が, run.json に書く全ての状態にあることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    # 学習の間 (running) と, 終わり方 (finish に渡す completed, stopped, failed)
+    assert set(RUN_STATUS_NAMES) == {
+        "running", "completed", "stopped", "failed"
+    }
+    assert RUN_STATUS_NAMES["completed"] == "完了"
+    # 表に無い状態の名前は, どの状態の名前とも違う
+    assert UNKNOWN_RUN_STATUS_NAME not in RUN_STATUS_NAMES.values()

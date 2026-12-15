@@ -18,6 +18,9 @@ from ml_found.training.registry import (
     check_optim_params, check_param_values, describe_optimizers,
     describe_schedulers, register_optimizer, unregister_optimizer
 )
+from ml_found.training.status import (
+    RUN_STATUS_NAMES, UNKNOWN_RUN_STATUS_NAME
+)
 from ml_found.training.trainer import Trainer
 from ml_found.training.uplift import (
     qini_coefficient, qini_curve, uplift_at_k
@@ -25,7 +28,8 @@ from ml_found.training.uplift import (
 
 __all__ = [
     "Checkpoint", "EarlyStopping", "FrechetInceptionDistance", "History",
-    "MetricTracker", "PinballLoss", "Trainer", "average_precision",
+    "MetricTracker", "PinballLoss", "RUN_STATUS_NAMES", "Trainer",
+    "UNKNOWN_RUN_STATUS_NAME", "average_precision",
     "build_optimizer", "build_scheduler", "check_optim_config",
     "check_optim_params", "check_param_values", "describe_optimizers",
     "describe_schedulers", "frechet_distance", "load_checkpoint",

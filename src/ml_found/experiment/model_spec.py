@@ -30,16 +30,25 @@ TRAILING_SEPARATORS = ("/", "/.", os.sep, os.sep + ".")
 
 # 写さなかった理由ごとの, train.log に書く説明. 画面も, source.yaml の
 # model_spec の status をこの文で出す (名前を写さずに ml_found.experiment
-# から読む)
+# から読む). 画面にそのまま出すので, いつ何が起きたかまで分かる 1 文にし,
+# 設定のキーの名前 (config, model.spec) は書かない
 SKIP_REASONS = {
-    "missing": "ファイルがありません",
-    "outside": "プロジェクトの外を指しています",
-    "link": "パスか途中のディレクトリがシンボリックリンクです",
-    "not_file": "通常のファイルではありません",
-    "unreadable": "読めません",
-    "too_large": f"{MAX_SPEC_BYTES // (1024 * 1024)} MiB を超えています",
-    "invalid": "パスとして読めない書き方です",
-    "write_failed": "実験のディレクトリに書けませんでした"
+    "missing": "学習を始めたときに定義のファイルが無かったので、"
+    "コピーしていません。",
+    "outside": "定義のファイルが学習のプロジェクトの外にあったので、"
+    "コピーしていません。",
+    "link": "定義のファイルか途中のディレクトリがシンボリックリンクだった"
+    "ので、コピーしていません。",
+    "not_file": "定義の場所が通常のファイルではなかったので、"
+    "コピーしていません。",
+    "unreadable": "学習を始めたときに定義のファイルを読めなかったので、"
+    "コピーしていません。",
+    "too_large": f"定義のファイルが {MAX_SPEC_BYTES // (1024 * 1024)} MiB を"
+    "超えていたので、コピーしていません。",
+    "invalid": "定義の場所の書き方をパスとして読めなかったので、"
+    "コピーしていません。",
+    "write_failed": "実験のディレクトリに書き込めなかったので、"
+    "コピーしていません。"
 }
 
 # 同じ status でも書いた文字で理由が分かる場合の, train.log に書く説明
@@ -629,11 +638,15 @@ def describe_model_spec(
             f"コピーしました (sha256: {record['sha256']})"
         )
         return message
-    reason = spec.detail or SKIP_REASONS.get(
-        record["status"], record["status"]
-    )
-    message = (
-        f"モデルの定義 ({record['path']!r}) をコピーしませんでした: {reason}"
-    )
+    # 書いた文字で分かる理由は「コピーしませんでした」に添え, status の
+    # 理由はそれだけで 1 文なのでそのまま書く
+    if spec.detail is not None:
+        message = (
+            f"モデルの定義 ({record['path']!r}) をコピーしませんでした: "
+            f"{spec.detail}"
+        )
+        return message
+    reason = SKIP_REASONS.get(record["status"], record["status"])
+    message = f"モデルの定義 ({record['path']!r}): {reason}"
 
     return message

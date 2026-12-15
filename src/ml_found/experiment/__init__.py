@@ -6,6 +6,9 @@ from ml_found.lazy import lazy_attributes
 # 読まない)
 if TYPE_CHECKING:
     from ml_found.experiment.model_spec import SKIP_REASONS
+    from ml_found.experiment.run_names import (
+        RUN_STATUS_NAMES, UNKNOWN_RUN_STATUS_NAME
+    )
     from ml_found.experiment.name import (
         NAME_FORMAT_VERSION, read_experiment_name, write_experiment_name
     )
@@ -24,10 +27,12 @@ if TYPE_CHECKING:
     )
 
 # パッケージの公開の名前と, その名前を持つモジュール. 読むのは初めて使う
-# とき (SKIP_REASONS のような名前だけを使う画面が, PyTorch を読まずに
+# とき (SKIP_REASONS, RUN_STATUS_NAMES のような名前だけを使う画面が, PyTorch を読まずに
 # 使えるように)
 SOURCES = {
     "SKIP_REASONS": "ml_found.experiment.model_spec",
+    "RUN_STATUS_NAMES": "ml_found.experiment.run_names",
+    "UNKNOWN_RUN_STATUS_NAME": "ml_found.experiment.run_names",
     "NAME_FORMAT_VERSION": "ml_found.experiment.name",
     "read_experiment_name": "ml_found.experiment.name",
     "write_experiment_name": "ml_found.experiment.name",
@@ -56,7 +61,7 @@ SOURCES = {
 
 __all__ = [
     "MAX_EVALUATION_BYTES", "NAME_FORMAT_VERSION", "SAMPLES_FORMAT_VERSION",
-    "SKIP_REASONS",
+    "RUN_STATUS_NAMES", "SKIP_REASONS", "UNKNOWN_RUN_STATUS_NAME",
     "Experiment", "check_experiment_name", "check_init_weights",
     "check_precision", "check_resume_path", "check_trainer_config",
     "describe_origin", "load_evaluations", "load_samples", "load_task",

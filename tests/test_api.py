@@ -41,8 +41,8 @@ def test_import_in_fresh_process(module: str) -> None:
 @pytest.mark.parametrize("hide_torch", [False, True])
 def test_names_without_torch(hide_torch: bool) -> None:
     """
-    パッケージと SKIP_REASONS を読むだけでは PyTorch を読み込まず,
-    PyTorch が無い環境でも読めることを確かめる関数
+    パッケージと SKIP_REASONS, RUN_STATUS_NAMES を読むだけでは PyTorch を
+    読み込まず, PyTorch が無い環境でも読めることを確かめる関数
 
     Parameters
     ----------
@@ -59,16 +59,17 @@ def test_names_without_torch(hide_torch: bool) -> None:
     code = (
         f"import sys; {hide}"
         "import ml_found, ml_found.config, ml_found.utils.files; "
-        "from ml_found.experiment import SKIP_REASONS; "
+        "from ml_found.experiment import RUN_STATUS_NAMES, SKIP_REASONS; "
         "import ml_found.experiment.model_spec; "
-        "print(sys.modules.get('torch') is not None, bool(SKIP_REASONS))"
+        "print(sys.modules.get('torch') is not None, bool(SKIP_REASONS), "
+        "bool(RUN_STATUS_NAMES))"
     )
     result = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["False", "True"]
+    assert result.stdout.split() == ["False", "True", "True"]
 
 
 def test_unknown_name_is_attribute_error() -> None:

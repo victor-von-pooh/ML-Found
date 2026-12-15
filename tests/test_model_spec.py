@@ -1,6 +1,7 @@
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 
@@ -8,6 +9,7 @@ import pytest
 from omegaconf import OmegaConf
 
 from ml_found.config.loader import load_project_config
+from ml_found import experiment as experiment_package
 from ml_found.experiment import model_spec, setup
 from ml_found.experiment.model_spec import (
     MODEL_SPEC_FILE, copied_spec_path, copied_spec_source, copy_model_spec,
@@ -821,3 +823,31 @@ def test_unresolved_reference(tmp_path: Path, value: str) -> None:
     message = describe_model_spec(spec, record)
     assert message is not None and "参照を解決できない" in message
     assert "\n" not in message
+
+
+def test_skip_reasons_cover_statuses() -> None:
+    """
+    写さなかった理由の文が, FORMAT.md の status の全て (copied を除く) に
+    あり, ml_found.experiment から読めることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    format_text = (
+        Path(__file__).parents[1] / "docs" / "FORMAT.md"
+    ).read_text(encoding="utf-8")
+    line = next(
+        text for text in format_text.splitlines()
+        if text.strip().startswith("- `status` (文字): `copied`")
+    )
+    statuses = set(re.findall(r"`(\w+)` \(", line)) - {"status", "copied"}
+
+    assert experiment_package.SKIP_REASONS is model_spec.SKIP_REASONS
+    assert "SKIP_REASONS" in experiment_package.__all__
+    assert set(model_spec.SKIP_REASONS) == statuses
+    assert all(model_spec.SKIP_REASONS.values())

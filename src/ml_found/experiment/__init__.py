@@ -1,3 +1,4 @@
+from ml_found.experiment.model_spec import SKIP_REASONS
 from ml_found.experiment.name import (
     NAME_FORMAT_VERSION, read_experiment_name, write_experiment_name
 )
@@ -17,6 +18,7 @@ from ml_found.experiment.task import (
 
 __all__ = [
     "MAX_EVALUATION_BYTES", "NAME_FORMAT_VERSION", "SAMPLES_FORMAT_VERSION",
+    "SKIP_REASONS",
     "Experiment", "check_experiment_name", "check_init_weights",
     "check_precision", "check_resume_path", "check_trainer_config",
     "describe_origin", "load_evaluations", "load_samples", "load_task",

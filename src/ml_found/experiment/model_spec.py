@@ -28,7 +28,9 @@ CHUNK_BYTES = 1 << 20
 # ディレクトリを表す場所の終わり (m.yaml/ と m.yaml/.)
 TRAILING_SEPARATORS = ("/", "/.", os.sep, os.sep + ".")
 
-# 写さなかった理由ごとの, train.log に書く説明
+# 写さなかった理由ごとの, train.log に書く説明. 画面も, source.yaml の
+# model_spec の status をこの文で出す (名前を写さずに ml_found.experiment
+# から読む)
 SKIP_REASONS = {
     "missing": "ファイルがありません",
     "outside": "プロジェクトの外を指しています",

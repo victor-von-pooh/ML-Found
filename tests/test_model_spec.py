@@ -413,7 +413,10 @@ def test_missing_spec_keeps_training(
         "path": "models/model.yaml", "status": "missing", "sha256": None
     }
     log = (run_dir / "train.log").read_text(encoding="utf-8")
-    assert "コピーしませんでした: ファイルがありません" in log
+    assert (
+        "モデルの定義 ('models/model.yaml'): 学習を始めたときに定義のファイルが"
+        "無かったので、コピーしていません。" in log
+    )
 
 
 def test_skip_outside_and_links(tmp_path: Path) -> None:
@@ -628,20 +631,18 @@ def test_dotdot_after_link(tmp_path: Path) -> None:
     assert record == {"path": "m.yaml", "status": "missing", "sha256": None}
     message = describe_spec("nosuch/../m.yaml", project)
     assert "'nosuch/../m.yaml' は、.. の直前の部分が無いか" in message
-    assert "ファイルがありません" not in message
+    assert "定義のファイルが無かった" not in message
     for value in ("m.yaml/", "m.yaml/."):
         assert copy_spec(value, run_dir, project)["status"] == "not_file"
         message = describe_spec(value, project)
         assert f"{value!r} は末尾が区切り文字で" in message
-        assert "通常のファイルではありません" not in message
+        assert "通常のファイルではなかった" not in message
 
     # ファイルが本当に無い場合と開けない場所は, status の説明のまま
-    assert describe_spec("nosuch.yaml", project).endswith(
-        "ファイルがありません"
-    )
-    assert describe_spec("m.yaml/x.yaml", project).endswith(
-        "ファイルがありません"
-    )
+    for value in ("nosuch.yaml", "m.yaml/x.yaml"):
+        assert describe_spec(value, project).endswith(
+            model_spec.SKIP_REASONS["missing"]
+        )
 
     # リンクと関係の無い .. はリンクで止めても正規化して記録
     (project / "sub").mkdir()

@@ -1794,6 +1794,7 @@ history = trainer.fit(train_loader, valid_loader)
 
 - 2 つのファイルは, 書きかけの内容を読まれないように, 一時ファイルに書いてから置き換える. ディスクまで書き出す (fsync) のは, `run.json` の開始と終了のときだけ (他には `heartbeat.json` の `ended`)
 - 書き込めない場合 (ディスクの不足など) は, `train.log` に警告を 1 回残し, 学習は続ける
+- 状態の画面の名前 (実行中, 完了, 中断, 失敗) は, 値を書く `ml_found.training.status` の `RUN_STATUS_NAMES` が 1 か所だけで持つ. 表に無い値と `run.json` の無い実験は `UNKNOWN_RUN_STATUS_NAME` (未完了) で呼ぶ. ML-Dashboard のジョブの状態と ML-CreateArchitecture の実験の一覧は, ここから受け取る
 - 状態は `Trainer.fit` が書く. そのため `fit` を使わずに `train_epochs` などを直接呼んだ場合は, `running` のまま終わりが記録されない (ただし下に書く, 処理されなかったエラーは記録する)
 
 学習中の実験のディレクトリに `STOP` という名前のファイルを置くと (中身が `now` 以外の場合), そのエポックを終えたところで学習を止める. 結果 (`final_model.pt` など) を保存し, 状態を `stopped` にする.

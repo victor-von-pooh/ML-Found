@@ -27,6 +27,19 @@ MAX_STOP_BYTES = 1024
 # 読む run.json の大きさの上限 (実験の状態には十分な大きさ)
 MAX_RUN_BYTES = 1024 * 1024
 
+# 実験の状態 (run.json の status) の画面の名前. 値を書くこのモジュールが
+# 1 か所だけで持ち, 学習・評価の画面のジョブの状態とモデルの作成・選定の
+# 画面の実験の一覧はここから受け取る
+RUN_STATUS_NAMES: dict[str, str] = {
+    "running": "実行中",
+    "completed": "完了",
+    "stopped": "中断",
+    "failed": "失敗",
+}
+
+# run.json が無いか, status が表に無い値の実験の名前
+UNKNOWN_RUN_STATUS_NAME = "未完了"
+
 
 def now_iso() -> str:
     """

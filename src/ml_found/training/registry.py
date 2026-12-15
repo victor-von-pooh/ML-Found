@@ -8,157 +8,17 @@ from typing import Any, Optional, Union, get_args, get_origin
 from omegaconf import DictConfig, ListConfig
 from torch import optim
 
+# 説明と範囲の表は, PyTorch を読まない notes.py が持つ (今までどおり
+# このモジュールからも読める)
+from ml_found.training.notes import (
+    ADVANCED, CLASS_PARAM_NOTES, OPTIMIZER_NOTES, PARAM_NOTES,
+    SCHEDULER_NOTES, UNSUPPORTED
+)
 from ml_found.training.optim import (
     REGISTERED_OPTIMIZERS, auto_total_params, class_requires_closure,
     class_uses_gradients, named_errors, named_views,
     resolve_optimizer_class, resolve_scheduler_class, uses_named_optimizers
 )
-
-# 学習の結果ではなく実装の都合で使う引数 (画面では詳細設定として扱う)
-ADVANCED = {
-    "foreach", "capturable", "differentiable", "fused", "last_epoch",
-    "verbose", "maximize"
-}
-
-# Optimizer の説明 (無いものは説明なしで, 引数だけを返す設定)
-OPTIMIZER_NOTES = {
-    "Adam": "勾配の 1 次と 2 次のモーメントで学習率を調整する。多くの問題で最初に試す選択肢",
-    "AdamW": "Adam の重み減衰を勾配から切り離したもの。Transformer などで標準的",
-    "SGD": "確率的勾配降下法。momentum と組み合わせて画像分類などで使う",
-    "RMSprop": "勾配の 2 乗の移動平均で学習率を調整する",
-    "LBFGS": "準ニュートン法。小さなデータのフルバッチ学習向け (closure を自動で渡す)",
-    "Adagrad": "パラメータごとに、過去の勾配の 2 乗の和で学習率を下げる",
-    "Adadelta": "Adagrad の学習率が下がり続ける問題を移動平均で抑えたもの",
-    "Adamax": "Adam の 2 次のモーメントを無限ノルムにしたもの",
-    "NAdam": "Adam に Nesterov の加速を加えたもの",
-    "RAdam": "学習の初期に Adam の分散を補正するもの",
-    "ASGD": "重みの平均を取る確率的勾配降下法",
-    "Rprop": "勾配の符号だけで更新するフルバッチ向けの方法",
-    "Adafactor": "2 次のモーメントを分解して省メモリにしたもの"
-}
-
-# そのままでは ML-Found で使えない Optimizer と理由
-UNSUPPORTED = {
-    "Muon": "2 次元の重みだけを受け付けるので、他の Optimizer と組み合わせが必要",
-    "SparseAdam": "疎な勾配 (nn.Embedding の sparse=True など) だけを受け付ける"
-}
-
-# Scheduler の説明
-SCHEDULER_NOTES = {
-    "StepLR": "step_size エポックごとに学習率を gamma 倍にする",
-    "MultiStepLR": "milestones のエポックで学習率を gamma 倍にする",
-    "ExponentialLR": "毎エポック学習率を gamma 倍にする",
-    "CosineAnnealingLR": "T_max エポックかけて学習率をコサインの形で eta_min まで下げる",
-    "CosineAnnealingWarmRestarts": "コサインの形で下げて T_0 ごとに戻す",
-    "ReduceLROnPlateau": "監視する指標が改善しなくなったら学習率を下げる",
-    "OneCycleLR": "1 周期で学習率を上げてから下げる (scheduler.interval は step)",
-    "LinearLR": "total_iters かけて学習率の倍率を線形に変える",
-    "ConstantLR": "total_iters の間だけ学習率を factor 倍にする",
-    "CyclicLR": "base_lr と max_lr の間を周期的に動かす (interval は step)",
-    "PolynomialLR": "total_iters かけて学習率を多項式の形で下げる"
-}
-
-# 引数の説明と範囲 (名前ごと, 全てのクラスで共通)
-# 範囲は意味のある値の範囲で, PyTorch の確認より狭いものもある
-# (momentum の上限など). torch のクラスでは, 範囲の外の値を学習の前にエラー
-PARAM_NOTES: dict[str, dict[str, Any]] = {
-    "lr": {"description": "学習率", "minimum": 0.0},
-    "weight_decay": {"description": "重み減衰の強さ", "minimum": 0.0},
-    "momentum": {"description": "慣性の強さ", "minimum": 0.0, "maximum": 1.0},
-    "betas": {
-        "description": "1 次と 2 次のモーメントの減衰率", "minimum": 0.0,
-        "maximum": 1.0, "exclusive_maximum": True
-    },
-    "eps": {"description": "0 除算を避ける小さな値", "minimum": 0.0},
-    "nesterov": {"description": "Nesterov の加速を使うか"},
-    "amsgrad": {"description": "AMSGrad の補正を使うか"},
-    "gamma": {"description": "学習率に掛ける倍率", "minimum": 0.0},
-    "step_size": {"description": "学習率を下げる間隔 (エポック)", "minimum": 1},
-    "milestones": {"description": "学習率を下げるエポックの一覧"},
-    "T_max": {
-        "description": "学習率を下げきるまでの回数 (interval が step ならステップ数)",
-        "minimum": 1
-    },
-    "eta_min": {"description": "学習率の下限"},
-    "factor": {"description": "学習率に掛ける倍率", "minimum": 0.0},
-    "patience": {"description": "改善しないのを待つエポック数", "minimum": 0},
-    "min_lr": {"description": "学習率の下限", "minimum": 0.0},
-    "max_lr": {"description": "学習率の最大値", "minimum": 0.0},
-    "mode": {"description": "監視する指標の向き (min か max)"},
-    "max_iter": {"description": "1 ステップあたりの最大の反復回数", "minimum": 1},
-    "history_size": {"description": "保存する過去の勾配の数", "minimum": 1}
-}
-
-# 同じ名前でもクラスによって意味が違う引数の説明 (上の説明より優先)
-CLASS_PARAM_NOTES: dict[tuple[str, str], dict[str, Any]] = {
-    ("ReduceLROnPlateau", "eps"): {
-        "description": "これより小さい学習率の変化は無視", "minimum": 0.0
-    },
-    ("ReduceLROnPlateau", "mode"): {
-        "description": "監視する指標の向き。省略すると ML-Found が trainer.mode を使用"
-    },
-    ("CyclicLR", "mode"): {
-        "description": "周期の形 (triangular, triangular2, exp_range)"
-    },
-    ("Adafactor", "eps"): {"description": "0 除算を避ける小さな値の組"},
-    # 以下は PyTorch が初期化で確かめる範囲か, 外れると学習中に 0 除算になる範囲
-    # 範囲は両端を含み, 端を含まない場合は exclusive_minimum などで指定
-    ("OneCycleLR", "total_steps"): {
-        "description": "全ステップ数。省略すると epochs と steps_per_epoch から",
-        "minimum": 1
-    },
-    ("OneCycleLR", "epochs"): {
-        "description": "エポック数。省略すると trainer.epochs", "minimum": 1
-    },
-    ("OneCycleLR", "steps_per_epoch"): {
-        "description": "1 エポックのステップ数。省略すると学習用データのバッチ数",
-        "minimum": 1
-    },
-    ("OneCycleLR", "pct_start"): {
-        "description": "学習率を上げる期間の割合", "minimum": 0.0,
-        "maximum": 1.0
-    },
-    ("ConstantLR", "factor"): {
-        "description": "total_iters の間だけ学習率に掛ける倍率",
-        "minimum": 0.0, "maximum": 1.0
-    },
-    ("LinearLR", "start_factor"): {
-        "description": "最初の学習率の倍率",
-        "minimum": 0.0, "maximum": 1.0, "exclusive_minimum": True
-    },
-    ("LinearLR", "end_factor"): {
-        "description": "total_iters の後の学習率の倍率",
-        "minimum": 0.0, "maximum": 1.0
-    },
-    ("ReduceLROnPlateau", "patience"): {
-        "description": "改善しないのを待つ判定の回数 (判定は既定で毎エポック)",
-        "minimum": 0
-    },
-    ("ReduceLROnPlateau", "factor"): {
-        "description": "改善しないときに学習率に掛ける倍率",
-        "minimum": 0.0, "maximum": 1.0, "exclusive_maximum": True
-    },
-    ("CosineAnnealingWarmRestarts", "T_0"): {
-        "description": "最初に学習率を戻すまでのエポック数", "minimum": 1
-    },
-    ("CosineAnnealingWarmRestarts", "T_mult"): {
-        "description": "学習率を戻すたびに周期に掛ける倍率", "minimum": 1
-    },
-    ("OneCycleLR", "div_factor"): {
-        "description": "最初の学習率を max_lr / div_factor にする値",
-        "minimum": 0.0, "exclusive_minimum": True
-    },
-    ("OneCycleLR", "final_div_factor"): {
-        "description": "最後の学習率を最初の学習率の 1 / final_div_factor にする値",
-        "minimum": 0.0, "exclusive_minimum": True
-    },
-    ("CyclicLR", "step_size_up"): {
-        "description": "学習率を上げるステップ数", "minimum": 1
-    },
-    ("PolynomialLR", "power"): {
-        "description": "学習率を下げる多項式の次数", "minimum": 0.0
-    }
-}
 
 
 @dataclass

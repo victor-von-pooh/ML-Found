@@ -9,6 +9,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
+from ml_found.experiment.run_names import (  # noqa: F401 (名前の表の公開)
+    RUN_STATUS_NAMES, UNKNOWN_RUN_STATUS_NAME
+)
 from ml_found.utils.files import read_plain_file
 
 # 実験の状態を書くファイルの形式のバージョン (項目の意味を変えるか消す場合と,
@@ -26,19 +29,6 @@ MAX_STOP_BYTES = 1024
 
 # 読む run.json の大きさの上限 (実験の状態には十分な大きさ)
 MAX_RUN_BYTES = 1024 * 1024
-
-# 実験の状態 (run.json の status) の画面の名前. 値を書くこのモジュールが
-# 1 か所だけで持ち, 学習・評価の画面のジョブの状態とモデルの作成・選定の
-# 画面の実験の一覧はここから受け取る
-RUN_STATUS_NAMES: dict[str, str] = {
-    "running": "実行中",
-    "completed": "完了",
-    "stopped": "中断",
-    "failed": "失敗",
-}
-
-# run.json が無いか, status が表に無い値の実験の名前
-UNKNOWN_RUN_STATUS_NAME = "未完了"
 
 
 def now_iso() -> str:

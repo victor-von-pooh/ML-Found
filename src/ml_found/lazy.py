@@ -1,4 +1,5 @@
 from importlib import import_module
+from importlib.util import find_spec
 from typing import Any, Callable
 
 
@@ -40,13 +41,17 @@ def lazy_attributes(
         value: Any
             名前の値
         """
-        # 知らない名前は属性の無いエラー (from で読むサブモジュールは,
-        # このエラーの後に import の仕組みが読む)
-        if name not in sources:
+        # 公開の名前でなければサブモジュール (ml_found.training.X のように
+        # 属性で読む書き方を, 全てを読んでいた頃と同じく使えるように).
+        # どちらでもなければ属性の無いエラー
+        if name in sources:
+            value = getattr(import_module(sources[name]), name)
+        elif find_spec(f"{package}.{name}") is not None:
+            value = import_module(f"{package}.{name}")
+        else:
             raise AttributeError(
-                f"{package} に {name} という名前はありません"
+                f"{package} に {name} という名前はありません。"
             )
-        value = getattr(import_module(sources[name]), name)
 
         return value
 

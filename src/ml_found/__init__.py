@@ -1,6 +1,29 @@
 from importlib import metadata
+from typing import TYPE_CHECKING
 
 from ml_found.lazy import lazy_attributes
+
+# 型の検査と IDE が定義に飛べるように, 公開の名前を読む (動かすときは
+# 読まない)
+if TYPE_CHECKING:
+    from ml_found.config import load_config, load_project_config
+    from ml_found.experiment import (
+        Experiment, describe_origin, load_evaluations, load_samples, load_task,
+        original_coordinates, read_experiment_name, register_rng,
+        save_evaluation, save_sample, start_experiment, task_from_dataset,
+        unregister_rng, write_experiment_name, write_task
+    )
+    from ml_found.training import (
+        FrechetInceptionDistance, History, PinballLoss, Trainer,
+        average_precision, frechet_distance, ndcg_at_k, order_cost,
+        pinball_loss,
+        precision_at_k, price_elasticity, profit_lift, qini_coefficient,
+        qini_curve, recall_at_k, uplift_at_k
+    )
+    from ml_found.utils.requirements import (
+        MissingRequirementError, describe_requirements, environment_packages,
+        require
+    )
 
 # パッケージの公開の名前と, その名前を持つモジュール. 読むのは初めて使う
 # とき (import ml_found だけでは PyTorch を読み込まないため)

@@ -73,8 +73,8 @@ def test_names_without_torch(hide_torch: bool) -> None:
 
 def test_unknown_name_is_attribute_error() -> None:
     """
-    公開していない名前は AttributeError になり, サブモジュールは from で
-    読めることを確かめる関数
+    公開していない名前は AttributeError になり, サブモジュールは from と
+    属性で読めることを確かめる関数
 
     Parameters
     ----------
@@ -87,8 +87,20 @@ def test_unknown_name_is_attribute_error() -> None:
     with pytest.raises(AttributeError):
         getattr(ml_found, "no_such_name")
 
-    # 公開の名前の一覧に無いサブモジュールの読み込み
+    # 公開の名前の一覧に無いサブモジュールの読み込み (from と属性の両方)
     from ml_found.experiment import results
+
+    code = (
+        "import ml_found; "
+        "print(ml_found.training.__name__, ml_found.experiment.setup.__name__)"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == [
+        "ml_found.training", "ml_found.experiment.setup"
+    ]
 
     assert "SKIP_REASONS" in dir(ml_found.experiment)
     assert results.MAX_EVALUATION_BYTES > 0

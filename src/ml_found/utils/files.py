@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import stat
 from typing import Optional
+import uuid
 
 # ファイルの読み込みの 1 回の大きさ
 READ_CHUNK_BYTES = 1 << 20
@@ -243,3 +244,25 @@ def read_plain_file(
         content, _ = read_checked_file(folder, name, limit, dir_fd)
 
     return content
+
+
+def new_temp(path: Path) -> Path:
+    """
+    書き込みの一時ファイルを, 普通のファイルと同じ権限で作る関数
+
+    Parameters
+    ----------
+    path: Path
+        最後に置き換えるファイル
+
+    Returns
+    ----------
+    temp: Path
+        同じディレクトリの空の一時ファイル (.<名前>.<乱数>.tmp).
+        umask に従う権限 (config.yaml と同じ) で, 別のユーザーの画面も読める
+    """
+    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    with open(temp, "x", encoding="utf-8"):
+        pass
+
+    return temp

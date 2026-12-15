@@ -4,8 +4,7 @@ from typing import Optional, Union
 
 import yaml
 
-from ml_found.experiment.results import new_temp
-from ml_found.utils.files import read_plain_file
+from ml_found.utils.files import new_temp, read_plain_file
 
 # 実験の名前を入れるファイル (学習・評価の段階が付けた名前)
 NAME_FILE = "name.yaml"

@@ -9,7 +9,6 @@ import shutil
 import stat
 import threading
 from typing import Any, Optional, Union
-import uuid
 import wave
 
 from matplotlib import image as mpimg
@@ -18,7 +17,7 @@ import torch
 
 from ml_found.training.status import now_iso
 from ml_found.utils.files import (
-    is_plain_dir, open_plain_dir, read_plain_file
+    is_plain_dir, new_temp, open_plain_dir, read_plain_file
 )
 
 # データ全体の評価と見本を置くディレクトリの名前
@@ -92,28 +91,6 @@ CHANNELS = (1, 3, 4)
 
 # 音のチャンネルの数の上限 (サンプル数との取り違えの確認)
 MAX_CHANNELS = 8
-
-
-def new_temp(path: Path) -> Path:
-    """
-    書き込みの一時ファイルを, 普通のファイルと同じ権限で作る関数
-
-    Parameters
-    ----------
-    path: Path
-        最後に置き換えるファイル
-
-    Returns
-    ----------
-    temp: Path
-        同じディレクトリの空の一時ファイル (.<名前>.<乱数>.tmp).
-        umask に従う権限 (config.yaml と同じ) で, 別のユーザーの画面も読める
-    """
-    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    with open(temp, "x", encoding="utf-8"):
-        pass
-
-    return temp
 
 
 def write_json_file(path: Path, data: Any) -> None:

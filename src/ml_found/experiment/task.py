@@ -7,8 +7,7 @@ import warnings
 import yaml
 
 from ml_found.config.source import relative_to_project
-from ml_found.experiment.results import new_temp
-from ml_found.utils.files import read_plain_file
+from ml_found.utils.files import new_temp, read_plain_file
 
 if TYPE_CHECKING:
     from ml_found.experiment.setup import Experiment

@@ -134,7 +134,7 @@ CLASS_PARAM_NOTES: dict[tuple[str, str], dict[str, Any]] = {
     },
     # Scheduler
     ("StepLR", "step_size"): {
-        "description": "学習率を下げる間隔", "minimum": 1
+        "description": "学習率を下げる間隔。単位はエポック", "minimum": 1
     },
     ("MultiStepLR", "milestones"): {"description": "学習率を下げるエポック"},
     ("CosineAnnealingLR", "T_max"): {
@@ -180,7 +180,7 @@ CLASS_PARAM_NOTES: dict[tuple[str, str], dict[str, Any]] = {
     },
     # exp_range では, 周期の振幅に反復ごとに gamma を掛ける
     ("CyclicLR", "gamma"): {
-        "description": "exp_range で周期の振幅に掛ける倍率"
+        "description": "exp_range で周期の振幅に掛ける倍率", "minimum": 0.0
     },
     ("CyclicLR", "base_lr"): {"description": "周期の下端の学習率"},
     ("CyclicLR", "step_size_up"): {

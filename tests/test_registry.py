@@ -105,6 +105,8 @@ def test_describe_schedulers() -> None:
     assert plateau["min_lr"]["kind"] == "float"
     cyclic = {param["name"]: param for param in specs["CyclicLR"]["params"]}
     assert cyclic["scale_fn"]["kind"] == "none"
+    # クラスごとの説明を持つ引数も, 共通の説明と同じ範囲を持つ
+    assert cyclic["gamma"]["minimum"] == 0.0
 
 
 def test_param_names_cover_torch() -> None:

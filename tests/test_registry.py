@@ -7,6 +7,15 @@ import pytest
 import torch
 from torch import Tensor, optim
 
+from ml_found.training.notes import (
+    CLASS_PARAM_NOTES,
+    OPTIMIZER_NOTES,
+    OPTIMIZER_PARAM_NAMES,
+    OPTIMIZER_PARAM_NOTES,
+    SCHEDULER_NOTES,
+    SCHEDULER_PARAM_NAMES,
+    SCHEDULER_PARAM_NOTES,
+)
 from ml_found.training.registry import (
     ParamSpec,
     describe_optimizers,
@@ -96,6 +105,93 @@ def test_describe_schedulers() -> None:
     assert plateau["min_lr"]["kind"] == "float"
     cyclic = {param["name"]: param for param in specs["CyclicLR"]["params"]}
     assert cyclic["scale_fn"]["kind"] == "none"
+    # クラスごとの説明を持つ引数も, 共通の説明と同じ範囲を持つ
+    assert cyclic["gamma"]["minimum"] == 0.0
+
+
+def test_param_names_cover_torch() -> None:
+    """
+    選べる torch のクラスの引数が全て説明と画面の名前を持ち, 名前に添えた
+    クラスがその引数を持つことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 説明の表の名前は Optimizer と Scheduler で重ならず, クラスごとの説明の
+    # クラスはどちらかの説明の表にある
+    assert not set(OPTIMIZER_PARAM_NOTES) & set(SCHEDULER_PARAM_NOTES)
+    assert all(
+        cls in OPTIMIZER_NOTES or cls in SCHEDULER_NOTES
+        for cls, _ in CLASS_PARAM_NOTES
+    )
+
+    # 画面が名前を付けない引数 (関数を渡す引数と, 学習の再開で ML-Found が
+    # 決める引数)
+    unnamed = {"scale_fn", "last_epoch", "verbose"}
+    for specs, names in (
+        (describe_optimizers(), OPTIMIZER_PARAM_NAMES),
+        (describe_schedulers(), SCHEDULER_PARAM_NAMES)
+    ):
+        owners: dict[str, set[str]] = {}
+        for spec in specs:
+            if not spec["supported"]:
+                continue
+            for param in spec["params"]:
+                owners.setdefault(param["name"], set()).add(spec["name"])
+                if param["name"] in unnamed:
+                    continue
+                assert param["description"], (spec["name"], param["name"])
+                assert param["name"] in names, param["name"]
+
+        # 違う引数に同じ名前を付けない (表で見分けられるように)
+        assert len(set(names.values())) == len(names)
+        # 末尾の括弧のクラスの名前は, その引数を持つ唯一のクラス
+        for param, name in names.items():
+            if name.endswith(")") and not name.startswith(f"{param} ("):
+                cls = name.rsplit(" (", 1)[1][:-1]
+                assert owners.get(param, {cls}) == {cls}, (param, name)
+
+
+def test_param_names_by_class() -> None:
+    """
+    クラスによって意味が違う引数の名前に, クラスごとの意味が並ぶことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 1 つのクラスだけの引数は括弧にクラスの名前, 2 つ以上なら添えない
+    assert OPTIMIZER_PARAM_NAMES["dampening"] == "モメンタムの減衰 (SGD)"
+    assert OPTIMIZER_PARAM_NAMES["momentum"] == "モメンタムの係数"
+    assert SCHEDULER_PARAM_NAMES["base_momentum"] == "モメンタムの下限"
+
+    # 名前は説明の最初の文だけ
+    assert SCHEDULER_PARAM_NAMES["patience"] == (
+        "改善しなくても待つ判定の回数 (ReduceLROnPlateau)"
+    )
+
+    # 意味が違う引数は引数の名前の後に並べ, 共通の説明は「ほか」として最後
+    assert OPTIMIZER_PARAM_NAMES["alpha"] == (
+        "alpha (RMSprop は勾配の 2 乗の移動平均の係数、ASGD は学習率を下げる"
+        "指数)"
+    )
+    assert SCHEDULER_PARAM_NAMES["gamma"] == (
+        "gamma (CyclicLR は exp_range で周期の振幅に掛ける倍率、ほかは学習率に"
+        "掛ける倍率)"
+    )
+    assert OPTIMIZER_PARAM_NAMES["eps"].endswith(
+        "ほかは 0 除算を避ける小さな値)"
+    )
 
 
 def test_param_typos_are_errors(tmp_path: Path) -> None:

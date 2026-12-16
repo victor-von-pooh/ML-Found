@@ -3184,7 +3184,7 @@ def test_auto_total_params(tmp_path: Path) -> None:
         param for param in specs["LinearLR"]["params"]
         if param["name"] == "total_iters"
     )
-    assert total_iters["description"].startswith("auto と書くと")
+    assert total_iters["description"].startswith("学習率を変える回数。auto と書くと")
 
     # auto と書けない引数や Scheduler ではエラー (範囲を持たない引数も)
     for name, text in (

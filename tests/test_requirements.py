@@ -414,19 +414,25 @@ def test_missing_requirement_error_pickles() -> None:
 
 
 @pytest.mark.parametrize(
-    "feature, modules, package",
+    "feature, modules, packages",
     [
-        ("eda", ["ml_eda", "pyarrow"], "ml-eda[parquet] @ git+https://"
-         "github.com/victor-von-pooh/ML-EDA.git"),
-        ("modelcontrol", ["ml_modelcontrol"], "ml-modelcontrol @ git+"
-         "https://github.com/victor-von-pooh/ML-ModelControl.git"),
-        ("inference", ["ml_inference", "pyarrow"], "ml-inference @ git+"
-         "https://github.com/victor-von-pooh/ML-Inference.git")
+        ("eda", ["ml_eda", "pyarrow"], ["ml-eda[parquet] @ git+https://"
+         "github.com/victor-von-pooh/ML-EDA.git"]),
+        ("modelcontrol", ["ml_modelcontrol"], ["ml-modelcontrol @ git+"
+         "https://github.com/victor-von-pooh/ML-ModelControl.git"]),
+        ("inference", ["ml_inference", "pyarrow"], [
+            "ml-inference @ git+"
+            "https://github.com/victor-von-pooh/ML-Inference.git",
+            "ml-eda[parquet] @ git+https://"
+            "github.com/victor-von-pooh/ML-EDA.git",
+            "ml-modelcontrol @ git+"
+            "https://github.com/victor-von-pooh/ML-ModelControl.git"
+        ])
     ]
 )
 def test_ml_library_features(
     monkeypatch: pytest.MonkeyPatch, feature: str, modules: list[str],
-    package: str
+    packages: list[str]
 ) -> None:
     """
     段階ごとのライブラリの機能が, import の名前で確かめ, git から pip で
@@ -440,14 +446,15 @@ def test_ml_library_features(
         機能の名前
     modules: list[str]
         確かめる import の名前 (ML-EDA は parquet を読む pyarrow も)
-    package: str
-        pip に渡す指定
+    packages: list[str]
+        pip に渡す指定 (ML-Inference は求めるライブラリも並べる)
 
     Returns
     ----------
     None
     """
     entry = describe_requirements([feature], check=False)[0]
+    command = "pip install " + " ".join(f'"{item}"' for item in packages)
 
     # import の名前の確認の方法と, git の URL の pip の入れ方
     assert entry["checks"] == [
@@ -456,8 +463,8 @@ def test_ml_library_features(
         for module in modules
     ]
     assert entry["install"]["kind"] == "pip"
-    assert entry["install"]["packages"] == [package]
-    assert entry["install"]["command"] == f'pip install "{package}"'
+    assert entry["install"]["packages"] == packages
+    assert entry["install"]["command"] == command
     assert entry["install"]["extra"] is None
     assert entry["install"]["extra_command"] is None
 
@@ -466,7 +473,7 @@ def test_ml_library_features(
     with pytest.raises(MissingRequirementError) as error:
         require(feature)
     assert error.value.missing == modules
-    assert f'pip install "{package}"' in str(error.value)
+    assert command in str(error.value)
 
 
 def test_environment_packages() -> None:
@@ -492,15 +499,105 @@ def test_environment_packages() -> None:
     ]
 
     # ML-Found 自身を除く場合と, 何も要らない場合
+    # ML-Inference は, 求める ML-EDA と ML-ModelControl も git の URL で並べる
     assert environment_packages(["inference"], include_found=False) == [
         "ml-inference @ git+https://github.com/victor-von-pooh/"
-        "ML-Inference.git"
+        "ML-Inference.git",
+        "ml-eda[parquet] @ git+https://github.com/victor-von-pooh/ML-EDA.git",
+        "ml-modelcontrol @ git+https://github.com/victor-von-pooh/"
+        "ML-ModelControl.git"
     ]
     assert environment_packages([], include_found=False) == []
 
     # 登録簿に無い名前はエラー
     with pytest.raises(ValueError, match="登録済み"):
         environment_packages(["eda", "unknown"])
+
+
+def test_environment_packages_pinned() -> None:
+    """
+    revisions を渡すと, git の URL で入れるものだけが決めたコミットに
+    固定されることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    found = "78be9ea1e836d258e578d8882f142313092e6cba"
+    eda = "a703f7008d4da49eed2ead2de7fae8ad5040b8bb"
+    packages = environment_packages(
+        ["eda", "inference", "rl"],
+        revisions={"ml-found": found, "ML_EDA": eda, "ml-inference": "8593e1b"}
+    )
+
+    # 名前は大文字と _ をそろえて引き, 対応に無い ML-ModelControl は main,
+    # git の URL でない gymnasium はそのまま. 同じ ML-EDA は 1 回だけ
+    github = "https://github.com/victor-von-pooh"
+    assert packages == [
+        f"ml-found @ git+{github}/ML-Found.git@{found}",
+        f"ml-eda[parquet] @ git+{github}/ML-EDA.git@{eda}",
+        f"ml-inference @ git+{github}/ML-Inference.git@8593e1b",
+        f"ml-modelcontrol @ git+{github}/ML-ModelControl.git",
+        "gymnasium>=1.0"
+    ]
+
+    # 空の対応は固定しない
+    assert environment_packages(["eda"], revisions={}) == (
+        environment_packages(["eda"])
+    )
+
+
+@pytest.mark.parametrize(
+    "revisions, message",
+    [
+        ({"ml-eda": "main"}, "16 進"),
+        ({"ml-eda": "a703f7"}, "16 進"),
+        ({"ml-eda[parquet]": "a703f70"}, "パッケージの名前"),
+    ]
+)
+def test_environment_packages_bad_revisions(
+    revisions: dict[str, str], message: str
+) -> None:
+    """
+    コミットでない値と, パッケージの名前でない名前を渡すとエラーになる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    revisions: dict[str, str]
+        間違った対応
+    message: str
+        エラーの文に含まれる言葉
+
+    Returns
+    ----------
+    None
+    """
+    with pytest.raises(ValueError, match=message):
+        environment_packages(["eda"], revisions=revisions)
+
+
+def test_pin_package_keeps_others() -> None:
+    """
+    既にコミットを付けた指定と, git の URL でない指定は替えないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    revisions = {"ml-eda": "a703f70", "torch": "a703f70"}
+    pinned = "ml-eda @ git+https://example.com/ML-EDA.git@v1"
+    assert requirements.pin_package(pinned, revisions) == pinned
+    assert requirements.pin_package("torch>=2.2", revisions) == "torch>=2.2"
 
 
 class FixedVersion:

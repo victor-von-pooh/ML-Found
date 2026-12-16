@@ -208,8 +208,13 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
         "install": {
             "kind": "pip",
             "extra": None,
+            # ML-Inference が求める ML-EDA と ML-ModelControl も git の URL で
+            # 並べる (pip は ML-Inference の tool.uv.sources を読まないため.
+            # 環境を作るときにコミットを固定すると, 並べたものも同じく固定する)
             "packages": [
-                f"ml-inference @ git+{GITHUB}/ML-Inference.git"
+                f"ml-inference @ git+{GITHUB}/ML-Inference.git",
+                f"ml-eda[parquet] @ git+{GITHUB}/ML-EDA.git",
+                f"ml-modelcontrol @ git+{GITHUB}/ML-ModelControl.git"
             ],
             "url": f"{GITHUB}/ML-Inference"
         },
@@ -703,8 +708,84 @@ def require(feature: str) -> None:
     )
 
 
+# git の URL で入れる指定の形 (名前[追加の依存] @ git+URL. URL の後ろに
+# @<コミット> が無いもの)
+GIT_PACKAGE_PATTERN = re.compile(
+    r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])? @ git\+[^@\s]+$"
+)
+
+# コミットの形 (git の 16 進の文字. 短いものも書ける)
+REVISION_PATTERN = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+def pin_package(package: str, revisions: dict[str, str]) -> str:
+    """
+    git の URL で入れる指定を, 決めたコミットに固定した指定に替える関数
+
+    Parameters
+    ----------
+    package: str
+        pip に渡す指定 (ml-eda[parquet] @ git+https://... など)
+    revisions: dict[str, str]
+        パッケージの名前 (ml-eda など) からコミットへの対応
+
+    Returns
+    ----------
+    pinned: str
+        コミットを付けた指定. git の URL でない指定, 既にコミットか
+        ブランチを付けた指定, 対応に無い名前はそのまま
+    """
+    # 名前は小文字にし, _ と . を - にそろえて対応を引く (PEP 503)
+    match = GIT_PACKAGE_PATTERN.match(package)
+    if match is None:
+        pinned = package
+        return pinned
+    name = re.sub(r"[-_.]+", "-", match["name"]).lower()
+    revision = revisions.get(name)
+    pinned = package if revision is None else f"{package}@{revision}"
+
+    return pinned
+
+
+def check_revisions(revisions: dict[str, str]) -> dict[str, str]:
+    """
+    固定するコミットの対応の書き方を確かめ, 名前をそろえる関数
+
+    Parameters
+    ----------
+    revisions: dict[str, str]
+        パッケージの名前からコミットへの対応
+
+    Returns
+    ----------
+    normalized: dict[str, str]
+        名前を小文字にし, _ と . を - にそろえた対応
+    """
+    # 名前は pip で入れるときの形, コミットは 16 進の 7〜40 文字
+    normalized = {}
+    for name, revision in revisions.items():
+        if not isinstance(name, str) or DISTRIBUTION_PATTERN.match(
+            name
+        ) is None:
+            raise ValueError(
+                f"revisions の名前は pip で入れるときのパッケージの名前にして"
+                f"ください: {name!r}"
+            )
+        if not isinstance(revision, str) or REVISION_PATTERN.match(
+            revision
+        ) is None:
+            raise ValueError(
+                f"revisions のコミットは 16 進の 7〜40 文字にしてください: "
+                f"{name}={revision!r}"
+            )
+        normalized[re.sub(r"[-_.]+", "-", name).lower()] = revision
+
+    return normalized
+
+
 def environment_packages(
-    names: list[str], include_found: bool = True
+    names: list[str], include_found: bool = True,
+    revisions: Optional[dict[str, str]] = None
 ) -> list[str]:
     """
     プロジェクトの環境に pip で入れるものの指定の一覧を返す関数
@@ -713,14 +794,19 @@ def environment_packages(
     ML-Found 自身と, 要る機能のうち pip で入るものを 1 回の pip install で
     入れられる形にする. pip で入らない機能 (install の kind が guide) は
     含めないので, describe_requirements の入れ方で案内する. 同じ指定は
-    文字が同じものだけを 1 回にまとめる. 登録簿に無い名前は ValueError
+    文字が同じものだけを 1 回にまとめる. 登録簿に無い名前は ValueError.
+    revisions を渡すと, git の URL で入れるもの (ML-Found と段階ごとの
+    ライブラリ) をそのコミットに固定する (main が変わっても同じものが入る)
 
     Parameters
     ----------
     names: list[str]
         要る機能の名前 (config の requires など)
     include_found: bool = True
-        ML-Found 自身 (git の main) を先頭に含める場合は True
+        ML-Found 自身を先頭に含める場合は True
+    revisions: Optional[dict[str, str]] = None
+        パッケージの名前 (ml-found, ml-eda など) からコミットへの対応.
+        None の場合と, 対応に無い名前は git の main
 
     Returns
     ----------
@@ -729,6 +815,7 @@ def environment_packages(
     """
     # 名前を先に全て確かめてから, 書いた順に pip の指定を集約
     specs = [get_spec(name) for name in names]
+    pins = check_revisions(revisions or {})
     packages = [FOUND_PACKAGE] if include_found else []
     for spec in specs:
         if spec["install"]["kind"] != "pip":
@@ -736,6 +823,7 @@ def environment_packages(
         for package in spec["install"]["packages"]:
             if package not in packages:
                 packages.append(package)
+    packages = [pin_package(package, pins) for package in packages]
 
     return packages
 

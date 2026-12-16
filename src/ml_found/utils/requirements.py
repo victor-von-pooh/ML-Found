@@ -711,11 +711,11 @@ def require(feature: str) -> None:
 # git の URL で入れる指定の形 (名前[追加の依存] @ git+URL. URL の後ろに
 # @<コミット> が無いもの)
 GIT_PACKAGE_PATTERN = re.compile(
-    r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])? @ git\+[^@\s]+$"
+    r"(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])? @ git\+[^@\s]+"
 )
 
-# コミットの形 (git の 16 進の文字. 短いものも書ける)
-REVISION_PATTERN = re.compile(r"^[0-9a-f]{7,40}$")
+# コミットの形 (git の小文字の 16 進. 短いものも書ける)
+REVISION_PATTERN = re.compile(r"[0-9a-f]{7,40}")
 
 
 def pin_package(package: str, revisions: dict[str, str]) -> str:
@@ -735,11 +735,12 @@ def pin_package(package: str, revisions: dict[str, str]) -> str:
         コミットを付けた指定. git の URL でない指定, 既にコミットか
         ブランチを付けた指定, 対応に無い名前はそのまま
     """
-    # 名前は小文字にし, _ と . を - にそろえて対応を引く (PEP 503)
-    match = GIT_PACKAGE_PATTERN.match(package)
+    match = GIT_PACKAGE_PATTERN.fullmatch(package)
     if match is None:
         pinned = package
         return pinned
+
+    # 名前は小文字にし, _ と . を - にそろえて対応を引く (PEP 503)
     name = re.sub(r"[-_.]+", "-", match["name"]).lower()
     revision = revisions.get(name)
     pinned = package if revision is None else f"{package}@{revision}"
@@ -747,9 +748,40 @@ def pin_package(package: str, revisions: dict[str, str]) -> str:
     return pinned
 
 
+def git_package_names() -> set[str]:
+    """
+    git の URL で入れるパッケージの名前 (ML-Found 自身と, 登録簿の pip の
+    指定のうち git の URL のもの) を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    names: set[str]
+        小文字にし, _ と . を - にそろえた名前
+    """
+    # ML-Found 自身と, 登録した全ての機能の pip の指定
+    packages = [FOUND_PACKAGE]
+    for spec in REQUIREMENTS.values():
+        if spec["install"]["kind"] == "pip":
+            packages.extend(spec["install"]["packages"])
+    names = set()
+    for package in packages:
+        match = GIT_PACKAGE_PATTERN.fullmatch(package)
+        if match is not None:
+            names.add(re.sub(r"[-_.]+", "-", match["name"]).lower())
+
+    return names
+
+
 def check_revisions(revisions: dict[str, str]) -> dict[str, str]:
     """
-    固定するコミットの対応の書き方を確かめ, 名前をそろえる関数
+    固定するコミットの対応の書き方を確認し, 名前をそろえる関数
+
+    名前の打ち間違いで固定が効かないまま main から入るのを防ぐため,
+    git の URL で入れるパッケージに無い名前はエラーにする
 
     Parameters
     ----------
@@ -761,24 +793,31 @@ def check_revisions(revisions: dict[str, str]) -> dict[str, str]:
     normalized: dict[str, str]
         名前を小文字にし, _ と . を - にそろえた対応
     """
-    # 名前は pip で入れるときの形, コミットは 16 進の 7〜40 文字
+    # 名前は pip で入れるときの形, コミットは小文字の 16 進の 7〜40 文字
+    known = git_package_names()
     normalized = {}
     for name, revision in revisions.items():
-        if not isinstance(name, str) or DISTRIBUTION_PATTERN.match(
+        if not isinstance(name, str) or DISTRIBUTION_PATTERN.fullmatch(
             name
         ) is None:
             raise ValueError(
                 f"revisions の名前は pip で入れるときのパッケージの名前にして"
                 f"ください: {name!r}"
             )
-        if not isinstance(revision, str) or REVISION_PATTERN.match(
+        if not isinstance(revision, str) or REVISION_PATTERN.fullmatch(
             revision
         ) is None:
             raise ValueError(
-                f"revisions のコミットは 16 進の 7〜40 文字にしてください: "
-                f"{name}={revision!r}"
+                f"revisions のコミットは小文字の 16 進の 7〜40 文字にして"
+                f"ください: {name}={revision!r}"
             )
-        normalized[re.sub(r"[-_.]+", "-", name).lower()] = revision
+        normalized_name = re.sub(r"[-_.]+", "-", name).lower()
+        if normalized_name not in known:
+            raise ValueError(
+                f"revisions の {name} は git の URL で入れるパッケージに"
+                f"ありません。書ける名前: {', '.join(sorted(known))}"
+            )
+        normalized[normalized_name] = revision
 
     return normalized
 
@@ -906,7 +945,7 @@ def check_version_fields(item: dict) -> None:
     distribution = item.get("distribution")
     if distribution is not None and (
         not isinstance(distribution, str)
-        or DISTRIBUTION_PATTERN.match(distribution) is None
+        or DISTRIBUTION_PATTERN.fullmatch(distribution) is None
     ):
         raise ValueError(
             "distribution は pip で入れるときのパッケージの名前 (バージョンの指定や"

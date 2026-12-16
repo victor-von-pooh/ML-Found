@@ -2,7 +2,7 @@ import json
 import pickle
 import re
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import pytest
 
@@ -556,11 +556,17 @@ def test_environment_packages_pinned() -> None:
     [
         ({"ml-eda": "main"}, "16 進"),
         ({"ml-eda": "a703f7"}, "16 進"),
+        ({"ml-eda": "A703F70"}, "16 進"),
+        ({"ml-eda": "a703f70\n"}, "16 進"),
+        ({"ml-eda": 1234567}, "16 進"),
         ({"ml-eda[parquet]": "a703f70"}, "パッケージの名前"),
+        ({"ml-eda\n": "a703f70"}, "パッケージの名前"),
+        ({"ml-infernce": "a703f70"}, "git の URL で入れるパッケージに"),
+        ({"torch": "a703f70"}, "git の URL で入れるパッケージに"),
     ]
 )
 def test_environment_packages_bad_revisions(
-    revisions: dict[str, str], message: str
+    revisions: dict[str, Any], message: str
 ) -> None:
     """
     コミットでない値と, パッケージの名前でない名前を渡すとエラーになる
@@ -568,7 +574,7 @@ def test_environment_packages_bad_revisions(
 
     Parameters
     ----------
-    revisions: dict[str, str]
+    revisions: dict[str, Any]
         間違った対応
     message: str
         エラーの文に含まれる言葉
@@ -596,6 +602,9 @@ def test_pin_package_keeps_others() -> None:
     """
     revisions = {"ml-eda": "a703f70", "torch": "a703f70"}
     pinned = "ml-eda @ git+https://example.com/ML-EDA.git@v1"
+    assert requirements.pin_package(
+        "ml-eda @ git+https://example.com/ML-EDA.git\n", revisions
+    ) == "ml-eda @ git+https://example.com/ML-EDA.git\n"
     assert requirements.pin_package(pinned, revisions) == pinned
     assert requirements.pin_package("torch>=2.2", revisions) == "torch>=2.2"
 

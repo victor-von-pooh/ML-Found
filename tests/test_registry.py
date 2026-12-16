@@ -540,11 +540,13 @@ def test_param_values_out_of_range(tmp_path: Path) -> None:
             "optimizer:\n  name: Adam\n  params:\n    lr: .inf\n"
         )
 
-    # 端を含む範囲の端の値, 範囲を持たない引数, 範囲内の補間の値, 配列は通る
+    # 端を含む範囲の端の値, 範囲を持たない引数, 範囲内の補間の値, 配列は通る.
+    # 範囲を持たない dampening は, torch 2.16 から SGD が 0 以上 1 以下を
+    # 確かめるので, その中の値
     make_experiment(
         tmp_path / "ok",
         "optimizer:\n  name: SGD\n  params:\n    lr: 0\n    momentum: 1.0\n"
-        "    dampening: -5\n"
+        "    dampening: 0.5\n"
         "scheduler:\n  name: ReduceLROnPlateau\n  params:\n"
         "    factor: 0.0\n    patience: ${trainer.epochs}\n"
         "    min_lr: [0.0]\n"

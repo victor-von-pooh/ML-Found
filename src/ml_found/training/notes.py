@@ -98,7 +98,9 @@ PARAM_NOTES: dict[str, dict[str, Any]] = {
 # 範囲. 範囲は両端を含み, 端を含まない場合は exclusive_minimum などで指定
 CLASS_PARAM_NOTES: dict[tuple[str, str], dict[str, Any]] = {
     # Optimizer
-    ("SGD", "dampening"): {"description": "モメンタムの減衰"},
+    ("SGD", "dampening"): {
+        "description": "モメンタムの減衰", "minimum": 0.0, "maximum": 1.0
+    },
     ("RMSprop", "alpha"): {"description": "勾配の 2 乗の移動平均の係数"},
     ("RMSprop", "centered"): {"description": "勾配の中心化"},
     ("Adadelta", "rho"): {"description": "勾配の 2 乗の移動平均の係数"},

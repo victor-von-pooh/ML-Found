@@ -204,7 +204,6 @@ python train.py --experiment configs/experiment/examples/my.yaml trainer.epochs=
 
 - [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり. 他のリポジトリとの約束 (プロジェクトと実験のディレクトリ)
 - [docs/FORMAT.md](docs/FORMAT.md): 他のリポジトリと受け渡すディレクトリ (プロジェクト, 実験) の形とバージョン
-- [TODO.md](TODO.md): まだやっていないこと (優先度の順)
 - [CODING_STYLE.md](CODING_STYLE.md): コードの書き方
 - [CLAUDE.md](CLAUDE.md): このリポジトリで作業するときの方針
 

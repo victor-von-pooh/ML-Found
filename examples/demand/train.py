@@ -311,7 +311,7 @@ def save_results(
         "pinball_loss": pinball["mean"], "order_cost": cost["total"],
         "order_cost_baseline": cost["baseline_total"],
         "order_cost_ratio": cost["ratio"],
-        "order_cost_saving": cost["saving"],
+        "order_cost_diff": cost["total"] - cost["baseline_total"],
     }
     save_evaluation(
         experiment, "demand_test", metrics, "test",
@@ -321,7 +321,7 @@ def save_results(
         baseline="前の期間と同じ数の発注",
         better={"mae": "lower", "pinball_loss": "lower",
                 "order_cost": "lower", "order_cost_ratio": "lower",
-                "order_cost_saving": "higher"}
+                "order_cost_diff": "lower"}
     )
     save_evaluation(experiment, "pinball_levels_test", pinball["levels"],
                     "test", description="水準ごとの pinball loss",

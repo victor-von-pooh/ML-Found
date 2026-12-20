@@ -841,8 +841,8 @@ def step(model, batch, phase):
     - `total`: コストの和 (小さいほど良い)
     - `baseline_total`: 比較用の発注数でのコストの和. 比較しない場合は nan
     - `saving`: `baseline_total` - `total` (正なら, 比較用の発注数よりコストが小さい). 比較しない場合は nan
-    - `ratio`: `total` / `baseline_total` (1 より小さいと, 比較用の発注数より良い). 比較しない場合と, `baseline_total` が 0 の場合は nan (比がコストの増減を表さないため. `saving` で比べる). `save_evaluation` では null になり, 監視する指標にするとエラーになるので, その場合は `total` を監視する
-- 評価の表に書くときは, 比較用の発注数との比べを 1 組の列にする. 列は `order_cost_baseline` (`baseline_total`) と `order_cost_diff` (`total` - `baseline_total`. 小さいほど良い. 負なら比較用の発注数よりコストが小さい) で, 上の例と `examples/demand/` はこの名前で書く. 同じ値を別の名前 (`baseline_cost`) や逆の符号 (`saving` を写した `order_cost_saving`) で並べて書かない (評価の表で同じ値の列が 2 つ並び, どちらを見ればよいか分からなくなるため)
+    - `ratio`: `total` / `baseline_total` (1 より小さいと, 比較用の発注数より良い). 比較しない場合と, `baseline_total` が 0 の場合は nan (比がコストの増減を表さないため. `saving` で比べる. 評価の表には `saving` ではなく `order_cost_diff` を書く). `save_evaluation` では null になり, 監視する指標にするとエラーになるので, その場合は `total` を監視する
+- 評価の表では, 比較用の発注数との比較を 1 組の列で書く. 列は `order_cost_baseline` (`baseline_total`) と `order_cost_diff` (`total` - `baseline_total`. 小さいほど良い. 負なら比較用の発注数よりコストが小さい) で, 上の例と `examples/demand/` はこの名前で書く. 同じ内容の列を, 別の名前 (`baseline_cost`) や逆の符号 (`saving` と同じ向きの `order_cost_saving`) で並べない. 評価の表で似た列が 2 つ並ぶと, どちらを見ればよいか分からなくなるため
 
 照合用の例 (手で計算した値. ML-Inference も同じ値を確認する) は次の通り. まず pinball loss の例を示す. 予測は, 行ごとに水準の順で並べる. `PinballLoss` の戻り値も, 予測の型 (float64 と float32) とデバイスによらず `mean` と同じ値になる.
 

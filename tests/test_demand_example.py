@@ -50,9 +50,12 @@ def test_demand_example_runs(tmp_path: Path) -> None:
     assert found["demand_test"]["better"]["pinball_loss"] == "lower"
     assert row["level"] == pytest.approx(0.75)
     assert row["order_cost_ratio"] > 0
-    assert row["order_cost_saving"] == pytest.approx(
-        row["order_cost_baseline"] - row["order_cost"]
+    assert row["order_cost_diff"] == pytest.approx(
+        row["order_cost"] - row["order_cost_baseline"]
     )
+    assert found["demand_test"]["better"]["order_cost_diff"] == "lower"
+    assert "baseline_cost" not in row
+    assert "order_cost_saving" not in row
     levels = [item["level"] for item in found["pinball_levels_test"]["rows"]]
     assert levels == [0.1, 0.25, 0.5, 0.75, 0.9]
     items = found["order_items_test"]["rows"]

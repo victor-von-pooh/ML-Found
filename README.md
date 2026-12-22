@@ -33,7 +33,7 @@
     - 価格の最適化: 価格弾力性, 利益の比較 (`price_elasticity`, `profit_lift`)
     - 推薦: Recall@K, NDCG (`recall_at_k`, `ndcg_at_k`)
     - 需要の予測と発注: pinball loss, 発注の数から見込む損 (`pinball_loss`, `order_cost`). pinball loss には, 学習の loss に使う `PinballLoss` もある
-- **追加の依存の案内**: 任意の機能ごとに, 必要なもの, 入っているかの確認の方法 (バージョンの下限があればバージョンも), 入れ方の一覧がある. 足りないものがあれば, 次にすることを案内して止まる. 対象の機能は, 強化学習, MuJoCo, ROS 2, CUDA, 生成した画像の FID, 他の段階のライブラリ (ML-EDA, ML-ModelControl, ML-Inference)
+- **追加の依存の案内**: 任意の機能ごとに, 必要なもの, 入っているかの確認の方法 (バージョンの下限があればバージョンも), 入れ方の一覧がある. 足りないものがあれば, 次にすることを案内して止まる. 対象の機能は, 強化学習, MuJoCo, ROS 2, CUDA, 生成した画像の FID, 既製のモデル (transformers), 他の段階のライブラリ (ML-EDA, ML-ModelControl, ML-Inference)
 
 ## どのアプリから使われるか
 
@@ -79,7 +79,7 @@ python examples/minibatch/train.py   # fullbatch, anomaly, demand, cartpole, pen
 python examples/minibatch/train.py --experiment configs/experiment/examples/ema.yaml   # EMA の重みで検証する例
 ```
 
-任意の機能 (強化学習, MuJoCo, ROS 2, CUDA, 生成した画像の FID, 他の段階のライブラリ) に必要な追加の依存と, その入れ方は [docs/DESIGN.md](docs/DESIGN.md) の「追加の依存」にある.
+任意の機能 (強化学習, MuJoCo, ROS 2, CUDA, 生成した画像の FID, 既製のモデル (transformers), 他の段階のライブラリ) に必要な追加の依存と, その入れ方は [docs/DESIGN.md](docs/DESIGN.md) の「追加の依存」にある.
 
 ## 使い方
 

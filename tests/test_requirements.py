@@ -966,7 +966,7 @@ def test_huggingface_registry_entry() -> None:
     ----------
     None
     """
-    # 確認の方法と入れ方 (段階ごとのライブラリの追加の依存と同じ名前と下限)
+    # 確認の方法と入れ方 (名前と下限は ML-EDA などの extra とそろえる)
     entry = describe_requirements(["huggingface"], check=False)[0]
     check = entry["checks"][0]
     assert check["kind"] == "module"

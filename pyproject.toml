@@ -36,6 +36,9 @@ mujoco = [
 fid = [
     "pytorch-fid"
 ]
+huggingface = [
+    "transformers>=4.40"
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

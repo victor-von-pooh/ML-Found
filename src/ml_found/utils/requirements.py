@@ -163,6 +163,26 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "(TORCH_HOME) に置く。ネットワークの無い計算機では先に取っておく"
         )
     },
+    # 名前と下限は ML-EDA, ML-ModelControl, ML-Inference の追加の依存
+    # huggingface と同じ
+    "huggingface": {
+        "description": "既製のモデル (transformers で Hugging Face のモデルを読み込む)",
+        "checks": [
+            {"kind": "module", "name": "transformers", "min_version": "4.40"}
+        ],
+        "match": "all",
+        "install": {
+            "kind": "pip",
+            "extra": "huggingface",
+            "packages": ["transformers>=4.40"],
+            "url": "https://huggingface.co/docs/transformers/installation"
+        },
+        "note": (
+            "モデルの重みは、初めて使うときに Hugging Face から取り、"
+            "Hugging Face のキャッシュ (HF_HOME) に置く。ネットワークの無い"
+            "計算機では先に取っておく"
+        )
+    },
     "eda": {
         "description": "データの分析 (ML-EDA でデータセットを読み込み、前処理する)",
         # 書き出したデータセットは parquet なので, 読む pyarrow の確認も

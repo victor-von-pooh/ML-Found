@@ -925,6 +925,7 @@ def test_min_versions_match_pyproject() -> None:
     """
     minimums = pyproject_minimums()
     assert minimums.get("gymnasium") == "1.0"
+    assert minimums.get("transformers") == "4.40"
 
     # ML-Found が持つ機能の確認の方法と pip の指定ごとの比較
     compared = 0
@@ -949,4 +950,85 @@ def test_min_versions_match_pyproject() -> None:
                 == found[1].lower()
             ]
             assert [item.get("min_version") for item in checks] == [found[2]]
-    assert compared >= 2
+    assert compared >= 3
+
+
+def test_huggingface_registry_entry() -> None:
+    """
+    登録簿の huggingface が pip の追加の依存 huggingface で transformers を
+    入れ, 環境の指定に入ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 確認の方法と入れ方 (名前と下限は ML-EDA などの extra とそろえる)
+    entry = describe_requirements(["huggingface"], check=False)[0]
+    check = entry["checks"][0]
+    assert check["kind"] == "module"
+    assert check["name"] == "transformers"
+    assert check["min_version"] == "4.40"
+    assert entry["install"]["kind"] == "pip"
+    assert entry["install"]["extra"] == "huggingface"
+    assert entry["install"]["command"] == 'pip install "transformers>=4.40"'
+    assert entry["install"]["extra_command"] == (
+        'pip install -e "./ML-Found[huggingface]"'
+    )
+    assert entry["install"]["url"].startswith("https://")
+    assert "重み" in entry["note"]
+
+    # 環境を作るときの指定 (段階ごとのライブラリと並べても 1 回の pip で入る)
+    assert environment_packages(
+        ["eda", "huggingface"], include_found=False
+    ) == [
+        "ml-eda[parquet] @ git+https://github.com/victor-von-pooh/ML-EDA.git",
+        "transformers>=4.40"
+    ]
+
+
+def test_require_huggingface(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    transformers が無いか古い場合に, huggingface の入れ方を添えて止まることを
+    確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        transformers を隠すのと, バージョンが古いことにするのに使う
+
+    Returns
+    ----------
+    None
+    """
+    # 入っていない場合
+    hide_modules(monkeypatch, {"transformers"})
+    with pytest.raises(MissingRequirementError) as info:
+        require("huggingface")
+    message = str(info.value)
+    assert "インストールされていません: transformers" in message
+    assert 'pip install "transformers>=4.40"' in message
+    assert 'pip install -e "./ML-Found[huggingface]"' in message
+    assert info.value.feature == "huggingface"
+    assert info.value.missing == ["transformers"]
+
+    # 入っているがバージョンが古い場合
+    monkeypatch.setattr(requirements, "module_found", FoundAll())
+    monkeypatch.setattr(
+        requirements, "module_version", FixedVersion("4.39.3")
+    )
+    with pytest.raises(MissingRequirementError) as info:
+        require("huggingface")
+    assert info.value.missing == []
+    assert info.value.outdated == [
+        "transformers (今は 4.39.3、4.40 以上が必要)"
+    ]
+
+    # 下限以上なら止まらない
+    monkeypatch.setattr(
+        requirements, "module_version", FixedVersion("4.40.0")
+    )
+    require("huggingface")

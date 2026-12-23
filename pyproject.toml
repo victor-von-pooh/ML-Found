@@ -36,8 +36,11 @@ mujoco = [
 fid = [
     "pytorch-fid"
 ]
+# sentencepiece は, sentencepiece の形でしか配られない tokenizer (Marian など)
+# を読むため (ML-EDA の huggingface と同じ)
 huggingface = [
-    "transformers>=4.40"
+    "transformers>=4.40",
+    "sentencepiece>=0.2"
 ]
 
 [tool.setuptools.packages.find]

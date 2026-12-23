@@ -171,10 +171,12 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             {"kind": "module", "name": "transformers", "min_version": "4.40"}
         ],
         "match": "all",
+        # sentencepiece は Marian などの tokenizer を読むときだけ要るので,
+        # 確認には入れず, 入れ方にだけ足す
         "install": {
             "kind": "pip",
             "extra": "huggingface",
-            "packages": ["transformers>=4.40"],
+            "packages": ["transformers>=4.40", "sentencepiece>=0.2"],
             "url": "https://huggingface.co/docs/transformers/installation"
         },
         "note": (

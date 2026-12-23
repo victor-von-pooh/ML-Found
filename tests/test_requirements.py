@@ -926,6 +926,7 @@ def test_min_versions_match_pyproject() -> None:
     minimums = pyproject_minimums()
     assert minimums.get("gymnasium") == "1.0"
     assert minimums.get("transformers") == "4.40"
+    assert minimums.get("sentencepiece") == "0.2"
 
     # ML-Found が持つ機能の確認の方法と pip の指定ごとの比較
     compared = 0
@@ -943,13 +944,17 @@ def test_min_versions_match_pyproject() -> None:
                 continue
             assert minimums[found[1].lower()] == found[2]
 
-            # pip の指定の下限は確認の方法の下限とも同じ
+            # 確認するパッケージなら, pip の指定の下限は確認の方法の下限とも
+            # 同じ (sentencepiece のように入れるだけで確認しないものもある)
             checks = [
                 item for item in spec["checks"]
                 if (item.get("distribution") or item["name"]).lower()
                 == found[1].lower()
             ]
-            assert [item.get("min_version") for item in checks] == [found[2]]
+            if checks:
+                assert [item.get("min_version") for item in checks] == [
+                    found[2]
+                ]
     assert compared >= 3
 
 
@@ -974,7 +979,9 @@ def test_huggingface_registry_entry() -> None:
     assert check["min_version"] == "4.40"
     assert entry["install"]["kind"] == "pip"
     assert entry["install"]["extra"] == "huggingface"
-    assert entry["install"]["command"] == 'pip install "transformers>=4.40"'
+    assert entry["install"]["command"] == (
+        'pip install "transformers>=4.40" "sentencepiece>=0.2"'
+    )
     assert entry["install"]["extra_command"] == (
         'pip install -e "./ML-Found[huggingface]"'
     )
@@ -986,7 +993,8 @@ def test_huggingface_registry_entry() -> None:
         ["eda", "huggingface"], include_found=False
     ) == [
         "ml-eda[parquet] @ git+https://github.com/victor-von-pooh/ML-EDA.git",
-        "transformers>=4.40"
+        "transformers>=4.40",
+        "sentencepiece>=0.2"
     ]
 
 
@@ -1010,7 +1018,9 @@ def test_require_huggingface(monkeypatch: pytest.MonkeyPatch) -> None:
         require("huggingface")
     message = str(info.value)
     assert "インストールされていません: transformers" in message
-    assert 'pip install "transformers>=4.40"' in message
+    assert (
+        'pip install "transformers>=4.40" "sentencepiece>=0.2"' in message
+    )
     assert 'pip install -e "./ML-Found[huggingface]"' in message
     assert info.value.feature == "huggingface"
     assert info.value.missing == ["transformers"]

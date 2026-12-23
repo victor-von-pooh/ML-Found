@@ -910,6 +910,10 @@ def pyproject_minimums() -> dict[str, str]:
     return minimums
 
 
+# 入れるだけで確認しないパッケージ (機能の名前, パッケージの名前)
+INSTALL_ONLY = {("huggingface", "sentencepiece")}
+
+
 def test_min_versions_match_pyproject() -> None:
     """
     登録簿のバージョンの下限と pip の指定の下限が, pyproject.toml の任意の依存の
@@ -944,17 +948,17 @@ def test_min_versions_match_pyproject() -> None:
                 continue
             assert minimums[found[1].lower()] == found[2]
 
-            # 確認するパッケージなら, pip の指定の下限は確認の方法の下限とも
-            # 同じ (sentencepiece のように入れるだけで確認しないものもある)
+            # pip の指定の下限は確認の方法の下限とも同じ. 入れるだけで確認
+            # しないパッケージは, 名指ししたものだけ確認が無くてよい
             checks = [
                 item for item in spec["checks"]
                 if (item.get("distribution") or item["name"]).lower()
                 == found[1].lower()
             ]
-            if checks:
-                assert [item.get("min_version") for item in checks] == [
-                    found[2]
-                ]
+            if (name, found[1].lower()) in INSTALL_ONLY:
+                assert checks == []
+                continue
+            assert [item.get("min_version") for item in checks] == [found[2]]
     assert compared >= 3
 
 

@@ -172,7 +172,7 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
         ],
         "match": "all",
         # sentencepiece は Marian などの tokenizer を読むときだけ要るので,
-        # 確認には入れず, 入れ方にだけ足す
+        # 入れ方にだけ書き, 確認はしない
         "install": {
             "kind": "pip",
             "extra": "huggingface",

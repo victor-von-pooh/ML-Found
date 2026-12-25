@@ -550,12 +550,13 @@ def start_experiment(
     config に data.dataset があれば, データセットの場所と中身の sha256 を
     source.yaml に記録する. sha256 は, ディレクトリなら中の dataset.yaml
     から, ファイルならそのファイルから求める. model.spec があれば, 定義の
-    場所と sha256 を記録する. 定義がプロジェクトの中の通常のファイルなら,
-    実験のディレクトリに model_spec.yaml として写す. プロジェクトの外の
-    ファイルとリンクは写さず, 外の場所は絶対パスで記録する. モデルは写した
-    定義 (experiment.model_spec_path) から組み立てると, 記録した sha256 と
-    学習に使った定義がそろう. 定義の中の相対パスは元の定義の場所から辿るので,
-    組み立てるときは experiment.model_spec_source.parent を起点に渡す
+    場所を記録する. 定義がプロジェクトの中の通常のファイルなら, 実験の
+    ディレクトリに model_spec.yaml としてコピーし, sha256 も記録する.
+    プロジェクトの外のファイルとリンクはコピーせず, 外の場所を絶対パスで
+    記録する (sha256 は null). モデルはコピーした定義
+    (experiment.model_spec_path) から組み立てると, 記録した sha256 と学習に
+    使った定義がそろう. 定義の中の相対パスは元の定義の場所から辿るので,
+    組み立てるときは experiment.model_spec_source.parent を起点として渡す
 
     Parameters
     ----------

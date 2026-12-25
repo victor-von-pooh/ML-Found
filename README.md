@@ -8,8 +8,8 @@
 
 - **2 段の config**: default を基準にし, experiment には差分だけを書く. default に無い項目を experiment に書くとエラーになるので, default を壊さずに実験できる
 - **実験の記録**: 実行ごとに `outputs/<名前>/<日付>/<時刻>/` を作り, config, default との差分, git の commit id と未コミットの差分, 環境の情報を残す
-- **学習ループ**: ミニバッチ学習とフルバッチ学習を同じ書き方で書ける. `torch.optim` の Optimizer と Scheduler は, config に名前と引数を書けば使える. ベストモデルの保存, Early Stopping, 再開, 重みの指数移動平均 (EMA), 勾配の蓄積, bf16 の混合精度にも対応する
-- **評価と見本**: 学習の後の評価と, 入力, 予測, 正解を並べた見本を実験に書き, 後から読める. 異常の検知, 推薦, 需要の予測など, 課題の型ごとの指標も計算する
+- **学習ループ**: ミニバッチ学習もフルバッチ学習も, 同じ書き方で学習できる. `torch.optim` の Optimizer と Scheduler は, config に名前と引数を書けば使える. ベストモデルの保存, Early Stopping, 再開, 重みの指数移動平均 (EMA), 勾配の蓄積, bf16 の混合精度にも対応する
+- **評価と見本**: 学習の後に測った評価を実験に書き, 後から読める. 入力, 予測, 正解を並べた見本も同じように残せる. 異常の検知, 推薦, 需要の予測など, 課題の型ごとの指標も計算する
 - **強化学習 (任意)**: Gymnasium の形の環境で方策を学習し, 安全上の制約と一緒に書き出す
 - **追加の依存の案内**: 任意の機能に足りないものがあれば, 入れ方を案内して止まる
 - 素の PyTorch だけで書いていて, Lightning などには依存しない
@@ -108,7 +108,7 @@ model:
   hidden_dim: 32
 ```
 
-データセットの場所は `data.dataset` に, モデルの定義 (ML-ModelControl の定義の YAML) の場所は `model.spec` に書く. `start_experiment` が, どちらも場所と中身の sha256 を実験に記録し, モデルの定義は実験のディレクトリにコピーする. モデルは, コピーした定義 `experiment.model_spec_path` から組み立てる.
+データセットの場所は `data.dataset` に, モデルの定義 (ML-ModelControl の定義の YAML) の場所は `model.spec` に書く. `start_experiment` が, どちらも場所と中身の sha256 を実験に記録する. モデルの定義は, プロジェクトの中のファイルなら実験のディレクトリにコピーする. モデルは, コピーした定義 `experiment.model_spec_path` から組み立てる.
 
 ```python
 # 例: ML-ModelControl の build_model でコピーから組み立てる (コピーした場合.

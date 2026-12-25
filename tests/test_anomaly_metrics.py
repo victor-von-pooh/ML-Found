@@ -13,7 +13,7 @@ from ml_found import (
 )
 from test_trainer import make_experiment, make_loader, regression_step
 
-# docs/DESIGN.md の照合の見本 (度合い, 正解, PR-AUC, K ごとの precision)
+# 照合の見本 (度合い, 正解, PR-AUC, K ごとの precision)
 SAMPLES = {
     "ties": (
         [0.9, 0.8, 0.8, 0.5, 0.3, 0.3], [1, 0, 1, 0, 1, 0], 13 / 18,
@@ -33,7 +33,7 @@ SAMPLES = {
 @pytest.mark.parametrize("name", sorted(SAMPLES))
 def test_documented_samples(name: str) -> None:
     """
-    docs/DESIGN.md の見本で, 手で数えた値が返ることを確かめる関数
+    照合の見本で, 手で数えた値が返ることを確かめる関数
 
     Parameters
     ----------

@@ -18,7 +18,7 @@ from test_trainer import make_experiment, make_loader, regression_step
 
 NAN = math.nan
 
-# docs/DESIGN.md の照合の見本 (見積もり, 処置, 結果, 曲線の点, 係数,
+# 照合の見本 (見積もり, 処置, 結果, 曲線の点, 係数,
 # K ごとの効果の差)
 SAMPLES = {
     "ties": (
@@ -149,7 +149,7 @@ def reference_coefficient(
 @pytest.mark.parametrize("name", sorted(SAMPLES))
 def test_documented_samples(name: str) -> None:
     """
-    docs/DESIGN.md の見本で, 手で数えた値が返ることを確かめる関数
+    照合の見本で, 手で数えた値が返ることを確かめる関数
 
     Parameters
     ----------

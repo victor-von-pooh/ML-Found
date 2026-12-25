@@ -544,7 +544,7 @@ def test_save_trajectory_checks(tmp_path: Path) -> None:
 def test_best_trajectory_with_callback(tmp_path: Path) -> None:
     """
     学習中にベストモデルを更新した検証の軌跡を, 登録した関数で書き出せる
-    ことを確かめる関数 (DESIGN.md の例)
+    ことを確かめる関数
 
     Parameters
     ----------

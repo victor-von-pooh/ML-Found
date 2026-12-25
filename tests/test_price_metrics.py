@@ -15,7 +15,7 @@ from test_trainer import make_experiment
 
 NAN = math.nan
 
-# docs/DESIGN.md の弾力性の見本 (今の予測, 1 % 上げた予測, 弾力性,
+# 弾力性の照合の見本 (今の予測, 1 % 上げた予測, 弾力性,
 # 平均, 数えた商品の数)
 ELASTICITY_SAMPLES = {
     "zeros": (
@@ -25,7 +25,7 @@ ELASTICITY_SAMPLES = {
     "all_zero": ([0, 0], [1, 0], [NAN, NAN], NAN, 0)
 }
 
-# docs/DESIGN.md の利益の比べの見本 (値段, 原価, 候補, 上限, 予測した数,
+# 利益の比べの照合の見本 (値段, 原価, 候補, 上限, 予測した数,
 # 期待する値)
 PROFIT_SAMPLES = {
     "limit_and_tie": (
@@ -87,7 +87,7 @@ def assert_values(values: list, expected: list) -> None:
 @pytest.mark.parametrize("name", sorted(ELASTICITY_SAMPLES))
 def test_elasticity_samples(name: str) -> None:
     """
-    docs/DESIGN.md の弾力性の見本で, 手で数えた値が返ることを確かめる関数
+    弾力性の照合の見本で, 手で数えた値が返ることを確かめる関数
 
     Parameters
     ----------
@@ -109,7 +109,7 @@ def test_elasticity_samples(name: str) -> None:
 @pytest.mark.parametrize("name", sorted(PROFIT_SAMPLES))
 def test_profit_samples(name: str) -> None:
     """
-    docs/DESIGN.md の利益の比べの見本で, 手で数えた値が返ることを
+    利益の比べの照合の見本で, 手で数えた値が返ることを
     確かめる関数
 
     Parameters

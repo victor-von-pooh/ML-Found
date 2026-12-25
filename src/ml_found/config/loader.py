@@ -623,8 +623,9 @@ def load_project_config(
 
     `python train.py --experiment configs/experiment/examples/sgd.yaml
     trainer.epochs=10` のように, experiment の config のパスと「項目=値」の
-    上書きを受け取る. 順番は自由. ノートブックの中では sys.argv を読まず,
-    引数が無いものとして扱う
+    上書きを受け取る. 順番は自由. experiment の相対パスはプロジェクトの
+    ディレクトリから探し, 無ければ実行した場所から探す. ノートブックの
+    中では sys.argv を読まず, 引数が無いものとして扱う
 
     Parameters
     ----------

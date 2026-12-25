@@ -108,7 +108,7 @@ model:
   hidden_dim: 32
 ```
 
-データセットの場所は `data.dataset` に, モデルの定義 (ML-ModelControl の定義の YAML) の場所は `model.spec` に書く. `start_experiment` が, どちらも場所と中身の sha256 を実験に記録する. モデルの定義は, プロジェクトの中のファイルなら実験のディレクトリにコピーする. モデルは, コピーした定義 `experiment.model_spec_path` から組み立てる.
+データセットの場所は `data.dataset` に, モデルの定義 (ML-ModelControl の定義の YAML) の場所は `model.spec` に書く. `start_experiment` は, データセットの場所と中身の sha256 を実験に記録する. モデルの定義は場所を記録し, プロジェクトの中のファイルなら実験のディレクトリにコピーして sha256 も記録する. モデルは, コピーした定義 `experiment.model_spec_path` から組み立てる.
 
 ```python
 # 例: ML-ModelControl の build_model でコピーから組み立てる (コピーした場合.

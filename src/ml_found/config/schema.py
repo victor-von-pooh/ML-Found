@@ -30,6 +30,9 @@ class OptimizerConfig:
 class SchedulerConfig:
     # torch.optim.lr_scheduler のクラス名, null の場合は不使用
     name: Optional[str] = None
+
+    # Scheduler の引数. 学習全体のステップ数を取る引数 (CosineAnnealingLR の
+    # T_max など) には auto と書ける
     params: dict[str, Any] = field(default_factory=dict)
 
     # 学習率を更新する間隔, epoch か step

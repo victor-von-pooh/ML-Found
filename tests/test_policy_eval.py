@@ -378,7 +378,7 @@ def test_policy_metadata_rebuilds_model(tmp_path: Path) -> None:
     ----------
     None
     """
-    # README の例と同じ形の metadata で書き出し
+    # examples/cartpole と同じ形の metadata で書き出し
     env = ToyEnv()
     args = {"hidden_dim": 3}
     directory = export_policy(

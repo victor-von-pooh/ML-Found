@@ -4,45 +4,24 @@
 
 ## できること
 
-プロジェクト側で書くのは **データ**, **モデル**, **1 ステップの計算** の 3 つだけで, 実験管理と学習ループは ML-Found が担当する. ML-Found の対象は学習までで, 推論は ML-Inference が担当する.
+プロジェクト側で書くのは **データ**, **モデル**, **1 ステップの計算** の 3 つだけで, 実験の管理と学習ループは ML-Found が受け持つ. 推論は ML-Inference が受け持つ.
 
-- **default と experiment の 2 段の config**: default を基準とし, experiment には差分だけを書く. default に無い項目を experiment に書くとエラーになるので, default を壊さずに実験できる
-- **実験の記録**: 実行ごとに `outputs/<名前>/<日付>/<時刻>/` を作り, 次のものを残す: config 全体, default との差分, git の commit id, 未コミットの変更の差分, 環境の情報 (OS, PyTorch, パッケージ)
-- **ミニバッチ学習とフルバッチ学習の両対応**: DataLoader でも, グラフ全体のような 1 つのデータでも, 同じ書き方で学習できる
-- **torch の Optimizer と Scheduler をそのまま使える**: クラス名と引数を config に書くだけで, `torch.optim` にあるものを使える. closure が必要な LBFGS も自動で見分ける. Scheduler には, 学習の始めの warmup (`scheduler.warmup_steps`, `warmup_ratio`) も書ける. 学習全体のステップ数に合わせて引数を自動で補うこと (`auto`) もできる. 自分で作って渡した Scheduler は `run.json` に記録する. GAN や Actor-Critic のように, モデルの部分ごとに別の loss と Optimizer で更新する場合は, 複数の Optimizer を書ける
-- **ベストモデルと再開**: 監視する指標が最も良いモデルを保存し, 学習の最後にその重みに戻す. Early Stopping, 勾配クリッピング, チェックポイントからの再開にも対応する
-- **重みの指数移動平均 (EMA)**: `trainer.ema.decay` に減衰率を書くだけで, EMA の重みで検証する. ベストモデルと `final_model.pt` も EMA の重みになる. EMA の状態はチェックポイントに含めるので, 再開しても途中で止めずに学習した場合と結果が一致する
-- **大きな学習済みモデルの微調整**: 次の機能を config に書くだけで使える. 同じ設定で再開すれば, 途中で止めずに学習した場合と結果が一致する
-    - 勾配の蓄積 (`trainer.accumulate_grad_batches`)
-    - bf16 の混合精度 (`trainer.precision: bf16`)
-    - 学習を始める前に, 重みの一部を名前の接頭辞を付け替えて読み込む (`trainer.init_weights`)
-    - 凍結した重みを省いたチェックポイント (`trainer.checkpoint.trainable_only`)
-- **パラメータが無いモデルも同じ形で実験できる**: パラメータを 1 つも持たないモデル (中心と精度行列をバッファに持ち, 距離で異常スコアを求めるモデルなど) では, Optimizer と Scheduler を作らずに検証の指標だけを計算する. `run.json`, `history.csv`, `final_model.pt` は他の実験と同じ形で残す
-- **Lightning などに依存しない**: 素の PyTorch だけで書いている
-- **強化学習と方策の書き出し (任意)**: Gymnasium の形の環境とのやり取りを loader として扱い, 同じ `Trainer` で方策を学習する. 学習した方策は, 安全上の制約 (行動の範囲, 止める条件, 範囲を外れたときの動き) と一緒に書き出せる
-    - 評価で走らせた軌跡は, 1 ステップを 1 行とする表として `trajectories/` に書き出せる (`save_trajectory`. 既定では書かない). 表の列は, エピソードの番号, ステップ数, 観測, 行動, 報酬, 終了か打ち切りかの区別, 安全上の制約を確認した結果 (表の形は docs/FORMAT.md の「trajectories」)
-    - 確率で行動を選ぶ方策で記録した軌跡 (行動を選んだ確率の列 `action_prob` がある表) から, 別の方策の良さを見積もれる (`estimate_policy_value`). 重点サンプリングを使うので, 環境を動かす必要はない
-    - 再開すると環境の乱数と状態も戻るので, 途中で止めずに学習した場合と結果が一致する
-- **実験の内容, 評価, 見本**: 次のものを実験の記録に書き, 後から読める
-    - 何の実験かを表す `task.yaml` (`write_task`, `task_from_dataset`)
-    - 学習の後に計算した, データ全体での評価 (`save_evaluation`, `load_evaluations`)
-    - 入力, 予測, 正解を並べた見本 (`save_sample`, `load_samples`)
-- **課題の型ごとの指標**: 次の指標を計算する. 推論の段階 (ML-Inference) は, このリポジトリのテストと同じ見本で同じ値になることを確認する
-    - 異常の検知: Precision@K, PR-AUC (`precision_at_k`, `average_precision`)
-    - 効果の見積もり: Qini 曲線, Qini 係数, 上位 K 割での効果の差 (`qini_curve`, `qini_coefficient`, `uplift_at_k`)
-    - 価格の最適化: 価格弾力性, 利益の比較 (`price_elasticity`, `profit_lift`)
-    - 推薦: Recall@K, NDCG (`recall_at_k`, `ndcg_at_k`)
-    - 需要の予測と発注: pinball loss, 発注の数から見込む損 (`pinball_loss`, `order_cost`). pinball loss には, 学習の loss に使う `PinballLoss` もある
-- **追加の依存の案内**: 任意の機能ごとに, 必要なもの, 入っているかの確認の方法 (バージョンの下限があればバージョンも), 入れ方の一覧がある. 足りないものがあれば, 次にすることを案内して止まる. 対象の機能は, 強化学習, MuJoCo, ROS 2, CUDA, 生成した画像の FID, 既製のモデル (transformers), 他の段階のライブラリ (ML-EDA, ML-ModelControl, ML-Inference)
+- **2 段の config**: default を基準にし, experiment には差分だけを書く. default に無い項目を experiment に書くとエラーになるので, default を壊さずに実験できる
+- **実験の記録**: 実行ごとに `outputs/<名前>/<日付>/<時刻>/` を作り, config, default との差分, git の commit id と未コミットの差分, 環境の情報を残す
+- **学習ループ**: ミニバッチ学習もフルバッチ学習も, 同じ書き方で学習できる. `torch.optim` の Optimizer と Scheduler は, config に名前と引数を書けば使える. ベストモデルの保存, Early Stopping, 再開, 重みの指数移動平均 (EMA), 勾配の蓄積, bf16 の混合精度にも対応する
+- **評価と見本**: 学習の後に測った評価を実験に書き, 後から読める. 入力, 予測, 正解を並べた見本も同じように残せる. 異常の検知, 推薦, 需要の予測など, 課題の型ごとの指標も計算する
+- **強化学習 (任意)**: Gymnasium の形の環境で方策を学習し, 安全上の制約と一緒に書き出す
+- **追加の依存の案内**: 任意の機能に足りないものがあれば, 入れ方を案内して止まる
+- 素の PyTorch だけで書いていて, Lightning などには依存しない
 
 ## どのアプリから使われるか
 
 | 相手 | 使うもの |
 | --- | --- |
-| ML-Dashboard (学習・評価) | 実験のディレクトリ (config, 履歴, 進捗, 評価, 見本) の読み取り, config の確認, 学習の起動. 追加の依存の案内 (`describe_requirements`). Optimizer と Scheduler の登録簿 (`describe_optimizers`, `describe_schedulers`) |
-| ML-Quest (問題の設定) | プロジェクトの形 (問題の設定から書き出す雛形は, この形で動く). 追加の依存の案内. Optimizer と Scheduler の登録簿 |
-| ML-Inference (推論) | 実験のディレクトリにある, 学習した重みと config. 強化学習の方策パッケージ `policy/` (`policy.json`, `policy.pt`, 安全上の制約) |
-| ML-ModelControl, ML-EDA | モデルの定義を実験の出力先にコピーする (`Experiment.model_spec_path`). データセットの説明を `task_from_dataset` で読む |
+| ML-Dashboard (学習・評価) | 実験のディレクトリの読み取り, config の確認, 学習の起動 |
+| ML-Quest (問題の設定) | プロジェクトの形. 問題の設定から書き出す雛形は, この形で動く |
+| ML-Inference (推論) | 実験のディレクトリにある学習した重みと config, 強化学習の方策 |
+| ML-ModelControl, ML-EDA | モデルの定義とデータセットの説明を実験に記録する |
 
 ## 導入
 
@@ -101,11 +80,10 @@ NewProject/
 | 例 | 中身 |
 | --- | --- |
 | `examples/minibatch/` | DataLoader でのミニバッチ学習 (wine の分類). `ema.yaml` は EMA の重みで検証する差分の config |
-| `examples/anomaly/` | 異常の検知. 正常の行が多い合成の表を使い, 正常の行だけでオートエンコーダーを学習する. 検証データでの Precision@K と PR-AUC (`precision_at_k`, `average_precision`) を監視する. `save_evaluation` で, 指標の表, 異常スコアの分布の曲線, 異常スコアが上位の行の要約の表を書く |
-| `examples/demand/` | 需要の予測と発注. 商品ごと, 日ごとの販売数 (合成) から, 予測期間の販売数の合計の分位点を学習し (`PinballLoss`), 検証データでの pinball loss を監視する. 品切れの損と売れ残りの損の比で決まる水準の分位点を, 発注の数とする. `order_cost` で, 決めた発注の数と, 前の期間と同じ数を発注した場合とで見込まれる損を比べ, 指標の表, 水準ごとの表, 行ごとの表を書く |
 | `examples/fullbatch/` | グラフ全体を 1 つのデータとして学習するフルバッチ学習 |
-| `examples/cartpole/` | CartPole を REINFORCE で学習し, 安全上の制約と一緒に方策を書き出す (`rl` が必要) |
-| `examples/pendulum/` | Pendulum の連続値の行動を選ぶ方策を `ActorCriticStep` で学習し, 安全上の制約と一緒に書き出す (`rl` が必要) |
+| `examples/anomaly/` | 異常の検知 (正常の行だけでオートエンコーダーを学習する) |
+| `examples/demand/` | 需要の予測と発注 (分位点を学習し, 発注の数から見込む損を比べる) |
+| `examples/cartpole/`, `examples/pendulum/` | 強化学習の方策を学習し, 安全上の制約と一緒に書き出す (`rl` が必要) |
 
 ### config
 
@@ -130,11 +108,7 @@ model:
   hidden_dim: 32
 ```
 
-データセットの場所を config の `data.dataset` に書くと, `start_experiment` が場所と中身の sha256 を `source.yaml` の `dataset` に記録する. sha256 は, ディレクトリなら中の `dataset.yaml` から, ファイル 1 つならそのファイルから求める. 後続の段階は, データセットを書き出し直した後に, この記録と比べて実験が古いかを判断できる.
-
-モデルの定義 (ML-ModelControl の定義の YAML) を使う場合は, `model.spec` に定義の場所 (プロジェクトからの相対パス) を書く. 場所がプロジェクトの中の通常のファイルなら, `start_experiment` が実験のディレクトリに `model_spec.yaml` としてコピーし, 場所と中身の sha256 を `source.yaml` に記録する. プロジェクトの外のファイルとリンクはコピーせず, 外の場所は絶対パスで記録する.
-
-モデルは, `model.spec` の場所ではなく, `start_experiment` が返す `experiment.model_spec_path` から組み立てることを勧める. これはコピーした `model_spec.yaml` の場所で, コピーしなかった場合は `None` になる. コピーから組み立てると, 記録した sha256 と学習に使った定義が一致する. 定義の中の相対パスの参照 (外部の重みなど) は元の定義の場所を起点に辿るので, 組み立てる関数には起点として `experiment.model_spec_source.parent` (元の定義のディレクトリ) を渡す.
+データセットの場所は `data.dataset` に, モデルの定義 (ML-ModelControl の定義の YAML) の場所は `model.spec` に書く. `start_experiment` は, データセットの場所と中身の sha256 を実験に記録する. モデルの定義は場所を記録し, プロジェクトの中のファイルなら実験のディレクトリにコピーして sha256 も記録する. モデルは, コピーした定義 `experiment.model_spec_path` から組み立てる.
 
 ```python
 # 例: ML-ModelControl の build_model でコピーから組み立てる (コピーした場合.
@@ -191,7 +165,7 @@ trainer = Trainer(model, experiment, step)
 history = trainer.fit(train_loader, valid_loader)
 ```
 
-`load_project_config(project_dir)` はコマンドライン引数を読む. `--experiment` で experiment の config を指定し, 「項目=値」で値を上書きする (順番は自由). experiment の相対パスはプロジェクトのディレクトリを起点に探し, 見つからない場合は実行した場所を起点に探す. `--experiment` を省くと `configs/experiment/train.yaml` を使う. ノートブックの中では `sys.argv` を読まず, 引数が無いものとして扱う (引数を渡す場合は `load_project_config(project_dir, ["trainer.epochs=10"])`).
+`load_project_config(project_dir)` はコマンドライン引数を読む. `--experiment` で experiment の config を選び, 「項目=値」で値を上書きする.
 
 ```bash
 # configs/experiment/examples/my.yaml は自分で作る差分の config の例

@@ -145,7 +145,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 | `final_weights` | 文字か null | `final_model.pt` の重み (`best`, `last`, `partial`) |
 | `seed` | 整数か null | 乱数のシード |
 | `device` | 文字 | 学習したデバイス |
-| `optimizers` | リストか null | Optimizer ごとの辞書. `name` (名前付きの Optimizer の名前, 1 つの場合は null), `optimizer` (クラスの名前), `modules` (その Optimizer が更新する部分の名前のリスト, 1 つの場合は null), `scheduler` (クラスの名前, 使わない場合は null), `scheduler_params` (Scheduler の主な引数の辞書, 使わない場合は null. 下の「Scheduler の引数」). `Trainer` を作れなかった場合は null. パラメータが無いモデル では空のリスト |
+| `optimizers` | リストか null | Optimizer ごとの辞書. `name` (名前付きの Optimizer の名前, 1 つの場合は null), `optimizer` (クラスの名前), `modules` (その Optimizer が更新する部分の名前のリスト, 1 つの場合は null), `scheduler` (クラスの名前, 使わない場合は null), `scheduler_params` (Scheduler の主な引数の辞書, 使わない場合は null. 下の「Scheduler の引数」). `Trainer` を作れなかった場合は null. パラメータが無いモデルでは空のリスト |
 | `error` | 文字か null | 止まった原因のエラー |
 
 - **Scheduler の引数** (`scheduler_params`): config から作った Scheduler も, 自分で作って `Trainer` に渡した Scheduler も, 同じ形で書く. 値は学習を始めるときのもの

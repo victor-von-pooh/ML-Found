@@ -79,7 +79,7 @@ python examples/minibatch/train.py   # fullbatch, anomaly, demand, cartpole, pen
 python examples/minibatch/train.py --experiment configs/experiment/examples/ema.yaml   # EMA の重みで検証する例
 ```
 
-任意の機能 (強化学習, MuJoCo, ROS 2, CUDA, 生成した画像の FID, 既製のモデル (transformers), 他の段階のライブラリ) には, 追加の依存が要る.
+任意の機能 (強化学習, MuJoCo, ROS 2, CUDA, 生成した画像の FID, 既製のモデル (transformers), 他の段階のライブラリ) には, 追加の依存が要る. 機能ごとの入れ方は `describe_requirements()` が返す.
 
 ## 使い方
 
@@ -197,7 +197,6 @@ history = trainer.fit(train_loader, valid_loader)
 # configs/experiment/examples/my.yaml は自分で作る差分の config の例
 python train.py --experiment configs/experiment/examples/my.yaml trainer.epochs=10 optimizer.params.lr=0.05
 ```
-
 
 ## 文書
 

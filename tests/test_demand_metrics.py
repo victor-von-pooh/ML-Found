@@ -17,7 +17,7 @@ from test_trainer import make_experiment
 
 NAN = math.nan
 
-# docs/DESIGN.md の pinball loss の見本 (実際の値, 予測, 水準,
+# pinball loss の照合の見本 (実際の値, 予測, 水準,
 # 水準ごとの平均, 全体の平均)
 PINBALL_SAMPLES = {
     "one_level": (
@@ -29,7 +29,7 @@ PINBALL_SAMPLES = {
     )
 }
 
-# docs/DESIGN.md の見込みの損の見本 (需要, 売れる数, 品切れの損,
+# 見込みの損の照合の見本 (需要, 売れる数, 品切れの損,
 # 売れ残りの損, 比べる売れる数, 期待する値)
 ORDER_SAMPLES = {
     "baseline": (
@@ -86,7 +86,7 @@ PINBALL_INVALID = [
 @pytest.mark.parametrize("name", sorted(PINBALL_SAMPLES))
 def test_pinball_samples(name: str) -> None:
     """
-    docs/DESIGN.md の pinball loss の見本で, 手で数えた値が返ることを
+    pinball loss の照合の見本で, 手で数えた値が返ることを
     確かめる関数
 
     Parameters
@@ -240,7 +240,7 @@ def test_python_lists_are_read_as_float64() -> None:
 @pytest.mark.parametrize("name", sorted(ORDER_SAMPLES))
 def test_order_samples(name: str) -> None:
     """
-    docs/DESIGN.md の見込みの損の見本で, 手で数えた値が返ることを
+    見込みの損の照合の見本で, 手で数えた値が返ることを
     確かめる関数
 
     Parameters

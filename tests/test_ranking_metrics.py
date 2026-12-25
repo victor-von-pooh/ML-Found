@@ -14,7 +14,7 @@ from ml_found import (
 )
 from test_trainer import make_experiment, make_loader, regression_step
 
-# docs/DESIGN.md の照合の見本 (並べた品物, 正解, K ごとの Recall と NDCG)
+# 照合の見本 (並べた品物, 正解, K ごとの Recall と NDCG)
 LOG3 = math.log2(3)
 SAMPLES = {
     "mixed": (
@@ -82,7 +82,7 @@ def skeleton_metrics(top: list, relevant: list, k: int) -> tuple:
 @pytest.mark.parametrize("name", sorted(SAMPLES))
 def test_documented_samples(name: str) -> None:
     """
-    docs/DESIGN.md の見本で, 手で数えた値が返ることを確かめる関数
+    照合の見本で, 手で数えた値が返ることを確かめる関数
 
     Parameters
     ----------

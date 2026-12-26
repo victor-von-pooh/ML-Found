@@ -114,7 +114,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
     - `status` (文字): `copied` (`model_spec.yaml` にコピーした), `missing` (ファイルが無い. `..` の直前が無いかディレクトリでない場合 (`nosuch/../m.yaml`) も), `outside` (プロジェクトの外を指す), `link` (場所か途中のディレクトリがシンボリックリンク), `not_file` (ディレクトリ, FIFO など通常のファイルでない. 末尾が区切りの `m.yaml/` と `m.yaml/.` も), `unreadable` (権限などで読めない), `too_large` (16 MiB を超える), `invalid` (場所として読めない書き方. `path` は書いた文字のまま), `write_failed` (読めたが実験のディレクトリに書けなかった). 読む側は知らない値を, コピーしていないものとして読む. 再開した学習 (`config.yaml` の `trainer.resume_from`) でもコピーする
     - `sha256` (文字か null): コピーした中身の SHA-256 (16 進の小文字). `copied` の他は null
 - `model_spec` が無い `source.yaml` (この欄が無かったバージョンの ML-Found が書いたもの) は, コピーしたかどうか分からないものとして読む
-- `dataset` の欄は `model_spec` と同じ 3 つ. 学習に使った時点のデータセットの記録で, 後続の段階は, データセットを書き出し直した後に実験が古いかを判断するために使う. データセットのディレクトリと `dataset.yaml` の形は, [ML-EDA の docs/FORMAT.md](https://github.com/victor-von-pooh/ML-EDA/blob/main/docs/FORMAT.md) にある
+- `dataset` の欄は `model_spec` と同じ 3 つ. 学習に使った時点のデータセットの記録で, 後続の段階は, データセットを書き出し直した後に実験が古いかを判断するために使う
     - `path` (文字): config の `data.dataset` の場所. 書き方は `model_spec` の `path` と同じ (プロジェクトの中なら相対パス, 外なら絶対パス)
     - `status` (文字): `hashed` (sha256 を求めた), `missing` (場所が無い. または場所がディレクトリで, 中に `dataset.yaml` が無い), `not_file` (`dataset.yaml` かファイル 1 つの場所が通常のファイルでない. 末尾が区切りの `table.csv/` も), `unreadable` (権限などで読めない), `invalid` (場所として読めない書き方, プロジェクトの場所を解決できない場合, リンクの後の `..` (`link/../d`). リンクの後の `..` のときだけ `path` は正規化せずに書いた文字のまま. `..` の直前が無いかディレクトリでない場合は `missing`). 読む側は知らない値を, 記録が無いものとして読む
     - `sha256` (文字か null): 場所がディレクトリなら中の `dataset.yaml`, ファイルならそのファイル (`dataset.yaml` が無いファイル 1 つのデータセット) の中身の SHA-256 (16 進の小文字). `hashed` の他は null
@@ -251,6 +251,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 - 読む側は, シンボリックリンク, 通常のファイル以外 (FIFO など), 1 MiB を超える `task.yaml` を読まず, 無いものとして扱う (ML-Found の `load_task`)
 - `dataset.yaml` から埋めた `target.origin` には, 上の 3 つの欄だけをコピーする (ML-EDA が足した知らない欄はコピーしない)
 - `dataset.yaml` から埋められるのはバージョン 2 と 3 だけ. バージョン 1 の `dataset.yaml` (正解が列) は役割と正解の出どころが無いので, `role` と `target` を直接書き, `dataset` は辞書 (`path`, `name`, `format_version: 1`) で書く. `dataset.format_version` を書くだけなら `dataset.yaml` は読まないので, 1 以上の整数ならバージョンを問わない. 整数でない値 (文字列, 小数, 真偽値) と 1 未満の整数はエラー. `dataset.format_version` は `dataset.yaml` のバージョンをそのまま書く整数の項目で, どのバージョンを書いても, 項目の意味, 型, `task.yaml` のバージョン (1) は変わらない
+- ML-EDA が書き出すデータセットのディレクトリの構成と, `dataset.yaml` の形は, [ML-EDA の docs/FORMAT.md](https://github.com/victor-von-pooh/ML-EDA/blob/main/docs/FORMAT.md) にある
 
 ### evaluations
 

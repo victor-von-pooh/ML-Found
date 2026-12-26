@@ -1577,6 +1577,46 @@ def test_policy_task_values(tmp_path: Path) -> None:
     assert "環境の報酬で測る" in log
 
 
+@pytest.mark.parametrize(("output", "kind"), [
+    ("position", "column"), ("segments", "segments"), ("audio", "audio"),
+    ("array", "array"),
+])
+def test_process_task_outputs(
+    tmp_path: Path, output: str, kind: str
+) -> None:
+    """
+    座標, 時間の区間, 音声, 数値の配列を出す実験でも, 正解が今ある処理の
+    出力だと task.yaml に書けることを確かめる関数
+
+    ML-Quest が書き出す学習のスクリプトは, 正解の出どころが今の処理なら
+    学習の前に task.yaml を書くので, 出力の形を断ると学習が始まらない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    output: str
+        出力の形
+    kind: str
+        正解の種類
+
+    Returns
+    ----------
+    None
+    """
+    experiment = make_experiment(tmp_path)
+    origin = {"type": "process", "name": "今の計算", "settings": None}
+    write_task(experiment, {
+        "role": "predict", "output": output, "what": None,
+        "target": {"kind": kind, "origin": origin}
+    })
+    task = load_task(experiment.run_dir)
+    assert task["output"] == output
+    assert task["target"] == {"kind": kind, "origin": origin}
+    log = (experiment.run_dir / "train.log").read_text(encoding="utf-8")
+    assert "モデルはこの処理を超えられない" in log
+
+
 def test_save_sample_mask(tmp_path: Path) -> None:
     """
     領域の番号の見本を決まった色で PNG に書き, 番号の表を一覧に残すことを

@@ -439,6 +439,40 @@ def place_name(split: str) -> str:
     return name
 
 
+def count_texts(batch: Mapping, split: str, placed: bool) -> tuple[str, str]:
+    """
+    件数を変えると計算できない式の文に足す, 場所と直し方を返す関数
+
+    Parameters
+    ----------
+    batch: Mapping
+        引いた点とデータ
+    split: str
+        分割の名前 (学習の始めの回では空)
+    placed: bool
+        範囲から点を引く課題か
+
+    Returns
+    ----------
+    texts: tuple[str, str]
+        「 (検証の 12 件)」のような場所と, 直し方 (学習の始めの回では空)
+    """
+    if not split:
+        return "", ""
+    count = len(next(iter(batch.values()))) if batch else 1
+    advice = (
+        "学習の始めの回では計算できるので、件数に依る書き方をしていないかを"
+        "確認してください。normal(64, 1) のように件数を書く代わりに noise(x) "
+        "と書くと、x と同じ件数になります。"
+    )
+    if placed:
+        advice += ("範囲から引く点の数は、学習が points、検証とテストが "
+                   "check_points です。")
+    texts = f" ({place_name(split)}の {count:,} 件)", advice
+
+    return texts
+
+
 def data_names(tensors: Optional[Mapping[str, Mapping]]) -> list[str]:
     """
     渡したデータの名前を, 分割をまたいで重なり無く返す関数
@@ -501,8 +535,11 @@ def config_errors(
     errors: list[str]
         直す所の文 (無ければ空)
     """
+    # 試しながら探す課題では, 探す側が最も良い解を持ち続け, 早期終了も外す
     errors = []
-    pressed = composition.steady_terms(data_names(tensors))
+    pressed = [] if composition.searched else composition.steady_terms(
+        data_names(tensors)
+    )
     listed = "、".join(pressed)
     if pressed and composition.settings["best"] is not None:
         errors.append(

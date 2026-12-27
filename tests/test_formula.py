@@ -1,7 +1,8 @@
 import math
 import subprocess
 import sys
-from typing import Callable
+from functools import partial
+from typing import Any, Callable, Optional
 
 import pytest
 import torch
@@ -323,7 +324,7 @@ ROW, FLAT = torch.arange(4.0)[:, None], torch.arange(4.0)
     ("sum(a)", {"a": torch.ones(2, dtype=torch.cfloat)}, "複素数です"),
     ("sum(max(a, 0))", {"a": torch.ones(2, dtype=torch.cfloat)}, "大小"),
     ("count(a > 0)", {"a": torch.ones(2, dtype=torch.cfloat)}, "大小"),
-    ("sum(a[b])", {"a": torch.ones(2), "b": torch.ones(2)}, "整数か"),
+    ("sum(a[b])", {"a": torch.ones(2), "b": torch.ones(2) / 2}, "整数か"),
     ("sum(a[9])", {"a": FLAT}, "番号に当たる値がありません"),
     ("sum(a, dim=3)", {"a": FLAT}, "dim= に書いた番号の軸"),
     ("mean(d(a, b))", {"a": FLAT, "b": FLAT}, "微分できる座標か変数"),
@@ -729,3 +730,94 @@ def test_constant_power_does_not_hang() -> None:
             value_of(text)
     assert value_of("2**3").item() == 8
     assert value_of("cos(pi)").item() == pytest.approx(math.cos(math.pi))
+
+
+def numbered(text: str, table: torch.Tensor, row: torch.Tensor) -> Any:
+    """
+    表 t と番号 n を使う式を計算する関数
+
+    Parameters
+    ----------
+    text: str
+        式
+    table: torch.Tensor
+        表
+    row: torch.Tensor
+        番号
+
+    Returns
+    ----------
+    value: Any
+        値
+    """
+    value = value_of(text, t=table, n=row)
+
+    return value
+
+
+def test_whole_numbers_choose_from_table() -> None:
+    """
+    小数の型の番号と条件のうち, 値が整数の番号だけを表の添字に使えることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    table = torch.tensor([4, 2, 7, 1, 5])
+    places = torch.tensor([[0.0, 3.0], [4.0, 1.0]])
+    assert value_of("sum(t[clip(n, 0, 3)])", t=table, n=places) == 8
+    assert value_of("sum(t[n])", t=table, n=places[1]) == 7
+    with pytest.raises(FormulaError, match="成り立つ所を選べません"):
+        value_of("sum(t[t > 3])", t=table)
+
+
+@pytest.mark.parametrize(("text", "good", "wrong", "message"), [
+    ("sum(t[n])", [0, 4], [5, 0], "番号に当たる値がありません"),
+    ("sum(t[n])", [0.0, 4.0], [1.5, 0.0], "整数か、番号の並び"),
+    ("sum(t[n])", [0.0, 4.0], [math.nan, 0.0], "整数か、番号の並び"),
+    ("sum(int(n))", [0.5, 4.0], [math.inf, 0.0], "無限大か NaN"),
+    ("sum(one_hot(n, 5))", [0, 4], [5, 0], "0 から 4 の範囲にありません"),
+    ("sum(one_hot(n, 5))", [0, 4], [-1, 0], "0 から 4 の範囲にありません"),
+    ("sum(put(t, n[0], 1))", [-5, 0], [5, 0], "当たる所がありません"),
+    ("sum(2 ** n)", [0, 4], None, ""), ("sum(2 ** n)", [-1, 4], None, "")
+])
+def test_numbers_are_checked_in_groups(
+    text: str, good: list, wrong: Optional[list], message: str
+) -> None:
+    """
+    torch.vmap でまとめて計算しても, 1 つずつの計算と同じ値になり, 同じ間違い
+    を断ることを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        番号を使う式
+    good: list
+        使える番号
+    wrong: Optional[list]
+        使えない番号 (無ければ None)
+    message: str
+        使えないときの文
+
+    Returns
+    ----------
+    None
+    """
+    table = torch.tensor([4, 2, 7, 1, 5])
+    single = partial(numbered, text, table)
+    rows = torch.tensor([good, good[::-1]])
+    wanted = torch.stack([single(row) for row in rows])
+    assert torch.equal(torch.vmap(single)(rows), wanted)
+    if wrong is None:
+        return
+    for function, given in (
+        (single, torch.tensor(wrong)),
+        (torch.vmap(single), torch.tensor([good, wrong]))
+    ):
+        with pytest.raises(FormulaError, match=message):
+            function(given)

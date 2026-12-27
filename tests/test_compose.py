@@ -1461,8 +1461,8 @@ def test_formulas_are_tried_with_real_counts(change: dict, part: str) -> None:
     ({"values": {"強さ": "sum(w * sin(n * x), dim=1)"}},
      ["「強さ」の式: 「n * x」を計算できません (n の形は 4、x の形は 512 × "
       "1)。計算する 2 つの値の形が合いません (4 と 512 × 1)。軸の数をそろえて"
-      "ください。例: 形が 4 の値を 1 × 4 にします。数の並びなら [[1, 2]] の"
-      "ように [ ] を二重に書き、求める値なら大きさを 1 × 4 と書きます。"]),
+      "ください。例: 形が 4 の値を reshape(値, 1, 4) と書くと、形が 1 × 4 に"
+      "なります。"]),
     ({"values": {"強さ": "x[:, 0]"}, "terms": {"差": {"formula": "強さ = x"}},
       "measures": {}},
      ["「差」の式: 「強さ = x」を計算できません (強さ の形は 512、x の形は "
@@ -1481,8 +1481,8 @@ def test_formulas_are_tried_with_real_counts(change: dict, part: str) -> None:
                 "始": {"formula": "at(強さ, x=normal(2, 1)) = 0"}}},
      ["「強さ」の式: 「n * x」を計算できません (n の形は 4、x の形は 512 × "
       "1)。計算する 2 つの値の形が合いません (4 と 512 × 1)。軸の数をそろえて"
-      "ください。例: 形が 4 の値を 1 × 4 にします。数の並びなら [[1, 2]] の"
-      "ように [ ] を二重に書き、求める値なら大きさを 1 × 4 と書きます。"]),
+      "ください。例: 形が 4 の値を reshape(値, 1, 4) と書くと、形が 1 × 4 に"
+      "なります。"]),
     # 途中の量が使う, ほかの途中の量と繰り返し
     ({"values": {"強さ": "倍率 * w", "倍率": "min(1, step / 1000)"}},
      ["「倍率」の式: step という名前がありません。使える名前: n、x、w、強さ、"
@@ -1509,6 +1509,12 @@ def test_formulas_are_tried_with_real_counts(change: dict, part: str) -> None:
      ["「強さ」の式: 「wide(0)」を計算できません。数は 1 つずつ 1 × 1 の形で"
       "渡すので、モデル wide が受け取る形と合いません。p: [[0.5, 1.0]] の"
       "ように 1 件分の数を並べた値を作り、wide(p) と書いてください。"]),
+    *(({"models": {name: {}}, "values": {"強さ": f"{text} * w"}},
+       [f"「強さ」の式: 「{text}」を計算できません (n の形は 4)。整数だけの値"
+        f"は番号として渡すので、モデル {name} が受け取る種類と合いません。量と"
+        "して渡すときは、1.0 * 値 のように小数にしてください。"])
+      for name, text in (("norm1", "norm1(n)"), ("norm1", "norm1(n[0])"),
+                         ("wide", "wide(n[0])"))),
     ({"models": {"norm1": {}}, "values": {"強さ": "norm1(0) * w"}},
      ["「強さ」の式: 「norm1(0)」を計算できません。BatchNorm のあるモデルは、"
       "1 件だけでは計算できません。1 か所での値は、at(u, x=0) のように書いて"
@@ -1516,15 +1522,15 @@ def test_formulas_are_tried_with_real_counts(change: dict, part: str) -> None:
     *(({"models": {name: {}}, "values": {"強さ": f"{text} * w"}},
        [f"「強さ」の式: 「{text}」を計算できません (w の形は 4)。並び (形は "
         f"4) は 1 件分の数として渡すので、モデル {name} が受け取る形と"
-        "合いません。点を並べるときは、[[0.5], [1.0]] のように 1 点を 1 行に"
-        "書いてください。"])
+        "合いません。点を並べるときは、1 点を 1 行にしてください。1 点が 1 つ"
+        "の数なら、[[0.5], [1.0]] か reshape(並び, -1, 1) と書きます。"])
       for name, text in (("wide", "wide(w)"), ("u", "u(w, w)"),
                          ("u", "u(w, 0)"))),
     ({"models": {"u": {}}, "values": {"強さ": "u(w, x) * w"}},
      ["「強さ」の式: 「u(w, x)」を計算できません (w の形は 4、x の形は 512 × "
       "1)。並び (形は 4) は 1 件分の数として渡すので、モデル u が受け取る形と"
-      "合いません。点を並べるときは、[[0.5], [1.0]] のように 1 点を 1 行に"
-      "書いてください。"])
+      "合いません。点を並べるときは、1 点を 1 行にしてください。1 点が 1 つ"
+      "の数なら、[[0.5], [1.0]] か reshape(並び, -1, 1) と書きます。"])
 ])
 def test_mistake_is_told_at_its_row(change: dict, wanted: list) -> None:
     """
@@ -1850,3 +1856,47 @@ def test_definition_may_be_config() -> None:
     definition = OmegaConf.create(HEAT)
     assert definition_errors(definition, {"u": Net(2, 1)}) == []
     assert "compose には" in definition_errors(["terms"])[0]
+
+
+def test_choices_are_learned_from_rewards(tmp_path: Path) -> None:
+    """
+    確率で選んだ番号の報酬だけから, 状況ごとの良い選び方を学べ, 検証では毎回
+    同じ番号を引くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "constants": {"状況の数": 3},
+        "models": {"policy": {"inputs": ["状況"]}},
+        "values": {
+            "s": "randint(状況の数, 256)",
+            "状況": "one_hot(s, 状況の数)",
+            "手": "pick(policy)",
+            "報酬": "where(手 == s + 1, 1, 0)",
+            "選びやすさ": "log_softmax(policy)[arange(256), 手]"
+        },
+        "terms": {"方策": {
+            "formula": "-mean((報酬 - mean(報酬)) * 選びやすさ)"
+        }},
+        "measures": {
+            "当たり": {"formula": "mean(報酬)", "better": "higher",
+                     "known": 1},
+            "乱数": {"formula": "mean(pick(zeros(256, 5)))"}
+        }
+    }
+    _, run_dir = learn(
+        tmp_path, definition, {"policy": Net(3, 4)}, epochs=8, rate=1e-2
+    )
+    rows = [row.split(",") for row in
+            (run_dir / "history.csv").read_text().splitlines()]
+    columns = {name: [float(row[index]) for row in rows[1:]]
+               for index, name in enumerate(rows[0]) if "valid/" in name}
+    assert columns["valid/当たり"][-1] > 0.95
+    assert len(set(columns["valid/乱数"])) == 1

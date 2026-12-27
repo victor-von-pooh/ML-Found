@@ -11,11 +11,10 @@ import torch
 from torch import nn
 
 from ml_found.compose.book import STEP, Book, Loop
-from ml_found.formula import ShapeError, compute, shape_text, tensor_of
+from ml_found.formula import (
+    ShapeError, check_count, check_order, compute, shape_text, tensor_of
+)
 from ml_found.formula_syntax import FormulaError, normal_name
-
-# 1 回に引く乱数の数の上限
-DRAW_LIMIT = 10 ** 8
 
 
 class RowError(FormulaError):
@@ -332,7 +331,7 @@ class Scope:
         FormulaError
             渡す値の数が合わない場合
         ShapeError
-            1 つの数か並びをそのまま渡して, モデルが受け取る形と合わない場合
+            数, 並び, 整数をそのまま渡して, モデルが受け取る値と合わない場合
         """
         # ML-ModelControl のモデルは, 定義の入力の名前で受け取る
         network = self.networks[name]
@@ -350,8 +349,8 @@ class Scope:
                 raise
             raise count_error(name, names, len(inputs)) from error
         except RuntimeError as error:
-            advice = input_advice(name, inputs)
-            if not advice or not re.search("shape|size|dimension", str(error)):
+            advice = input_advice(name, inputs, str(error))
+            if not advice:
                 raise
             raise ShapeError(advice) from error
         if isinstance(value, Mapping):
@@ -372,9 +371,10 @@ class Scope:
         Parameters
         ----------
         name: str
-            normal, uniform, randint, noise のどれか
+            normal, uniform, randint, noise, pick のどれか
         inputs: list
-            noise なら形をまねる値, ほかは並べる数 (randint は始めに上限)
+            noise なら形をまねる値, pick なら logits, ほかは並べる数 (randint
+            は始めに上限)
 
         Returns
         ----------
@@ -384,8 +384,11 @@ class Scope:
         Raises
         ----------
         FormulaError
-            並べる数が正の整数でないか, 多すぎる場合
+            並べる数が正の整数でないか, 多すぎる場合と, pick の logits から
+            確率を計算できない場合
         """
+        if name == "pick":
+            return self.picked(tensor_of(inputs[0]))
         if name == "noise":
             like = tensor_of(inputs[0])
             value = torch.randn(like.shape, generator=self.generator,
@@ -396,11 +399,13 @@ class Scope:
                 float(item).is_integer() and item > 0
             ) else None for item in inputs
         ]
-        if None in sizes or math.prod(sizes) > DRAW_LIMIT:
+        if None in sizes:
             raise FormulaError(
                 f"{name} の括弧の中には、正の整数を書いてください。例: "
                 f"{name}(256, 2)。"
             )
+        # randint の 1 つ目は値の上限なので, 作る数に数えない
+        check_count(name, *sizes[name == "randint":])
         if name == "randint":
             value = torch.randint(sizes[0], sizes[1:] or [1],
                                   generator=self.generator)
@@ -409,6 +414,43 @@ class Scope:
         else:
             value = torch.rand(sizes, generator=self.generator)
         value = value.to(self.device)
+
+        return value
+
+    def picked(self, logits: torch.Tensor) -> torch.Tensor:
+        """
+        最後の軸の確率に従って, 番号を 1 つずつ引く関数
+
+        Parameters
+        ----------
+        logits: torch.Tensor
+            softmax に通す前の値 (確率の log でもよい)
+
+        Returns
+        ----------
+        value: torch.Tensor
+            引いた番号 (最後の軸を除いた形の整数. 勾配は流れない)
+
+        Raises
+        ----------
+        FormulaError
+            軸が無いか, 複素数か, NaN か無限大がある場合
+        """
+        check_order(logits)
+        if not logits.ndim:
+            raise FormulaError(
+                "pick には、最後の軸が選ぶ番号の値を渡してください。"
+            )
+        chances = logits.detach().cpu().double().softmax(-1)
+        if not bool(chances.isfinite().all()):
+            raise FormulaError(
+                "pick に渡した値に NaN か無限大があり、確率を計算できません。"
+            )
+        value = torch.multinomial(
+            chances.reshape(-1, chances.shape[-1]), 1,
+            generator=self.generator
+        )
+        value = value.reshape(logits.shape[:-1]).to(logits.device)
 
         return value
 
@@ -655,9 +697,11 @@ def refused_names(
     return names
 
 
-def input_advice(name: str, inputs: Sequence[torch.Tensor]) -> str:
+def input_advice(
+    name: str, inputs: Sequence[torch.Tensor], detail: str
+) -> str:
     """
-    1 つの数や並びを渡してモデルの形と合わないときに, 書き方を伝える関数
+    数, 並び, 整数をそのまま渡してモデルと合わないときに, 書き方を伝える関数
 
     Parameters
     ----------
@@ -665,18 +709,31 @@ def input_advice(name: str, inputs: Sequence[torch.Tensor]) -> str:
         モデルの名前
     inputs: Sequence[torch.Tensor]
         渡した値
+    detail: str
+        PyTorch のエラーの文
 
     Returns
     ----------
     text: str
-        直し方の文 (件と列に並んだ値を渡していれば空)
+        直し方の文 (ほかの理由のエラーなら空)
     """
+    if not all(map(is_measured, inputs)) and (
+        re.search("dtype|at least 1D|zero-dim", detail)
+    ):
+        return (
+            f"整数だけの値は番号として渡すので、モデル {name} が受け取る種類と"
+            "合いません。量として渡すときは、1.0 * 値 のように小数にして"
+            "ください。"
+        )
+    if not re.search("shape|size|dimension", detail):
+        return ""
     row = next((item for item in inputs if item.ndim == 1), None)
     if row is not None:
         return (
             f"並び (形は {len(row)}) は 1 件分の数として渡すので、モデル "
-            f"{name} が受け取る形と合いません。点を並べるときは、[[0.5], "
-            "[1.0]] のように 1 点を 1 行に書いてください。"
+            f"{name} が受け取る形と合いません。点を並べるときは、1 点を 1 行"
+            "にしてください。1 点が 1 つの数なら、[[0.5], [1.0]] か "
+            "reshape(並び, -1, 1) と書きます。"
         )
     text = (
         f"数は 1 つずつ 1 × 1 の形で渡すので、モデル {name} が受け取る形と"

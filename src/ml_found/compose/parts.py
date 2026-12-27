@@ -1,15 +1,20 @@
 # 学習で動くもの (モデルと求める値) と, 1 歩ごとに用意する値 (範囲から引いた
 # 点と, データの件)
 import math
-from typing import Iterable, Iterator, Mapping, Optional, Sequence
+from typing import Any, Iterable, Iterator, Mapping, Optional, Sequence
 
 import torch
 from torch import nn
 
 from ml_found.compose.streams import generator_of
+from ml_found.utils.batch import move_to_device
 
 # 満たす式の強さを, 書いた重みの何倍まで上げるか
 STRENGTH_LIMIT = 1000
+
+# データの入れ物が, 1 回の中の位置を指す番号かを調べるときに読む件数. 画像の
+# ように, 選ぶたびにファイルを読む入れ物もあるので, 全件は読まない
+INSPECTED = 64
 
 # 満たす式の乗数と強さを直してから, 次に直すまでに待つ更新の回数. 待たずに
 # 直すと, 求める値が追いつく前に強さだけが上がり, 条件を破ったまま止まる
@@ -533,11 +538,99 @@ class Points:
         return samples
 
 
-class Batches:
+class Batch(dict):
+    # 名前から 1 回分の値. 1 枚のグラフを 1 件とするデータでは, 頂点や辺の数が
+    # 値の長さになり, 長さから件数が分からないので, 選んだ件の番号も持つ
     def __init__(
-        self, tensors: Mapping[str, torch.Tensor], size: int, shuffle: bool
+        self, values: Mapping[str, Any], index: torch.Tensor,
+        numbered: Optional[Mapping[str, Any]] = None
     ):
-        # 件ごとに並べた値, 1 回に渡す件数, 並べ替えるかを保存
+        # 親クラスのコンストラクタを呼び出す
+        super(Batch, self).__init__(values)
+
+        # 選んだ件の番号と, 1 回に渡した中での位置を指す番号の入れ物を保存
+        self.index = index
+        self.numbered = dict(numbered or {})
+
+    def to(self, device: torch.device) -> "Batch":
+        """
+        値を学習の機器に移す関数
+
+        Parameters
+        ----------
+        device: torch.device
+            移す機器
+
+        Returns
+        ----------
+        moved: Batch
+            移した 1 回分の値
+        """
+        moved = Batch(move_to_device(dict(self), device), self.index,
+                      self.numbered)
+
+        return moved
+
+
+def batch_count(batch: Mapping) -> int:
+    """
+    1 回に渡した件数を返す関数
+
+    Parameters
+    ----------
+    batch: Mapping
+        引いた点とデータ
+
+    Returns
+    ----------
+    count: int
+        データの件数か, データが無ければ点の数 (何も渡さない課題では 1)
+    """
+    count = 1
+    if isinstance(batch, Batch):
+        count = len(batch.index)
+    elif batch:
+        count = len(next(iter(batch.values())))
+
+    return count
+
+
+def points_inside(value: Any) -> bool:
+    """
+    1 回に渡した中での位置を指す番号の入れ物かを返す関数
+
+    つなげたグラフの辺の両端は, 選んだグラフをつなげた後の頂点の位置を指す.
+    何回かに分けて選ぶと, 1 度に選んだときと違う番号になるので見分けられる
+
+    Parameters
+    ----------
+    value: Any
+        件ごとの値 (tensor か入れ物)
+
+    Returns
+    ----------
+    inside: bool
+        分けて選ぶと番号が変わる入れ物なら True
+    """
+    if isinstance(value, torch.Tensor) or len(value) < 2:
+        return False
+    order = torch.arange(min(len(value), INSPECTED))
+    if value[order[:1]].is_floating_point():
+        return False
+    whole = value[order]
+    halves = [value[index] for index in order.tensor_split(2)]
+    alike = all(half.shape[1:] == whole.shape[1:] for half in halves)
+    inside = alike and not torch.equal(whole, torch.cat(halves))
+
+    return inside
+
+
+class Batches:
+    # データを 1 回分ずつ渡すもの. 値は, 件ごとに並べた tensor か, len() で
+    # 件数を返し, 番号の tensor で選んだ件をつなげて返す入れ物. 大きさの違う
+    # グラフは, 頂点と辺の表をつなげたまま入れ物で渡す
+    def __init__(self, tensors: Mapping[str, Any], size: int, shuffle: bool):
+        # 件ごとの値, 1 回に渡す件数, 並べ替えるかを保存
         self.tensors = dict(tensors)
         self.size = size
         self.shuffle = shuffle
@@ -545,6 +638,8 @@ class Batches:
         # 件数と, 学習で最後に 1 件だけ余るかを保存. 1 件ではモデルの
         # BatchNorm が計算できないので, 余った件はその回だけ使わない
         self.count = len(next(iter(self.tensors.values())))
+        self.numbered = {name: value for name, value in self.tensors.items()
+                         if points_inside(value)}
         self.lone = shuffle and size > 1 and self.count > size and (
             self.count % size == 1
         )
@@ -586,7 +681,27 @@ class Batches:
         if self.lone:
             order = order[:-1]
         for index in order.split(self.size):
-            yield {name: value[index] for name, value in self.tensors.items()}
+            yield self.picked(index)
+
+    def picked(self, index: torch.Tensor) -> Batch:
+        """
+        番号で選んだ件の値を返す関数
+
+        Parameters
+        ----------
+        index: torch.Tensor
+            件の番号
+
+        Returns
+        ----------
+        batch: Batch
+            名前から, 選んだ件の値
+        """
+        batch = Batch({name: value[index]
+                       for name, value in self.tensors.items()}, index,
+                      self.numbered)
+
+        return batch
 
     def samples(self) -> list[dict]:
         """
@@ -602,17 +717,17 @@ class Batches:
             始めの回と, 件数が少なければ最後の回
         """
         rest = 0 if self.lone else self.count % self.size
-        parts = [slice(0, self.size)]
+        order = torch.arange(self.count)
+        parts = [order[:self.size]]
         if rest and self.count > self.size:
-            parts.append(slice(self.count - rest, self.count))
-        samples = [{name: value[part] for name, value in self.tensors.items()}
-                   for part in parts]
+            parts.append(order[self.count - rest:])
+        samples = [self.picked(index) for index in parts]
 
         return samples
 
 
 class Mixed:
-    def __init__(self, batches: Iterable[dict], points: Points):
+    def __init__(self, batches: Batches, points: Points):
         # データを順に返すものと, その 1 回ごとに引く点を保存
         self.batches = batches
         self.points = points
@@ -646,7 +761,7 @@ class Mixed:
             名前から値 (データの件数と点の数は違ってよい)
         """
         for batch, points in zip(self.batches, self.points):
-            yield {**batch, **points}
+            yield Batch({**batch, **points}, batch.index, batch.numbered)
 
     def samples(self) -> list[dict]:
         """
@@ -662,7 +777,8 @@ class Mixed:
             始めの回と, 件数が少なければ最後の回
         """
         points = self.points.samples()[0]
-        samples = [{**batch, **points} for batch in self.batches.samples()]
+        samples = [Batch({**batch, **points}, batch.index, batch.numbered)
+                   for batch in self.batches.samples()]
 
         return samples
 

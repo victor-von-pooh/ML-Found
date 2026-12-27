@@ -6,10 +6,13 @@ import operator
 import re
 from functools import partial, reduce
 from itertools import combinations, product
-from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional
+from typing import (
+    TYPE_CHECKING, Any, Callable, Iterable, MutableMapping, Optional
+)
 
 import torch
 from torch import nn
+from torch.utils.weak import WeakTensorKeyDictionary
 
 from ml_found.formula_syntax import (
     DRAWS, FormulaError, constant_number, parse_formula, relation_of,
@@ -32,6 +35,10 @@ SYMMETRY = 1e-4
 NOT_INDEX = ("[ ] の中には整数か、番号の並びを書いてください。小数は int( ) で"
              "囲んで整数にします。")
 
+# 番号ごとのまとめで, 範囲にあることを確かめた番号の並びと, その個数. 繰り返し
+# の中で同じ並びを何度も確かめると, GPU の計算を毎回待つことになる
+CHECKED: MutableMapping = WeakTensorKeyDictionary()
+
 # 数えない位置の番号 (cross entropy と同じ)
 IGNORED = -100
 
@@ -47,6 +54,11 @@ COMPARISONS = {
 # 式の計算で起きるエラー (モデルの中で起きたものも, 式の文に直して伝える)
 FAILURES = (RuntimeError, LookupError, TypeError, ValueError, ArithmeticError,
             AttributeError)
+
+# 並びの長さを超えた番号で選んだときの, PyTorch のエラーの文
+OUTSIDE = re.compile(
+    r"index (-?\d+) is out of bounds for dimension \d+ with size (\d+)"
+)
 
 # PyTorch と Python のエラーの文に出てくる語と, 画面に出す文. 上から順に探す
 REASONS = (
@@ -166,6 +178,12 @@ def reason_text(error: Exception) -> str:
     if isinstance(error, ShapeError):
         return str(error)
     detail = str(error).splitlines()[0] if str(error) else ""
+    outside = OUTSIDE.search(detail)
+    if outside:
+        text = (f"[ ] の中の番号に当たる値がありません (番号 {outside[1]}、並び"
+                f"の数 {outside[2]})。番号は 0 から、並びの数より 1 小さい数まで"
+                "です。")
+        return text
     for words, text in REASONS:
         if re.search(words, detail):
             return text
@@ -1963,7 +1981,9 @@ def one_hot(
     return result
 
 
-def check_numbers(name: str, numbers: torch.Tensor, count: int) -> None:
+def check_numbers(
+    name: str, numbers: torch.Tensor, count: int, note: str = ""
+) -> None:
     """
     番号が, 0 から種類の数より小さい範囲にあることを確かめる関数
 
@@ -1975,6 +1995,8 @@ def check_numbers(name: str, numbers: torch.Tensor, count: int) -> None:
         番号
     count: int
         種類の数
+    note: str = ""
+        種類の数の決め方など, 文の後ろに添える案内
 
     Returns
     ----------
@@ -1985,12 +2007,40 @@ def check_numbers(name: str, numbers: torch.Tensor, count: int) -> None:
     FormulaError
         範囲に無い番号がある場合
     """
-    if not numbers.numel() or all_hold((numbers >= 0) & (numbers < count)):
+    outside = (numbers < 0) | (numbers >= count)
+    if not numbers.numel() or all_hold(~outside):
         return
-    given = shown(" (渡した番号は {} から {})", numbers.min(), numbers.max())
     raise FormulaError(
-        f"{name} の番号が、0 から {count - 1} の範囲にありません{given}。"
+        f"{name} の番号が、0 から {count - 1} の範囲にありません"
+        f"{outside_text(numbers, outside)}。{note}"
     )
+
+
+def outside_text(numbers: torch.Tensor, outside: torch.Tensor) -> str:
+    """
+    エラーの文に添える, 範囲に無い番号の個数と始めの場所を書く関数
+
+    Parameters
+    ----------
+    numbers: torch.Tensor
+        番号
+    outside: torch.Tensor
+        範囲に無い番号の所が True の tensor
+
+    Returns
+    ----------
+    text: str
+        かっこに入れた文 (torch.vmap の中では値を読めないので空)
+    """
+    try:
+        first = outside.nonzero()[0].tolist()
+        amount, number = int(outside.sum()), int(numbers[tuple(first)])
+    except RuntimeError:
+        return ""
+    place = f"、番号の並びの {first} にあります" if first else ""
+    text = f" (範囲の外は {amount:,} 個で、始めは {number}{place})"
+
+    return text
 
 
 def shown(text: str, *numbers: torch.Tensor) -> str:
@@ -2015,6 +2065,125 @@ def shown(text: str, *numbers: torch.Tensor) -> str:
         filled = ""
 
     return filled
+
+
+def grouped(
+    name: str, value: Any, index: Any, count: Any, dim: Any = None
+) -> torch.Tensor:
+    """
+    番号が同じ値を, 合計か最小か最大にまとめる関数
+
+    x[番号] は x の値を番号ごとに取り出す. この関数は逆の向きで, 番号と同じ
+    並びの値を, 番号の順の並びに戻す
+
+    Parameters
+    ----------
+    name: str
+        関数の名前 (sum_at, min_at, max_at のどれか)
+    value: Any
+        まとめる値. 番号の軸の後ろに, 別の軸があってもよい. 1 つの数なら, 全て
+        の番号に同じ数を使う
+    index: Any
+        0 から始まる番号
+    count: Any
+        番号の数. 並びなら, その長さ
+    dim: Any = None
+        番号が並ぶ, 値の軸 (None なら先頭)
+
+    Returns
+    ----------
+    result: torch.Tensor
+        まとめた値. 値の無い番号は, 合計が 0, 最小が無限大, 最大がマイナスの
+        無限大 (整数では, 最も大きい整数と最も小さい整数)
+
+    Raises
+    ----------
+    FormulaError
+        番号が整数でないか範囲に無い場合と, 値の形が番号に合わない場合
+    """
+    if not isinstance(index, torch.Tensor) or not index.ndim:
+        raise FormulaError(
+            f"{name} の 2 つ目には、番号の並びを書いてください。"
+        )
+    size, note = slot_count(name, count)
+    if size < CHECKED.get(index, size + 1):
+        check_numbers(name, label_numbers(name, index), size, note)
+        CHECKED[index] = size
+    numbers = index.long()
+    values = plain_tensor(value, numbers.device)
+    if not (values.is_floating_point() or values.is_complex()):
+        values = values.long()
+    if not values.ndim:
+        values, dim = values.expand(numbers.shape), None
+    axis = 0 if dim is None else int(dim)
+    if not -values.ndim <= axis < values.ndim:
+        raise FormulaError(f"{name} の dim= に書いた番号の軸がありません。")
+    axis %= values.ndim
+    if values.shape[axis:axis + numbers.ndim] != numbers.shape:
+        place = f" {axis} 番目 (0 から数える) の" if axis else "先頭の"
+        raise FormulaError(
+            f"{name} の値の形 ({shape_text(values)}) が、番号の形 "
+            f"({shape_text(numbers)}) と合いません。値の{place}軸に、番号と"
+            "同じ数だけ並べてください。"
+        )
+
+    # 番号の軸が 2 つ以上なら, 1 つの並びに直す
+    values = values.flatten(axis, axis + numbers.ndim - 1)
+    places = numbers.reshape(-1)
+    shape = [*values.shape[:axis], size, *values.shape[axis + 1:]]
+    made = {"dtype": values.dtype, "device": values.device}
+    if name == "sum_at":
+        result = torch.zeros(shape, **made).index_add(axis, places, values)
+        return result
+    check_order(values)
+    if values.is_floating_point():
+        low, high = -math.inf, math.inf
+    else:
+        limits = torch.iinfo(values.dtype)
+        low, high = limits.min, limits.max
+    empty, way = (high, "amin") if name == "min_at" else (low, "amax")
+    column = [1] * values.ndim
+    column[axis] = -1
+    result = torch.full(shape, empty, **made).scatter_reduce(
+        axis, places.reshape(column).expand_as(values), values, way
+    )
+
+    return result
+
+
+def slot_count(name: str, count: Any) -> tuple[int, str]:
+    """
+    まとめる番号の数を読む関数
+
+    Parameters
+    ----------
+    name: str
+        関数の名前 (エラーの文に使う)
+    count: Any
+        数か, 長さを合わせる並び
+
+    Returns
+    ----------
+    found: tuple[int, str]
+        番号の数と, 番号が範囲に無いときに添える案内
+
+    Raises
+    ----------
+    FormulaError
+        並びでも, 正の整数でもない場合
+    """
+    if isinstance(count, torch.Tensor) and count.ndim:
+        found = len(count), (
+            f"番号の数は、3 つ目に書いた並びの長さ ({len(count)}) です。"
+        )
+        return found
+    size = size_of(
+        name, count.item() if isinstance(count, torch.Tensor) else count
+    )
+    check_count(name, size)
+    found = size, ""
+
+    return found
 
 
 def put(value: Any, index: Any, new: Any) -> torch.Tensor:
@@ -2645,6 +2814,9 @@ COMPUTERS = {
     "put": put, "argsort": order_of,
     "argmax": partial(place_of_extreme, torch.argmax),
     "argmin": partial(place_of_extreme, torch.argmin),
+    "sum_at": partial(grouped, "sum_at"),
+    "min_at": partial(grouped, "min_at"),
+    "max_at": partial(grouped, "max_at"),
     "roll": roll,
     "diff": partial(along, lambda value, dim: torch.diff(value, dim=dim), -1),
     "cumsum": running_total,

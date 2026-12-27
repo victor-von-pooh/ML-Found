@@ -10,8 +10,8 @@ import torch
 
 from ml_found.compose.checks import place_name, unfinished_text
 from ml_found.compose.pieces import (
-    FIXED, WHOLE, Coupled, Reader, check_joined, check_single, inputs_of,
-    named, replaced
+    FIXED, PLACE, WHOLE, Coupled, Reader, check_joined, check_single,
+    inputs_of, named, replaced
 )
 from ml_found.compose.scope import Scope
 from ml_found.compose.streams import generator_of
@@ -65,7 +65,8 @@ class Division:
             ))
             check_joined(names, formula.tree, reader)
             self.parts = {
-                name: (ast.Name(id=name, ctx=ast.Load()), 0)
+                name: (ast.Name(id=name, ctx=ast.Load()),
+                       PLACE if name in reader.numbered else 0)
                 for name in sorted(names & reader.rows)
             }
             self.middles, self.formula.tree = {}, formula.tree
@@ -88,8 +89,10 @@ class Division:
         side = self.reader.side(tree)
         if side == FIXED:
             made = tree
-        elif side != WHOLE:
+        elif side not in (WHOLE, PLACE):
             made = self.part(tree, side)
+        elif isinstance(tree, ast.Name) and tree.id in self.reader.numbered:
+            made = self.part(tree, PLACE)
         elif isinstance(tree, ast.Name):
             made = self.cut_name(tree)
         elif self.foldable(tree):
@@ -135,7 +138,7 @@ class Division:
         tree: ast.expr
             式の一部
         way: Any
-            つなげる軸の番号か, まとめ方 (FOLDS の値)
+            つなげる軸の番号か, まとめ方 (FOLDS の値) か, PLACE
 
         Returns
         ----------
@@ -187,7 +190,8 @@ class Division:
         foldable = (
             isinstance(tree, ast.Call) and tree.func.id in FOLDS
             and not tree.keywords
-            and all(self.reader.side(part) != WHOLE for part in tree.args)
+            and all(self.reader.side(part) not in (WHOLE, PLACE)
+                    for part in tree.args)
             # max(a, b) は, 2 つの値の位置ごとの大きい方なので除く
             and not (tree.func.id in ("max", "min") and len(tree.args) > 1)
         )
@@ -215,6 +219,10 @@ class Gauge:
         self.kept: dict = {}
         self.sizes: dict = {}
 
+        # 今の回で選んだ件の番号と, 1 回に渡した中での位置を指す番号の入れ物
+        self.index: Optional[torch.Tensor] = None
+        self.numbered: Mapping[str, Any] = {}
+
     def add(self, batch: Mapping[str, Any], scope: Scope) -> None:
         """
         1 回分の値から, 分けて計算できる部分を計算して残す関数
@@ -241,6 +249,8 @@ class Gauge:
             計算できないか, つなげる値が大きすぎる場合
         """
         composition = self.composition
+        self.index = getattr(batch, "index", None)
+        self.numbered = getattr(batch, "numbered", {})
         points = {name: value for name, value in batch.items()
                   if name in composition.places}
         rows = {name: value for name, value in batch.items()
@@ -253,7 +263,9 @@ class Gauge:
         for name, formula in self.formulas.items():
             try:
                 if name not in divisions:
-                    divisions[name] = Division(formula, reader_of(scope, rows))
+                    divisions[name] = Division(
+                        formula, reader_of(scope, rows, self.numbered)
+                    )
                 for text, (tree, way) in divisions[name].parts.items():
                     if text not in done:
                         done.add(text)
@@ -272,7 +284,7 @@ class Gauge:
         tree: ast.expr
             部分の式
         way: Any
-            つなげる軸の番号か, まとめ方
+            つなげる軸の番号か, まとめ方か, PLACE
         scope: Scope
             1 回分の値を引く Scope
 
@@ -285,7 +297,10 @@ class Gauge:
         FormulaError
             計算できないか, つなげる値が大きすぎる場合
         """
-        if isinstance(way, str):
+        if way == PLACE:
+            # 値をつなげずに, 全件が揃ってから, 選んだ順の番号で取り直す
+            found = self.index
+        elif isinstance(way, str):
             found = folded(tree, scope)
         else:
             value = compute(tree, scope)
@@ -375,8 +390,7 @@ class Gauge:
             測る式の値
         """
         given = {
-            text: total(self.kept[text], way) if isinstance(way, str)
-            else joined_rows(text, self.kept[text], way).to(self.base.device)
+            text: self.joined(text, way).to(self.base.device)
             for text, (_, way) in division.parts.items()
         }
         for name, tree in division.middles.items():
@@ -387,6 +401,32 @@ class Gauge:
                 check_count("@", *left.shape[:-1], *right.shape[1:][-1:])
             given[name] = compute(tree, scope)
         value = division.formula.value(self.base.child(given))
+
+        return value
+
+    def joined(self, text: str, way: Any) -> torch.Tensor:
+        """
+        分けて計算した値から, 全件の値を求める関数
+
+        Parameters
+        ----------
+        text: str
+            部分の名前
+        way: Any
+            つなげる軸の番号か, まとめ方か, PLACE
+
+        Returns
+        ----------
+        value: torch.Tensor
+            全件の値
+        """
+        kept = self.kept[text]
+        if way == PLACE:
+            value = self.numbered[text][torch.cat(kept)]
+        elif isinstance(way, str):
+            value = total(kept, way)
+        else:
+            value = joined_rows(text, kept, way)
 
         return value
 
@@ -425,7 +465,9 @@ def gauge_of(
     return gauge
 
 
-def reader_of(scope: Scope, rows: Iterable[str]) -> Reader:
+def reader_of(
+    scope: Scope, rows: Iterable[str], numbered: Iterable[str] = ()
+) -> Reader:
     """
     式の分け方を調べるときに値を引くものを作る関数
 
@@ -437,6 +479,8 @@ def reader_of(scope: Scope, rows: Iterable[str]) -> Reader:
         1 回分の値を引く Scope
     rows: Iterable[str]
         件ごとに値が変わる名前
+    numbered: Iterable[str] = ()
+        そのうちの, 1 回に渡した中での位置を指す番号の名前
 
     Returns
     ----------
@@ -445,7 +489,8 @@ def reader_of(scope: Scope, rows: Iterable[str]) -> Reader:
     """
     reader = Reader(
         Scope(scope.values, scope.book, scope.networks,
-              generator_of("pieces"), scope.device), rows
+              generator_of("pieces"), scope.device), rows,
+        numbered=numbered
     )
 
     return reader

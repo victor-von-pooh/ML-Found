@@ -8,7 +8,7 @@ import numpy as np
 import torch
 
 from ml_found.compose.checks import count_texts
-from ml_found.compose.parts import Points, Unknowns
+from ml_found.compose.parts import Batches, Points, Unknowns
 from ml_found.compose.scope import RowError
 from ml_found.formula_syntax import FormulaError
 from ml_found.search.variables import (
@@ -367,7 +367,11 @@ def searched_batch(
     points = Points(
         composition.places, int(composition.settings["points"]), 1, "search"
     )
-    batch = {**((tensors or {}).get("train") or {}), **next(iter(points))}
+    batch = next(iter(points))
+    train = (tensors or {}).get("train")
+    if train:
+        count = len(next(iter(train.values())))
+        batch = {**Batches(train, count, False).samples()[0], **batch}
 
     return batch
 

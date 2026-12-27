@@ -15,7 +15,9 @@ from ml_found.compose.checks import (
 from ml_found.compose.definition import (
     Composition, joint_of, loaders_of, plain, zero_slopes
 )
-from ml_found.compose.parts import Joint, Multiplier, Unknowns
+from ml_found.compose.parts import (
+    Joint, Multiplier, Unknowns, batch_count
+)
 from ml_found.compose.results import save_results, save_starts
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
@@ -366,28 +368,6 @@ def grouped_loss(
     return loss
 
 
-def batch_count(batch: Mapping) -> int:
-    """
-    1 回に渡した件数を返す関数
-
-    Parameters
-    ----------
-    batch: Mapping
-        引いた点とデータ
-
-    Returns
-    ----------
-    count: int
-        始めの値の件数 (何も渡さない課題では 1)
-    """
-    count = 1
-    for value in batch.values():
-        count = len(value)
-        break
-
-    return count
-
-
 def totals_of(
     composition: Composition, joint: Joint, loader: Iterable, split: str,
     device: torch.device
@@ -528,7 +508,8 @@ def train_composition(
     networks: Optional[Mapping[str, nn.Module]] = None
         名前ごとのモデル (求める値だけの課題では無し)
     tensors: Optional[Mapping[str, Mapping]] = None
-        分割の名前から, 名前を付けたデータ
+        分割の名前から, 名前を付けたデータ (tensor か, Batches に書いた入れ
+        物)
     given: Optional[Mapping] = None
         件に依らず毎回渡すデータ (距離の表, 観測した点など)
 

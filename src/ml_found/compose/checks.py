@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Iterator, Mapping, Optional
 import torch
 from torch import nn
 
+from ml_found.compose.parts import batch_count
 from ml_found.formula_syntax import normal_name
 
 if TYPE_CHECKING:
@@ -396,8 +397,12 @@ def tensor_errors(tensors: Optional[Mapping[str, Mapping]]) -> list[str]:
             errors.append(f"{place_name(split)}のデータが 0 件です。分ける割合"
                           "を見直してください。")
         elif len(set(counts.values())) > 1:
-            errors.append(f"{place_name(split)}のデータの件数がそろって"
-                          f"いません ({listed})。")
+            errors.append(
+                f"{place_name(split)}のデータの件数がそろっていません "
+                f"({listed})。1 枚のグラフの頂点と辺のように、分けずに毎回全て"
+                "使う値は、分割のデータから外して、毎回渡すデータにしてくだ"
+                "さい。"
+            )
 
     return errors
 
@@ -488,7 +493,7 @@ def count_texts(batch: Mapping, split: str, placed: bool) -> tuple[str, str]:
     """
     if not split:
         return "", ""
-    count = len(next(iter(batch.values()))) if batch else 1
+    count = batch_count(batch)
     advice = (
         "学習の始めの回では計算できるので、件数に依る書き方をしていないかを"
         "確認してください。normal(64, 1) のように件数を書く代わりに noise(x) "

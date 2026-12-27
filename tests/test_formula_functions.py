@@ -1,5 +1,7 @@
 # 式で使える関数のうち, 形, 番号, 確率, 行列, 信号の関数の値と勾配を, PyTorch で
 # 直接計算した値と比べるテスト
+import math
+from functools import partial
 from typing import Any, Callable
 
 import pytest
@@ -192,6 +194,39 @@ def replaced(value: torch.Tensor, new: Any, index: int = 1) -> torch.Tensor:
     return result
 
 
+def gathered(
+    function: Callable, empty: float, value: torch.Tensor, index: torch.Tensor,
+    count: int
+) -> torch.Tensor:
+    """
+    番号が同じ行を, 番号ごとに 1 つずつ集めてまとめる関数
+
+    Parameters
+    ----------
+    function: Callable
+        行の集まりと, まとめる軸を受け取る関数
+    empty: float
+        行の無い番号に入れる値
+    value: torch.Tensor
+        値
+    index: torch.Tensor
+        行の番号
+    count: int
+        番号の数
+
+    Returns
+    ----------
+    result: torch.Tensor
+        番号の順に並べた値
+    """
+    result = torch.stack([
+        function(value[index == number], 0) if (index == number).any()
+        else torch.full_like(value[0], empty) for number in range(count)
+    ])
+
+    return result
+
+
 def spectrum(value: torch.Tensor, onesided: bool = True) -> torch.Tensor:
     """
     長さ 8 の区間を 4 ずつずらした, 短い区間ごとのフーリエ変換を計算する関数
@@ -263,6 +298,33 @@ CASES: list[tuple[str, str, Callable]] = [
     ("argsort(a)", "a", lambda a: a.sort(-1).indices),
     ("argsort(a, dim=0)", "a", lambda a: a.sort(0).indices),
     ("a[argsort(a[:, 0])]", "a", lambda a: a[a[:, 0].sort().indices]),
+    # 番号ごとのまとめ. 値の無い番号, 番号の後ろの軸, 番号の軸が 2 つの場合
+    ("sum_at(a, i, 4)", "a i", partial(gathered, torch.sum, 0, count=4)),
+    ("sum_at(za, i, v)", "za i", partial(gathered, torch.sum, 0, count=3)),
+    # データの番号は小数の型で届くことがある
+    ("sum_at(a, 1.0 * i, 4)", "a i", partial(gathered, torch.sum, 0, count=4)),
+    ("sum_at(1, i, 4)", "i", lambda i: torch.tensor([1, 2, 1, 0])),
+    ("sum_at(i, i, sum(i))", "i", lambda i: torch.tensor([0, 2, 2, 0])),
+    ("sum_at(a, i[:3], 5, dim=1)", "a i", lambda a, i: gathered(
+        torch.sum, 0, a.T, i[:3], 5
+    ).T),
+    ("sum_at(L, y % 7, 7)", "L y", lambda a, y: gathered(
+        torch.sum, 0, a.reshape(10, 7), y.reshape(10) % 7, 7
+    )),
+    ("max_at(L, y[0] % 7, 7, dim=-2)", "L y", lambda a, y: gathered(
+        torch.amax, -math.inf, a.transpose(0, 1), y[0] % 7, 7
+    ).transpose(0, 1)),
+    ("min_at(a, i, 4)", "a i",
+     partial(gathered, torch.amin, math.inf, count=4)),
+    ("max_at(a[:, 0], i, a)", "a i", lambda a, i: gathered(
+        torch.amax, -math.inf, a[:, 0], i, 4
+    )),
+    ("min_at(3 - i, i, 4)", "i", lambda i: torch.tensor(
+        [3, 2, 1, torch.iinfo(torch.long).max]
+    )),
+    ("max_at(i, i, 4)", "i", lambda i: torch.tensor(
+        [0, 1, 2, torch.iinfo(torch.long).min]
+    )),
     # 整数だけなら整数のまま選び, 足す
     ("where(a > 0, 1, 0)", "a", lambda a: (a > 0).long()),
     ("where(i > 1, i, -1)", "i", lambda i: torch.tensor([-1, 2, -1, -1])),
@@ -385,7 +447,18 @@ MISTAKES = [
     ("put(2, 0, 1)", "軸のある値"), ("int(za)", "複素数"),
     ("int(a / 0)", "無限大か NaN"), ("int(1e200 * 1e200)", "無限大か NaN"),
     ("a[a[:, 0]]", r"int\( \)"), ("one_hot(a, 3)", r"int\( \)"),
-    ("one_hot(i, 2)", "0 から 1 の範囲.*0 から 2"),
+    ("one_hot(i, 2)", r"0 から 1 の範囲.*1 個で、始めは 2.*\[1\] に"),
+    ("sum_at(a, -i, 3)", r"0 から 2 の範囲.*3 個で、始めは -2.*\[1\] に"),
+    ("max_at(L, y % 7, 6)", r"始めは 6、番号の並びの \[1, 3\] に"),
+    ("min_at(a, i, stack(1, 2))", r"3 つ目に書いた並びの長さ \(2\) です"),
+    ("sum_at(v, i, 3)", "値の形 .3. が、番号の形 .4. .*先頭の軸に"),
+    ("sum_at(a, i, 3, dim=1)", "4 × 3.*1 番目 .0 から数える. の軸に"),
+    ("sum_at(a, i, 3, dim=2)", "dim= に書いた番号の軸"),
+    ("sum_at(a, a[:, 0], 3)", "整数でない値か欠損"),
+    ("sum_at(a, 2, 3)", "番号の並び"),
+    ("sum_at(a, i, 1.5)", "正の整数"), ("sum_at(a, i, 1e9)", "多すぎ"),
+    ("min_at(za, i, 3)", "複素数の大小"),
+    ("a[i + 3]", "当たる値がありません .番号 5、並びの数 4.。"),
     ("argmax(L)", r"3 つあります.*最も大きい.*argmax\(logits, dim=-1\)。"),
     ("argmin(a)", r"4 × 3.*最も小さい.*argmin\(x, dim=-1\)。"),
     ("mean(argmax(L) == y)", "dim で書いて"),
@@ -569,7 +642,7 @@ def test_every_new_function_is_compared() -> None:
         "reshape", "cat", "stack", "zeros", "arange", "linspace", "one_hot",
         "put", "int", "argmin", "argmax", "argsort", "log_softmax", "logp",
         "cdf", "cross", "svd", "eigh", "expm", "einsum", "conv", "stft",
-        "resample", "kl"
+        "resample", "kl", "sum_at", "min_at", "max_at"
     ]
     compared = " ".join(case[0] for case in CASES)
     for name in names:

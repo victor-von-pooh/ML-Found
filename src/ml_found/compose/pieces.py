@@ -12,9 +12,10 @@ from ml_found.formula_syntax import (
     FormulaError, constant_number, formula_names
 )
 
-# 件に依らない値と, 全件が必要な値の印. 1 件ごとに決まる値は, 件が並ぶ軸の
-# 番号で表す
-FIXED, WHOLE = "fixed", "whole"
+# 件に依らない値, 全件が必要な値, 1 回に渡した中での位置を指す番号の印. 1 件
+# ごとに決まる値は, 件が並ぶ軸の番号で表す. 位置を指す番号 (つなげたグラフの
+# 辺の両端など) は, 1 回ごとの値をつなげると別の所を指すので分ける
+FIXED, WHOLE, PLACE = "fixed", "whole", "place"
 
 # 位置ごとに計算する関数
 EACH = (
@@ -36,6 +37,9 @@ ALONG = ("softmax", "log_softmax", "roll", "diff", "cumsum", "sort",
 LAST = {"cosine": 1, "cross": 1, "pick": 1, "stft": 1, "fft2": 2, "ifft2": 2,
         "transpose": 2, "trace": 2, "det": 2, "logdet": 2, "inv": 2, "expm": 2}
 
+# 番号が同じ値をまとめる関数
+GATHERERS = ("sum_at", "min_at", "max_at")
+
 Side = Union[int, str]
 
 
@@ -50,11 +54,14 @@ class Reader:
     # みなす (つなげる値は増えるが, 間違った値にはならない)
     def __init__(
         self, scope: Scope, rows: Iterable[str],
-        sides: Optional[Mapping[str, Side]] = None
+        sides: Optional[Mapping[str, Side]] = None,
+        numbered: Iterable[str] = ()
     ):
-        # 名前から値を引く Scope と, 件ごとに値が変わる名前を保存
+        # 名前から値を引く Scope と, 件ごとに値が変わる名前と, そのうちの, 1 回
+        # に渡した中での位置を指す番号の名前を保存
         self.scope = scope
         self.rows = frozenset(rows)
+        self.numbered = frozenset(numbered)
 
         # 調べた結果と計算した値を, 式の文字ごとに保存 (始めから結果が
         # 決まっている名前は, その先をたどらない)
@@ -76,7 +83,7 @@ class Reader:
         Returns
         ----------
         side: Side
-            FIXED, WHOLE か, 件が並ぶ軸の番号
+            FIXED, WHOLE, PLACE か, 件が並ぶ軸の番号
 
         Raises
         ----------
@@ -168,6 +175,8 @@ class Reader:
                     check_single(ast.unparse(part), self.value(part))
         if WHOLE in sides:
             side = WHOLE
+        elif PLACE in sides:
+            side = self.read_place(tree, sides)
         elif isinstance(tree, ast.Subscript):
             side = self.read_index(tree)
         elif isinstance(tree, ast.Call):
@@ -197,7 +206,7 @@ class Reader:
         """
         book = self.scope.book
         if name in self.rows:
-            side = 0
+            side = PLACE if name in self.numbered else 0
         elif name not in book:
             # 無い名前なら, ここで使える名前を伝えて止まる
             self.scope[name]
@@ -241,12 +250,13 @@ class Reader:
                   for name, tree in loop.starts.items()}
         while True:
             inner = Reader(self.scope.child({**values, STEP: 0}), self.rows,
-                           {**sides, STEP: FIXED})
+                           {**sides, STEP: FIXED}, self.numbered)
             found = {name: inner.side(tree)
                      for name, tree in loop.nexts.items()}
             kinds = {name: {sides[name], found[name]} - {FIXED}
                      for name in sides}
-            if any(WHOLE in kind or len(kind) > 1 for kind in kinds.values()):
+            if any(kind & {WHOLE, PLACE} or len(kind) > 1
+                   for kind in kinds.values()):
                 raise Coupled()
             merged = {name: next(iter(kind), FIXED)
                       for name, kind in kinds.items()}
@@ -403,7 +413,9 @@ class Reader:
         # 位置なので, 件に並ぶ番号で選んだ値も 1 回ごとに決まる
         here = items[side] if side < len(items) else ast.Slice()
         full = isinstance(here, ast.Slice) and ast.unparse(here) == ":"
-        gathered = side < len(items) and lists[side] and self.side(here) == 0
+        gathered = side < len(items) and lists[side] and (
+            self.side(here) in (0, PLACE)
+        )
         ahead = [not isinstance(item, ast.Slice) for item in items[:side]]
         if sum(lists) > int(gathered) or not (full or gathered) or (
             gathered and side and len(items) > side + 1
@@ -461,7 +473,8 @@ class Reader:
         ----------
         found: bool
             データから計算した番号なら True. argsort などの番号は, 全件を
-            つなげてから数えるので False
+            つなげてから数えるので False. つなげた後の位置に取り直せる番号も
+            False
         """
         if self.side(tree) == FIXED or any(
             is_call(tree, name) for name in ("argsort", "argmax", "argmin")
@@ -469,9 +482,111 @@ class Reader:
             return False
         if isinstance(tree, ast.Name):
             row = self.scope.book.rows.get(tree.id)
-            return row is None or self.holds_numbers(row)
+            held = tree.id not in self.numbered if row is None else (
+                self.holds_numbers(row)
+            )
+            return held
 
         return any(self.holds_numbers(part) for part in parts_of(tree))
+
+    def read_place(self, tree: ast.expr, sides: list) -> Side:
+        """
+        1 回に渡した中での位置を指す番号を使う値が, 件にどう依るかを調べる関数
+
+        Parameters
+        ----------
+        tree: ast.expr
+            式
+        sides: list
+            1 段下の式を調べた結果 (どれかが PLACE で, WHOLE は無い)
+
+        Returns
+        ----------
+        side: Side
+            番号で選ぶか, 番号ごとにまとめた値なら, 件が並ぶ軸の番号. 番号の
+            ままなら PLACE, ほかは WHOLE
+        """
+        name = tree.func.id if isinstance(tree, ast.Call) else ""
+        others = set(sides) - {FIXED, PLACE}
+        if isinstance(tree, ast.Subscript) and sides[0] != PLACE:
+            side = self.read_index(tree)
+        elif name in self.scope.book.models:
+            side = 0 if others == {0} else WHOLE
+        elif name in GATHERERS:
+            side = self.read_gathered(tree, sides)
+        else:
+            side = PLACE if not others and self.keeps_place(tree) else WHOLE
+
+        return side
+
+    def read_gathered(self, tree: ast.Call, sides: list) -> Side:
+        """
+        番号ごとにまとめた値が, 件にどう依るかを調べる関数
+
+        Parameters
+        ----------
+        tree: ast.Call
+            sum_at などの式
+        sides: list
+            値, 番号, 番号の数を調べた結果
+
+        Returns
+        ----------
+        side: Side
+            件ごとの値を, 同じ回の中の位置にまとめるなら, 件が並ぶ軸の番号.
+            クラスごとの合計のように, 番号の数が件に依らないなら WHOLE
+        """
+        side, index, count = sides
+        value = tensor_of(self.value(tree.args[0]))
+        if index != PLACE or count != 0:
+            return WHOLE
+        if side == FIXED and not value.ndim:
+            return 0
+        dim = next((int(constant_number(item.value)) for item in tree.keywords
+                    if item.arg == "dim"), 0)
+        if side != dim % value.ndim:
+            return WHOLE
+
+        return side
+
+    def keeps_place(self, tree: ast.expr) -> bool:
+        """
+        番号から計算した値も, 行ごとの, 同じ回の中の位置を指すかを返す関数
+
+        Parameters
+        ----------
+        tree: ast.expr
+            1 回に渡した中での位置を指す番号と, 件に依らない値だけの式
+
+        Returns
+        ----------
+        kept: bool
+            face[:, 1] や src + 1 のように, 前に並べた件の数だけずらせば全件
+            の中の位置になるなら True
+        """
+        if isinstance(tree, ast.Subscript):
+            items = items_of(tree)
+            lists = [item for item in items if not isinstance(item, ast.Slice)
+                     and tensor_of(self.value(item)).ndim > 0]
+            kept = ast.unparse(items[0]) == ":" and len(lists) < 2
+        elif is_call(tree, "stack"):
+            axis = next((int(constant_number(item.value))
+                         for item in tree.keywords), 0)
+            kept = axis % self.value(tree).ndim > 0 and all(
+                self.side(part) == PLACE for part in tree.args
+            )
+        elif isinstance(tree, ast.BinOp):
+            # 番号に, 件に依らない数を足すか引く
+            left, right = self.side(tree.left), self.side(tree.right)
+            number = tree.right if left == PLACE else tree.left
+            kept = left != right and tensor_of(self.value(number)).ndim == 0
+            kept &= isinstance(tree.op, ast.Add) or (
+                isinstance(tree.op, ast.Sub) and left == PLACE
+            )
+        else:
+            kept = is_call(tree, "int")
+
+        return kept
 
     def read_call(self, tree: ast.Call, sides: list) -> Side:
         """
@@ -581,9 +696,13 @@ def check_joined(names: Iterable[str], tree: ast.expr, reader: Reader) -> None:
             loop = book.owners[name]
             trees += [*loop.starts.values(), *loop.nexts.values()]
     for part in (node for item in trees for node in ast.walk(item)):
+        # つなげた後の位置に取り直せる番号なら, 選んでよい
         if isinstance(part, ast.Subscript) and all(
-            any(book.reach(name) & reader.rows for name in formula_names(item))
-            for item in (part.value, part.slice)
+            any(book.reach(name) & names for name in formula_names(item))
+            for item, names in (
+                (part.value, reader.rows),
+                (part.slice, reader.rows - reader.numbered)
+            )
         ):
             raise number_error(part)
 
@@ -820,9 +939,11 @@ def model_side(sides: list) -> Side:
     ----------
     side: Side
         先頭の軸に件が並ぶ値を渡せば 0 (モデルは 1 回に渡した件ごとに計算
-        する)
+        する. 辺の両端のような, 1 回の中の位置を指す番号も渡せる)
     """
     kinds = set(sides) - {FIXED}
-    side = FIXED if not kinds else 0 if kinds == {0} else WHOLE
+    side = FIXED if not kinds else (
+        0 if 0 in kinds and kinds <= {0, PLACE} else WHOLE
+    )
 
     return side

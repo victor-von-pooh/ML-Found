@@ -485,6 +485,11 @@ def power(left: Any, right: Any) -> Any:
     # 数どうしは小数で計算 (9**9**9 のような整数は, 計算が終わらないため)
     if isinstance(left, int) and isinstance(right, int):
         value = float(left) ** right
+    elif is_whole(left) and is_whole(right) and bool(
+        (plain_tensor(right) < 0).any()
+    ):
+        # 整数のままだと, 2 ** -1 が 0 になるか, PyTorch に断られる
+        value = tensor_of(left) ** right
     else:
         value = left ** right
 
@@ -811,6 +816,49 @@ def along(
     return result
 
 
+def is_whole(value: Any) -> bool:
+    """
+    値が整数か (0 か 1 の真偽も含む) を返す関数
+
+    Parameters
+    ----------
+    value: Any
+        数か tensor
+
+    Returns
+    ----------
+    result: bool
+        整数か
+    """
+    result = isinstance(value, int) or isinstance(value, torch.Tensor) and (
+        not (value.is_floating_point() or value.is_complex())
+    )
+
+    return result
+
+
+def running_total(value: Any, dim: Any = None) -> torch.Tensor:
+    """
+    先頭からの累計を計算する関数
+
+    Parameters
+    ----------
+    value: Any
+        値
+    dim: Any = None
+        足していく軸 (None なら最後の軸)
+
+    Returns
+    ----------
+    result: torch.Tensor
+        累計. 整数なら, 番号に使えるように整数のまま
+    """
+    tensor = plain_tensor(value) if is_whole(value) else tensor_of(value)
+    result = torch.cumsum(tensor, -1 if dim is None else int(dim))
+
+    return result
+
+
 def sorted_values(value: torch.Tensor, dim: int) -> torch.Tensor:
     """
     小さい順に並べた値を返す関数
@@ -920,9 +968,13 @@ def choose(condition: Any, yes: Any, no: Any) -> torch.Tensor:
     Returns
     ----------
     result: torch.Tensor
-        選んだ値
+        選んだ値. 選ぶ値がどちらも整数なら, 番号に使えるように整数のまま
     """
     flags, chosen, other = together(condition, yes, no)
+    if is_whole(yes) and is_whole(no):
+        # together の小数を戻すと大きな整数が丸まるので, 元の値から作る
+        chosen, other = (torch.as_tensor(value, device=flags.device).long()
+                         for value in (yes, no))
     result = torch.where(flags != 0, chosen, other)
 
     return result
@@ -1708,7 +1760,7 @@ def one_hot(
     Returns
     ----------
     result: torch.Tensor
-        最後に種類の軸を足した, 0 か 1 の整数
+        最後に種類の軸を足した, 0 か 1 の小数 (モデルにそのまま渡せる)
 
     Raises
     ----------
@@ -1722,7 +1774,7 @@ def one_hot(
     check_count("one_hot", numbers.numel(), count)
     check_numbers("one_hot", numbers, count)
     places = torch.arange(count, device=numbers.device)
-    result = (numbers.unsqueeze(-1) == places).long()
+    result = (numbers.unsqueeze(-1) == places).to(torch.get_default_dtype())
 
     return result
 
@@ -2353,7 +2405,7 @@ COMPUTERS = {
     "argmin": partial(place_of_extreme, torch.argmin),
     "roll": roll,
     "diff": partial(along, lambda value, dim: torch.diff(value, dim=dim), -1),
-    "cumsum": partial(along, torch.cumsum, -1),
+    "cumsum": running_total,
     "sort": partial(along, sorted_values, -1),
     "fft": partial(along, partial(transform, torch.fft.fft), -1),
     "ifft": partial(along, partial(transform, torch.fft.ifft), -1),
@@ -2362,8 +2414,9 @@ COMPUTERS = {
     "stft": short_transform, "conv": convolution, "resample": resample,
     "transpose": lambda value: value.transpose(-1, -2),
     "trace": lambda value: value.diagonal(dim1=-2, dim2=-1).sum(-1),
-    "det": torch.linalg.det, "logdet": torch.logdet,
-    "inv": torch.linalg.inv,
+    "det": partial(on_tensor, torch.linalg.det),
+    "logdet": partial(on_tensor, torch.logdet),
+    "inv": partial(on_tensor, torch.linalg.inv),
     "expm": partial(on_tensor, torch.linalg.matrix_exp),
     "svd": singular_parts, "eigh": eigen_parts, "cross": outer_product,
     "einsum": contracted,

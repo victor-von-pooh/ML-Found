@@ -9,7 +9,7 @@ from torch import nn
 
 from ml_found.compose.book import STEP, Book, Loop
 from ml_found.formula import (
-    MAX_SIZE, check_order, compute, shape_text, tensor_of
+    check_count, check_order, compute, shape_text, tensor_of
 )
 from ml_found.formula_syntax import FormulaError, normal_name
 
@@ -318,11 +318,13 @@ class Scope:
                 float(item).is_integer() and item > 0
             ) else None for item in inputs
         ]
-        if None in sizes or math.prod(sizes) > MAX_SIZE:
+        if None in sizes:
             raise FormulaError(
                 f"{name} の括弧の中には、正の整数を書いてください。例: "
                 f"{name}(256, 2)。"
             )
+        # randint の 1 つ目は値の上限なので, 作る数に数えない
+        check_count(name, *sizes[name == "randint":])
         if name == "randint":
             value = torch.randint(sizes[0], sizes[1:] or [1],
                                   generator=self.generator)

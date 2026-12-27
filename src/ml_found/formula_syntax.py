@@ -100,7 +100,8 @@ FUNCTIONS = {
     "clip": {"args": (3, 3), "options": (),
              "label": "範囲に収める。clip(x, 下限, 上限)"},
     "where": {"args": (3, 3), "options": (),
-              "label": "条件で選ぶ。where(条件, 成り立つ所, 他の所)"},
+              "label": "条件で選ぶ。where(条件, 成り立つ所, 他の所)。選ぶ値が"
+                       "どちらも整数なら整数"},
     # 複素数
     "real": {"args": (1, 1), "options": (), "label": "実部"},
     "imag": {"args": (1, 1), "options": (), "label": "虚部"},
@@ -133,9 +134,8 @@ FUNCTIONS = {
                      "替えたもの (元の x は変わらない)"},
     # 番号
     "one_hot": {"args": (2, 2), "options": (),
-                "label": "番号の所だけ 1、他は 0 の整数の並び。"
-                         "one_hot(番号, 種類の数)。モデルに渡すときは "
-                         "1.0 を掛けて小数にする"},
+                "label": "番号の所だけ 1、他は 0 の並び。one_hot(番号, 種類の"
+                         "数)"},
     "argmax": {"args": (1, 1), "options": ("dim",),
                "label": "最大の値の番号"},
     "argmin": {"args": (1, 1), "options": ("dim",),
@@ -146,7 +146,7 @@ FUNCTIONS = {
     "roll": {"args": (2, 2), "options": ("dim",),
              "label": "端をつないでずらす。roll(x, 1)"},
     "diff": {"args": (1, 1), "options": ("dim",), "label": "隣との差"},
-    "cumsum": {"args": (1, 1), "options": ("dim",), "label": "累計"},
+    "cumsum": {"args": (1, 1), "options": ("dim",), "label": "累計 (整数なら整数)"},
     "sort": {"args": (1, 1), "options": ("dim",),
              "label": "小さい順に並べる"},
     "fft": {"args": (1, 1), "options": ("dim",),

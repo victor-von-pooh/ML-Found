@@ -1505,7 +1505,7 @@ def test_choices_are_learned_from_rewards(tmp_path: Path) -> None:
         "models": {"policy": {"inputs": ["状況"]}},
         "values": {
             "s": "randint(状況の数, 256)",
-            "状況": "1.0 * one_hot(s, 状況の数)",
+            "状況": "one_hot(s, 状況の数)",
             "手": "pick(policy)",
             "報酬": "where(手 == s + 1, 1, 0)",
             "選びやすさ": "log_softmax(policy)[arange(256), 手]"

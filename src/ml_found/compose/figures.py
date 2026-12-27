@@ -11,6 +11,7 @@ import numpy as np
 import torch
 
 from ml_found.compose.checks import place_name
+from ml_found.compose.labels import row_title, table_size
 from ml_found.compose.uses import (
     DATA, DRAWN, FIXED, LISTED, PLACES, Found, Shown, Viewer
 )
@@ -75,8 +76,7 @@ class Album:
         None
         """
         self.title = name
-        kind = self.viewer.kind(self.viewer.uses[name].formula)
-        if kind == PLACES:
+        if self.viewer.kind(self.viewer.uses[name].formula) == PLACES:
             self.save_places(name, label)
             return
         found = self.viewer.found(name, PICTURED)
@@ -90,7 +90,7 @@ class Album:
         # 見せ方と大きさが同じ値を 1 つの図か表にまとめ, 使う値の分から残す
         groups: dict = {}
         for item in reversed(found.shown):
-            way = answer_way(item.value) if kind == FIXED else (
+            way = answer_way(item.value) if found.kind == FIXED else (
                 way_of(item.value[0])
             )
             groups.setdefault(way, []).insert(0, item)
@@ -101,7 +101,8 @@ class Album:
         self, found: Found, shown: list[Shown], label: str
     ) -> None:
         """
-        求めた値と決まっている値だけから決まる値を, 全ての行の表にして残す関数
+        求めた値と決まっている値だけから決まる値と, 全ての件を一度に渡して計算した
+        値を, 全ての行の表にして残す関数
 
         Parameters
         ----------
@@ -124,11 +125,64 @@ class Album:
             columns.update(columns_of(item.title, value))
         count = len(next(iter(columns.values())))
         text = formula_text(found, shown[-1].title)
+        titles = [item.title for item in shown]
+        place = self.source_text(found, titles, items_text(count))
+
+        # 求めた値とデータを並べた表は, 1 行が 1 件. 行の意味を取り違えないよう
+        # に, 上からの順で並べたことも書く
+        matched = self.is_matched(found, items_text(count))
+        order = "件" if matched else "番号"
+        note = f"{place}です。" if place else ""
+        if matched:
+            note = f"1 行が 1 件です ({place})。"
+            if any(found.sources[title] == FIXED for title in titles):
+                note += "求めた値も、上から同じ順に並べています。"
         if count >= TABLE_SIDE and len(columns) <= COLUMNS:
-            self.save_curve(label, numbered("番号", count, {
+            self.save_curve(label, numbered(order, count, {
                 name: column.tolist() for name, column in columns.items()
-            }), text)
-        self.save_table(label, numbered("番号", count, columns), f"{text}。")
+            }), f"{text} ({place})" if place else text)
+        # 並べ替えた値などもある表では, 行の名前がどの値のものか分からないので
+        # 付けない
+        names = {} if place and not matched else (
+            self.row_names(found, titles, columns, count)
+        )
+        self.save_table(label, numbered(order, count, {**names, **columns}),
+                        f"{text}。{note}")
+
+    def row_names(
+        self, found: Found, titles: Iterable[str], columns: Mapping[str, Any],
+        count: int
+    ) -> dict[str, list]:
+        """
+        求める値の行に付けた名前の列を返す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        titles: Iterable[str]
+            表に並べる値の見出し
+        columns: Mapping[str, Any]
+            表の列
+        count: int
+            行の数
+
+        Returns
+        ----------
+        names: dict[str, list]
+            見出しから名前 (求める値そのものを並べない表と, 行に名前の無い求める
+            値なら空)
+        """
+        unknowns = self.viewer.composition.settings["unknowns"]
+        texts = [found.text if title == found.name else title
+                 for title in titles]
+        names = next((
+            {row_title(columns): list(map(str, unknowns[text]["rows"]))}
+            for text in texts if unknowns.get(text, {}).get("rows") is not None
+            and table_size(unknowns[text])[0] == count
+        ), {})
+
+        return names
 
     def save_whole(
         self, found: Found, shown: list[Shown], label: str
@@ -334,7 +388,9 @@ class Album:
                 })
         picture, text = joined_picture(rows)
         titles = [item.title for item in shown]
-        place = self.source_text(found, titles, items_text(count))
+        place = "" if found.kind == FIXED else (
+            self.source_text(found, titles, items_text(count))
+        )
         order = f"上から {'、'.join(rows)}。" if len(rows) > 1 else ""
         order += f"左から {place}。" if place else ""
         self.save_file(
@@ -509,6 +565,26 @@ class Album:
             write_csv(path, columns)
             self.save_file(label, path, caption)
 
+    def is_matched(self, found: Found, items: str) -> bool:
+        """
+        全ての件を一度に渡して計算した値の, 1 行が 1 件かを返す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        items: str
+            「1〜4 件目」のような件の番号 (行の数)
+
+        Returns
+        ----------
+        matched: bool
+            1 行が 1 件なら True
+        """
+        matched = found.matched and items == items_text(found.total)
+
+        return matched
+
     def source_text(
         self, found: Found, titles: Iterable[str], items: str
     ) -> str:
@@ -530,10 +606,18 @@ class Album:
             文 (乱数から作った値と, データから決まる値を分けて書く. 件の無い
             値なら空)
         """
-        data = f"{place_name(self.viewer.split)}用の {items}"
+        split, titles = f"{place_name(self.viewer.split)}用の", list(titles)
+        data = f"{split} {items}"
         drawn = [title for title in titles if found.sources[title] == DRAWN]
         given = [title for title in titles if found.sources[title] == DATA]
-        if not drawn:
+        if found.total and not self.is_matched(found, items):
+            # 1 行が 1 件でない表では, どの値にデータを使ったかを書く
+            names = "" if len(given) == len(titles) else (
+                f"{'、'.join(given)}は、"
+            )
+            text = (f"{names}{split} {found.total:,} 件を全て使って計算した値"
+                    if given else "")
+        elif not drawn:
             text = data if given else ""
         elif not given:
             text = f"作った {items}"
@@ -832,6 +916,11 @@ def number_text(value: Any) -> str:
     elif isinstance(value, torch.Tensor) and value.is_floating_point():
         digits = 7 if value.dtype != torch.float64 else 15
         text = f"{value.item():.{digits}g}"
+        # 探す課題では, 1.59 と渡したデータも倍精度に直すので 1.5900000333786 に
+        # なる. 直す前の値と同じなら, 直す前の桁で書く
+        if digits == 15 and bool(value == value.float()):
+            short = str(np.float32(value.item()))
+            text = text if "e" in short else min(text, short, key=len)
     else:
         text = str(int(value))
 

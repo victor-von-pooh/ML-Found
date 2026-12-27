@@ -514,6 +514,183 @@ def test_searched_uses(tmp_path: Path) -> None:
     assert "最良とは限りません" in sample(run_dir, "use_1")[0]["caption"]
 
 
+# 物を選んで袋に入れる課題. 回る順番も決める
+PACKING = {
+    "unknowns": {"入れる": {"shape": [6], "binary": True,
+                         "rows": ["本", "鍋", "傘", "茶", "靴", "紙"]},
+                "順番": {"order": 6}, "幅": {"low": 0, "high": 1}},
+    "terms": {"利益": {"formula": "0.001 * mean(cumsum(重さ[順番])) + 幅^2 - "
+                                "sum(値段 * 入れる)"},
+              "上限": {"formula": "sum(重さ * 入れる) <= 7"}},
+    "search": {"budget": 100}
+}
+GOODS = {"値段": torch.tensor([6.0, 10.0, 12.0, 3.0, 8.0, 1.0]),
+         "重さ": torch.tensor([1.0, 2.0, 3.0, 1.0, 4.0, 2.0]),
+         "大きさ": torch.arange(12.0).reshape(6, 2)}
+
+
+def test_answers_beside_data(tmp_path: Path) -> None:
+    """
+    求める値の行とデータの件が対応する課題で, 求めた値の横にデータの列を並べた
+    表が残り, 値がどちらも同じ件のものになることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, {**PACKING, "values": {
+        "順位": "argsort(順番)", "全体": "sum(cumsum(重さ[順番]))"
+    }, "uses": {
+        "入れる物": {"formula": "入れる", "beside": [
+            "値段", "重さ", "sum(重さ * 入れる)"
+        ]},
+        "払う値段": {"formula": "値段 * 入れる"},
+        "合計": {"formula": "sum(値段 * 入れる)"},
+        "割合": {"formula": "値段 / sum(値段)", "beside": []},
+        "回る順": {"formula": "順番", "beside": ["重さ[順番]"]},
+        "並べた値段": {"formula": "値段[順番]"},
+        "着く時刻": {"formula": "cumsum(重さ[順番])[argsort(順番)]",
+                 "beside": ["値段"]},
+        "二倍": {"formula": "2 * 値段"},
+        "回る番": {"formula": "順位", "beside": ["値段"]},
+        "分け前": {"formula": "値段 * 全体 + 順位"},
+        "安い順": {"formula": "sort(値段)", "beside": ["値段", "入れる"]}
+    }}, tensors={"train": GOODS, "test": GOODS}, epochs=1)
+    answer = composer.model.unknowns.actual()
+    kept, order = answer["入れる"].numpy(), answer["順番"].numpy()
+    price, weight = GOODS["値段"].numpy(), GOODS["重さ"].numpy()
+
+    # 求める値の行に付けた名前も並ぶ
+    item, path = sample(run_dir, "use_1")
+    with path.open(encoding="utf-8-sig") as file:
+        lines = list(csv.reader(file))
+    assert lines[0] == ["件", "名前", "値段", "重さ", "入れる物"]
+    assert [line[1] for line in lines[1:]] == (
+        PACKING["unknowns"]["入れる"]["rows"]
+    )
+    np.testing.assert_allclose(
+        [[float(cell) for cell in line[2:]] for line in lines[1:]],
+        np.stack([price, weight, kept], 1)
+    )
+    assert "1 行が 1 件です (テスト用の 1〜6 件目)。求めた値も、" in (
+        item["caption"]
+    )
+
+    # 全体で 1 つになる値は, 決まった 1 つの値として残す
+    total = table(run_dir, "use_1_beside_1")[1]
+    np.testing.assert_allclose(total, [[1, (weight * kept).sum()]])
+    np.testing.assert_allclose(table(run_dir, "use_3")[1],
+                               [[1, (price * kept).sum()]])
+    assert "テスト用の 6 件を全て使って計算した値です" in (
+        sample(run_dir, "use_3")[0]["caption"]
+    )
+    head, rows = table(run_dir, "use_2")
+    assert head == ["件", "値段", "払う値段"]
+    np.testing.assert_allclose(rows[:, 2], price * kept)
+    np.testing.assert_allclose(table(run_dir, "use_4")[1][:, 1],
+                               price / price.sum(), rtol=1e-6)
+
+    # 順番の並びの値には, 件の順の値を黙って並べない
+    head, rows = table(run_dir, "use_5")
+    assert head == ["番号", "重さ[順番]", "回る順"]
+    np.testing.assert_allclose(rows[:, 1:], np.stack([weight[order], order],
+                                                     1))
+    assert "重さ[順番]は、テスト用の 6 件を" in (
+        sample(run_dir, "use_5")[0]["caption"]
+    )
+    assert table(run_dir, "use_6")[0] == ["番号", "並べた値段"]
+    head, rows = table(run_dir, "use_7")
+    assert head == ["件", "値段", "着く時刻"]
+    np.testing.assert_allclose(rows[order, 2], weight[order].cumsum())
+    assert table(run_dir, "use_8")[0] == ["件", "値段", "二倍"]
+    head, rows = table(run_dir, "use_9")
+    assert head == ["件", "値段", "回る番"]
+    np.testing.assert_allclose(rows[order, 2], range(6))
+    assert table(run_dir, "use_10")[0] == ["件", "値段", "分け前"]
+
+    # 並べ替えた値と並べた表を, 1 行が 1 件とは言わない
+    head, rows = table(run_dir, "use_11")
+    assert head == ["番号", "値段", "入れる", "安い順"]
+    np.testing.assert_allclose(rows[:, 3], np.sort(price))
+    assert "1 行が 1 件" not in sample(run_dir, "use_11")[0]["caption"]
+
+
+@pytest.mark.parametrize("use, words", [
+    ({"formula": "順番", "beside": ["値段"]}, "値段[順番]、件ごとの順位は"),
+    ({"formula": "値段", "beside": ["順番"]}, "行の意味が違う"),
+    ({"formula": "入れる", "beside": ["値段[順番]", "重さ"]}, "行の意味が違う"),
+    ({"formula": "入れる[:4]", "beside": ["値段"]},
+     "beside の「値段」: 「答え」は 4 行、これは 6 行で"),
+    ({"formula": "値段 * 入れる[:4]"}, "計算できません"),
+    ({"formula": "入れる", "beside": ["値だん"]},
+     "beside の「値だん」: 値だん という名前がありません")
+])
+def test_answer_errors(use: dict, words: str) -> None:
+    """
+    求める値と行の合わないデータの組を, 探す前に止めることを確かめる関数
+
+    Parameters
+    ----------
+    use: dict
+        使う値の書き方
+    words: str
+        文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    errors = definition_errors({**PACKING, "uses": {"答え": use}},
+                               tensors={"train": GOODS, "test": GOODS})
+    assert len(errors) == 1 and "「答え」" in errors[0], errors
+    assert words in errors[0], errors
+
+
+@pytest.mark.parametrize("formula, right", [
+    ("sort(時刻)", False), ("argsort(時刻)", False),
+    ("F(時刻) - sort(時刻, dim=0)", False), ("sort(波, dim=1)", True),
+    ("F(時刻) + noise(時刻)", True)
+])
+def test_sorted_items(formula: str, right: bool) -> None:
+    """
+    データが始めから小さい順に並んでいても, 件の間で並べ替える式を止めることを
+    確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        使う値の式
+    right: bool
+        1 件ずつ決まる式か
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    data = {"時刻": torch.linspace(0, 1, 12)[:, None],
+            "波": torch.randn(12, 5)}
+    if formula in ("sort(時刻)", "argsort(時刻)"):
+        data["時刻"] = data["時刻"][:, 0]
+        nets = {"F": nn.Linear(5, 5)}
+        term = "mse(F(波), 波) + 0 * mean(時刻)"
+    else:
+        nets, term = {"F": nn.Linear(1, 1)}, "mse(F(時刻), 時刻) + 0 * mean(波)"
+    errors = definition_errors({
+        "models": {"F": {}}, "terms": {"差": {"formula": term}},
+        "uses": {"答え": {"formula": formula, "beside": []}}
+    }, nets, tensors={"train": data, "test": data})
+    if right:
+        assert errors == []
+    else:
+        assert len(errors) == 1 and "ほかの件の値も使って" in errors[0], errors
+
+
 def test_same_draws_beside(tmp_path: Path) -> None:
     """
     途中の量に乱数を使う課題で, 並べて見せる値が使う値の計算に使ったものと同じ
@@ -1406,3 +1583,9 @@ def test_number_text() -> None:
     )
     assert number_text(torch.tensor(True)) == "1"
     assert number_text(12) == "12"
+
+    # 倍精度に直したデータは元の桁で書き, 大きい数の桁は落とさない
+    assert number_text(torch.tensor(1.59).double()) == "1.59"
+    assert number_text(torch.tensor(1234567.5).double()) == "1234567.5"
+    assert number_text(torch.tensor(2.0**30).double()) == "1073741824"
+    assert number_text(torch.tensor(1e300, dtype=torch.float64)) == "1e+300"

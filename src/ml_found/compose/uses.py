@@ -1,6 +1,6 @@
 # 学習の後に使う値 (compose の uses に書いた式) を計算する部分. 使うときは 1 件
 # だけを渡すこともあるので, ほかの件の値に依る式は学習の前に止める
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import copy
 from functools import cached_property
 from itertools import chain
@@ -17,7 +17,7 @@ from ml_found.compose.book import Book
 from ml_found.compose.checks import untouched
 from ml_found.compose.parts import Batches, Mixed
 from ml_found.compose.pieces import check_single
-from ml_found.compose.plan import double_numbers
+from ml_found.compose.plan import double_numbers, kind_of
 from ml_found.compose.scope import Scope
 from ml_found.compose.sequences import Padded
 from ml_found.compose.streams import generator_of
@@ -49,7 +49,8 @@ DATA, PLACES, DRAWN, FIXED = "data", "places", "drawn", "fixed"
 
 # 使えない式を学習の前に止める文 (使う値の名前の後に続ける). 1 件だけで計算
 # すると値が変わる式, 形が変わる式, 行の数が使う値と違う式, 値が変わるかを確か
-# められない式, 件ごとの値にならない式の順
+# められない式, 求める値と並べたときに行の数が違う式と, 行の意味が違う式, 件
+# ごとの値にならない式の順
 COUPLED = (
     "ほかの{unit}の値も使って計算しているので、1 {unit}だけで計算すると答えが"
     "変わります。mean(…, dim=0) のように{unit}をまとめる計算や、sort(…, dim=0) "
@@ -69,6 +70,15 @@ DRAWING = (
     "モデルの中で乱数を引いているので、1 件だけで計算しても同じ値になるかを確かめ"
     "られません。乱数は、normal(件数, 4) のように式で引いてモデルに渡してください。"
 )
+MISCOUNTED = (
+    "「{name}」は {size:,} 行、これは {count:,} 行で、行の数が違うので並べられま"
+    "せん。行の数が同じ値を並べるか、別の使う値として書いてください。"
+)
+REORDERED = (
+    "データの件の順の値と、順番の求める値 ({orders}) の並びの値は、行の意味が違う"
+    "ので並べられません。並べた順の値は 値段[{order}]、件ごとの順位は argsort("
+    "{order}) のように書いて、行の意味をそろえてください。"
+)
 GATHERED = (
     "{unit}ごとの値になりません (全ての{unit}をまとめた値か、決まった{unit}の"
     "値になっています)。1 {unit}ごとに値が決まる式にしてください。まとめた値を"
@@ -85,7 +95,9 @@ class Shown(NamedTuple):
 class Found(NamedTuple):
     # 使う値 1 つと, 並べて見せる値を計算した結果. sources は見出しから何で
     # 決まる値か, rows は渡した座標, axes は動かした座標 (名前と列). sizes は
-    # 1 件が何行かになる値の, 件ごとの行の数 (1 件が 1 行なら None)
+    # 1 件が何行かになる値の, 件ごとの行の数 (1 件が 1 行なら None). total は
+    # 全ての件を一度に渡して計算したときの件の数 (件ごとに計算したなら 0),
+    # matched は使う値とその横の値の行が, データの件の順に並ぶか
     name: str
     text: str
     kind: str
@@ -94,6 +106,8 @@ class Found(NamedTuple):
     rows: dict[str, torch.Tensor]
     axes: list[tuple[str, int]]
     sizes: Optional[list[int]] = None
+    total: int = 0
+    matched: bool = False
 
 
 class Part(NamedTuple):
@@ -188,7 +202,7 @@ class Viewer:
 
         # 分割のデータ (無ければ None) と, 見本に残す件数を保存. 長さの違う列
         # は, 何件ずつ渡しても形が変わらないように, 残す件の中で先にそろえる
-        self.data = data_of(loader)
+        self.data = self.full = data_of(loader)
         self.count = 0
         if self.data is not None:
             self.count = min(self.data.count, LISTED)
@@ -250,6 +264,29 @@ class Viewer:
         )
 
         return loose
+
+    @cached_property
+    def whole(self) -> bool:
+        """
+        いつも全ての件を一度に渡して計算する課題かを返す関数
+
+        試しながら探す課題では, 求める値の行とデータの件が 1 対 1 で対応すること
+        がある (入れる物を選ぶ課題の, 物ごとの値段など)
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        whole: bool
+            データのある, 試しながら探す課題なら True (1 件が何行かになるデータは
+            除く)
+        """
+        whole = (self.composition.searched and self.data is not None
+                 and not self.loose)
+
+        return whole
 
     def prepared(
         self, rows: Mapping[str, torch.Tensor], generator: torch.Generator
@@ -511,7 +548,65 @@ class Viewer:
                            other.select(axes[0], index)):
                 raise FormulaError(COUPLED.format(unit=unit))
 
+        # sort(t) と argsort(t) は, 始めから小さい順のデータでは同じ件だけを渡し
+        # ても値が変わらないので, 件を 1 つずつずらした値も同じだけずれるかを確認
+        if alone and count > 1 and self.is_ordered(part, rows, many.values,
+                                                   drawn, value, axes[0]):
+            raise FormulaError(COUPLED.format(unit=unit))
+
         return axes[0]
+
+    def is_ordered(
+        self, part: Part, rows: Optional[Mapping[str, torch.Tensor]],
+        draws: Sequence[torch.Tensor], places: Sequence[Optional[list[int]]],
+        value: torch.Tensor, axis: int
+    ) -> bool:
+        """
+        件か点を 1 つずつずらして並べると, 1 件ずつの値が変わる式かを返す関数
+
+        逆の順に並べると, argsort の番号がたまたま合うことがあるので, ずらす
+
+        Parameters
+        ----------
+        part: Part
+            式
+        rows: Optional[Mapping[str, torch.Tensor]]
+            座標 (データの件を使うなら None)
+        draws: Sequence[torch.Tensor]
+            式が引いた乱数の値 (引いた順)
+        places: Sequence[Optional[list[int]]]
+            乱数の値ごとの, 件か点が並ぶ軸
+        value: torch.Tensor
+            元の並びで計算した値
+        axis: int
+            値の, 件か点が並ぶ軸
+
+        Returns
+        ----------
+        ordered: bool
+            変わるなら True (モデルの中や pick で乱数を引くと, ずらした値と比べ
+            られないので False)
+        """
+        count = value.shape[axis]
+        order = torch.arange(count)
+        torch.default_generator.manual_seed(0)
+        with Draws([
+            item.roll(1, place[0]) if place and len(place) == 1 else item
+            for item, place in zip(draws, places)
+        ]):
+            other = self.value(part.formula, self.scope(
+                self.picked(rows, order.roll(1)), count
+            ))
+        if is_same(value.roll(1, axis), other):
+            return False
+        torch.default_generator.manual_seed(1)
+        with Draws(draws):
+            again = self.value(part.formula, self.scope(
+                self.picked(rows, order), count, generator_of("use order")
+            ))
+        ordered = is_same(value, again)
+
+        return ordered
 
     def row_axis(self, part: Part, size: int, alone: bool) -> int:
         """
@@ -645,7 +740,10 @@ class Viewer:
                 if source == FIXED:
                     # 名前の書き間違いなら, ここで無い名前を伝える
                     self.value(formula, self.scope({}, 1))
-                if not is_paired(kind, source) or formula.text == name:
+                paired = is_paired(kind, source) or (
+                    self.whole and {kind, source} == {DATA, FIXED}
+                )
+                if not paired or formula.text == name:
                     raise FormulaError(
                         f"「{name}」と件や点がそろわないので、並べられません。"
                     )
@@ -679,6 +777,10 @@ class Viewer:
         use = self.uses[name]
         kind = self.kind(use.formula)
         beside = self.beside(name, kind)
+        main = Part(name, use.formula, kind)
+        if self.whole and DATA in (kind, *(part.kind for part in beside)):
+            if not self.is_separate(main, beside):
+                return self.whole_found(main, beside)
         rows, axes, size = {}, [], count
         if kind == PLACES:
             rows, axes = self.grid(self.moving(use.formula), count)
@@ -687,7 +789,6 @@ class Viewer:
             rows, size = None, min(count, self.count)
 
         # 件が並ぶ軸. 省いた beside のうち, 並べられないデータは見せない
-        main = Part(name, use.formula, kind)
         lines = {name: self.item_axis(main, rows, size, alone)}
         for part in beside:
             try:
@@ -720,6 +821,176 @@ class Viewer:
                       axes, sizes)
 
         return found
+
+    def is_separate(self, main: Part, beside: Iterable[Part]) -> bool:
+        """
+        使う値と並べる値が, 1 件ずつ計算しても同じ値になるかを返す関数
+
+        Parameters
+        ----------
+        main: Part
+            使う値の式
+        beside: Iterable[Part]
+            並べて見せる式
+
+        Returns
+        ----------
+        separate: bool
+            どれも 1 件ずつ計算できるなら True
+        """
+        parts = [main, *beside]
+        if any(part.kind == FIXED for part in parts):
+            return False
+        try:
+            with untouched(self.joint):
+                for part in parts:
+                    self.item_axis(part, None, self.count, True)
+        except FormulaError:
+            return False
+
+        return True
+
+    def whole_found(self, main: Part, beside: list[Part]) -> Found:
+        """
+        全ての件を一度に渡して, 使う値と並べて見せる値を計算する関数
+
+        Parameters
+        ----------
+        main: Part
+            使う値の式
+        beside: list[Part]
+            並べて見せる式
+
+        Returns
+        ----------
+        found: Found
+            計算した結果
+
+        Raises
+        ----------
+        FormulaError
+            計算できない場合と, 並べる値と行が合わない場合
+        """
+        total = self.full.count
+        rows = self.full.picked(torch.arange(total))
+        scope = self.scope(rows, total,
+                           self.composition.generator(self.split))
+        value = self.value(main.formula, scope).cpu()
+        size = len(value) if value.ndim else 1
+        shown, orders, plain, aligned = [], [], [], []
+        written = self.uses[main.title].beside is not None
+        if not written and (
+            size != total or not self.is_aligned(main.formula, value, rows)
+        ):
+            # 値段[順番] のような, 件の順に並ばない値の横に, 件ごとの値を黙って
+            # 並べない
+            beside = []
+        for part in (*beside, main):
+            with labeled(part.title) if part is not main else nullcontext():
+                item = value if part is main else (
+                    self.value(part.formula, scope).cpu()
+                )
+                count = len(item) if item.ndim else 1
+                if not written and item.shape != value.shape:
+                    continue
+                if count != size and 1 not in (count, size) and (
+                    DATA in (part.kind, main.kind)
+                ):
+                    raise FormulaError(MISCOUNTED.format(
+                        name=main.title, size=size, count=count
+                    ))
+            shown.append(Shown(part.title, item))
+            if item.ndim and count == size == total:
+                aligned.append(self.is_aligned(part.formula, item, rows))
+                order = self.orders(part.formula)
+                if order and not aligned[-1]:
+                    orders.extend(order)
+                elif part.kind == DATA:
+                    plain.append(part.title)
+
+        # 件の順の値と, 順番の求める値の並びの値は, 同じ行に並べない
+        if orders and plain:
+            names = list(dict.fromkeys(orders))
+            raise FormulaError(REORDERED.format(
+                orders="、".join(names), order=names[0]
+            ))
+        matched = bool(plain) and len(aligned) > 1 and all(aligned)
+        found = Found(main.title, main.formula.text, FIXED, shown,
+                      {part.title: part.kind for part in (*beside, main)}, {},
+                      [], None, total, matched)
+
+        return found
+
+    def orders(self, formula: Formula) -> list[str]:
+        """
+        式が使う, 順番の求める値の名前を返す関数
+
+        Parameters
+        ----------
+        formula: Formula
+            式
+
+        Returns
+        ----------
+        names: list[str]
+            名前 (使わなければ空)
+        """
+        used = self.composition.uses(formula)
+        names = [
+            name for name, item
+            in self.composition.settings["unknowns"].items()
+            if normal_name(name) in used and kind_of(item) == "order"
+        ]
+
+        return names
+
+    def is_aligned(
+        self, formula: Formula, value: torch.Tensor,
+        rows: Mapping[str, torch.Tensor]
+    ) -> bool:
+        """
+        値の行が, データの件と 1 対 1 で対応するかを返す関数
+
+        データの件と求める値の行を 1 つずつずらし, 順番の求める値は並べる番号を
+        1 つずつずらして計算すると, 対応する値だけが同じだけずれる
+
+        Parameters
+        ----------
+        formula: Formula
+            式
+        value: torch.Tensor
+            元の並びで計算した値 (行の数はデータの件の数)
+        rows: Mapping[str, torch.Tensor]
+            データの全ての件
+
+        Returns
+        ----------
+        aligned: bool
+            対応するなら True (料金を順に足した値のように, 並びに意味のある計算
+            では False)
+        """
+        # 距離の表のように, 列も件の順に並ぶ値もあるので, 行だけをずらしたとき
+        # と, 件の数と同じ長さの軸を全てずらしたときの両方で比べる
+        settings = self.composition.settings["unknowns"]
+        for whole in (False, True):
+            scope = self.scope(
+                {name: rolled(item, len(value), whole)
+                 for name, item in rows.items()}, len(value),
+                self.composition.generator(self.split)
+            )
+            for name in (*self.composition.fixed, *settings):
+                key = normal_name(name)
+                item = settings.get(name, {})
+                scope.values[key] = (
+                    (scope.values[key] + 1) % len(value)
+                    if item.get("order") == len(value)
+                    else rolled(scope.values[key], len(value), whole)
+                )
+            other = self.value(formula, scope).cpu()
+            if other.shape == value.shape and is_same(value.roll(1, 0), other):
+                return True
+
+        return False
 
     def batched(
         self, parts: list[Part], lines: Mapping[str, Optional[int]],
@@ -1096,6 +1367,33 @@ def joined_axis(
     ), None)
 
     return axis
+
+
+def rolled(value: Any, count: int, whole: bool) -> Any:
+    """
+    件の並ぶ軸を 1 つずつずらした値を返す関数
+
+    Parameters
+    ----------
+    value: Any
+        値
+    count: int
+        件の数
+    whole: bool
+        長さが件の数と同じ軸を全てずらすか (False なら先頭の軸だけ)
+
+    Returns
+    ----------
+    moved: Any
+        ずらした値 (件の並ぶ軸が無い値と, tensor でない値はそのまま)
+    """
+    if not isinstance(value, torch.Tensor):
+        return value
+    axes = [axis for axis, size in enumerate(value.shape)
+            if size == count and (whole or axis == 0)]
+    moved = value.roll([1] * len(axes), axes) if axes else value
+
+    return moved
 
 
 def is_paired(kind: str, other: str) -> bool:

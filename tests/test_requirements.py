@@ -1046,3 +1046,47 @@ def test_require_huggingface(monkeypatch: pytest.MonkeyPatch) -> None:
         requirements, "module_version", FixedVersion("4.40.0")
     )
     require("huggingface")
+
+
+def test_require_peft(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    peft が無いか古い場合に, 入れ方を添えて止まることを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        peft を隠すのと, バージョンが古いことにするのに使う
+
+    Returns
+    ----------
+    None
+    """
+    # 環境を作るときは pip の指定 1 つで入る
+    assert environment_packages(["peft"], include_found=False) == [
+        "peft>=0.14"
+    ]
+
+    # 入っていない場合
+    hide_modules(monkeypatch, {"peft"})
+    with pytest.raises(MissingRequirementError) as info:
+        require("peft")
+    message = str(info.value)
+    assert "インストールされていません: peft" in message
+    assert 'pip install "peft>=0.14"' in message
+    assert 'pip install -e "./ML-Found[peft]"' in message
+    assert info.value.missing == ["peft"]
+
+    # 層を除く指定 (exclude_modules) が無い古いバージョンの場合
+    monkeypatch.setattr(requirements, "module_found", FoundAll())
+    monkeypatch.setattr(
+        requirements, "module_version", FixedVersion("0.13.2")
+    )
+    with pytest.raises(MissingRequirementError) as info:
+        require("peft")
+    assert info.value.outdated == ["peft (今は 0.13.2、0.14 以上が必要)"]
+
+    # 下限以上なら止まらない
+    monkeypatch.setattr(
+        requirements, "module_version", FixedVersion("0.14.0")
+    )
+    require("peft")

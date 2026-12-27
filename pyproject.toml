@@ -42,6 +42,9 @@ huggingface = [
     "transformers>=4.40",
     "sentencepiece>=0.2"
 ]
+peft = [
+    "peft>=0.14"
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

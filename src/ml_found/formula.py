@@ -15,7 +15,7 @@ from torch import nn
 from torch.utils.weak import WeakTensorKeyDictionary
 
 from ml_found.formula_syntax import (
-    DRAWS, FormulaError, constant_number, parse_formula, relation_of,
+    DRAWS, FormulaError, option_value, parse_formula, relation_of,
     weighted_condition
 )
 
@@ -38,6 +38,22 @@ NOT_INDEX = ("[ ] の中には整数か、番号の並びを書いてくださ�
 # 番号ごとのまとめで確認した番号の並びと, そのときの番号の数. 繰り返しの中で
 # 同じ並びを何度も確かめると, GPU の計算を毎回待つことになる
 CHECKED: MutableMapping = WeakTensorKeyDictionary()
+
+# max と min に値を並べて, まとめる軸も書いたときの文
+SEVERAL = ("max と min に値を 2 つ以上並べるときは、dim と keepdim を書けませ"
+           "ん。")
+
+# 連立方程式を解けるとみなす, 条件数と渡した値の丸めの誤差の積の上限. これを
+# 超えると, 丸めの誤差だけで答えが 1 割近くずれる. 行の足りない X から作った
+# transpose(X) @ X は, 逆行列が無いはずなのに計算でき, 積はこれを超える
+SOLVABLE = 3
+
+# 最小 2 乗法を解けるとみなす, transpose(X) @ X の条件数の上限. X の条件数の
+# 2 乗なので, 単精度の X の丸めの誤差で答えが変わり始める大きさに当たる
+FITTABLE = 1e14
+
+# 方程式を解く関数 (解けないときの扱いを, Scope が決める)
+SOLVERS = ("solve", "lstsq")
 
 # 数えない位置の番号 (cross entropy と同じ)
 IGNORED = -100
@@ -96,7 +112,7 @@ REASONS = (
 
 
 class ShapeError(ValueError):
-    # 値の形の違いのエラー (文は, そのまま画面に出す)
+    # 渡した値の形か中身が, 計算に合わないエラー (文は, そのまま画面に出す)
     pass
 
 
@@ -246,14 +262,19 @@ def apply_node(tree: ast.AST, scope: "Scope") -> Any:
     else:
         name = tree.func.id
         inputs = [compute(item, scope) for item in tree.args]
-        options = {item.arg: constant_number(item.value)
+        options = {item.arg: option_value(item.value)
                    for item in tree.keywords}
+        keepdim = options.pop("keepdim", False)
+        if name in SOLVERS:
+            options["skips"] = scope.skips
         value = (
             scope.called(name, inputs) if name in scope.book.models
             else scope.draw(name, inputs) if name in DRAWS
             else MAKERS[name](*inputs, **options, device=scope.device)
             if name in MAKERS else COMPUTERS[name](*inputs, **options)
         )
+        if keepdim:
+            value = with_axis(value, inputs, options.get("dim"))
 
     return value
 
@@ -816,6 +837,40 @@ def reduced(function: Callable, value: Any, dim: Any = None) -> torch.Tensor:
     return result
 
 
+def with_axis(result: torch.Tensor, values: list, dim: Any) -> torch.Tensor:
+    """
+    まとめた軸を, 長さ 1 の軸として戻す関数
+
+    Parameters
+    ----------
+    result: torch.Tensor
+        軸をまとめた値
+    values: list
+        まとめる前の値 (max と min には, 2 つ以上並べられる)
+    dim: Any
+        まとめた軸 (None なら全体)
+
+    Returns
+    ----------
+    kept: torch.Tensor
+        まとめる前と軸の数が同じ値
+
+    Raises
+    ----------
+    FormulaError
+        値を 2 つ以上並べた場合 (まとめる軸が無いため)
+    """
+    if len(values) > 1:
+        raise FormulaError(SEVERAL)
+    axes = tensor_of(values[0]).ndim
+    kept = (
+        result.reshape((1,) * axes) if dim is None or not axes
+        else result.unsqueeze(int(dim))
+    )
+
+    return kept
+
+
 def norm(value: Any, dim: Any = None) -> torch.Tensor:
     """
     長さ (2 乗の合計の平方根) を計算する関数
@@ -912,9 +967,7 @@ def extreme(
         result = reduced(whole_function, values[0], dim)
         return result
     if dim is not None:
-        raise FormulaError(
-            "max と min に値を 2 つ以上並べるときは、dim を書けません。"
-        )
+        raise FormulaError(SEVERAL)
     result = reduce(pair_function, together(*values))
 
     return result
@@ -2489,6 +2542,328 @@ def eigen_parts(matrix: Any) -> tuple:
     return parts
 
 
+def solution(
+    matrix: Any, target: Any, skips: bool = False
+) -> torch.Tensor:
+    """
+    連立方程式を解く関数
+
+    Parameters
+    ----------
+    matrix: Any
+        左の行列 A (前に軸があれば, 行列ごと)
+    target: Any
+        右の値 b (並びか, 解く組を列に並べた表)
+    skips: bool = False
+        解けない行列の答えを, エラーにせず NaN にするか
+
+    Returns
+    ----------
+    result: torch.Tensor
+        A @ x = b になる x (b と同じ形)
+
+    Raises
+    ----------
+    ShapeError
+        形が合わないか, 丸めの誤差だけで答えが変わる行列の場合
+    """
+    left, right = tensor_of(matrix), tensor_of(target)
+    if left.ndim < 2 or left.shape[-1] != left.shape[-2]:
+        raise ShapeError(
+            "solve(A, b) の A には、行と列の数が同じ表を渡してください。違うと"
+            "きは、lstsq(A, b) で A @ x と b の差が最小の x を求められます。"
+        )
+    columns, single = columns_of("solve(A, b) の A と b", left, right)
+    limit = SOLVABLE / torch.finfo(
+        torch.promote_types(left.dtype, right.dtype)
+    ).eps
+    result = solved(
+        *widened(left, columns), limit,
+        "この行列は、ほとんど解けない形です{}。ある行をほかの行の"
+        "組み合わせで作れるときは、丸めの誤差だけで答えが大きく変わります。"
+        f"A + 0.01 * eye({left.shape[-1]}) のように、対角に小さい数を足してく"
+        "ださい。A が transpose(X) @ X の形なら、lstsq(X, y, 0.01) と書けま"
+        "す。", skips
+    )
+    result = narrowed(result, left, right)
+    result = result.squeeze(-1) if single else result
+
+    return result
+
+
+def least_squares(
+    table: Any, target: Any, strength: Any = 0, skips: bool = False
+) -> torch.Tensor:
+    """
+    最小 2 乗法の解を計算する関数
+
+    transpose(X) @ X を単精度で作ると, 強さが小さいときに答えも勾配も合わなく
+    なるので, 行列を作る所から倍精度で計算する
+
+    Parameters
+    ----------
+    table: Any
+        行がデータ, 列が係数の表 X (前に軸があれば, 表ごと)
+    target: Any
+        合わせる値 y (並びか, 合わせる組を列に並べた表)
+    strength: Any = 0
+        w の 2 乗の合計に掛ける 0 以上の数 (列ごとに書いてもよい)
+    skips: bool = False
+        w が 1 つに決まらないときの答えを, エラーにせず NaN にするか
+
+    Returns
+    ----------
+    result: torch.Tensor
+        X @ w と y の差の 2 乗の合計が最小の w
+
+    Raises
+    ----------
+    ShapeError
+        形が合わないか, w が 1 つに決まらない場合
+    """
+    left, right = tensor_of(table), tensor_of(target)
+    if left.ndim < 2:
+        raise ShapeError(
+            "lstsq(X, y) の X には、行がデータ、列が係数の表を渡してください。"
+        )
+    columns, single = columns_of("lstsq(X, y) の X と y", left, right)
+    count = left.shape[-1]
+    weights = torch.as_tensor(
+        strength, dtype=None if isinstance(strength, torch.Tensor)
+        else torch.float64
+    )
+    weights = weights.reshape(1) if weights.numel() == 1 else weights
+    if weights.is_complex() or weights.shape[-1] not in (1, count) or (
+        not all_hold(weights >= 0)
+    ):
+        raise ShapeError(
+            "lstsq の 3 つ目には、0 以上の数を 1 つか、X の列ごとに 1 つずつ "
+            f"({count} 個) 書いてください。"
+        )
+    left, columns, weights = widened(left, columns, weights)
+    result = solved(
+        left.mH @ left + torch.diag_embed(
+            weights.expand(*weights.shape[:-1], count)
+        ), left.mH @ columns, FITTABLE,
+        "X のある列がほかの列の組み合わせで作れるか、行の数が列の数より少ない"
+        "ので、w が 1 つに決まりません{}。lstsq(X, y, 0.01) のよう"
+        "に 3 つ目に正の数を書くか、書いた数を大きくすると、w が大きくなりすぎ"
+        "ずに 1 つに決まります。", skips
+    )
+    result = narrowed(result, tensor_of(table), right)
+    result = result.squeeze(-1) if single else result
+
+    return result
+
+
+def columns_of(
+    names: str, table: torch.Tensor, target: torch.Tensor
+) -> tuple[torch.Tensor, bool]:
+    """
+    方程式の右の値を, 解く組を列に並べた表にそろえる関数
+
+    Parameters
+    ----------
+    names: str
+        エラーの文での 2 つの値の呼び方
+    table: torch.Tensor
+        左の行列
+    target: torch.Tensor
+        右の値 (並びなら, 1 列の表にする)
+
+    Returns
+    ----------
+    pair: tuple[torch.Tensor, bool]
+        右の値の表と, 並びを渡したか
+
+    Raises
+    ----------
+    ShapeError
+        2 つの値の行の数が違う場合
+    """
+    single = target.ndim < 2 or target.shape == table.shape[:-1]
+    columns = target.reshape(*target.shape, 1) if target.ndim else (
+        target.reshape(1, 1)
+    )
+    columns = columns if single else target
+    if columns.shape[-2] != table.shape[-2]:
+        raise ShapeError(
+            f"{names} の行の数をそろえてください ({table.shape[-2]} 行と "
+            f"{columns.shape[-2]} 行)。"
+        )
+    pair = columns, single
+
+    return pair
+
+
+def widened(*values: torch.Tensor) -> list[torch.Tensor]:
+    """
+    丸めの誤差を減らすため, 値を倍精度にそろえる関数
+
+    Parameters
+    ----------
+    values: torch.Tensor
+        値
+
+    Returns
+    ----------
+    wide: list[torch.Tensor]
+        倍精度の値 (複素数があれば, 倍精度の複素数)
+    """
+    kind = reduce(torch.promote_types, (value.dtype for value in values),
+                  torch.float64)
+    device = device_with(*values)
+    # Mac の GPU は倍精度を計算できないので, CPU で計算
+    if device.type == "mps":
+        device = torch.device("cpu")
+    wide = [value.to(device).to(kind) for value in values]
+
+    return wide
+
+
+def narrowed(result: torch.Tensor, *values: torch.Tensor) -> torch.Tensor:
+    """
+    倍精度で計算した値を, 渡した値の種類とデバイスに戻す関数
+
+    Parameters
+    ----------
+    result: torch.Tensor
+        倍精度の値
+    values: torch.Tensor
+        渡した値
+
+    Returns
+    ----------
+    narrow: torch.Tensor
+        渡した値と同じ種類の値
+    """
+    kind = reduce(torch.promote_types, (value.dtype for value in values))
+    narrow = result.to(kind).to(device_with(*values))
+
+    return narrow
+
+
+def device_with(*values: torch.Tensor) -> torch.device:
+    """
+    値を計算するデバイスを返す関数
+
+    Parameters
+    ----------
+    values: torch.Tensor
+        値 (数だけから作った値は, GPU で学習していても CPU にある)
+
+    Returns
+    ----------
+    device: torch.device
+        GPU の値があればそのデバイス, 無ければ CPU
+    """
+    device = next((value.device for value in values
+                   if value.device.type != "cpu"), torch.device("cpu"))
+
+    return device
+
+
+def solved(
+    matrix: torch.Tensor, columns: torch.Tensor, limit: float, advice: str,
+    skips: bool
+) -> torch.Tensor:
+    """
+    解けることを確かめてから, 連立方程式を解く関数
+
+    Parameters
+    ----------
+    matrix: torch.Tensor
+        倍精度の行列
+    columns: torch.Tensor
+        右の値の表
+    limit: float
+        解けるとみなす条件数の上限
+    advice: str
+        解けないときの文 ({} に条件数を入れる)
+    skips: bool
+        解けない行列の答えを, エラーにせず NaN にするか
+
+    Returns
+    ----------
+    result: torch.Tensor
+        解 (行列に NaN か無限大があれば NaN)
+
+    Raises
+    ----------
+    ShapeError
+        条件数が上限を超える場合 (skips が True なら起きない)
+    """
+    sizes = condition_numbers(matrix)
+    broken = (sizes > limit) & matrix.isfinite().all(-1).all(-1)
+
+    # 前の軸の数が違うままだと, torch.vmap の中で組の軸と取り違えられる
+    lead = torch.broadcast_shapes(matrix.shape[:-2], columns.shape[:-2])
+    result = torch.linalg.solve_ex(
+        matrix.expand(*lead, *matrix.shape[-2:]),
+        columns.expand(*lead, *columns.shape[-2:])
+    ).result
+    if skips:
+        result = torch.where(broken[..., None, None], math.nan, result)
+    elif not all_hold(~broken):
+        worst = torch.where(broken, sizes, 0.0).max()
+        raise ShapeError(advice.format(size_text(worst)))
+
+    return result
+
+
+def size_text(size: torch.Tensor) -> str:
+    """
+    条件数を, エラーの文に入れる形にする関数
+
+    Parameters
+    ----------
+    size: torch.Tensor
+        条件数
+
+    Returns
+    ----------
+    text: str
+        「 (条件数は 3e+09)」のような文 (torch.vmap の中では値を読めないので
+        空)
+    """
+    try:
+        number = float(size)
+    except RuntimeError:
+        return ""
+    text = f" (条件数は{'無限大' if math.isinf(number) else f' {number:.0e}'})"
+
+    return text
+
+
+@torch.no_grad()
+def condition_numbers(matrix: torch.Tensor) -> torch.Tensor:
+    """
+    行列の要素の丸めの誤差が, 解の誤差で何倍になるかの目安を返す関数
+
+    普通の条件数は, 単位の違う行や列があるだけで大きくなる. 解けるかには関わ
+    らないので, 行と列の大きさに依らない形 (|A の逆行列| @ |A|) で計算する
+
+    Parameters
+    ----------
+    matrix: torch.Tensor
+        行列 (前に軸があれば, 行列ごと)
+
+    Returns
+    ----------
+    numbers: torch.Tensor
+        行列ごとの条件数 (逆行列が無ければ無限大)
+    """
+    parts = matrix.abs()
+    widths = parts.amax(-2)
+    inverse, failed = torch.linalg.inv_ex(matrix)
+    spread = (inverse.abs() * widths[..., None]) @ (
+        parts / widths[..., None, :]
+    )
+    numbers = torch.where(failed > 0, math.inf, spread.sum(-1).amax(-1))
+
+    return numbers
+
+
 def contracted(subscripts: str, *values: Any) -> torch.Tensor:
     """
     軸に名前を付けて掛け, 残さない軸を合計する関数
@@ -2745,7 +3120,8 @@ def resample(value: Any, places: Any) -> torch.Tensor:
                 shares[axis] if corner[axis] else 1 - shares[axis]
             )
         result = result + flat.gather(1, number) * weight
-    result = result.reshape(*lead, *rest)
+    # 前の軸の無い値から 1 点だけを取り出すと, 軸の無い 1 つの数になる
+    result = result.reshape((*lead, *rest))
 
     return result
 
@@ -2845,6 +3221,7 @@ COMPUTERS = {
     "det": partial(on_tensor, torch.linalg.det),
     "logdet": partial(on_tensor, torch.logdet),
     "inv": partial(on_tensor, torch.linalg.inv),
+    "solve": solution, "lstsq": least_squares,
     "expm": partial(on_tensor, torch.linalg.matrix_exp),
     "svd": singular_parts, "eigh": eigen_parts, "cross": outer_product,
     "einsum": contracted,

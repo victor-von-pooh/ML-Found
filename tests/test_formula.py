@@ -451,12 +451,13 @@ def test_random_functions() -> None:
     None
     """
     texts = {"normal(500, 2)": (500, 2), "uniform(500, 2)": (500, 2),
-             "randint(4, 500)": (500,), "noise(a)": (3, 4), "pick(a)": (3,)}
+             "randint(4, 500)": (500,), "noise(a)": (3, 4), "pick(a)": (3,),
+             "uniform_noise(b)": (500, 2)}
     assert {text.split("(")[0] for text in texts} == set(DRAWS)
     for text, shape in texts.items():
         found = [
             compute(parse_formula(text), Scope(
-                {"a": torch.zeros(3, 4)},
+                {"a": torch.zeros(3, 4), "b": torch.zeros(500, 2)},
                 generator=torch.Generator().manual_seed(1)
             )) for _ in range(2)
         ]
@@ -464,6 +465,7 @@ def test_random_functions() -> None:
         assert torch.equal(*found)
         if text.startswith("uniform"):
             assert 0 <= found[0].min() and found[0].max() < 1
+            assert found[0].mean() == pytest.approx(0.5, abs=0.05)
         elif text.startswith("randint"):
             assert set(found[0].tolist()) == {0, 1, 2, 3}
 
@@ -862,3 +864,30 @@ def test_numbers_are_checked_in_groups_on_gpu(
     assert values.isfinite().all()
     with pytest.raises(FormulaError, match=message):
         grouped(torch.tensor([good, wrong], device="mps"))
+
+
+def test_uniform_noise_has_finite_log(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    0 を引いても log が無限大にならず, 種類は渡した値に合うことを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        0 を引いたことにするのに使う
+
+    Returns
+    ----------
+    None
+    """
+    for kind in (torch.float32, torch.float64, torch.complex64):
+        found = compute(parse_formula("uniform_noise(a)"),
+                        Scope({"a": torch.zeros(3, dtype=kind)}))
+        assert found.dtype == kind and not found.requires_grad
+    monkeypatch.setattr(torch, "rand", lambda size, generator, dtype: (
+        torch.zeros(size, dtype=dtype)
+    ))
+    found = compute(parse_formula("-log(-log(uniform_noise(a)))"),
+                    Scope({"a": torch.zeros(3)}))
+    assert found.isfinite().all()

@@ -9,7 +9,7 @@ from typing import Any, Callable, Iterable, Mapping, Optional
 import torch
 from torch import nn
 
-from ml_found.compose.book import STEP, Book
+from ml_found.compose.book import PROGRESS, STEP, Book
 from ml_found.compose.breach import breach_share
 from ml_found.compose.checks import (
     MAX_STARTS, RESERVED, batch_size_of, config_errors, count_texts,
@@ -77,6 +77,9 @@ COUNTS = ("points", "steps", "check_points", "trials", "starts")
 # 始めの値を変えた 2 組目からの種を, 組ごとに離す数. 実験の種を 1 ずつ変えて
 # 比べても, 別の実験の組と同じ始めの値にならないように大きくする
 SEED_STEP = 1_000_003
+
+# 学習の進み具合を使う式を, 学習の前に試す時点
+STAGES = (0.0, 0.25, 0.5, 0.75, 1.0)
 
 # 実験の種を変えても, 毎回同じ点と乱数で比べる分割
 CHECKS = ("valid", "test")
@@ -332,7 +335,9 @@ class Composition:
 
         モデル, 範囲の点, データ, 乱数のどれも使わない式がこれに当たる. 条件
         ごとに乗数を持てるので, 重みを大きくしなくても条件を満たせる. ほかの
-        満たす式は, 破った量の 2 乗に重みを掛けて小さくするだけになる
+        満たす式は, 破った量の 2 乗に重みを掛けて小さくするだけになる. 学習の
+        進み具合を使う式は, 少しずつしか変わらず乗数で追えるので, 同じ条件と
+        みなす
 
         Parameters
         ----------
@@ -393,7 +398,8 @@ class Composition:
     def scope(
         self, joint: Joint, values: Mapping[str, Any],
         generator: Optional[torch.Generator] = None,
-        unknowns: Optional[Mapping[str, torch.Tensor]] = None
+        unknowns: Optional[Mapping[str, torch.Tensor]] = None,
+        progress: float = 1.0
     ) -> Scope:
         """
         1 歩分の値から, 式が名前を引く Scope を作る関数
@@ -407,8 +413,13 @@ class Composition:
         generator: Optional[torch.Generator] = None
             式の中の乱数の生成器 (None なら学習の乱数)
         unknowns: Optional[Mapping[str, torch.Tensor]] = None
-            求める値の代わりに使う, 範囲を -1 から 1 に直した値 (試しながら
-            探す課題では, 探す部品が渡す値. None なら joint が持つ値)
+            求める値の代わりに試す, 範囲を -1 から 1 に直した値 (None なら
+            joint が持つ値). 方程式が解けないときは, 試した値だけを避けられる
+            ように, エラーにせず NaN にする
+        progress: float = 1.0
+            学習の進み具合. 検証とテストでは, 途中の時点どうしを同じ条件で比べ
+            られるように 1 のまま使う. 試しながら探す課題では, 試した組どうしを
+            同じ条件で比べられるように, いつも 1
 
         Returns
         ----------
@@ -420,9 +431,10 @@ class Composition:
             values, held = doubled(values), doubled(held)
         sample = next(chain(joint.parameters(), joint.buffers()), None)
         scope = Scope(
-            {**self.fixed, **values, **held},
+            {**self.fixed, **values, **held, PROGRESS: progress},
             self.book, joint.callables, generator,
-            None if sample is None else sample.device
+            None if sample is None else sample.device,
+            skips=self.searched or unknowns is not None
         )
 
         return scope
@@ -1237,7 +1249,8 @@ class Single:
                 in composition.settings["unknowns"].items()
             )
         }
-        self.scope = Scope({**composition.fixed, **held}, composition.book)
+        self.scope = Scope({**composition.fixed, **held, PROGRESS: 1.0},
+                           composition.book)
 
     def __call__(self, tree: ast.AST) -> bool:
         """
@@ -1302,7 +1315,7 @@ def zero_slopes(
     ]
 
     # 長さの違う列と, 値を作り替える関数が足した値も, データの列として調べる
-    known = {*composition.fixed, *composition.places, *unknowns}
+    known = {*composition.fixed, *composition.places, *unknowns, PROGRESS}
     used = {name for _, tree in [*aims, *rows] for name in formula_names(tree)}
     data = {*data, *(name for name in used - known if name not in book)}
     slopes = Slopes(book, composition.places, unknowns, data,
@@ -1366,7 +1379,18 @@ def trial_errors(
     # の少ない回だけでは計算できない式も, 全件なら計算できるため)
     parted = [split for split in CHECKS
               if split in loaders and len(loaders[split]) > 1]
-    errors = batch_errors(composition, joint, first, "", True, not parted)
+
+    # 小さくする式が学習の進み具合を使うなら, 途中で長さや番号が合わなくならな
+    # いかも確かめる. 測る式は, いつも進み具合が 1 の値で計算するので 1 だけ
+    moving = any(PROGRESS in composition.uses(term.formula)
+                 for term in composition.terms.values())
+    *early, last = STAGES if moving else (None,)
+    errors: list = []
+    for stage in early:
+        errors = errors or batch_errors(composition, joint, first, "", False,
+                                        False, stage)
+    errors = errors or batch_errors(composition, joint, first, "", True,
+                                    not parted, last)
     if errors:
         return errors + unused_errors(composition, used)
     seen = {(batch_shape(first), not parted)}
@@ -1497,7 +1521,7 @@ def batch_shape(batch: Mapping) -> tuple:
 
 def batch_errors(
     composition: Composition, joint: Joint, batch: Mapping, split: str,
-    learned: bool, measured: bool
+    learned: bool, measured: bool, progress: Optional[float] = None
 ) -> list[str]:
     """
     1 回分の値で式を計算し, 直す所の文を返す関数
@@ -1516,6 +1540,8 @@ def batch_errors(
         求める値とモデルが, どれかの式で動くかも確かめるか
     measured: bool
         測る式も計算するか
+    progress: Optional[float] = None
+        学習の進み具合 (None なら 1. 式が使わないときは渡さない)
 
     Returns
     ----------
@@ -1524,12 +1550,16 @@ def batch_errors(
     """
     errors, moved, rows = [], set(), set()
     place, advice = count_texts(batch, split, bool(composition.places))
+    if progress is None:
+        progress = 1.0
+    else:
+        place = f" ({PROGRESS} が {progress:g} のとき)"
     formulas = {name: term.formula for name, term in composition.terms.items()}
     tried = {**formulas, **(composition.measures if measured else {})}
     with torch.set_grad_enabled(learned or composition.sloped):
         generator = generator_of("trial")
         made = composition.prepared(joint, batch, generator)
-        scope = composition.scope(joint, made, generator)
+        scope = composition.scope(joint, made, generator, progress=progress)
         for name, formula in tried.items():
             try:
                 value = formula.value(scope)
@@ -1549,9 +1579,9 @@ def batch_errors(
             elif learned and name in formulas:
                 found = moved_names(composition, joint, name, value)
                 moved |= found
-                errors += flat_errors(composition, joint, name, made) or (
-                    still_errors(composition, name, found)
-                )
+                errors += flat_errors(
+                    composition, joint, name, made, progress
+                ) or still_errors(composition, name, found)
     if learned and not errors:
         errors = idle_errors(composition, joint, moved)
 
@@ -1729,7 +1759,7 @@ def unused_errors(
 
 def flat_errors(
     composition: Composition, joint: Joint, name: str,
-    batch: Mapping[str, Any]
+    batch: Mapping[str, Any], progress: float = 1.0
 ) -> list[str]:
     """
     値は変わるのに, 勾配がどこでも 0 の式を伝える関数
@@ -1748,6 +1778,8 @@ def flat_errors(
         式の名前
     batch: Mapping[str, Any]
         引いた点とデータ
+    progress: float = 1.0
+        学習の進み具合
 
     Returns
     ----------
@@ -1764,7 +1796,7 @@ def flat_errors(
         values = {key: value.requires_grad_() for key, value
                   in joint.unknowns.draw(generator).items()}
         scope = composition.scope(
-            joint, batch, generator_of("trial"), values
+            joint, batch, generator_of("trial"), values, progress
         )
         # 満たす式は, 守れている所では破った量が 0 のままなので, 左右の差を見る
         value = formula.value(scope) if formula.relation is None else (
@@ -2071,7 +2103,7 @@ def name_errors(names: Iterable[str]) -> list[str]:
                 f"「{name}」は名前に使えません。文字、数字、_ だけを使い、"
                 "数字で始まらない名前にしてください。"
             )
-        elif name in (*CONSTANTS, STEP):
+        elif name in (*CONSTANTS, STEP, PROGRESS):
             errors.append(
                 f"「{name}」は、いつでも使える名前として決まっています。別の"
                 "名前にしてください。"

@@ -592,7 +592,8 @@ def sample_errors(
     errors += [
         f"「{name}」の式の値が、無作為に選んだ {TRIALS} 組のどれでも有限の数に"
         f"なりません{place}。0 で割る所や、log と sqrt に 0 以下の値が入る所、"
-        "データの欠損が無いかを確認してください。" for name in waiting
+        "solve と lstsq の答えが 1 つに決まらない所、データの欠損が無いかを確"
+        "認してください。" for name in waiting
     ]
 
     return errors

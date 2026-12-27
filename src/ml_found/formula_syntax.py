@@ -6,7 +6,7 @@ import ast
 import keyword
 import re
 import unicodedata
-from typing import Iterable, Optional
+from typing import Iterable, Optional, Union
 
 # 式の長さと, 構文木の大きさと深さの上限 (計算が終わらない式を断るため)
 MAX_LENGTH = 2000
@@ -22,6 +22,10 @@ MAX_NUMBER = 1e300
 
 # いつでも使える数の名前
 CONSTANTS = ("pi",)
+
+# 軸をまとめる関数に, 名前を付けて書く引数. keepdim=True は, まとめた軸を
+# 長さ 1 で残す
+KEEPING = ("dim", "keepdim")
 
 # 名前を付けて書く整数の引数の, 一番小さい値 (dim は後ろからも数えるので除く)
 LEAST = {"stride": 1, "pad": 0}
@@ -53,20 +57,23 @@ FUNCTIONS = {
            "label": "決めた場所での値。at(u, t=0) は t を 0 にした u、"
                     "at(u, x=a, t=b) は a と b に並べた点での u"},
     # まとめる
-    "mean": {"args": (1, 1), "options": ("dim",), "label": "平均"},
-    "sum": {"args": (1, 1), "options": ("dim",), "label": "合計"},
-    "prod": {"args": (1, 1), "options": ("dim",), "label": "全ての積"},
-    "max": {"args": (1, None), "options": ("dim",),
+    "mean": {"args": (1, 1), "options": KEEPING, "label": "平均"},
+    "sum": {"args": (1, 1), "options": KEEPING,
+            "label": "合計。sum(x, dim=1, keepdim=True) は、合計した軸を長さ "
+                     "1 で残すので、x / sum(x, dim=1, keepdim=True) のように割"
+                     "れる"},
+    "prod": {"args": (1, 1), "options": KEEPING, "label": "全ての積"},
+    "max": {"args": (1, None), "options": KEEPING,
             "label": "最大。2 つ以上並べると、位置ごとに大きい方"},
-    "min": {"args": (1, None), "options": ("dim",),
+    "min": {"args": (1, None), "options": KEEPING,
             "label": "最小。2 つ以上並べると、位置ごとに小さい方"},
-    "var": {"args": (1, 1), "options": ("dim",), "label": "分散"},
-    "std": {"args": (1, 1), "options": ("dim",), "label": "標準偏差"},
-    "norm": {"args": (1, 1), "options": ("dim",),
+    "var": {"args": (1, 1), "options": KEEPING, "label": "分散"},
+    "std": {"args": (1, 1), "options": KEEPING, "label": "標準偏差"},
+    "norm": {"args": (1, 1), "options": KEEPING,
              "label": "長さ (2 乗の合計の平方根)"},
-    "logsumexp": {"args": (1, 1), "options": ("dim",),
+    "logsumexp": {"args": (1, 1), "options": KEEPING,
                   "label": "exp の合計の log"},
-    "count": {"args": (1, 1), "options": ("dim",),
+    "count": {"args": (1, 1), "options": KEEPING,
               "label": "成り立つものの数。count(x > 0) のように書く"},
     # 要素ごとの計算
     "abs": {"args": (1, 1), "options": (),
@@ -136,10 +143,10 @@ FUNCTIONS = {
     "one_hot": {"args": (2, 2), "options": (),
                 "label": "番号の所だけ 1、他は 0 の並び。one_hot(番号, 種類の"
                          "数)"},
-    "argmax": {"args": (1, 1), "options": ("dim",),
+    "argmax": {"args": (1, 1), "options": KEEPING,
                "label": "最大の値の番号。軸が 2 つ以上なら、argmax(x, dim=-1) "
                         "のように軸を書く"},
-    "argmin": {"args": (1, 1), "options": ("dim",),
+    "argmin": {"args": (1, 1), "options": KEEPING,
                "label": "最小の値の番号。軸が 2 つ以上なら、argmin(x, dim=-1) "
                         "のように軸を書く"},
     "argsort": {"args": (1, 1), "options": ("dim",),
@@ -190,7 +197,14 @@ FUNCTIONS = {
     "trace": {"args": (1, 1), "options": (), "label": "対角の合計"},
     "det": {"args": (1, 1), "options": (), "label": "行列式"},
     "logdet": {"args": (1, 1), "options": (), "label": "行列式の log"},
-    "inv": {"args": (1, 1), "options": (), "label": "逆行列"},
+    "inv": {"args": (1, 1), "options": (),
+            "label": "逆行列。inv(A) @ b は solve(A, b) と書く方が正確"},
+    "solve": {"args": (2, 2), "options": (),
+              "label": "連立方程式の解。solve(A, b) は A @ x = b になる x"},
+    "lstsq": {"args": (2, 3), "options": (),
+              "label": "最小 2 乗法の解。lstsq(X, y) は X @ w と y の差の 2 乗"
+                       "の合計が最小の w。lstsq(X, y, 0.01) は、0.01 × w の "
+                       "2 乗の合計を足して最小にする (リッジ回帰)"},
     "expm": {"args": (1, 1), "options": (), "label": "行列の指数関数"},
     "svd": {"args": (1, 1), "options": (),
             "label": "特異値分解。svd(A)[1] が特異値 (大きい順)、[0] と [2] "
@@ -240,6 +254,8 @@ FUNCTIONS = {
              "label": "ここから先へ勾配を流さない"},
     "noise": {"args": (1, 1), "options": (),
               "label": "同じ形の標準正規分布の乱数"},
+    "uniform_noise": {"args": (1, 1), "options": (),
+                      "label": "同じ形の、0 から 1 の一様な乱数"},
     "normal": {"args": (1, None), "options": (),
                "label": "標準正規分布の乱数。normal(256, 2) は 256 件 2 列"},
     "uniform": {"args": (1, None), "options": (),
@@ -253,7 +269,7 @@ FUNCTIONS = {
 }
 
 # 乱数を引く関数
-DRAWS = ("noise", "normal", "uniform", "randint", "pick")
+DRAWS = ("noise", "uniform_noise", "normal", "uniform", "randint", "pick")
 
 # Python の決まった語のうち, 名前のつもりで書いたとはみなさないもの
 OPERATOR_WORDS = ("and", "or", "not", "if", "else", "for", "is")
@@ -573,7 +589,11 @@ def check_node(
         children = [node.left, *node.comparators]
     elif isinstance(node, ast.Call):
         check_call(node, models)
-        children = [*node.args, *(item.value for item in node.keywords)]
+        # keepdim の True と False は, check_call で確かめたもの
+        children = [*node.args, *(
+            item.value for item in node.keywords
+            if item.arg != "keepdim" or node.func.id == "at"
+        )]
         # 軸の名前の文字は, check_call で確かめたもの
         if node.func.id == "einsum" and "einsum" not in models:
             children = children[1:]
@@ -720,6 +740,12 @@ def check_call(node: ast.Call, models: tuple = ()) -> None:
         )
         if item.arg == "dim" and not whole:
             raise FormulaError(f"{name} の dim= には整数を書いてください。")
+        if item.arg == "keepdim" and not isinstance(
+            option_value(item.value), bool
+        ):
+            raise FormulaError(
+                f"{name} の keepdim= には True か False を書いてください。"
+            )
         if item.arg in LEAST and not (whole and number >= LEAST[item.arg]):
             raise FormulaError(
                 f"{name} の {item.arg}= には {LEAST[item.arg]} 以上の整数を"
@@ -793,6 +819,27 @@ def constant_number(node: ast.AST) -> Optional[float]:
     number = sign * node.value if plain else None
 
     return number
+
+
+def option_value(node: ast.AST) -> Union[float, bool, None]:
+    """
+    名前を付けて書いた引数の値を返す関数
+
+    Parameters
+    ----------
+    node: ast.AST
+        引数の式
+
+    Returns
+    ----------
+    value: Union[float, bool, None]
+        1 つの数か真偽 (それ以外の式なら None)
+    """
+    value = constant_number(node)
+    if isinstance(node, ast.Constant) and isinstance(node.value, bool):
+        value = node.value
+
+    return value
 
 
 def unusable(node: ast.AST) -> FormulaError:

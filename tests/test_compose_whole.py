@@ -66,6 +66,16 @@ FORMULAS = [
     "std(mix[kind[0]])", "mean(y[argsort(-x[:, 0])[:9]])",
     "mean((z - (transpose(one_hot(kind, 3)) @ z)[kind])^2)",
     "sum(z[3])", "std(line)", "sum(line * line)", "std(x * a)",
+    # まとめた軸を残す式
+    "std(z / norm(z, dim=1, keepdim=True))",
+    "std(z / max(z, dim=0, keepdim=True))", "std(y / sum(y, keepdim=True))",
+    "std(sum(tables, dim=1, keepdim=True)[:, 0] * z)",
+    "std(sum(s, dim=0, keepdim=True)[0] - y)",
+    # 方程式と, 学習の進み具合
+    "max(abs(y - z @ lstsq(z, y)))", "sum(lstsq(z, line, 0.1)^2)",
+    "std(solve(tables + 9 * eye(3), z))",
+    "std(solve(transpose(z) @ z, transpose(z) @ y))",
+    "std(y * progress)", "std(at(y * progress, progress=0.5))",
     # モデル, 微分, 場所, 繰り返し
     "std(head) + max(tail)", "sum(after)", "std(slope)",
     "max(abs(d(slope, x)))", "std(at(curve, x=x + 1))",
@@ -519,7 +529,7 @@ def test_measures_are_tried_with_whole_rows() -> None:
         ("logdet(transpose(x) @ x)", None),
         ("mean(sort(y, dim=0)[65])", "検証の全件で計算すると、「値」の式: "),
         ("std(y) / 0", "有限の数になりません (検証の全件)"),
-        ("std(wrong)", "wrong という名前がありません。使える名前: x、y、u。")
+        ("std(wrong)", "wrong という名前がありません。使える名前: x、y、u、")
     ):
         errors = definition_errors({
             "models": {"u": {}}, "terms": {"差": {"formula": "mse(u(x), y)"}},

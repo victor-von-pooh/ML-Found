@@ -489,7 +489,7 @@ def reader_of(
     """
     reader = Reader(
         Scope(scope.values, scope.book, scope.networks,
-              generator_of("pieces"), scope.device), rows,
+              generator_of("pieces"), scope.device, skips=scope.skips), rows,
         numbered=numbered
     )
 

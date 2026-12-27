@@ -501,6 +501,81 @@ def test_every_start_draws_same_numbers() -> None:
     assert torch.equal(*drawn)
 
 
+def test_progress_moves_for_every_start(tmp_path: Path) -> None:
+    """
+    始めの値の違う組を同時に解くときも, 進み具合に合わせて増やした合計を, 全て
+    の組が終わりに守ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, {
+        "unknowns": {"p": {"shape": [2], "low": 0, "high": 1}}, "starts": 3,
+        "terms": {"費用": {"formula": "p[0]^2 + 3 * p[1]^2"},
+                  "合計": {"formula": "sum(p) = min(2 * progress, 1)"}}
+    }, rate=1e-2, settle=True, epochs=60)
+    assert composer.model.conditions == ["合計"] and composer.starts.together
+    rows = evaluation(run_dir, "starts")["rows"]
+    assert len(rows) == 3 and max(row["worst"] for row in rows) < 5e-3
+    assert solution(run_dir)["p"] == pytest.approx([0.75, 0.25], abs=0.05)
+
+    # 学習の途中では, その時点の進み具合で差を測る
+    joint, gaps = composer.model, []
+    for progress in (0, 0.25, 1):
+        gap = composer.starts.gaps(joint, ["合計"], progress)["合計"]
+        loss, _, _ = composer.starts.losses(joint, {}, progress)
+        assert gap.shape == (3,) and loss.isfinite()
+        gaps.append(gap)
+    assert torch.allclose(gaps[0] - gaps[1], torch.tensor(0.5))
+    assert torch.allclose(gaps[0] - gaps[2], torch.tensor(1.0))
+
+
+@pytest.mark.parametrize(("start", "count"), [
+    ([0.5], 1), ("2 * uniform(1)", 6)
+])
+def test_unsolvable_start_does_not_stop_others(
+    tmp_path: Path, start: object, count: int
+) -> None:
+    """
+    p が 1 以上だと解けない方程式でも, 解けない組と, 比べる相手の解けない解だけ
+    を避けて, 最も小さい値に届くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    start: object
+        始めの値
+    count: int
+        同時に解く組の数
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "unknowns": {"p": {"low": 0, "high": 2, "start": start}},
+        "values": {"A": "stack(stack(1, min(p[0], 1)), stack(1, 1))"},
+        "terms": {"大きさ": {"formula": "sum(solve(A, stack(1, 2))^2)"}},
+        "starts": count
+    }
+    joint = joint_of(Composition(definition), None, 0)
+    lost = (joint.unknowns.scaled["p"] >= 0).sum()
+    assert int(lost) == (0 if count == 1 else 3)
+    assert definition_errors(definition) == []
+    _, run_dir = learn(tmp_path, definition, rate=2e-2, settle=True,
+                       epochs=20)
+    row = evaluation(run_dir, "terms")["rows"][0]
+    assert row["value"] == pytest.approx(2, abs=1e-3)
+    assert math.isfinite(row["value_baseline"])
+
+
 @pytest.mark.parametrize(("change", "part"), [
     ({"starts": 0}, "starts には、1 以上の整数"),
     ({"starts": 2.5}, "starts には、1 以上の整数"),

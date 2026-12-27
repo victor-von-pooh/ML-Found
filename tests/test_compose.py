@@ -19,7 +19,9 @@ from ml_found.compose import (
     Composer, Composition, definition_errors, train_composition
 )
 from ml_found.compose.book import Book
-from ml_found.compose.composer import best_trial, grouped_loss
+from ml_found.compose.composer import (
+    add_multipliers, best_trial, grouped_loss
+)
 from ml_found.compose.definition import joint_of, loaders_of, zero_slopes
 from ml_found.compose.parts import Batches, Joint, Unknowns
 from ml_found.compose.results import save_fields, save_paths
@@ -992,6 +994,18 @@ def test_final_measure_is_taken_once(tmp_path: Path) -> None:
     ({"constants": {"a": "a + 1"}}, "自身に戻ります"),
     ({"constants": {"p": 1}}, "「p」という名前が 2 つあります"),
     ({"constants": {"step": 1}}, "いつでも使える名前"),
+    ({"constants": {"progress": 1}}, "いつでも使える名前"),
+    ({"constants": {"a": "2 * progress"}},
+     "「a」の式: progress (学習の進み具合) は、学習の前に"),
+    ({"unknowns": {"p": {"shape": [8, 2], "start": "progress"}}},
+     "「p」の始めの値: progress (学習の進み具合) は、学習の前に"),
+    ({"terms": {"差": {"formula": "mean(p) / progress"}}},
+     "有限の数になりません (progress が 0 のとき)"),
+    ({"terms": {"差": {"formula": "mean(p[int(8 * progress)])"}}},
+     "「差」の式 (progress が 1 のとき): 「p[int(8 * progress)]」を"),
+    ({"terms": {"差": {
+        "formula": "mean(reshape(p[:int(4 * progress) + 2, 0], 2, -1))"
+    }}}, "「差」の式 (progress が 0.25 のとき): reshape の大きさ"),
     ({"models": {"u": {}}}, "モデル u が渡されていません"),
     ({"models": {"mean": {}}}, "式の関数などで使っている名前"),
     ({"loops": {"動き": {"steps": 0, "state": {
@@ -1353,11 +1367,16 @@ def test_gradient_limit_follows_other_terms(tmp_path: Path) -> None:
     """
     small, free = copy.deepcopy(SHARING), copy.deepcopy(SHARING)
     small["terms"]["費用"]["weight"] = 0.01
+    fading = copy.deepcopy(SHARING)
+    fading["terms"]["費用"]["formula"] = (
+        f"(1 - progress) * ({SHARING['terms']['費用']['formula']})"
+    )
     free["terms"] = {"費用": SHARING["terms"]["費用"]}
     # 費用の勾配のノルムは, 範囲を -1 から 1 に直した値で 3.12 から 3.30
     cases = {
         "条件がある": (SHARING, {}, pytest.approx(3.2, abs=0.1)),
         "費用が小さい": (small, {}, 1), "条件が無い": (free, {}, None),
+        "費用が途中で消える": (fading, {}, pytest.approx(3.2, abs=0.1)),
         "上限を書いた": (SHARING, {"grad_clip_norm": 7.0}, 7),
         "LBFGS": (SHARING, {"optimizer": "LBFGS"}, None)
     }
@@ -1424,8 +1443,9 @@ def test_steady_conditions_hold_beside_other_terms(
 
 def test_moving_conditions_have_no_multiplier() -> None:
     """
-    点, データ, 乱数, モデルのどれかを使う満たす式には, 途中の量と繰り返しを
-    通して使う場合も, 条件ごとの乗数を持たせないことを確かめる関数
+    点, データ, 乱数, モデルのどれかを使う満たす式と, 学習の進み具合で条件の
+    数が変わる式には, 途中の量と繰り返しを通して使う場合も, 条件ごとの乗数を
+    持たせないことを確かめる関数
 
     Parameters
     ----------
@@ -1439,27 +1459,88 @@ def test_moving_conditions_have_no_multiplier() -> None:
         "同じ": "a = 1", "途中の同じ": "twice <= 1",
         "繰り返しの同じ": "s[-1] = 1", "点": "a * x = 1", "データ": "a * y = 1",
         "乱数": "a * noise(a) = 1", "モデル": "u(a) = 1", "途中の点": "far = 1",
+        "一様な乱数": "a * uniform_noise(a) = 1", "進み具合": "a = progress",
+        "途中の進み具合": "eased = 1", "繰り返しの進み具合": "q[-1] = 1",
+        "増える条件": "b[:1 + int(2 * progress)] <= 1",
         "途中の乱数": "rough = 1", "途中のモデル": "made = 1",
         "繰り返しの乱数": "w[-1] = 1"
     }
     composition = Composition({
-        "places": {"x": [0, 1]}, "unknowns": {"a": {}}, "models": {"u": {}},
+        "places": {"x": [0, 1]}, "unknowns": {"a": {}, "b": {"shape": [3]}},
+        "models": {"u": {}},
         "values": {"twice": "2 * a", "far": "a * x", "made": "u(a)",
-                   "rough": "a + normal(1)"},
+                   "rough": "a + normal(1)", "eased": "a * progress"},
         "loops": {
             "同じ": {"steps": 2, "state": {
                 "s": {"start": "0", "next": "s + sum(twice)"}
             }},
             "揺れる": {"steps": 2, "state": {
                 "w": {"start": "0", "next": "w + sum(rough)"}
+            }},
+            "進む": {"steps": 2, "state": {
+                "q": {"start": "0", "next": "q + sum(eased)"}
             }}
         },
         "terms": {name: {"formula": formula}
                   for name, formula in formulas.items()}
     })
-    assert composition.steady_terms(["y"]) == [
-        "同じ", "途中の同じ", "繰り返しの同じ"
-    ]
+    steady = composition.steady_terms(["y"])
+    kept = ["同じ", "途中の同じ", "繰り返しの同じ", "進み具合",
+            "途中の進み具合", "繰り返しの進み具合"]
+    assert steady == kept + ["増える条件"]
+    joint = Joint({}, Unknowns(composition.settings["unknowns"], 0))
+    add_multipliers(composition, joint, steady)
+    assert joint.conditions == kept
+
+
+def test_measures_are_tried_at_the_end_of_training() -> None:
+    """
+    測る式は進み具合が 1 のときだけ計算するので, 学習の始めに計算できない式で
+    も, 学習の前に断らないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "unknowns": {"p": {"shape": [4]}},
+        "terms": {"差": {"formula": "mean((p - progress)^2)"}},
+        "measures": {"割合": {"formula": "mean(p) / progress"},
+                     "前半": {"formula": "mean(p[:int(4 * progress)])"}}
+    }
+    assert definition_errors(definition) == []
+    definition["measures"]["割合"]["formula"] = "mean(p) / (1 - progress)"
+    errors = definition_errors(definition)
+    assert len(errors) == 1 and "(progress が 1 のとき)" in errors[0]
+
+
+def test_condition_that_grows_is_kept(tmp_path: Path) -> None:
+    """
+    学習の前半で少しずつ増やした合計を, 破った量の 2 乗だけでは守れない重みで
+    も, 終わりに守れることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, {
+        "unknowns": {"p": {"shape": [2], "low": 0, "high": 1}},
+        "terms": {"費用": {"formula": "p[0]^2 + 3 * p[1]^2"},
+                  "合計": {"formula": "sum(p) = min(2 * progress, 1)"}}
+    }, rate=1e-2, settle=True, epochs=60)
+    assert composer.model.conditions == ["合計"]
+    rows = {row["name"]: row for row in evaluation(run_dir, "terms")["rows"]}
+    assert rows["合計"]["worst"] < 5e-3
+    assert solution(run_dir)["p"] == pytest.approx([0.75, 0.25], abs=0.05)
 
 
 def test_one_sided_range_is_kept_from_start() -> None:
@@ -1611,7 +1692,7 @@ def test_formulas_are_tried_with_real_counts(change: dict, part: str) -> None:
     # 途中の量が使う, ほかの途中の量と繰り返し
     ({"values": {"強さ": "倍率 * w", "倍率": "min(1, step / 1000)"}},
      ["「倍率」の式: step という名前がありません。使える名前: n、x、w、強さ、"
-      "倍率。"]),
+      "倍率、progress (学習の進み具合)。"]),
     ({"values": {"強さ": "v[-1] * w"}, "loops": {"動き": {
         "steps": 5, "state": {"v": {"start": "0", "next": "v + w[step]"}}
     }}},
@@ -1622,7 +1703,7 @@ def test_formulas_are_tried_with_real_counts(change: dict, part: str) -> None:
         "steps": 5, "state": {"v": {"start": "q", "next": "v"}}
     }}},
      ["「v」の始めの値: q という名前がありません。使える名前: n、x、w、強さ、"
-      "v。"]),
+      "v、progress (学習の進み具合)。"]),
     ({"values": {"強さ": "sum(v) * w"}, "loops": {"動き": {
         "steps": 5, "state": {"v": {"start": "w", "next": "v[:3]"}}
     }}},
@@ -1777,6 +1858,9 @@ FLOW = {
     ("d(c, x) * d(u, x) + d(c, t) * d(u, t) + c * u = 1",
      {"c": "1 + k * exp(-t)"}, "d(c, t) * d(u, t) + c * u = 1"),
     ("slope * d(u, x) + k * u = 1", {"slope": "d(k, x)"}, "k * u = 1"),
+    # 学習の進み具合で大きさが変わる数
+    ("d(c, x) * d(u, x) + c * u = 1", {"c": "(1 + progress) * k"},
+     "c * u = 1"),
     ("mean((d(k, x) * d(u, x) + u)^2)", {}, "mean(u^2)")
 ])
 def test_correct_zero_slopes_are_computed(
@@ -2193,3 +2277,160 @@ def test_choices_are_learned_from_rewards(tmp_path: Path) -> None:
                for index, name in enumerate(rows[0]) if "valid/" in name}
     assert columns["valid/当たり"][-1] > 0.95
     assert len(set(columns["valid/乱数"])) == 1
+
+
+def test_progress_moves_from_zero_to_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    progress が更新ごとに 0 から進み, 検証と結果では 1 になり, 途中から再開し
+    ても続きの値になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        使った値を記録するのに使う
+
+    Returns
+    ----------
+    None
+    """
+    seen, make = [], Composition.scope
+
+    def recorded(*args: object, **options: object) -> Scope:
+        scope = make(*args, **options)
+        seen.append(scope["progress"])
+        return scope
+
+    definition = {
+        "unknowns": {"p": {"shape": [1], "start": 0}},
+        "terms": {"差": {"formula": "sum((p - progress)^2)"}},
+        "measures": {"終わりとの差": {"formula": "sum(abs(p - progress))"},
+                     "始めとの差": {
+                         "formula": "at(sum(abs(p - progress)), progress=0)"
+                     }}, "steps": 5
+    }
+    monkeypatch.setattr(Composition, "scope", recorded)
+    composer, run_dir = learn(tmp_path / "whole", definition, epochs=4,
+                              accumulate_grad_batches=2)
+    # 5 回の値を 2 回ずつ貯めるので, 1 エポックの更新は 3 回. 前の値は, 学習の
+    # 前の確認で使ったもの
+    training = [value for value in seen if value < 1]
+    assert composer.global_step == 12
+    assert training[-20:] == [
+        (3 * epoch + step) / 12 for epoch in range(4)
+        for step in (0, 0, 1, 1, 2)
+    ]
+    assert set(training[:-20]) == {0.0, 0.25, 0.5, 0.75}
+    assert seen[-1] == 1
+    row = evaluation(run_dir, "measures")["rows"][0]
+    end = solution(run_dir)["p"][0]
+    assert row["終わりとの差"] == pytest.approx(1 - end, abs=1e-5)
+    assert row["始めとの差"] == pytest.approx(end, abs=1e-5)
+
+    # 2 エポックで止めた続きは, 半分の所から始まる
+    _, half = learn(tmp_path / "half", definition, epochs=2)
+    seen.clear()
+    learn(tmp_path / "again", definition, epochs=4,
+          resume_from=str(half / "last.pt"))
+    training = [value for value in seen if value < 1]
+    assert training[-10:] == [step / 20 for step in range(10, 20)]
+    assert set(training[:-10]) == {0.0, 0.25, 0.5, 0.75}
+
+
+def test_valley_is_found_by_adding_difficulty(tmp_path: Path) -> None:
+    """
+    谷の多い関数でも, 凹凸を学習の進み具合に合わせて足すと, 一番深い谷に届く
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    found = {}
+    for name, share in (("徐々に", "relu(2 * progress - 1)"),
+                        ("始めから", "1")):
+        _, run_dir = learn(tmp_path / name, {
+            "unknowns": {"p": {"shape": [2], "start": [2.3, -3.2]}},
+            "values": {"hard": share},
+            "terms": {"高さ": {
+                "formula": "sum(p^2 + 10 * hard * (1 - cos(2 * pi * p)))"
+            }},
+            "measures": {"深さ": {
+                "formula": "sum(p^2 + 10 * (1 - cos(2 * pi * p)))", "known": 0
+            }}
+        }, rate=2e-2, settle=True, epochs=40)
+        found[name] = evaluation(run_dir, "measures")["rows"][0]["深さ"]
+    assert found["徐々に"] < 1e-3 < 5 < found["始めから"]
+
+
+def test_rates_are_found_with_fit_inside(tmp_path: Path) -> None:
+    """
+    係数を最小 2 乗法で解きながら, 減る速さだけを学習すると, 観測した値を作っ
+    た式の速さと係数に届くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    _, run_dir = learn(tmp_path, {
+        "constants": {
+            "t": "reshape(linspace(0, 3, 60), 60, 1)",
+            "seen": "3 * exp(-1 * t) + 2 * exp(-4 * t)"
+        },
+        "unknowns": {"r": {"shape": [1, 2], "low": 0.1, "high": 10,
+                           "log": True, "start": [[0.5, 8]]}},
+        "values": {"parts": "exp(-t * r)", "w": "lstsq(parts, seen)"},
+        "terms": {"差": {"formula": "log(mse(parts @ w, seen) + 1e-9)"}},
+        "measures": {
+            "速さの差": {"formula": "max(abs(r - stack(1, 4)))", "known": 0},
+            "係数の差": {"formula": "max(abs(w[:, 0] - stack(3, 2)))"}
+        }
+    }, rate=2e-2, settle=True, epochs=60)
+    row = evaluation(run_dir, "measures")["rows"][0]
+    assert max(row["速さの差"], row["係数の差"]) < 0.05
+    assert row["速さの差_baseline"] > 0.5
+
+
+@needs_mps
+def test_equations_are_solved_on_gpu() -> None:
+    """
+    倍精度を使えない Mac の GPU の値でも, 連立方程式の解と勾配を計算できること
+    を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    generator = torch.Generator().manual_seed(0)
+    table = torch.randn(6, 3, generator=generator)
+    for text in ("solve(transpose(X) @ X, transpose(X) @ y)",
+                 "lstsq(X, y, exp(s))", "lstsq(X, y, 0.1)"):
+        found = []
+        for device in ("cpu", "mps"):
+            values = {
+                "X": table.clone().to(device).requires_grad_(),
+                "y": table[:, 0].sin().to(device), "s": torch.zeros(1)
+            }
+            answer = compute(parse_formula(text), Scope(values))
+            assert answer.device.type == device
+            answer.sum().backward()
+            found.append((answer.cpu(), values["X"].grad.cpu()))
+        for given, wanted in zip(*found):
+            assert torch.allclose(given, wanted, atol=1e-5), text

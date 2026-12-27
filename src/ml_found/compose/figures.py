@@ -48,11 +48,12 @@ class Album:
         epoch: Optional[int] = None, note: str = ""
     ):
         # 値を計算するものと, 残す先の実験, 結果に使ったエポック, 結果の読み方
-        # の文を保存
+        # の文, 今残している使う値の名前を保存
         self.viewer = viewer
         self.experiment = experiment
         self.epoch = epoch
         self.note = note
+        self.title = ""
 
     def save(self, name: str, label: str) -> None:
         """
@@ -63,12 +64,14 @@ class Album:
         name: str
             使う値の名前
         label: str
-            評価と見本の名前 (英数字だけ. 使う値の名前は説明に書く)
+            評価と見本の名前 (英数字だけ. 使う値の名前は画面の見出しと説明に
+            書く)
 
         Returns
         ----------
         None
         """
+        self.title = name
         kind = self.viewer.kind(self.viewer.uses[name].formula)
         if kind == PLACES:
             self.save_places(name, label)
@@ -376,7 +379,7 @@ class Album:
         """
         save_evaluation(
             self.experiment, label, columns, self.viewer.split, kind="curve",
-            x=next(iter(columns)), epoch=self.epoch,
+            x=next(iter(columns)), epoch=self.epoch, title=self.title,
             description=f"{text}。{self.note}" if self.note else text
         )
 
@@ -402,7 +405,8 @@ class Album:
         None
         """
         save_sample(self.experiment, label, value, kind=kind,
-                    split=self.viewer.split, caption=f"{text}{self.note}")
+                    split=self.viewer.split, caption=f"{text}{self.note}",
+                    title=self.title)
 
     def save_table(
         self, label: str, columns: Mapping[str, Any], caption: str
@@ -423,14 +427,9 @@ class Album:
         ----------
         None
         """
-        texts = [map(number_text, column) for column in columns.values()]
         with tempfile.TemporaryDirectory() as folder:
-            # 日本語の列の名前を読めるように, BOM 付きの UTF-8 で書く
             path = Path(folder) / "values.csv"
-            with open(path, "w", newline="", encoding="utf-8-sig") as file:
-                writer = csv.writer(file)
-                writer.writerow(columns)
-                writer.writerows(zip(*texts))
+            write_csv(path, columns)
             self.save_file(label, path, caption)
 
     def source_text(
@@ -693,6 +692,30 @@ def numbered(name: str, count: int, columns: Mapping[str, Any]) -> dict:
     return table
 
 
+def write_csv(path: Path, columns: Mapping[str, Any]) -> None:
+    """
+    列の並びを, 表計算のソフトで開ける CSV に書く関数
+
+    Parameters
+    ----------
+    path: Path
+        書くファイル
+    columns: Mapping[str, Any]
+        列の名前から値の並び
+
+    Returns
+    ----------
+    None
+    """
+    texts = [map(number_text, column) for column in columns.values()]
+
+    # 日本語の列の名前を読めるように, 印を付けた UTF-8 で書く
+    with open(path, "w", newline="", encoding="utf-8-sig") as file:
+        writer = csv.writer(file)
+        writer.writerow(columns)
+        writer.writerows(zip(*texts))
+
+
 def number_text(value: Any) -> str:
     """
     1 つの数を, 表に書く文字にする関数
@@ -700,14 +723,16 @@ def number_text(value: Any) -> str:
     Parameters
     ----------
     value: Any
-        1 つの数か, 番号
+        1 つの数か, 番号か, 行の名前
 
     Returns
     ----------
     text: str
-        整数と真偽はそのままの数, 小数は計算の精度までの桁
+        整数と真偽はそのままの数, 小数は計算の精度までの桁, 名前はそのまま
     """
-    if isinstance(value, torch.Tensor) and value.is_floating_point():
+    if isinstance(value, str):
+        text = value
+    elif isinstance(value, torch.Tensor) and value.is_floating_point():
         digits = 7 if value.dtype != torch.float64 else 15
         text = f"{value.item():.{digits}g}"
     else:

@@ -2751,7 +2751,8 @@ class Trainer:
         reason = f"{best_path.name} がありません"
         if best_path.exists():
             best = torch.load(
-                best_path, map_location="cpu", weights_only=True, mmap=True
+                str(best_path), map_location="cpu",
+                weights_only=True, mmap=True
             )
             # 重みだけの best.pt はベストモデルの重みそのもの, そうでなければ
             # 今のモデルの重み (再開元の eval_model が別の場合は best_model に
@@ -2850,7 +2851,7 @@ class Trainer:
         """
         # エポックだけを読むので, テンソルは読み込まずに cpu の上で参照
         best_epoch = torch.load(
-            source, map_location="cpu", weights_only=True, mmap=True
+            str(source), map_location="cpu", weights_only=True, mmap=True
         )["epoch"]
 
         # last.pt の保存の間隔を空けた場合などは, best.pt が再開で捨てる履歴の
@@ -2866,7 +2867,7 @@ class Trainer:
         # 重みだけにする設定で, 再開元が重み以外も含む場合は重みだけを保存
         if self.trainer_cfg.checkpoint.best_weights_only:
             best = torch.load(
-                source, map_location="cpu", weights_only=True, mmap=True
+                str(source), map_location="cpu", weights_only=True, mmap=True
             )
             if not best.get("weights_only"):
                 # ベストモデルの重みを別のモデル (EMA など) から取った場合は,
@@ -3783,7 +3784,8 @@ class Trainer:
             message += "。状態は学習を始めた時点のものに戻しました"
         elif last_path.exists():
             last = torch.load(
-                last_path, map_location="cpu", weights_only=True, mmap=True
+                str(last_path), map_location="cpu",
+                weights_only=True, mmap=True
             )
             # この fit で書いた前のエポックのものか, 更新回数でも確認
             # (前の fit が残した同じエポックの last.pt を除外)

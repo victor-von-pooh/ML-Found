@@ -157,7 +157,7 @@ def read_init_weights(path: str, project_dir: Path) -> tuple[dict, dict]:
     try:
         try:
             state = torch.load(
-                resolved, map_location="cpu", weights_only=True, mmap=True
+                str(resolved), map_location="cpu", weights_only=True, mmap=True
             )
         except RuntimeError:
             state = torch.load(

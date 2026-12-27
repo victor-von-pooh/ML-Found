@@ -1,11 +1,15 @@
+from collections import OrderedDict
 from pathlib import Path
 from typing import Iterator
+import warnings
 
 import pytest
 import torch
 from torch import nn
 
 from ml_found.experiment.setup import check_precision
+from ml_found.training import load_trained_weights
+from ml_found.training.finetune import trained_weights, weight_record
 from ml_found.training.trainer import Trainer
 
 from test_trainer import (
@@ -804,3 +808,439 @@ def test_trainable_only_resume_warns_unfrozen(tmp_path: Path) -> None:
     log = (resumed.run_dir / "train.log").read_text(encoding="utf-8")
     assert "凍結していて今は学習する重み" in log
     assert "backbone.0.weight" in log
+
+
+# 凍結した骨格の重みの名前 (make_backbone_model)
+FROZEN = {
+    "backbone.0.weight", "backbone.0.bias", "backbone.1.weight",
+    "backbone.1.bias"
+}
+
+# 学習の後に, 変わった重みだけを保存する設定
+FINAL_ONLY = "  checkpoint:\n    final_trainable_only: true\n"
+
+
+def make_base_model(seed: int = 7) -> nn.Module:
+    """
+    決まった値の「既製の」骨格と, 学習する頭を持つモデルを作る関数
+
+    Parameters
+    ----------
+    seed: int = 7
+        骨格の値を決める種. 別の値にすると, 名前と形が同じ別のモデルになる
+
+    Returns
+    ----------
+    model: nn.Module
+        骨格を凍結したモデル (make_backbone_model と同じ形)
+    """
+    # 周りの乱数の流れを変えずに, 種だけで決まる値を設定
+    with torch.random.fork_rng():
+        torch.manual_seed(seed)
+        model = make_backbone_model()
+
+    return model
+
+
+def fit_model(
+    root: Path, text: str, model: nn.Module, epochs: int = 2
+) -> Trainer:
+    """
+    モデルを y = 2x + 1 で学習する関数
+
+    Parameters
+    ----------
+    root: Path
+        実験を置くディレクトリ
+    text: str
+        config の trainer に足す YAML
+    model: nn.Module
+        学習するモデル
+    epochs: int = 2
+        エポック数
+
+    Returns
+    ----------
+    trainer: Trainer
+        学習を終えた Trainer
+    """
+    experiment = make_experiment(
+        root, SGD + f"trainer:\n  epochs: {epochs}\n" + text
+    )
+    trainer = Trainer(model, experiment, regression_step)
+    trainer.fit(make_loader(shuffle=True), make_loader())
+
+    return trainer
+
+
+@pytest.mark.parametrize("ema", [False, True])
+def test_final_trainable_only(tmp_path: Path, ema: bool) -> None:
+    """
+    変わった重みだけを保存する設定で, 凍結した重みがファイルに入らず, 元の
+    モデルに重ねると全ての重みを保存した場合と同じ出力になることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    ema: bool
+        EMA も使うかどうか
+
+    Returns
+    ----------
+    None
+    """
+    # 同じ学習を, 既定の設定と, 変わった重みだけを保存する設定で実行
+    options = "  ema:\n    decay: 0.5\n" if ema else ""
+    whole = fit_model(tmp_path / "whole", options, make_base_model())
+    light = fit_model(
+        tmp_path / "light", FINAL_ONLY + "    trainable_only: true\n"
+        + options, make_base_model()
+    )
+    assert light.history.records == whole.history.records
+
+    # 既定では今まで通り final_model.pt だけ. 設定した場合は代わりのファイル
+    # だけで, 骨格の重みは名前の記録だけが残る
+    run_dir = light.experiment.run_dir
+    assert not (whole.experiment.run_dir / "trained_weights.pt").exists()
+    assert not (run_dir / "final_model.pt").exists()
+    content = read_weights(run_dir / "trained_weights.pt")
+    final = read_weights(whole.experiment.run_dir / "final_model.pt")
+    assert content["format_version"] == 1
+    assert set(content["omitted"]) == FROZEN
+    assert set(content["model"]) == set(final) - FROZEN
+    assert {"head.weight", "backbone.1.running_mean"} <= set(content["model"])
+
+    # ベストモデルの重みは, 軽くした best.pt (EMA では checkpoint の中) とも同じ
+    best = read_weights(run_dir / "best.pt")
+    stored = best["checkpoint"]["best_model"] if ema else best["model"]
+    assert light.final_weights == "best"
+    assert same_weights(content["model"], stored)
+
+    # 元のモデルに重ねると, 重みも出力も一致
+    model = make_base_model()
+    report = load_trained_weights(model, run_dir / "trained_weights.pt")
+    assert set(report["omitted"]) == FROZEN
+    assert set(report["loaded"]) == set(content["model"])
+    assert same_weights(model.state_dict(), final)
+    x = torch.linspace(-2, 2, 9).unsqueeze(1)
+    whole.model.eval()
+    model.eval()
+    assert torch.equal(model(x), whole.model(x))
+    log = (run_dir / "train.log").read_text(encoding="utf-8")
+    assert "trained_weights.pt の重み: ベストモデル" in log
+
+
+@pytest.mark.parametrize("ema", [False, True])
+def test_final_trainable_only_resume(tmp_path: Path, ema: bool) -> None:
+    """
+    変わった重みだけを保存する設定でも, 途中から再開した学習が通しの学習と
+    同じ trained_weights.pt になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    ema: bool
+        EMA も使うかどうか
+
+    Returns
+    ----------
+    None
+    """
+    options = FINAL_ONLY + "    trainable_only: true\n"
+    if ema:
+        options += "  ema:\n    decay: 0.5\n"
+    whole = fit_model(tmp_path / "whole", options, make_base_model(), 4)
+    first = fit_model(tmp_path / "first", options, make_base_model(), 2)
+    last = first.experiment.run_dir / "last.pt"
+    resumed = fit_model(
+        tmp_path / "resumed", f"  resume_from: {last}\n" + options,
+        make_base_model(), 4
+    )
+
+    # 記録と, 残した重み, 省いた重みの記録が一致
+    assert resumed.history.records == whole.history.records
+    left, right = [
+        read_weights(trainer.experiment.run_dir / "trained_weights.pt")
+        for trainer in (resumed, whole)
+    ]
+    assert same_weights(left["model"], right["model"])
+    assert left["omitted"] == right["omitted"]
+    assert set(left["omitted"]) == FROZEN
+
+    # 学習の状態が無いので, trained_weights.pt からは再開できない
+    path = resumed.experiment.run_dir / "trained_weights.pt"
+    with pytest.raises(ValueError, match="last.pt を指定"):
+        make_experiment(
+            tmp_path / "again", f"trainer:\n  resume_from: {path}\n"
+        )
+
+
+def test_final_trainable_only_keeps_changed(tmp_path: Path) -> None:
+    """
+    凍結していても元のモデルに無い値の重み (trainer.init_weights で読んだ
+    重み, 途中で学習してから凍結し直した重み) は, 省かずに残すことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # init_weights で読んだ骨格は, 元のモデルに重ねても戻せないので残す
+    path = save_pretrained(tmp_path / "weights")
+    trainer = fit_model(
+        tmp_path / "init", init_text(path) + FINAL_ONLY, make_base_model()
+    )
+    content = read_weights(trainer.experiment.run_dir / "trained_weights.pt")
+    assert "backbone.0.weight" in content["model"]
+    assert "backbone.0.weight" not in content["omitted"]
+    assert same_weights(content["model"], {
+        key: value for key, value in trainer.model.state_dict().items()
+        if key not in content["omitted"]
+    })
+
+    # 1 エポック目だけ骨格の全結合層も学習し, 最後は凍結
+    experiment = make_experiment(
+        tmp_path / "again", SGD + "trainer:\n  epochs: 2\n" + FINAL_ONLY
+    )
+    model = make_base_model()
+    trainer = Trainer(
+        model, experiment, regression_step,
+        optimizer=torch.optim.SGD(model.parameters(), lr=0.1)
+    )
+    model.backbone[0].requires_grad_(True)
+    trainer.add_callback(
+        lambda info: model.backbone[0].requires_grad_(False) and None
+    )
+    trainer.fit(make_loader(), make_loader())
+    assert not any(p.requires_grad for p in model.backbone.parameters())
+    file = experiment.run_dir / "trained_weights.pt"
+    content = read_weights(file)
+    assert set(content["omitted"]) == {
+        "backbone.1.weight", "backbone.1.bias"
+    }
+    fresh = make_base_model()
+    load_trained_weights(fresh, file)
+    assert same_weights(fresh.state_dict(), model.state_dict())
+
+
+def test_load_trained_weights_errors(tmp_path: Path) -> None:
+    """
+    trained_weights.pt を, 値の違う元のモデル, 形の違うモデルに重ねる場合と,
+    別の形のファイルを読む場合に止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    trainer = fit_model(tmp_path, FINAL_ONLY, make_base_model(), 1)
+    path = trainer.experiment.run_dir / "trained_weights.pt"
+
+    # 名前と形が同じでも値が違う元のモデルには重ねず, モデルも変えない
+    other = make_base_model(seed=8)
+    before = {key: value.clone() for key, value in other.state_dict().items()}
+    with pytest.raises(ValueError, match="学習したときと違います"):
+        load_trained_weights(other, path)
+    assert same_weights(other.state_dict(), before)
+    with pytest.raises(ValueError, match="重みの型"):
+        load_trained_weights(make_base_model().double(), path)
+
+    # 型だけが違うと分かっている場合は, 確認を外して重ねられる
+    double = make_base_model().double()
+    load_trained_weights(double, path, check_base=False)
+    head = read_weights(path)["model"]["head.weight"]
+    assert torch.equal(double.head.weight, head.double())
+
+    # 足りない重み, 余る重み, 形の違いは全て名前を挙げて止まる
+    model = make_base_model()
+    model.head = nn.Linear(4, 2)
+    model.add_module("tail", nn.Linear(1, 1))
+    del model.backbone[1]
+    with pytest.raises(ValueError) as info:
+        load_trained_weights(model, path)
+    message = str(info.value)
+    assert "backbone.1.weight (モデルに無い)" in message
+    assert "tail.weight (ファイルに無い)" in message
+    assert "head.weight (ファイル (1, 4)、モデル (2, 4))" in message
+
+    # state_dict だけのファイル, 重みでないファイル, 新しい形は読まない
+    plain = tmp_path / "plain.pt"
+    torch.save(model.state_dict(), plain)
+    with pytest.raises(ValueError, match="だけのファイル"):
+        load_trained_weights(model, plain)
+    plain.write_text("重みではない", encoding="utf-8")
+    with pytest.raises(ValueError, match="だけのファイル"):
+        load_trained_weights(model, plain)
+    for size in (0, 100, path.stat().st_size // 2):
+        plain.write_bytes(path.read_bytes()[:size])
+        with pytest.raises(ValueError, match="途中で切れて壊れている"):
+            load_trained_weights(model, plain)
+    torch.save({**read_weights(path), "format_version": 2}, plain)
+    with pytest.raises(ValueError, match="バージョン 2 は読めません"):
+        load_trained_weights(make_base_model(), plain)
+    with pytest.raises(FileNotFoundError):
+        load_trained_weights(model, tmp_path / "nosuch.pt")
+
+
+def test_init_from_trained_weights(tmp_path: Path) -> None:
+    """
+    trained_weights.pt を trainer.init_weights.path に書くと, 残した重みから
+    次の学習を始められることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    trainer = fit_model(tmp_path / "first", FINAL_ONLY, make_base_model())
+    path = trainer.experiment.run_dir / "trained_weights.pt"
+    experiment = make_experiment(
+        tmp_path / "next", f"trainer:\n  init_weights:\n    path: {path}\n"
+    )
+    again = Trainer(make_base_model(), experiment, regression_step)
+    assert same_weights(again.model.state_dict(), trainer.model.state_dict())
+    assert set(again.init_weights_report["missing"]) == FROZEN
+
+
+@pytest.mark.parametrize("prefix", ["", "encoder."])
+def test_init_from_trained_weights_warns_other_base(
+    tmp_path: Path, prefix: str
+) -> None:
+    """
+    trained_weights.pt を読む元のモデルが学習したときと違えば警告し, 重みは
+    読めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    prefix: str
+        読む側のモデルで重みの名前に付く前置き
+
+    Returns
+    ----------
+    None
+    """
+    def build(seed: int) -> nn.Module:
+        """
+        名前に前置きが付いたモデルを作る関数
+
+        Parameters
+        ----------
+        seed: int
+            初期値の乱数のシード
+
+        Returns
+        ----------
+        model: nn.Module
+            読む側のモデル
+        """
+        model = make_base_model(seed)
+        if prefix:
+            model = nn.Sequential(OrderedDict(encoder=model))
+
+        return model
+
+    # 同じ元のモデルなら警告せず, 違うモデルなら省いた重みの名前を挙げて警告
+    trainer = fit_model(tmp_path / "first", FINAL_ONLY, make_base_model(), 1)
+    path = trainer.experiment.run_dir / "trained_weights.pt"
+    text = (
+        f"trainer:\n  init_weights:\n    path: {path}\n"
+        f"    target_prefix: '{prefix}'\n"
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        Trainer(
+            build(7), make_experiment(tmp_path / "same", text),
+            regression_step
+        )
+    experiment = make_experiment(tmp_path / "other", text)
+    with pytest.warns(UserWarning, match="学習したときと違います") as record:
+        other = Trainer(build(8), experiment, regression_step)
+    message = str(record[0].message)
+    assert f"{prefix}backbone.0.weight" in message
+    assert "head" not in message
+    assert message in (experiment.run_dir / "train.log").read_text(
+        encoding="utf-8"
+    )
+    assert torch.equal(
+        other.model.state_dict()[f"{prefix}head.weight"],
+        trainer.model.head.weight
+    )
+
+
+def test_trained_weights_of_partial_tensor(tmp_path: Path) -> None:
+    """
+    大きなテンソルの一部だけを学習しても, 省いた分までファイルに入らないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 先頭は凍結し, 残りだけを学習する 1 つのテンソル
+    table = torch.zeros(100000)
+    content = trained_weights(
+        {"base": table[:99990], "extra": table[99990:]},
+        {"base": weight_record(table[:99990])}
+    )
+    assert set(content["omitted"]) == {"base"}
+    torch.save(content, tmp_path / "trained_weights.pt")
+    assert (tmp_path / "trained_weights.pt").stat().st_size < 10000
+
+    # 元から重みの分だけなら, 複製せずに保存
+    whole = torch.ones(3)
+    content = trained_weights({"whole": whole}, {})
+    assert content["model"]["whole"].data_ptr() == whole.data_ptr()
+
+
+@pytest.mark.parametrize(
+    "dtype",
+    [torch.float32, torch.bfloat16, torch.int8, torch.bool, torch.complex64]
+)
+def test_weight_record(dtype: torch.dtype) -> None:
+    """
+    重みの記録が, NumPy に無い型, 並べ替えて連続していない重み, 空の重みでも
+    中身で決まることを確かめる関数
+
+    Parameters
+    ----------
+    dtype: torch.dtype
+        重みの型
+
+    Returns
+    ----------
+    None
+    """
+    value = torch.tensor([[0, 1, 0], [1, 1, 0]], dtype=dtype)
+    record = weight_record(value)
+    assert record["shape"] == [2, 3] and record["dtype"] == str(dtype)
+    assert weight_record(value.t().t().clone()) == record
+    assert weight_record(value.t().contiguous().t()) == record
+    changed = value.clone()
+    changed[0, 0] = 1
+    assert weight_record(changed)["sha256"] != record["sha256"]
+    assert weight_record(value.reshape(3, 2)) != record
+    assert weight_record(value[:0])["shape"] == [0, 3]
+    assert weight_record(value[0, 0])["shape"] == []

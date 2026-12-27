@@ -88,6 +88,11 @@ class CheckpointConfig:
     # するか (凍結したパラメータを省いて軽くする. final_model.pt は全ての重み)
     trainable_only: bool = False
 
+    # 学習の後に, 全ての重みの final_model.pt の代わりに, 元のモデルから
+    # 変わった重みだけの trained_weights.pt を保存するか. 読むときは
+    # load_trained_weights で, 学習したときと同じ元のモデルに重ねる
+    final_trainable_only: bool = False
+
 
 @dataclass
 class EmaConfig:

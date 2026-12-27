@@ -8,6 +8,7 @@ from typing import Callable, Optional
 
 import pytest
 from omegaconf import OmegaConf
+import torch
 from torch import nn
 import yaml
 
@@ -24,6 +25,7 @@ from ml_found.experiment.name import (
 )
 from ml_found.experiment.task import TASK_FORMAT_VERSION, load_task
 from ml_found.rl import TRAJECTORY_FORMAT_VERSION, Trajectory, save_trajectory
+from ml_found.training.finetune import TRAINED_WEIGHTS_VERSION
 from ml_found.training.status import FORMAT_VERSION
 from ml_found.training.trainer import Trainer
 from test_no_params import DistanceTrainer, make_model
@@ -298,6 +300,51 @@ def test_run_without_parameters(
     assert [row["epoch"] for row in rows] == ["1", "2"]
     for column in rows[0]:
         assert column == "epoch" or column.startswith("valid/"), column
+
+
+def test_trained_weights_match_format(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    trained_weights.pt の項目とバージョンが, docs/FORMAT.md と合うことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        sys.argv の差し替えに使う
+
+    Returns
+    ----------
+    None
+    """
+    # 1 つ目の層を凍結したモデルを学習し, 変わった重みだけを保存
+    model = nn.Sequential(nn.Linear(1, 2), nn.Linear(2, 1))
+    model[0].requires_grad_(False)
+    run_dir = run_project(
+        tmp_path / "project", monkeypatch, model=model,
+        extra="  checkpoint:\n    final_trainable_only: true\n"
+    )
+    assert not (run_dir / "final_model.pt").exists()
+    content = torch.load(run_dir / "trained_weights.pt", weights_only=True)
+    section = "### trained_weights.pt"
+    assert set(content) == documented_keys(section)
+    assert content["format_version"] == TRAINED_WEIGHTS_VERSION == 1
+    text = FORMAT_DOC.read_text(encoding="utf-8").split(section + "\n", 1)[1]
+    assert f"形のバージョン ({TRAINED_WEIGHTS_VERSION})" in text.split("\n#")[0]
+
+    # 残した重みと省いた重みを合わせるとモデルの全ての重みで, 省いた重みの
+    # 記録の項目も文書のとおり
+    assert set(content["model"]) == {"1.weight", "1.bias"}
+    assert set(content["omitted"]) == {"0.weight", "0.bias"}
+    row = next(
+        line for line in text.splitlines() if line.startswith("| `omitted`")
+    )
+    for record in content["omitted"].values():
+        assert set(record) == {"shape", "dtype", "sha256"}
+        assert all(f"`{key}`" in row for key in record)
 
 
 def test_failed_run_directory(

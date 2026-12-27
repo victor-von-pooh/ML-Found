@@ -185,6 +185,27 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "計算機では先に取っておく"
         )
     },
+    # 下限は, LoRA を付けない層を選べる (exclude_modules) ようになったバージョン
+    "peft": {
+        "description": (
+            "既製のモデルの調整 (peft の LoRA などで、少しの重みだけを足して"
+            "学習する)"
+        ),
+        "checks": [
+            {"kind": "module", "name": "peft", "min_version": "0.14"}
+        ],
+        "match": "all",
+        "install": {
+            "kind": "pip",
+            "extra": "peft",
+            "packages": ["peft>=0.14"],
+            "url": "https://huggingface.co/docs/peft/install"
+        },
+        "note": (
+            "transformers と accelerate も一緒に入る。元のモデルの重みは含まれ"
+            "ないので、学習でも推論でも別に用意する"
+        )
+    },
     "eda": {
         "description": "データの分析 (ML-EDA でデータセットを読み込み、前処理する)",
         # 書き出したデータセットは parquet なので, 読む pyarrow の確認も

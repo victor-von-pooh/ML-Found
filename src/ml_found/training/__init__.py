@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from ml_found.training.fid import (
         FrechetInceptionDistance, frechet_distance
     )
+    from ml_found.training.finetune import load_trained_weights
     from ml_found.training.history import History, MetricTracker
     from ml_found.training.notes import (
         OPTIMIZER_PARAM_NAMES, SCHEDULER_PARAM_NAMES
@@ -50,6 +51,7 @@ SOURCES = {
     "pinball_loss": "ml_found.training.demand",
     "FrechetInceptionDistance": "ml_found.training.fid",
     "frechet_distance": "ml_found.training.fid",
+    "load_trained_weights": "ml_found.training.finetune",
     "History": "ml_found.training.history",
     "MetricTracker": "ml_found.training.history",
     "OPTIMIZER_PARAM_NAMES": "ml_found.training.notes",
@@ -88,12 +90,12 @@ __all__ = [
     "UNKNOWN_RUN_STATUS_NAME", "average_precision", "build_optimizer",
     "build_scheduler", "check_optim_config", "check_optim_params",
     "check_param_values", "describe_optimizers", "describe_schedulers",
-    "frechet_distance", "load_checkpoint", "missing_data_size_params",
-    "named_views", "ndcg_at_k", "order_cost", "pinball_loss", "precision_at_k",
-    "price_elasticity", "profit_lift", "qini_coefficient", "qini_curve",
-    "recall_at_k", "register_optimizer", "resolve_optimizer_class",
-    "resolve_scheduler_class", "try_build_optim", "unregister_optimizer",
-    "uplift_at_k", "uses_named_optimizers"
+    "frechet_distance", "load_checkpoint", "load_trained_weights",
+    "missing_data_size_params", "named_views", "ndcg_at_k", "order_cost",
+    "pinball_loss", "precision_at_k", "price_elasticity", "profit_lift",
+    "qini_coefficient", "qini_curve", "recall_at_k", "register_optimizer",
+    "resolve_optimizer_class", "resolve_scheduler_class", "try_build_optim",
+    "unregister_optimizer", "uplift_at_k", "uses_named_optimizers"
 ]
 
 __getattr__, __dir__ = lazy_attributes("ml_found.training", SOURCES)

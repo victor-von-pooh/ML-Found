@@ -360,6 +360,34 @@ def test_measures_use_all_rows_of_uneven_sequences(tmp_path: Path) -> None:
     assert len(errors) == 1 and "1 件に 1 つの値にしてから" in errors[0]
 
 
+@pytest.mark.parametrize("name", ["text_mask", "length"])
+def test_slope_of_uneven_values_is_told(name: str) -> None:
+    """
+    長さの違う列と, 値を作り替える関数が足した値を座標で微分すると, 0 として
+    進めずに, 変わり方が分からないことを伝えるのを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        微分する値の名前
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"x": [0, 1]}, "sequences": TEXT,
+        "models": {"u": {"inputs": ["x"]}},
+        "terms": {"式": {
+            "formula": f"mean((u(x) * d(mean({name} * 1.0), x) + u(x))^2)"
+        }}
+    }
+    tensors = split_questions(16, answer=lambda digit, dice: [digit])
+    errors = definition_errors(definition, {"u": nn.Linear(1, 1)}, tensors,
+                               remake=counted)
+    assert len(errors) == 1 and f"{name} はデータの列なので" in errors[0]
+
+
 def test_answer_form_is_learned(tmp_path: Path, before: nn.Module) -> None:
     """
     正解つきの調整で決めた形で答えるようになり, 足した重みだけを保存して読み直

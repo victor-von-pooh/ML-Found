@@ -1107,9 +1107,7 @@ def zero_slopes(
     notes: list[str]
         0 として進める所を伝える文 (無ければ空)
     """
-    book = composition.book
-    slopes = Slopes(book, composition.places, composition.settings["unknowns"],
-                    data, Single(composition))
+    book, unknowns = composition.book, composition.settings["unknowns"]
     aims = [
         *((name, term.formula.tree)
           for name, term in composition.terms.items()),
@@ -1122,6 +1120,13 @@ def zero_slopes(
           for part in (loop.starts, loop.nexts)
           for name, tree in part.items())
     ]
+
+    # 長さの違う列と, 値を作り替える関数が足した値も, データの列として調べる
+    known = {*composition.fixed, *composition.places, *unknowns}
+    used = {name for _, tree in [*aims, *rows] for name in formula_names(tree)}
+    data = {*data, *(name for name in used - known if name not in book)}
+    slopes = Slopes(book, composition.places, unknowns, data,
+                    Single(composition))
     errors, notes = slopes.check(aims, rows)
 
     return errors, notes

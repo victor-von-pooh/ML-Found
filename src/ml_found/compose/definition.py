@@ -1364,7 +1364,7 @@ def batch_errors(
             elif learned and name in formulas:
                 found = moved_names(composition, joint, name, value)
                 moved |= found
-                errors += flat_errors(composition, joint, name, batch) or (
+                errors += flat_errors(composition, joint, name, made) or (
                     still_errors(composition, name, found)
                 )
     if learned and not errors:

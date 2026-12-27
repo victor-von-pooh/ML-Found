@@ -5,13 +5,13 @@ import copy
 import math
 from pathlib import Path
 import random
-from typing import Any, Callable, Optional
+from typing import Callable, Optional
 
 import pytest
 import torch
 from torch import nn
 
-from ml_found import formula, formula_syntax
+from ml_found import formula
 from ml_found.compose import Composition, definition_errors
 from ml_found.compose.definition import joint_of
 from ml_found.compose.sequences import columns_of
@@ -70,50 +70,6 @@ class Reader(nn.Module):
         outputs = {"logits": self.head(self.drop(values)), "cache": [last]}
 
         return outputs
-
-
-@pytest.fixture(autouse=True)
-def more_functions(monkeypatch: pytest.MonkeyPatch) -> None:
-    """
-    式の関数 logp, argmax と kl の 3 つ目の値がまだ無ければ, 同じ意味のものを
-    仮に置く関数
-
-    Parameters
-    ----------
-    monkeypatch: pytest.MonkeyPatch
-        関数の表に足すのに使う
-
-    Returns
-    ----------
-    None
-    """
-    if "logp" in formula_syntax.FUNCTIONS:
-        return
-
-    def logp(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
-        kept = labels != -100
-        table = logits.log_softmax(-1).gather(
-            -1, (labels * kept)[..., None]
-        )[..., 0]
-        return (table * kept).sum(-1)
-
-    def divergence(
-        teacher: torch.Tensor, logits: torch.Tensor, counted: Any = None
-    ) -> torch.Tensor:
-        wanted, given = teacher.log_softmax(-1), logits.log_softmax(-1)
-        gaps = (wanted.exp() * (wanted - given)).sum(-1)
-        flags = torch.ones_like(gaps) if counted is None else counted != 0
-        return (gaps * flags).sum() / flags.sum()
-
-    # argmax は, 軸を書かなければ全体を 1 列に並べたときの番号
-    for name, function, args, options in (
-        ("logp", logp, (2, 2), ()), ("kl", divergence, (2, 3), ()),
-        ("argmax", torch.argmax, (1, 1), ("dim",))
-    ):
-        monkeypatch.setitem(formula_syntax.FUNCTIONS, name, {
-            "args": args, "options": options, "label": "仮"
-        })
-        monkeypatch.setitem(formula.COMPUTERS, name, function)
 
 
 def questions(
@@ -623,6 +579,42 @@ def test_half_precision_keeps_added_weights_in_full(
     joint.callables["policy"](torch.tensor([[1, ASK]])).logits.sum().backward()
     assert all(param.grad is not None and param.grad.dtype == torch.float32
                for param in joint.movable())
+
+
+def test_half_precision_outputs_are_summed_in_full(
+    before: nn.Module
+) -> None:
+    """
+    半精度のモデルの出力も float32 で合計し, 長い答えの対数尤度が丸めで飛ばな
+    いことを確かめる関数
+
+    Parameters
+    ----------
+    before: nn.Module
+        調整の前のモデル
+
+    Returns
+    ----------
+    None
+    """
+    network = copy.deepcopy(before).to(torch.bfloat16)
+    rows = torch.randint(0, ASK, (4, 200), generator=torch.manual_seed(0))
+    batch = {name: column[torch.arange(4)] for name, column in columns_of(
+        TEXT, {"ask": rows[:, :1].tolist(), "say": rows[:, 1:].tolist()}
+    ).items()}
+    definition = {
+        "sequences": TEXT, "models": {"policy": {"inputs": INPUTS}},
+        "terms": {"次": {"formula": "ce(policy, text_labels)"}}
+    }
+    composition = Composition(definition)
+    joint = joint_of(composition, {"policy": network}, 0)
+    row = formula.Formula("mean(logp(policy, text_labels))", ("policy",))
+    value = row.value(composition.scope(joint, batch))
+
+    logits = network(rows[:, :-1]).logits.float().log_softmax(-1)
+    wanted = logits.gather(-1, rows[:, 1:, None])[..., 0].sum(-1).mean()
+    assert value.dtype == torch.float32
+    assert value.item() == pytest.approx(wanted.item(), rel=1e-6)
 
 
 def test_layers_for_lora_are_chosen() -> None:

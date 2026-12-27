@@ -11,6 +11,7 @@ import torch
 from torch import nn
 
 from ml_found.compose.book import STEP, Book, Loop
+from ml_found.compose.tuning import HALVES
 from ml_found.formula import (
     ShapeError, check_count, check_order, compute, shape_text, tensor_of
 )
@@ -359,11 +360,12 @@ class Scope:
         if isinstance(value, Mapping):
             # 既製のモデルは, 式で使えないもの (生成のために残した途中の
             # 計算など) も一緒に返すので除く
-            value = {key: item for key, item in value.items()
+            value = {key: widened(item) for key, item in value.items()
                      if isinstance(item, torch.Tensor)}
             value = Outputs(value.values(), value)
         elif isinstance(value, (tuple, list)):
-            value = Outputs(value)
+            value = Outputs(map(widened, value))
+        value = widened(value)
         if isinstance(value, Outputs) and len(value) == 1:
             value = value[0]
 
@@ -645,6 +647,29 @@ def row_value(row: str, tree: ast.AST, scope: Scope) -> Any:
         raise
     except FormulaError as error:
         raise RowError(row, str(error)) from error
+
+    return value
+
+
+def widened(value: Any) -> Any:
+    """
+    モデルが半精度で出した値を, float32 に直す関数
+
+    半精度のまま長い文の対数尤度を合計すると, 丸めで数が 2 や 4 おきに飛び, 2
+    つの合計の差を使う式 (好みの学習など) が動かなくなるため
+
+    Parameters
+    ----------
+    value: Any
+        モデルの出力 (tensor でなければそのまま)
+
+    Returns
+    ----------
+    value: Any
+        半精度の tensor だけを float32 にしたもの
+    """
+    if isinstance(value, torch.Tensor) and value.dtype in HALVES:
+        value = value.float()
 
     return value
 

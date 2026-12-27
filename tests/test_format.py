@@ -469,23 +469,29 @@ def test_optional_files_match_format(
     assert named["format_version"] == NAME_FORMAT_VERSION == 1
 
     # evaluations/<名前>.json の項目
-    save_evaluation(run_dir, "per_group", {"group": ["a"], "iou": [0.5]},
-                    "test")
-    evaluation = json.loads(
-        (run_dir / "evaluations" / "per_group.json").read_text(
+    for name, title in (("per_group", "組ごとの IoU"), ("plain", None)):
+        save_evaluation(run_dir, name, {"group": ["a"], "iou": [0.5]},
+                        "test", title=title)
+    evaluation, plain = (
+        json.loads((run_dir / "evaluations" / f"{name}.json").read_text(
             encoding="utf-8"
-        )
+        )) for name in ("per_group", "plain")
     )
     assert set(evaluation) == documented_keys("### evaluations")
+    # title は任意. 渡さなければ項目ごと書かない
+    assert set(plain) == set(evaluation) - {"title"}
 
     # samples/index.json の項目と置き場所
-    save_sample(run_dir, "note", "見本の文", epoch=5)
+    save_sample(run_dir, "note", "見本の文", epoch=5, title="作った文")
+    save_sample(run_dir, "plain", "見本の文", epoch=5)
     index = json.loads(
         (run_dir / "samples" / "index.json").read_text(encoding="utf-8")
     )
     assert list(index) == ["format_version", "samples"]
     assert index["format_version"] == SAMPLES_FORMAT_VERSION == 2
-    assert set(index["samples"][0]) == documented_keys("### samples")
+    titled, plain = index["samples"]
+    assert set(titled) == documented_keys("### samples")
+    assert set(plain) == set(titled) - {"title"}
     assert (run_dir / "samples" / "note" / "epoch_0005.txt").is_file()
 
 

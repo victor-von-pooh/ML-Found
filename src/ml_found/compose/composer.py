@@ -17,11 +17,13 @@ from ml_found.compose.definition import (
 from ml_found.compose.parts import Joint, Multiplier, Unknowns
 from ml_found.compose.results import save_results
 from ml_found.compose.streams import generator_of
+from ml_found.compose.whole import Gauge, gauge_of
 from ml_found.training.trainer import Trainer
 from ml_found.utils.batch import move_to_device
 
 if TYPE_CHECKING:
     from ml_found.experiment import Experiment
+    from ml_found.training.history import History
 
 
 class Composer(Trainer):
@@ -46,12 +48,44 @@ class Composer(Trainer):
         self.composition = composition
         composition.fixed = move_to_device(composition.fixed, self.device)
 
-        # 検証で使う乱数生成器の入れ物を用意
+        # 検証で使う乱数生成器と, 測る式を全件で計算するものの入れ物を用意
         self.generator: Optional[torch.Generator] = None
+        self.gauge: Optional[Gauge] = None
+
+        # フェーズごとの, データを分けて渡す回数 (分からなければ, 分けて渡すと
+        # みなす)
+        self.rounds: dict = {}
+
+    def fit(
+        self, train_loader: Iterable, valid_loader: Optional[Iterable] = None
+    ) -> "History":
+        """
+        データを分けて渡す回数を保存してから, 学習する関数
+
+        Parameters
+        ----------
+        train_loader: Iterable
+            学習用の値を順に返すもの
+        valid_loader: Optional[Iterable] = None
+            検証用の値を順に返すもの
+
+        Returns
+        ----------
+        history: History
+            エポックごとの記録
+        """
+        self.rounds = {
+            phase: len(loader) for phase, loader
+            in (("train_eval", train_loader), ("valid", valid_loader))
+            if loader is not None
+        }
+        history = super(Composer, self).fit(train_loader, valid_loader)
+
+        return history
 
     def on_epoch_start(self, phase: str) -> None:
         """
-        検証の乱数を, 毎回同じ値から始める関数
+        検証の乱数を毎回同じ値から始め, 測る式を計算する準備をする関数
 
         Parameters
         ----------
@@ -63,9 +97,14 @@ class Composer(Trainer):
         None
         """
         super(Composer, self).on_epoch_start(phase)
-        self.generator = None if phase == "train" else (
-            self.composition.generator(phase)
-        )
+        self.generator, self.gauge = None, None
+        if phase != "train":
+            self.generator = self.composition.generator(phase)
+            self.gauge = gauge_of(
+                self.composition, self.eval_model(),
+                self.composition.generator(phase), self.rounds.get(phase, 2),
+                final=False
+            )
 
     def step(self, batch: Any, phase: str) -> dict:
         """
@@ -81,7 +120,8 @@ class Composer(Trainer):
         Returns
         ----------
         outputs: dict
-            loss, 式ごとの値, 検証では測る式の値
+            loss, 式ごとの値, 検証では測る式の値 (データを分けて計算する
+            ときは, on_epoch_end で全件の値を返す)
         """
         # 式の中に微分があれば, 検証でも勾配を計算できるようにする
         joint = self.model if phase == "train" else self.eval_model()
@@ -94,7 +134,12 @@ class Composer(Trainer):
             loss = losses.pop("loss")
             if phase != "train":
                 loss = loss.detach()
-                losses.update(self.composition.measured(scope, final=False))
+                if self.gauge is None:
+                    losses.update(
+                        self.composition.measured(scope, final=False)
+                    )
+                else:
+                    self.gauge.add(batch, scope)
             elif self.composition.grouped:
                 shares = self.composition.shares(scope, losses, multipliers)
                 loss = grouped_loss(self.composition, joint, shares, loss)
@@ -105,6 +150,28 @@ class Composer(Trainer):
         }
 
         return outputs
+
+    def on_epoch_end(self, phase: str) -> dict:
+        """
+        データを分けて計算した検証の後に, 測る式の全件での値を返す関数
+
+        Parameters
+        ----------
+        phase: str
+            train か valid
+
+        Returns
+        ----------
+        metrics: dict
+            測る式の名前から値 (分けていなければ空)
+        """
+        metrics = super(Composer, self).on_epoch_end(phase)
+        if self.gauge is not None:
+            with torch.set_grad_enabled(self.composition.sloped):
+                metrics = {**metrics, **self.gauge.values()}
+            self.gauge = None
+
+        return metrics
 
     def after_update(self) -> None:
         """
@@ -247,7 +314,10 @@ def totals_of(
     device: torch.device
 ) -> dict:
     """
-    1 つの分割で, 式の値の平均と, 破った量の最大を計算する関数
+    1 つの分割で, 式の値と, 破った量の最大を計算する関数
+
+    小さくする式と満たす式の値は, 学習と同じ件数ずつ計算した値の平均. 測る式
+    は全件で計算
 
     Parameters
     ----------
@@ -265,29 +335,36 @@ def totals_of(
     Returns
     ----------
     totals: dict
-        values (式と測る式の名前から平均の値) と breaches (満たす式の名前から
-        破った量の最大)
+        values (式と測る式の名前から値) と breaches (満たす式の名前から破った
+        量の最大)
     """
     sums, count, breaches = {}, 0, {}
     generator = composition.generator(split)
     joint.eval()
+    gauge = gauge_of(composition, joint, composition.generator(split),
+                     len(loader), final=True)
     for batch in loader:
         batch = move_to_device(batch, device)
         size = batch_count(batch)
         with torch.set_grad_enabled(composition.sloped):
             scope = composition.scope(joint, batch, generator)
-            found = {**composition.losses(scope),
-                     **composition.measured(scope)}
+            found = composition.losses(scope)
+            if gauge is None:
+                found.update(composition.measured(scope))
+            else:
+                gauge.add(batch, scope)
             worst = composition.breaches(scope)
         for name, value in found.items():
             sums[name] = sums.get(name, 0.0) + size * float(value.detach())
         for name, value in worst.items():
             breaches[name] = max(breaches.get(name, 0.0), float(value))
         count += size
-    totals = {
-        "values": {name: value / count for name, value in sums.items()},
-        "breaches": breaches
-    }
+    values = {name: value / count for name, value in sums.items()}
+    if gauge is not None:
+        with torch.set_grad_enabled(composition.sloped):
+            values.update({name: float(value)
+                           for name, value in gauge.values().items()})
+    totals = {"values": values, "breaches": breaches}
 
     return totals
 

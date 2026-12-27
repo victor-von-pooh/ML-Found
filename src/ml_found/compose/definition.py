@@ -13,7 +13,7 @@ from ml_found.compose.book import STEP, Book
 from ml_found.compose.checks import (
     RESERVED, batch_size_of, config_errors, count_texts, data_names,
     model_errors, part_errors, place_name, range_errors, tensor_errors,
-    untouched, value_errors
+    unfinished_text, untouched, value_errors
 )
 from ml_found.compose.constants import constants_of, settled, starts_of
 from ml_found.compose.parts import (
@@ -26,6 +26,7 @@ from ml_found.compose.plan import (
 from ml_found.compose.scope import RowError, Scope
 from ml_found.compose.slopes import slope_errors
 from ml_found.compose.streams import generator_of
+from ml_found.compose.whole import whole_errors
 from ml_found.formula import Formula
 from ml_found.formula_syntax import (
     CONSTANTS, DRAWS, FUNCTIONS, FormulaError, formula_names, normal_name
@@ -101,6 +102,9 @@ class Composition:
         }
         self.finals = {name for name, item in self.settings["measures"].items()
                        if item.get("final")}
+
+        # 測る式ごとの, 分けて計算する部分の入れ物を用意 (1 回だけ調べる)
+        self.divisions: dict = {}
 
         # 途中の量と繰り返しを保存
         self.book = Book(
@@ -430,6 +434,12 @@ class Composition:
     def measured(self, scope: Scope, final: bool = True) -> dict:
         """
         測る式の値を計算する関数
+
+        検証とテストのデータを何件かずつに分けるときは, 代わりに whole.py の
+        Gauge が全件の値を計算する. 1 件ごとに決まる値は分けて計算し, 全件を
+        つなげて使う (合計 4 GB まで). 平均, 合計, 最大, 最小はつなげない.
+        データの番号で件を選ぶ式 (h[head] など) は, 1 回に渡した中で選ぶ.
+        小さくする式と満たす式の値は, 1 回ごとの値の平均
 
         Parameters
         ----------
@@ -796,22 +806,31 @@ def trial_errors(
     used = frozenset().union(*map(composition.uses, formulas))
     first = loaders["train"].samples()[0]
     joint.train()
-    errors = batch_errors(composition, joint, first, "", True)
+
+    # 検証とテストを分けて計算する分割では, 測る式を 1 回分では試さない (件数
+    # の少ない回だけでは計算できない式も, 全件なら計算できるため)
+    parted = [split for split in CHECKS
+              if split in loaders and len(loaders[split]) > 1]
+    errors = batch_errors(composition, joint, first, "", True, not parted)
     if errors:
         return errors + unused_errors(composition, used)
-    seen = {batch_shape(first)}
+    seen = {(batch_shape(first), not parted)}
     for split, loader in sorted(loaders.items(),
                                 key=lambda pair: pair[0] != "train"):
         joint.train(split == "train")
+        measured = split in CHECKS and split not in parted
         for batch in loader.samples():
             missing = missing_errors(first, batch, used, split)
             if missing:
                 errors += missing
                 break
-            if batch_shape(batch) in seen:
+            if (batch_shape(batch), measured) in seen:
                 continue
-            seen.add(batch_shape(batch))
-            errors += batch_errors(composition, joint, batch, split, False)
+            seen.add((batch_shape(batch), measured))
+            errors += batch_errors(composition, joint, batch, split, False,
+                                   measured)
+        if split in parted and not errors:
+            errors += whole_errors(composition, joint, loader, split)
     errors += unused_errors(composition, used)
 
     return errors
@@ -918,10 +937,10 @@ def batch_shape(batch: Mapping) -> tuple:
 
 def batch_errors(
     composition: Composition, joint: Joint, batch: Mapping, split: str,
-    learned: bool
+    learned: bool, measured: bool
 ) -> list[str]:
     """
-    1 回分の値で全ての式を計算し, 直す所の文を返す関数
+    1 回分の値で式を計算し, 直す所の文を返す関数
 
     Parameters
     ----------
@@ -935,6 +954,8 @@ def batch_errors(
         分割の名前 (学習の始めの回では空)
     learned: bool
         求める値とモデルが, どれかの式で動くかも確かめるか
+    measured: bool
+        測る式も計算するか
 
     Returns
     ----------
@@ -944,9 +965,10 @@ def batch_errors(
     errors, moved, rows = [], set(), set()
     place, advice = count_texts(batch, split, bool(composition.places))
     formulas = {name: term.formula for name, term in composition.terms.items()}
+    tried = {**formulas, **(composition.measures if measured else {})}
     with torch.set_grad_enabled(learned or composition.sloped):
         scope = composition.scope(joint, batch, generator_of("trial"))
-        for name, formula in {**formulas, **composition.measures}.items():
+        for name, formula in tried.items():
             try:
                 value = formula.value(scope)
             except RowError as error:
@@ -961,11 +983,7 @@ def batch_errors(
                 errors.append(f"「{name}」の式{place}: {error}{advice}")
                 continue
             if not torch.isfinite(value):
-                errors.append(
-                    f"「{name}」の式の値が、始めの状態で有限の数になりません"
-                    f"{place}。0 で割る所や、log と sqrt に 0 以下の値が入る"
-                    "所、データの欠損が無いかを確認してください。"
-                )
+                errors.append(unfinished_text(name, place))
             elif learned and name in formulas:
                 found = moved_names(composition, joint, name, value)
                 moved |= found

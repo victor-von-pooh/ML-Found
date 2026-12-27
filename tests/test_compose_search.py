@@ -414,6 +414,32 @@ def test_data_is_split_for_search(tmp_path: Path) -> None:
     assert len(errors) == 1 and "テストのデータに size がありません" in errors[0]
 
 
+def test_checks_draw_same_numbers_as_results(tmp_path: Path) -> None:
+    """
+    データのある課題を探す途中の検証でも, 測る式が結果と同じ乱数を引くことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    size = torch.linspace(0.1, 0.9, 20)[:, None]
+    searcher, run_dir = learn(tmp_path, {
+        "unknowns": {"width": {"low": 0, "high": 1}},
+        "search": {"budget": 40},
+        "terms": {"差": {"formula": "mean((size - width * normal(20, 1))^2)"}},
+        "measures": {"引いた値": {"formula": "mean(normal(4))"}}
+    }, tensors={"train": {"size": size}, "valid": {"size": size}}, epochs=2)
+    drawn = searcher.history.get("valid/引いた値")[-1]
+    found = evaluation(run_dir, "measures")["rows"][0]["引いた値"]
+    assert drawn == pytest.approx(found)
+
+
 @pytest.mark.parametrize("part", ["順番", "連続の値", "1 つずつ"])
 @pytest.mark.parametrize("word", ["", "now"])
 def test_resume_gives_same_result(

@@ -420,6 +420,31 @@ def rows_of(value: Any) -> int:
     return count
 
 
+def unfinished_text(name: str, place: str) -> str:
+    """
+    値が有限の数にならない式の, 直す所の文を返す関数
+
+    Parameters
+    ----------
+    name: str
+        式の名前
+    place: str
+        計算した件の説明 (学習の始めの回では空)
+
+    Returns
+    ----------
+    text: str
+        直す所の文
+    """
+    text = (
+        f"「{name}」の式の値が、始めの状態で有限の数になりません{place}。0 で"
+        "割る所や、log と sqrt に 0 以下の値が入る所、データの欠損が無いかを"
+        "確認してください。"
+    )
+
+    return text
+
+
 def place_name(split: str) -> str:
     """
     分割の名前を, 文の中での呼び方にする関数

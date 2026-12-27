@@ -491,7 +491,7 @@ class Scope:
         # at(d(u, x), t=x) が, t を通さない x だけの微分になるように
         if any(isinstance(value, torch.Tensor) and value.grad_fn is not None
                for value in changed.values()):
-            for name, value in {**self.kept, **self.values}.items():
+            for name, value in {**self.counted(), **self.values}.items():
                 moving = isinstance(value, torch.Tensor) and (
                     value.requires_grad
                     and (name in self.values or name in self.book.slopes)
@@ -507,6 +507,28 @@ class Scope:
             )
 
         return scope
+
+    def counted(self) -> dict:
+        """
+        計算した途中の量を, 替える前の Scope で計算したものも含めて返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        counted: dict
+            名前から値 (替えた名前に依る量は, 替えた後に計算したものだけ)
+        """
+        above = {} if self.parent is None else self.parent.counted()
+        counted = {
+            name: value for name, value in above.items()
+            if not self.book.reach(name, self.changed) & self.changed
+        }
+        counted.update(self.kept)
+
+        return counted
 
     def child(self, changed: Mapping[str, Any]) -> "Scope":
         """

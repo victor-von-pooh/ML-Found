@@ -580,6 +580,27 @@ class Batch(dict):
 
         return moved
 
+    def renewed(self, values: Mapping[str, Any]) -> "Batch":
+        """
+        値を作り替えても, 選んだ件の番号を残す関数
+
+        Parameters
+        ----------
+        values: Mapping[str, Any]
+            作り替えた 1 回分の値
+
+        Returns
+        ----------
+        made: Batch
+            作り替えた値と, 選んだ件の番号
+        """
+        # 位置を指す番号も作り替えていれば, 元の入れ物からは取り直せない
+        numbered = {name: value for name, value in self.numbered.items()
+                    if values.get(name) is self[name]}
+        made = Batch(values, self.index, numbered)
+
+        return made
+
 
 def batch_count(batch: Mapping) -> int:
     """

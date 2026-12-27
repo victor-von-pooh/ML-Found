@@ -478,6 +478,65 @@ def test_measures_do_not_depend_on_how_networks_are_divided() -> None:
     assert list(parts) == ["passing(答え, src, dst)"]
 
 
+def with_twice(
+    values: dict, models: dict, generator: Optional[torch.Generator]
+) -> dict:
+    """
+    1 歩分の値に, 答えの 2 倍の値を足す関数
+
+    Parameters
+    ----------
+    values: dict
+        名前から 1 歩分の値
+    models: dict
+        名前からモデル
+    generator: Optional[torch.Generator]
+        乱数生成器
+
+    Returns
+    ----------
+    made: dict
+        値を足したもの
+    """
+    made = {**values, "倍": 2 * values["答え"]}
+
+    return made
+
+
+def test_numbers_of_networks_survive_remaking() -> None:
+    """
+    1 歩分の値を作り替える関数を渡しても, 網を何枚ずつに分けたときも測る式の値
+    が同じになることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    tensors = networks_of_roads(7, 5, 10, 0)
+    formulas = ["std((倍 - mean(倍))[src] * 道)", "sum(sum_at(道, dst, 倍)^2)",
+                "max(src)"]
+    definition = {**ROADS, "measures": {
+        formula: {"formula": formula} for formula in formulas
+    }}
+    torch.manual_seed(0)
+    networks, found = {"hop": Net(2, 1)}, []
+    for size in (7, 1, 3):
+        composition = Composition(definition, remake=with_twice)
+        joint = joint_of(composition, networks, 0)
+        loader = loaders_of(composition, {"test": tensors}, size)["test"]
+        found.append(totals_of(composition, joint, loader, "test",
+                               torch.device("cpu"))["values"])
+    for formula in formulas:
+        for parted in found[1:]:
+            assert parted[formula] == pytest.approx(
+                found[0][formula], rel=1e-4
+            ), formula
+
+
 def test_one_network_in_splits_is_told() -> None:
     """
     1 枚の網の頂点と辺を分割のデータに渡したときに, 渡し方を伝えることを確か

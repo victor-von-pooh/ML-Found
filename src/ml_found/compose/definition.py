@@ -3,7 +3,7 @@
 # から引いた点を渡す)
 import ast
 import keyword
-from itertools import chain
+from itertools import chain, product
 from typing import Any, Callable, Iterable, Mapping, Optional
 
 import torch
@@ -25,13 +25,14 @@ from ml_found.compose.plan import (
 )
 from ml_found.compose.scope import RowError, Scope
 from ml_found.compose.sequences import (
-    columns_of, sequence_errors, sequence_names, shape_errors
+    MASK, columns_of, loose_errors, row_lengths, sequence_errors,
+    sequence_names, shape_errors
 )
 from ml_found.compose.slopes import Slopes
 from ml_found.compose.streams import generator_of
 from ml_found.compose.tuning import (
-    HALVES, add_lora, lora_layers, lora_of, quiet, restored, save_memory,
-    tuning_errors
+    HALVES, add_lora, length_limit, lora_layers, lora_of, misplaced_mask,
+    quiet, restored, save_memory, tuning_errors
 )
 from ml_found.compose.whole import whole_errors
 from ml_found.formula import Formula, compute
@@ -802,7 +803,7 @@ def joint_of(
             or lora_layers(networks[owner])
         ):
             raise FormulaError(
-                f"モデル {name} は {owner} を LoRA を切って呼ぶものですが、"
+                f"モデル {name} は、LoRA を切った {owner} を呼びますが、"
                 f"{owner} に LoRA が付いていません。{owner} の行に lora: 8 の"
                 "ように書いてください。"
             )
@@ -923,9 +924,121 @@ def column_errors(
     sequences = definition["sequences"]
     errors = tuning_errors(definition["models"]) + shape_errors(sequences)
     if sequences and not tensors:
-        errors.append("sequences に書いた列のデータが渡されていません。")
-    for split, values in (tensors or {}).items() if not errors else ():
-        errors.extend(sequence_errors(sequences, split, normal_keys(values)))
+        errors.append(
+            "sequences に書いた列のデータが渡されていません。train と、valid か "
+            "test のデータに、その列を入れて渡してください。"
+        )
+    if errors:
+        return errors
+    columns = {split: normal_keys(values)
+               for split, values in (tensors or {}).items()}
+
+    # 1 つの分割にあれば, ほかの分割も同じ直しで済むことが多いので伝えない.
+    # 列の名前の書き間違いなら, 使われていない列は間違いを直せば無くなる
+    for split, values in columns.items():
+        errors = errors or sequence_errors(sequences, split, values)
+    errors = errors or loose_errors(sequences, columns.values())
+
+    return errors
+
+
+def model_calls(composition: Composition) -> dict[str, list[list]]:
+    """
+    式の中でモデルに渡す値の名前を集める関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+
+    Returns
+    ----------
+    calls: dict[str, list[list]]
+        モデルの名前から, 呼ぶ所ごとの渡す値の名前 (名前だけでない式は None).
+        括弧を付けずに使うモデルは, inputs に書いた名前
+    """
+    book = composition.book
+    calls = {name: [list(names)] if names else []
+             for name, names in book.models.items()}
+    trees = [
+        *(term.formula.tree for term in composition.terms.values()),
+        *(formula.tree for formula in composition.measures.values()),
+        *book.rows.values(),
+        *(tree for loop in book.loops.values()
+          for part in (loop.starts, loop.nexts) for tree in part.values())
+    ]
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and node.func.id in calls:
+                calls[node.func.id].append([
+                    item.id if isinstance(item, ast.Name) else None
+                    for item in node.args
+                ])
+
+    return calls
+
+
+def passing_errors(
+    composition: Composition, networks: Mapping[str, nn.Module],
+    tensors: Optional[Mapping]
+) -> list[str]:
+    """
+    長さの違う列を, モデルが受け取れるかを確かめる関数
+
+    長すぎる件が後ろにだけあると, 学習を始めてから止まる. 止まらずに, 学んで
+    いない位置の値で計算が進むモデルもある
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    networks: Mapping[str, nn.Module]
+        名前ごとのモデル
+    tensors: Optional[Mapping]
+        分割の名前から, 名前を付けたデータ
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    sequences, errors = composition.settings["sequences"], []
+    if not sequences:
+        return []
+    for name, calls in model_calls(composition).items():
+        item = composition.settings["models"][name] or {}
+        network = networks[item.get("of") or name]
+
+        # 引数の名前を書かずに並べて渡すと, 印が別の引数に入るモデル
+        second = None if composition.book.takes.get(name) or getattr(
+            network, "input_names", None
+        ) else misplaced_mask(network)
+        masked = next((call for call in calls if len(call) > 1 and (
+            call[0] in sequences and call[1] == call[0] + MASK
+        )), None)
+        if second is not None and masked is not None:
+            errors.append(
+                f"モデル {name} が 2 つ目に受け取るのは {second} なので、"
+                f"{masked[1]} を並べて渡せません。models の {name} の行に "
+                f"inputs: {{input_ids: {masked[0]}, attention_mask: "
+                f"{masked[1]}}} と書いてください。"
+            )
+
+        # 位置の数に上限があるモデルでは, 全ての分割の全ての件の長さを見る
+        limit = length_limit(network)
+        given = dict.fromkeys(part for call in calls for part in call
+                              if part in sequences)
+        for part, split in product(given if limit else (), tensors or {}):
+            lengths = row_lengths(sequences[part], normal_keys(tensors[split]))
+            long = [index for index, length in enumerate(lengths)
+                    if length > limit]
+            if long:
+                errors.append(
+                    f"{split} の {part} の {len(long)} 件は、モデル {name} に渡"
+                    f"す長さが上限の {limit} を超えます (例: 0 から数えて "
+                    f"{long[0]} 件目の長さは {lengths[long[0]]})。短くするか、"
+                    "除いてください。"
+                )
 
     return errors
 
@@ -957,7 +1070,8 @@ def joint_errors(
     """
     joint = joint_of(composition, networks, 0)
     errors = zero_slopes(composition, data_names(tensors))[0] or (
-        weight_errors(composition) + half_errors(joint)
+        passing_errors(composition, normal_keys(networks), tensors)
+        + weight_errors(composition) + half_errors(joint)
         + config_errors(composition, tensors, cfg)
     )
     if not errors and composition.several and joint.unknowns.same():

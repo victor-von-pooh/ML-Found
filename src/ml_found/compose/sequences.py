@@ -12,6 +12,9 @@ IGNORED = -100
 # 行の名前の後ろに付けて, 式で使えるようにする名前
 MASK, LABELS = "_mask", "_labels"
 
+# 行に書く, データの列の名前の項目
+COLUMNS = ("column", "prompt", "answer")
+
 
 class Padded:
     def __init__(self, rows: Iterable[torch.Tensor], fill: float = 0):
@@ -218,11 +221,9 @@ def sequence_errors(
     errors: list[str]
         直す所の文 (無ければ空)
     """
-    errors, used = [], set()
+    errors = []
     for name, item in sequences.items():
-        columns = [item[key] for key in ("column", "prompt", "answer")
-                   if item.get(key) is not None]
-        used.update(columns)
+        columns = [item[key] for key in COLUMNS if item.get(key) is not None]
         lost = [column for column in columns if column not in values]
         if lost:
             errors.append(
@@ -230,15 +231,126 @@ def sequence_errors(
                 f"ありません。使える列: {'、'.join(values) or '無し'}。"
             )
             continue
-        errors.extend(length_errors(item, split, values))
-    errors += [
-        f"データの {name} は、tensor にするか、sequences の行で名前を付けて"
-        "ください (長さの違う列は、そのままでは式で使えません)。"
-        for name, value in values.items()
+        errors.extend(kind_errors(item, split, values) or (
+            length_errors(item, split, values)
+        ))
+
+    return errors
+
+
+def loose_errors(
+    sequences: Mapping[str, Mapping], columns: Iterable[Mapping[str, Any]]
+) -> list[str]:
+    """
+    どの行にも書いていない, 長さの違う列を伝える関数
+
+    Parameters
+    ----------
+    sequences: Mapping[str, Mapping]
+        config の compose の sequences
+    columns: Iterable[Mapping[str, Any]]
+        分割ごとの, 名前を付けたデータ
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空). どの分割にもある列は 1 回だけ
+    """
+    used = {item.get(key) for item in sequences.values() for key in COLUMNS}
+    loose = dict.fromkeys(
+        name for values in columns for name, value in values.items()
         if isinstance(value, (list, tuple)) and name not in used
+    )
+    errors = [
+        f"列 {name} を使う行が sequences にありません。行を足すか (例: text: "
+        f"{{column: {name}}})、tensor にして渡してください。"
+        for name in loose
     ]
 
     return errors
+
+
+def kind_errors(
+    item: Mapping, split: str, values: Mapping[str, Any]
+) -> list[str]:
+    """
+    並べて渡せない件を伝える関数
+
+    Parameters
+    ----------
+    item: Mapping
+        行の中身
+    split: str
+        分割の名前
+    values: Mapping[str, Any]
+        名前を付けた 1 つの分割のデータ
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    errors = []
+    for key in COLUMNS:
+        if item.get(key) is None:
+            continue
+        shape = None
+        for index, row in enumerate(values[item[key]]):
+            try:
+                value = row_of(row)
+            except (RuntimeError, TypeError, ValueError):
+                value = None
+            wrong = value is None or not value.ndim
+
+            # 問いと答えは, モデルに番号で渡すトークンの並び
+            if key != "column":
+                wrong = wrong or value.ndim > 1 or value.dtype != torch.long
+                kind = "整数を 1 列に並べたものではありません"
+            else:
+                kind = ("数の並びではないか、ほかの件と形が違います。違ってよい"
+                        "のは、先頭の軸の長さだけです")
+                if not wrong and len(value):
+                    shape = value.shape[1:] if shape is None else shape
+                    wrong = value.shape[1:] != shape
+            if wrong:
+                errors.append(
+                    f"{split} の {item[key]} の {index} 件目 (0 から数える) が、"
+                    f"{kind}。文は、tokenizer でトークンの番号の並びにしてから"
+                    "渡してください。"
+                )
+                break
+
+    return errors
+
+
+def row_lengths(item: Mapping, values: Mapping[str, Any]) -> list[int]:
+    """
+    モデルに渡す, 件ごとのトークンの数を返す関数
+
+    Parameters
+    ----------
+    item: Mapping
+        sequences の 1 つの行の中身
+    values: Mapping[str, Any]
+        名前を付けた 1 つの分割のデータ
+
+    Returns
+    ----------
+    lengths: list[int]
+        長さ. 問いと答えをつなぐ行では, 次の無い最後の 1 つを除く. トークン
+        の列でない行 (動きの記録など) では空
+    """
+    if item.get("column") is not None:
+        rows = [row_of(row) for row in values[item["column"]]]
+        tokens = all(row.dtype == torch.long and row.ndim == 1 for row in rows)
+        return [len(row) for row in rows] if tokens else []
+    lengths = [len(row) - 1 for row in values[item["answer"]]]
+    if item.get("prompt") is not None:
+        lengths = [length + len(row) for length, row in zip(
+            lengths, values[item["prompt"]]
+        )]
+
+    return lengths
 
 
 def length_errors(
@@ -264,12 +376,12 @@ def length_errors(
     if item.get("column") is not None:
         empty = [index for index, row in enumerate(values[item["column"]])
                  if not len(row)]
-        return [f"{split} の {item['column']} の {empty[0]} 番目 (0 から) が"
-                "空です。空の件を除いてください。"] if empty else []
+        return [f"{split} の {item['column']} の {empty[0]} 件目 (0 から数え"
+                "る) が空です。空の件を除いてください。"] if empty else []
     answers = values[item["answer"]]
     prompts = values[item["prompt"]] if item.get("prompt") else None
 
-    # 答えが空か, 前に何も無い 1 つだけの番号では, 当てる番号が無い
+    # 答えが空か, 前に何も無い 1 つだけのトークンでは, 予測するものが無い
     short = [
         index for index, answer in enumerate(answers)
         if not len(answer) or len(answer) < 2 and not (
@@ -277,9 +389,9 @@ def length_errors(
         )
     ]
     errors = [
-        f"{split} の {item['answer']} の {short[0]} 番目 (0 から) に、当てる"
-        "番号がありません。空の答えを除き、問いが無い件の答えは 2 つ以上の番号に"
-        "してください。"
+        f"{split} の {item['answer']} の {short[0]} 件目 (0 から数える) に、"
+        "予測するトークンがありません。空の答えを除き、問いが無い件の答えは 2 "
+        "トークン以上にしてください。"
     ] if short else []
 
     return errors
@@ -302,6 +414,9 @@ def shape_errors(sequences: Mapping[str, Mapping]) -> list[str]:
     errors = [
         f"「{name}」には、column (そのまま使う列) か answer (答えの列。前に付ける"
         "問いは prompt) のどちらか 1 つを書いてください。"
+        if (item.get("column") is None) == (item.get("answer") is None) else
+        f"「{name}」の prompt は、answer と一緒に書く項目です。column の行から"
+        "は消してください。"
         for name, item in sequences.items()
         if (item.get("column") is None) == (item.get("answer") is None)
         or item.get("column") is not None and item.get("prompt") is not None

@@ -2,6 +2,7 @@
 # 途中の計算の結果を捨ててメモリを減らし, 加工する前のモデルとしても呼べるよう
 # にする
 import contextlib
+import inspect
 import re
 from typing import Any, Iterator, Mapping, Optional
 
@@ -165,9 +166,29 @@ def lora_given(item: Optional[Mapping]) -> bool:
     given: bool
         付けるなら True (YAML の off は False として読まれる)
     """
-    given = (item or {}).get("lora") not in (None, False, "off")
+    value = (item or {}).get("lora")
+    given = value is not None and not turned_off(value)
 
     return given
+
+
+def turned_off(value: Any) -> bool:
+    """
+    LoRA を付けないと書いた値かを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        lora に書いた値
+
+    Returns
+    ----------
+    off: bool
+        off なら True (Python では 0 も False と等しいので, 型も見る)
+    """
+    off = value is False or value == "off"
+
+    return off
 
 
 def lora_of(item: Optional[Mapping]) -> Optional[dict]:
@@ -399,13 +420,70 @@ def save_memory(name: str, network: nn.Module) -> None:
         )
     except ValueError as error:
         raise FormulaError(
-            f"モデル {name} は、途中の結果を計算し直す仕組みを持っていません。"
+            f"モデル {name} は、gradient checkpointing に対応していません。"
             "models の行から checkpointing を消してください。"
         ) from error
 
     # 生成のために前の計算を残す設定とは, 一緒に使えない
     if getattr(getattr(module, "config", None), "use_cache", False):
         module.config.use_cache = False
+
+
+def length_limit(network: nn.Module) -> Optional[int]:
+    """
+    既製のモデルが受け取れる, 列の長さの上限を返す関数
+
+    Parameters
+    ----------
+    network: nn.Module
+        モデル (transformers のモデル 1 つだけを中に持つものでもよい)
+
+    Returns
+    ----------
+    limit: Optional[int]
+        位置の数の上限. 書いていないモデルと, 相対の位置を使うので上限の無い
+        モデル (T5 など) では None
+    """
+    # ほかの部品も持つモデルでは, どの部品に渡る列かが分からないので調べない
+    while getattr(network, "config", None) is None:
+        parts = list(network.children())
+        if len(parts) != 1:
+            return None
+        network = parts[0]
+    config = network.config
+
+    # 画像なども受け取るモデルでは, 文を読む部分の設定
+    if callable(getattr(config, "get_text_config", None)):
+        config = config.get_text_config()
+    if getattr(config, "relative_attention_num_buckets", None):
+        return None
+    limits = [getattr(config, key, None)
+              for key in ("max_position_embeddings", "n_positions")]
+    limit = next((value for value in limits
+                  if type(value) is int and value > 0), None)
+
+    return limit
+
+
+def misplaced_mask(network: nn.Module) -> Optional[str]:
+    """
+    値を並べて渡すと, 見てよい位置の印が別の引数に入るモデルかを調べる関数
+
+    Parameters
+    ----------
+    network: nn.Module
+        モデル
+
+    Returns
+    ----------
+    second: Optional[str]
+        印の代わりに 2 つ目に受け取る引数の名前 (GPT-2 の past_key_values な
+        ど). 印を 2 つ目に受け取るモデルと, 印を受け取らないモデルでは None
+    """
+    names = list(inspect.signature(network.forward).parameters)
+    second = names[1] if "attention_mask" in names[2:] else None
+
+    return second
 
 
 def tuning_errors(models: Mapping[str, Optional[Mapping]]) -> list[str]:
@@ -443,8 +521,8 @@ def tuning_errors(models: Mapping[str, Optional[Mapping]]) -> list[str]:
         if owner is None:
             if clash and lora_given(item):
                 errors.append(
-                    f"モデル {name} は {clash[0]} を書いたので学習しません。"
-                    "lora と一緒には書けません。"
+                    f"モデル {name} には、{clash[0]} と lora を一緒に書けませ"
+                    "ん。どちらかを消してください。"
                 )
             continue
         extra = [*clash, *(key for key in ("rate", "checkpointing")
@@ -452,11 +530,18 @@ def tuning_errors(models: Mapping[str, Optional[Mapping]]) -> list[str]:
         if owner == name or owner not in models or (
             (models[owner] or {}).get("of") is not None
         ):
-            errors.append(
-                f"モデル {name} の of には、LoRA を付けて学習するモデルの名前を"
-                f"書いてください ({owner})。"
+            tuned = [key for key, value in models.items()
+                     if key != name and lora_given(value)]
+            reason = "自分の名前です" if owner == name else (
+                "LoRA を切って呼ぶ行です" if owner in models
+                else "models にありません"
             )
-        elif item.get("lora") not in (False, "off") or extra:
+            errors.append(
+                f"モデル {name} の of に書いた {owner} は、{reason}。LoRA を付け"
+                "て学習するモデルの名前を書いてください"
+                + (f" (使える名前: {'、'.join(tuned)})。" if tuned else "。")
+            )
+        elif not turned_off(item.get("lora")) or extra:
             errors.append(
                 f"モデル {name} は、{owner} を調整の前の状態で呼ぶものです。"
                 f"{{of: {owner}, lora: off}} と書いてください (ほかに書けるのは "
@@ -482,7 +567,7 @@ def lora_errors(name: str, given: Any) -> list[str]:
     errors: list[str]
         直す所の文 (無ければ空)
     """
-    if given in (None, False, "off"):
+    if given is None or turned_off(given):
         return []
     settings = given if isinstance(given, Mapping) else {"rank": given}
     unknown = [str(key) for key in settings if key not in LORA_KEYS]

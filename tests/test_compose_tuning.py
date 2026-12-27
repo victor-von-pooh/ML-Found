@@ -5,6 +5,7 @@ import copy
 import math
 from pathlib import Path
 import random
+from types import SimpleNamespace
 from typing import Callable, Optional
 
 import pytest
@@ -15,9 +16,11 @@ from ml_found import formula
 from ml_found.compose import Composition, definition_errors
 from ml_found.compose.definition import joint_of
 from ml_found.compose.sequences import columns_of
-from ml_found.compose.tuning import WithoutLora, add_lora, lora_layers
+from ml_found.compose.tuning import (
+    WithoutLora, add_lora, length_limit, lora_layers
+)
 from ml_found.training import load_trained_weights
-from test_compose import evaluation, learn
+from test_compose import evaluation, learn, solution
 from test_requirements import hide_modules
 
 # 数字のほかの番号 (問いの終わり, 答えの終わり)
@@ -853,6 +856,7 @@ def test_answers_written_during_training_are_used(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("change", "part"), [
     ({"models": {"policy": {"lora": 0.5}}}, "1 以上の整数"),
     ({"models": {"policy": {"lora": True}}}, "1 以上の整数"),
+    ({"models": {"policy": {"lora": 0}}}, "1 以上の整数"),
     ({"models": {"policy": {"lora": {"alpha": 8}}}}, "1 以上の整数"),
     ({"models": {"policy": {"lora": {"rank": 8, "r": 1}}}},
      "lora に r という項目はありません"),
@@ -863,12 +867,18 @@ def test_answers_written_during_training_are_used(tmp_path: Path) -> None:
     ({"models": {"policy": {"lora": {"rank": 8, "alpha": 0}}}},
      "alpha には、正の数"),
     ({"models": {"policy": {"lora": 8, "frozen": True}}},
-     "frozen を書いたので学習しません"),
+     "frozen と lora を一緒に書けません"),
     ({"models": {"policy": {"checkpointing": "yes"}}}, "true か false"),
     ({"models": {"policy": {"lora": 8}, "still": {"follows": "policy"}}},
      "追いかける policy には、lora を書けません"),
-    ({"models": {"policy": {}, "base": {"of": "polcy", "lora": "off"}}},
-     "モデル base の of には"),
+    ({"models": {"policy": {"lora": 8}, "base": {"of": "polcy",
+                                                 "lora": "off"}}},
+     "polcy は、models にありません。LoRA を付けて学習するモデルの名前を書いて"
+     "ください (使える名前: policy)。"),
+    ({"models": {"policy": {}, "base": {"of": "base", "lora": "off"}}},
+     "モデル base の of に書いた base は、自分の名前です"),
+    ({"models": {"policy": {"lora": 8}, "base": {"of": "policy", "lora": 0}}},
+     "{of: policy, lora: off} と書いてください"),
     ({"models": {"policy": {}, "base": {"of": "policy"}}},
      "{of: policy, lora: off} と書いてください"),
     ({"models": {"policy": {}, "base": {"of": "policy", "lora": "off",
@@ -883,7 +893,11 @@ def test_answers_written_during_training_are_used(tmp_path: Path) -> None:
     ({"sequences": {"text": {"prompt": "ask"}}}, "どちらか 1 つを書いて"),
     ({"sequences": {"text": {"column": "ask", "answer": "say"}}},
      "どちらか 1 つを書いて"),
-    ({"sequences": {"text": {"answer": "say"}}}, "データの ask は"),
+    ({"sequences": {"text": {"column": "ask", "prompt": "say"}}},
+     "「text」の prompt は、answer と一緒に書く項目です"),
+    ({"sequences": {"text": {"column": "say"}}},
+     "列 ask を使う行が sequences にありません。行を足すか (例: text: "
+     "{column: ask})"),
     ({"constants": {"text_mask": 1}}, "「text_mask」という名前が 2 つ")
 ])
 def test_mistakes_of_tuning_are_told(change: dict, part: str) -> None:
@@ -911,13 +925,23 @@ def test_mistakes_of_tuning_are_told(change: dict, part: str) -> None:
                for split in ("train", "valid")}
     networks = {"policy": Reader(), "still": Reader()}
     errors = definition_errors(definition, networks, tensors)
-    assert any(part in error for error in errors), errors
+
+    # 同じ直しで済む間違いを, 分割の数だけ繰り返さない
+    assert sum(part in error for error in errors) == 1, errors
 
 
 @pytest.mark.parametrize(("columns", "part"), [
     ({"ask": [[1], [2]], "say": [[1]]}, "学習のデータの件数がそろって"),
-    ({"ask": [[1], [2]], "say": [[1], []]}, "say の 1 番目 (0 から)"),
-    ({"ask": [[1], []], "say": [[1], [2]]}, "当てる番号がありません"),
+    ({"ask": [[1], [2]], "say": [[1], []]}, "say の 1 件目 (0 から数える)"),
+    ({"ask": [[1], []], "say": [[1], [2]]},
+     "予測するトークンがありません"),
+    ({"ask": [[1], [2]], "say": [[1], "二"]},
+     "train の say の 1 件目 (0 から数える) が、整数を 1 列に並べたものではあり"
+     "ません。文は、tokenizer でトークンの番号の並びにしてから渡してください。"),
+    ({"ask": [[1], [2.5]], "say": [[1], [2]]}, "ask の 1 件目"),
+    ({"ask": [[1], [2]], "say": [[[1]], [[2]]]}, "say の 0 件目"),
+    ({"ask": [[1], [2]], "say": [[1], [[1], [2, 3]]]}, "say の 1 件目"),
+    ({"ask": [[1], [2]], "say": [[1], 2]}, "say の 1 件目"),
     (None, "sequences に書いた列のデータが渡されていません")
 ])
 def test_rows_without_answers_are_told(
@@ -994,7 +1018,229 @@ def test_model_without_lora_is_told(before: nn.Module) -> None:
     definition["models"] = {"policy": {"inputs": INPUTS,
                                        "checkpointing": True}}
     errors = definition_errors(definition, {"policy": Reader()}, tensors)
-    assert len(errors) == 1 and "計算し直す仕組みを持っていません" in errors[0]
+    assert len(errors) == 1 and "gradient checkpointing に対応" in errors[0]
+
+
+@pytest.mark.parametrize(("second", "part"), [
+    ([[1.0, 2.0, 3.0]], "先頭の軸の長さだけです"), (["ab"], "数の並びではない"),
+    ([1.0, 2.0], "ほかの件と形が違います"), ([], "が空です"),
+    ([[1.0, 2.0]] * 5, None), ([[1, 2]] * 5, None)
+])
+def test_other_shape_in_records_is_told(
+    second: list, part: Optional[str]
+) -> None:
+    """
+    動きの記録のような列は, 件ごとに長さが違ってよく, ほかの軸の大きさが違う
+    件と, 数でない件だけを伝えることを確かめる関数
+
+    Parameters
+    ----------
+    second: list
+        2 件目の値
+    part: Optional[str]
+        伝える文の一部 (無ければ使える)
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "sequences": {"moves": {"column": "record"}},
+        "models": {"net": {}},
+        "terms": {"再現": {
+            "formula": "sum(moves_mask * mean((net(moves) - moves)^2, dim=2))"
+        }}
+    }
+    rows = {"record": [[[0.0, 1.0]] * 3, second]}
+    errors = definition_errors(definition, {"net": nn.Linear(2, 2)},
+                               {"train": rows, "valid": rows})
+    if part is None:
+        assert errors == []
+        return
+    assert len(errors) == 1 and part in errors[0]
+    assert "train の record の 1 件目" in errors[0]
+
+
+def reader(places: int) -> nn.Module:
+    """
+    受け取れる長さに上限があり, 2 つ目の引数が印でない, 小さな GPT-2 を作る
+    関数
+
+    Parameters
+    ----------
+    places: int
+        受け取れる長さ
+
+    Returns
+    ----------
+    network: nn.Module
+        重みを乱数で決めたモデル
+    """
+    transformers = pytest.importorskip("transformers")
+    network = transformers.GPT2LMHeadModel(transformers.GPT2Config(
+        vocab_size=WORDS, n_positions=places, n_embd=16, n_layer=1, n_head=2,
+        bos_token_id=END, eos_token_id=END
+    ))
+
+    return network
+
+
+def test_rows_over_length_limit_are_told() -> None:
+    """
+    モデルの上限より長い件を, 後ろの方や検証のデータだけにあっても, 学習の前
+    に伝えることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "sequences": TEXT,
+        "models": {"policy": {"inputs": INPUTS, "lora": 2}},
+        "terms": {"正解": {"formula": "ce(policy, text_labels)"}}
+    }
+    pytest.importorskip("peft")
+    fits = {"ask": [[1] * 6] * 9, "say": [[2, 3, 4]] * 9}
+    long = {"ask": [[1] * 6] * 8 + [[1] * 7], "say": [[2, 3, 4]] * 9}
+
+    # 問い 6 と答え 3 は, 次の無い最後の 1 つを渡さないので 8
+    network = reader(8)
+    assert definition_errors(
+        definition, {"policy": network}, {"train": fits, "valid": fits}
+    ) == []
+    errors = definition_errors(
+        definition, {"policy": network}, {"train": fits, "valid": long}
+    )
+    assert errors == [
+        "valid の text の 1 件は、モデル policy に渡す長さが上限の 8 を超えます "
+        "(例: 0 から数えて 8 件目の長さは 9)。短くするか、除いてください。"
+    ]
+
+    # 調整の前のモデルだけに渡す列も, 元のモデルの上限で見る
+    definition["terms"]["正解"]["formula"] = "ce(policy, text_labels) + 0 * " \
+        "mean(base(more))"
+    definition["models"]["base"] = {"of": "policy", "lora": "off"}
+    definition["sequences"] = {**TEXT, "more": {"column": "extra"}}
+    errors = definition_errors(definition, {"policy": network}, {
+        split: {**fits, "extra": [[1] * 9] * 9} for split in ("train", "valid")
+    })
+    assert len(errors) == 2 and "more の 9 件は、モデル base" in errors[0]
+
+
+def test_length_limit_of_models() -> None:
+    """
+    長さの上限を読む設定と, 上限が無いか, どの部品のものか分からないモデルを
+    見分けることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    network = nn.Linear(2, 2)
+    network.config = SimpleNamespace(max_position_embeddings=512)
+    assert length_limit(network) == 512
+    assert length_limit(nn.ModuleDict({"text": network})) == 512
+    assert length_limit(nn.Sequential(network, nn.Linear(2, 2))) is None
+    assert length_limit(nn.Linear(2, 2)) is None
+
+    # 画像も受け取るモデルと, 相対の位置を使うモデル
+    network.config = SimpleNamespace(
+        get_text_config=lambda: SimpleNamespace(n_positions=77)
+    )
+    assert length_limit(network) == 77
+    network.config = SimpleNamespace(relative_attention_num_buckets=32,
+                                     n_positions=512)
+    assert length_limit(network) is None
+
+
+def test_mask_given_to_other_input_is_told() -> None:
+    """
+    2 つ目の引数が印でないモデルに, 印を 2 つ目に並べて渡すと, 引数の名前を
+    書く行を伝えることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "sequences": TEXT, "models": {"policy": {}},
+        "terms": {"正解": {
+            "formula": "ce(policy(text, text_mask), text_labels)"
+        }}
+    }
+    rows = {"ask": [[1, 2], [3]], "say": [[2], [3]]}
+    tensors = {"train": rows, "valid": rows}
+    errors = definition_errors(definition, {"policy": reader(8)}, tensors)
+    assert len(errors) == 1 and errors[0].endswith(
+        "models の policy の行に inputs: {input_ids: text, attention_mask: "
+        "text_mask} と書いてください。"
+    )
+
+    # 書いてあるとおりに直すと使える
+    definition["models"]["policy"] = {"inputs": INPUTS}
+    definition["terms"]["正解"]["formula"] = "ce(policy, text_labels)"
+    assert definition_errors(definition, {"policy": reader(8)}, tensors) == []
+
+    # 列だけを渡すときと, 印を受け取る順が合うモデルは, そのまま使える
+    definition["models"]["policy"] = {}
+    definition["terms"]["正解"]["formula"] = "ce(policy(text), text_labels)"
+    assert definition_errors(definition, {"policy": reader(8)}, tensors) == []
+    definition["terms"]["正解"]["formula"] = (
+        "ce(policy(text, text_mask), text_labels)"
+    )
+    assert definition_errors(definition, {"policy": tiny()}, tensors) == []
+
+
+def shifted(
+    batch: dict, networks: dict, generator: Optional[torch.Generator]
+) -> dict:
+    """
+    式が使う目標の値を足す関数
+
+    Parameters
+    ----------
+    batch: dict
+        1 歩分の値 (データも範囲も無いので空)
+    networks: dict
+        名前ごとのモデル (使わない)
+    generator: Optional[torch.Generator]
+        乱数生成器 (使わない)
+
+    Returns
+    ----------
+    made: dict
+        目標を足した値
+    """
+    made = {**batch, "goal": torch.tensor(4.0)}
+
+    return made
+
+
+def test_starts_use_remade_values(tmp_path: Path) -> None:
+    """
+    始めの値の違う組を同時に解くときも, 作り替えた値を使うことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # (x^2 - 目標)^2 の谷は 2 つで, 正の方だけが 2 つ目の式も小さくする
+    definition = {
+        "unknowns": {"x": {"low": -3, "high": 3}},
+        "terms": {"谷": {"formula": "sum((x^2 - goal)^2 + (x - 2)^2)"}},
+        "starts": 8, "steps": 40
+    }
+    composer, run_dir = learn(tmp_path, definition, epochs=20, rate=5e-2,
+                              settle=True, remake=shifted)
+    rows = evaluation(run_dir, "starts")["rows"]
+    assert composer.starts is not None and len(rows) == 8
+    assert solution(run_dir)["x"][0] == pytest.approx(2, abs=1e-3)
+    assert max(row["total"] for row in rows) > 1
 
 
 def test_missing_peft_is_told(monkeypatch: pytest.MonkeyPatch) -> None:

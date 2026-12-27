@@ -29,9 +29,20 @@ UNSAVED_WRAPPERS = {
     )
 }
 
-# 連続の行動の方策の対数の標準偏差の範囲 (発散して inf や nan にしないため)
+# 連続の行動の方策の対数の標準偏差の範囲 (発散して inf や nan にしないため.
+# 標準偏差に掛ける action_scale がある場合は, 掛ける前の値の範囲)
 LOG_STD_MIN = -20.0
 LOG_STD_MAX = 2.0
+
+# 学習が進みやすい, 始めの標準偏差に対する行動の範囲の半分の幅の倍率
+# (これより狭いと試した行動のほとんどが範囲の端になり, 広いと範囲の一部しか
+# 試さない)
+MIN_REACH = 1.0
+MAX_REACH = 10.0
+
+# 始めの平均が, 標準偏差の何倍より範囲から離れていると, 試した行動がほとんど
+# 範囲に入らないか
+MAX_AWAY = 3.0
 
 
 class Exploration:
@@ -137,18 +148,25 @@ def gaussian_std(model: nn.Module, size: int) -> torch.Tensor:
     """
     連続の行動の方策の標準偏差を, モデルの log_std から求める関数
 
+    行動の範囲が -1 から 1 でない環境では, モデルが平均を元の単位の範囲に
+    広げて返し, 範囲の半分の幅を action_scale に持つと, 標準偏差も同じ幅に
+    広がる. 行動は元の単位のままなので, 環境と, 書き出した方策を読む側は変え
+    ずに使える
+
     Parameters
     ----------
     model: nn.Module
-        log_std (行動の要素ごとか 1 つの対数の標準偏差) を持つモデル
+        log_std (行動の要素ごとか 1 つの対数の標準偏差) を持つモデル.
+        action_scale (要素ごとか 1 つの, 標準偏差に掛ける幅のバッファ) が
+        あれば掛ける
     size: int
         行動の要素の数
 
     Returns
     ----------
     std: torch.Tensor
-        要素が size 個の標準偏差 (log_std の値は LOG_STD_MIN 以上
-        LOG_STD_MAX 以下に制限し, 勾配は制限せずに通す)
+        要素が size 個の, 行動と同じ単位の標準偏差 (log_std の値は
+        LOG_STD_MIN 以上 LOG_STD_MAX 以下に制限し, 勾配は制限せずに通す)
     """
     # log_std の無いモデルと, 要素の数が合わない log_std はエラー
     if not isinstance(getattr(model, "log_std", None), torch.Tensor):
@@ -171,6 +189,17 @@ def gaussian_std(model: nn.Module, size: int) -> torch.Tensor:
         log_std - log_std.detach()
     ).nan_to_num(0.0)
     std = log_std.exp().expand(size)
+
+    # 平均を行動の範囲に広げて返すモデルは, 標準偏差も同じ幅に拡大
+    scale = getattr(model, "action_scale", None)
+    if scale is not None:
+        scale = scale.reshape(-1)
+        if scale.numel() not in (1, size):
+            raise ValueError(
+                f"action_scale の要素の数 {scale.numel()} は 1 か行動の要素の"
+                f"数 {size} にしてください。"
+            )
+        std = std * scale.to(std)
 
     return std
 
@@ -523,6 +552,93 @@ def check_box_model(model: nn.Module, exploration: Exploration) -> None:
             "連続の行動 (Box) では epsilon は使えません (探索は temperature "
             f"で標準偏差を広げます): {exploration.epsilon}"
         )
+
+    # 標準偏差に掛ける幅は, 学習では動かない正の数. 重みのファイルに残す
+    # (幅の違うモデルの重みを読んだことを, 読むときに見つけるため)
+    scale = getattr(model, "action_scale", None)
+    if scale is None:
+        return
+    if not isinstance(scale, torch.Tensor) or not bool(
+        (torch.isfinite(scale) & (scale > 0.0)).all()
+    ):
+        raise ValueError(
+            "action_scale は、行動の要素ごとの範囲の半分の幅 (0 より大きい"
+            f"有限の数) のテンソルにしてください: {scale!r}"
+        )
+    if isinstance(scale, nn.Parameter) or not any(
+        key.endswith("action_scale") for key in model.state_dict()
+    ):
+        raise ValueError(
+            "action_scale は、学習では変わらず、重みのファイルに残る値にして"
+            "ください (nn.Parameter ではなく、state_dict に入るバッファ)。"
+        )
+
+
+def range_messages(
+    model: nn.Module, env: Any, exploration: Exploration
+) -> list[str]:
+    """
+    学習を始める前の方策が, 環境の行動の範囲に合っているかを調べる関数
+
+    合っていないと, エラーにならずに報酬がほとんど良くならないため
+
+    Parameters
+    ----------
+    model: nn.Module
+        連続の行動の方策のモデル
+    env: Any
+        Gymnasium の形の環境
+    exploration: Exploration
+        探索の設定
+
+    Returns
+    ----------
+    messages: list[str]
+        合っていない要素の範囲と, 直し方の文 (合っていれば空)
+    """
+    # 観測が数の配列の環境だけ, 値が全て 0 の観測で始めの行動を計算
+    # (環境の乱数を進めないように, 環境は動かさない)
+    shape = getattr(
+        getattr(env, "observation_space", None), "shape", None
+    )
+    if shape is None:
+        return []
+    space = env.action_space
+    low = np.asarray(space.low, dtype=np.float64).reshape(-1)
+    high = np.asarray(space.high, dtype=np.float64).reshape(-1)
+    mean = model_scores(model, np.zeros(shape)).reshape(-1).cpu().numpy()
+    if mean.size != low.size:
+        return []
+    with torch.no_grad():
+        std = gaussian_std(model, low.size).cpu().numpy() * (
+            exploration.temperature
+        )
+
+    # 範囲の半分の幅が標準偏差の何倍か (端の無い要素と, 値が決まっている要素は
+    # 調べない) と, 平均が範囲の外に大きく離れているかの確認
+    ratio = (high - low) / 2 / std
+    narrow = (high > low) & (ratio < MIN_REACH)
+    wide = np.isfinite(ratio) & (ratio > MAX_REACH)
+    away = np.maximum(low - mean, mean - high) > MAX_AWAY * std
+    wrong = np.flatnonzero(narrow | wide | away)
+    if not wrong.size:
+        return []
+
+    # 要素は多くても 3 つまで並べる
+    shown = "、".join(
+        f"{index} 番目は、範囲 {low[index]:g}〜{high[index]:g} に対して平均 "
+        f"{mean[index]:.3g} と標準偏差 {std[index]:.3g}"
+        for index in wrong[:3]
+    )
+    rest = f" ほか {wrong.size - 3} 個" if wrong.size > 3 else ""
+    messages = [
+        "学習を始める前の方策が選ぶ行動が、環境の行動の範囲に合っていません "
+        f"({shown}{rest})。このままでは報酬がほとんど良くならないことがありま"
+        "す。モデルの最後で行動を範囲の大きさに広げ、標準偏差に掛ける幅 "
+        "action_scale に範囲の半分の幅を入れてください。"
+    ]
+
+    return messages
 
 
 def check_count(name: str, value: Any, optional: bool = False) -> None:
@@ -949,6 +1065,27 @@ class RolloutLoader:
         self.seeded = True
 
         return seed
+
+    def start_messages(self) -> list[str]:
+        """
+        始めから学習するときに, 学習が進まないおそれを知らせる文を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        messages: list[str]
+            range_messages の文 (番号で選ぶ行動では空. Trainer が警告して
+            train.log に残す)
+        """
+        # 行動の範囲があるのは連続の行動だけ
+        messages = [] if self.kind != "box" else range_messages(
+            self.model, self.env, self.exploration
+        )
+
+        return messages
 
     def checkpoint_state(self) -> dict:
         """

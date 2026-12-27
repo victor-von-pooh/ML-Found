@@ -21,6 +21,11 @@ MAX_LISTED_KEYS = 10
 TRAINED_WEIGHTS_FILE = "trained_weights.pt"
 TRAINED_WEIGHTS_VERSION = 1
 
+# 連続の行動の方策が, 標準偏差に掛ける幅 (行動の範囲の半分) を持つバッファと,
+# 対数の標準偏差の名前
+ACTION_SCALE = "action_scale"
+LOG_STD = "log_std"
+
 
 def autocast_context(
     precision: str, device: torch.device
@@ -209,6 +214,52 @@ def listed(keys: list[str]) -> str:
     return text
 
 
+def scale_difference(model: nn.Module, weights: dict) -> Optional[str]:
+    """
+    連続の行動の方策の重みを読むときに, 行動を広げる幅の違いを調べる関数
+
+    幅は重みでないので, 違うモデルの重みも名前と形がそろって読めるが, 同じ
+    観測で選ぶ行動の大きさが変わる
+
+    Parameters
+    ----------
+    model: nn.Module
+        重みを読むモデル
+    weights: dict
+        読む重み (モデルの state_dict と同じ名前)
+
+    Returns
+    ----------
+    difference: Optional[str]
+        重みを学習したときと今の幅を並べた文. 同じか, どちらかが連続の行動の
+        方策でなければ None
+    """
+    # 連続の行動の方策は, 対数の標準偏差を持つ
+    state = model.state_dict()
+    if LOG_STD not in state or LOG_STD not in weights:
+        return None
+    then, now = weights.get(ACTION_SCALE), state.get(ACTION_SCALE)
+    if then is None and now is None:
+        return None
+    if then is not None and now is not None and torch.equal(
+        then.cpu(), now.cpu()
+    ):
+        return None
+
+    # 幅が無いのは, 行動を広げずに学習した方策
+    texts = [
+        "なし" if scale is None else listed(
+            [f"{value:g}" for value in scale.reshape(-1).tolist()]
+        ) for scale in (then, now)
+    ]
+    difference = (
+        f"行動を広げる幅 action_scale は、学習したとき: {texts[0]}、"
+        f"今のモデル: {texts[1]}"
+    )
+
+    return difference
+
+
 def load_init_weights(
     model: nn.Module, init_cfg: DictConfig, project_dir: Path,
     logger: Optional[logging.Logger] = None
@@ -295,6 +346,20 @@ def load_init_weights(
         warnings.warn(message, stacklevel=3)
         if logger is not None:
             logger.warning(message)
+
+    # 連続の行動の方策は, 行動を広げる幅が違うと, 元の方策と違う大きさの行動
+    # から始まるので警告. 幅は今のモデルのものを使用
+    difference = scale_difference(model, selected)
+    if difference is not None:
+        message = (
+            f"trainer.init_weights.path ({init_cfg.path!r}) の方策と今のモデル"
+            f"では、行動の大きさが違います ({difference})。元の方策の続きから"
+            "学習する場合は、同じ行動の範囲で作ったモデルを使ってください。"
+        )
+        warnings.warn(message, stacklevel=3)
+        if logger is not None:
+            logger.warning(message)
+        loaded = [key for key in loaded if key != ACTION_SCALE]
 
     # 選んだ重みだけを読み込み, 結果を記録
     model.load_state_dict(

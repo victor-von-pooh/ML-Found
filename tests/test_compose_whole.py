@@ -468,7 +468,8 @@ def test_training_records_whole_values(tmp_path: Path) -> None:
     """
     definition = {
         "models": {"u": {}}, "terms": {"差": {"formula": "mse(u(x), y)"}},
-        "measures": {"最大の誤差": {"formula": "max(abs(u(x) - y))"},
+        "measures": {"最大の誤差": {"formula": "max(abs(u(x) - y))",
+                                "better": "lower"},
                      "学習の後": {"formula": "sum(u(x))", "final": True}},
         "best": "最大の誤差"
     }

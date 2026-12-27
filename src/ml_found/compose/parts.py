@@ -6,7 +6,9 @@ from typing import Any, Iterable, Iterator, Mapping, Optional, Sequence
 import torch
 from torch import nn
 
+from ml_found.compose.sequences import Padded
 from ml_found.compose.streams import generator_of
+from ml_found.compose.tuning import WithoutLora
 from ml_found.utils.batch import move_to_device
 
 # 満たす式の強さを, 書いた重みの何倍まで上げるか
@@ -355,7 +357,11 @@ class Joint(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(Joint, self).__init__()
 
-        # モデルごとの設定 (固定するか, どのモデルを追いかけるか) を保存
+        # モデルごとの設定 (固定するか, どのモデルを追いかけるか, どのモデル
+        # を調整の前の状態で呼ぶか) を保存
+        self.views = {name: item["of"] for name, item in (
+            settings or {}
+        ).items() if (item or {}).get("of")}
         settings = {name: dict((settings or {}).get(name) or {})
                     for name in networks}
         self.follows = {
@@ -398,6 +404,8 @@ class Joint(nn.Module):
             名前からモデル
         """
         networks = {**dict(self.networks.items()), **self.fixed}
+        networks.update({name: WithoutLora(networks[owner])
+                         for name, owner in self.views.items()})
 
         return networks
 
@@ -715,7 +723,8 @@ class Batches:
         Returns
         ----------
         samples: list[dict]
-            始めの回と, 件数が少なければ最後の回
+            始めの回と, 件数が少なければ最後の回. 長さの違う列があれば,
+            列ごとに一番短い 1 件 (長さも件数も違う回の代わり) を最後に足す
         """
         rest = 0 if self.lone else self.count % self.size
         order = torch.arange(self.count)
@@ -723,6 +732,11 @@ class Batches:
         if rest and self.count > self.size:
             parts.append(order[self.count - rest:])
         samples = [self.picked(index) for index in parts]
+        if any(isinstance(value, Padded) for value in self.tensors.values()):
+            samples.append(Batch({
+                name: value.shortest() if isinstance(value, Padded)
+                else value[order[:1]] for name, value in self.tensors.items()
+            }, order[:1], self.numbered))
 
         return samples
 

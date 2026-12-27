@@ -25,9 +25,9 @@ from ml_found.training.ema import (
     build_ema_model, ema_state_dict, reset_ema_model
 )
 from ml_found.training.finetune import (
-    TRAINED_WEIGHTS_FILE, autocast_context, complete_weights,
+    SAME_RANGE, TRAINED_WEIGHTS_FILE, autocast_context, complete_weights,
     frozen_parameters, frozen_records, listed, load_init_weights, omit_keys,
-    trained_weights
+    range_difference, trained_weights
 )
 from ml_found.training.history import (
     History, LrSteps, MetricTracker, to_float
@@ -2511,6 +2511,16 @@ class Trainer:
                 f"今回: {'持たない' if self.no_params else '持つ'})。"
             )
 
+        # 行動を広げる範囲が違うと, 同じ重みでも行動が変わり, 続きの学習になら
+        # ないので制限
+        difference = range_difference(self.model, state["model"])
+        if difference is not None:
+            raise ValueError(
+                "再開元と今のモデルでは、行動を広げる範囲が違います "
+                f"({difference})。{SAME_RANGE}で再開するか、始めから学習して"
+                "ください。"
+            )
+
         # モデル, Optimizer, Scheduler, 記録の復元
         # Scheduler が Optimizer に書き込む値 (OneCycleLR の max_lr など) も
         # config と比べるため, 読み込む前の値を保持
@@ -4385,6 +4395,17 @@ class Trainer:
             )
             warnings.warn(message, stacklevel=3)
             self.logger.warning(message)
+
+        # 始めの重みから学習するときだけ, 学習が進まないおそれを loader
+        # (RolloutLoader) に確認 (続きの学習では, 学んだ方策なので調べない)
+        fresh = not continuing and self.trainer_cfg.resume_from is None and (
+            self.trainer_cfg.init_weights.path is None
+        )
+        find_messages = getattr(train_loader, "start_messages", None)
+        if fresh and callable(find_messages):
+            for message in find_messages():
+                warnings.warn(message, stacklevel=3)
+                self.logger.warning(message)
 
         # 評価に使うモデルの確認 (失敗も run.json に残るように書き出しの後)
         self.check_eval_model()

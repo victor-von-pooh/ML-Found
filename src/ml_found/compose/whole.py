@@ -686,8 +686,9 @@ def gauge_errors(
     try:
         with torch.set_grad_enabled(composition.sloped):
             for batch in batches:
-                gauge.add(batch, composition.scope(joint, batch,
-                                                   generator_of("trial")))
+                generator = generator_of("trial")
+                made = composition.prepared(joint, batch, generator)
+                gauge.add(made, composition.scope(joint, made, generator))
             gauge.fill()
             values = gauge.values()
     except FormulaError as error:

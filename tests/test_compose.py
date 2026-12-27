@@ -1103,6 +1103,10 @@ INSIDE = {
     ("at(w - 0.1 * d(fit, w), w=w[3])", "w[4]"),
     ("at(louder, w=w[-1], rate=rate[1])", "0.45 * tanh(x @ w[-1]) @ v"),
     ("at(sum(w), w=w[-1])", "sum(w[-1])"),
+    ("at(at(louder, rate=rate[1]), w=w[-1])", "0.45 * tanh(x @ w[-1]) @ v"),
+    # 歩の番号を選ぶ所と選ばない所を, 別の at に分けた式
+    ("at(fit, w=s) + at(w[-1, 0, 0], w=s)",
+     "mean((tanh(x @ s) @ v - y[:, 0])^2) + s[0, 0]"),
     # 別の繰り返しの歩を選んでも, w は 1 歩分の値になる
     ("at(total[-1], w=w[-1])", "sum(w[-1]) + 2"),
     # 全ての歩の値を渡すか, w の歩の番号を選ぶ式では, 全ての歩の値になる. 番号
@@ -1111,7 +1115,10 @@ INSIDE = {
     ("at(last, w=s)", "x @ s"), ("at(q[-1], w=s)", "s + 2 * mean(s)"),
     ("at(z[-1], w=s)", "x @ s"), ("at(late, w=s)", "x @ s"),
     ("at((2 * w)[-1], w=s)", "2 * s"),
-    ("at(both[0, :, 1], w=s)", "tanh(x @ s)")
+    ("at(both[0, :, 1], w=s)", "tanh(x @ s)"),
+    ("at(last + z[0], w=s)", "2 * x @ s"),
+    ("at(z * reshape(rate, 6, 1, 1), w=2 * w)",
+     "2 * z * reshape(rate, 6, 1, 1)")
 ])
 def test_states_are_replaced_by_one_step(text: str, plain: str) -> None:
     """
@@ -1151,23 +1158,47 @@ def test_states_are_replaced_by_one_step(text: str, plain: str) -> None:
     assert torch.allclose(replaced, wanted, atol=1e-6)
 
 
-def test_wrong_steps_are_told() -> None:
+@pytest.mark.parametrize(("text", "part"), [
+    ("at(out, w=x)", "1 つの数か、1 × 4 の形の値を渡してください。"),
+    # 1 歩だけの並びは, 全ての歩の数だけ並べると合計が倍になる
+    ("at(out, w=w[-1:])",
+     "at の w= に渡した値は、1 歩だけの並び (1 × 1 × 4) です。1 歩分の値は、"
+     "w[-1:] でなく w[-1] のように、番号を 1 つ書いて選んでください。"),
+    # 歩の番号を選ぶ所と選ばない所が, 1 つの at にある (途中の量の中も調べる)
+    *((f"at({formula}, w={value})",
+       "at で w を 1 歩分の値に替える式に、歩の番号を選ぶ w[-1] と、番号を選ば"
+       f"ない {plain} の両方があります。別の at に分けて書いてください。例: "
+       f"at({plain}, w=…) と at(w[-1], w=…)。")
+      for formula, value, plain in (
+          ("fit + sum(w[-1])", "w[-1]", "fit"),
+          ("sum(last) + sum(z)", "s", "z"),
+          ("sum(w[-1]) + sum(w)", "0.5", "w"))),
+    # 一緒に進む状態が, 全ての歩の値のまま残っている
+    *((f"at({formula}, w=w[-1])",
+       "at で w を 1 歩分の値に替えた式の中で、rate は全ての歩の値のままです。"
+       "rate=rate[-1] のように 1 歩分の値も渡すか、rate を使う所を at の外に"
+       "書いてください。") for formula in ("louder", "sum(out) * rate"))
+])
+def test_wrong_steps_are_told(text: str, part: str) -> None:
     """
-    繰り返しの状態を形の合わない値に替えたときに, 渡せる形を伝えることを確かめ
-    る関数
+    繰り返しの状態を, 1 歩分の値と全ての歩の値のどちらに替えるのかが決まらない
+    式を, 学習の前に直し方を伝えて止めることを確かめる関数
 
     Parameters
     ----------
-    None
+    text: str
+        at を使う式
+    part: str
+        エラーの文に含まれる文
 
     Returns
     ----------
     None
     """
     errors = definition_errors({**INSIDE, "terms": {
-        "差": {"formula": "mean(at(out, w=x)^2)"}
+        "差": {"formula": f"sum(({text})^2)"}
     }})
-    assert len(errors) == 1 and "1 つの数か、1 × 4 の形の値" in errors[0]
+    assert len(errors) == 1 and part in errors[0]
 
 
 def test_definition_reads_without_torch() -> None:

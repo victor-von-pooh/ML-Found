@@ -1,5 +1,6 @@
 # 学習の結果を実験に残す部分. 式ごとの値, 満たす式を破った量, 求めた値, 学んだ
 # モデルの出力の図を書く
+from collections import Counter
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Mapping
@@ -158,7 +159,8 @@ def file_labels(names: Iterable[str]) -> dict[str, str]:
     """
     モデルと状態の名前を, 結果のファイルの名前に使える字にする関数
 
-    ファイルの名前は英数字と記号だけで, 日本語などの名前は使えない. 元の名前
+    ファイルの名前は英数字と記号だけで, 日本語などの名前は使えない. 大文字と
+    小文字だけが違う名前は, Mac と Windows では同じファイルになる. 元の名前
     は, 評価と見本の説明に書く
 
     Parameters
@@ -169,11 +171,15 @@ def file_labels(names: Iterable[str]) -> dict[str, str]:
     Returns
     ----------
     labels: dict[str, str]
-        名前から, ファイルの名前に使う字. 英数字だけの名前はそのまま, ほかは
-        1 から数えた順番 (名前は数字で始まらないので, 重ならない)
+        名前から, ファイルの名前に使う字. 英数字だけで, 小文字にそろえても
+        重ならない名前はそのまま, ほかは 1 から数えた順番 (名前は数字で始まら
+        ないので, 重ならない)
     """
+    names = list(names)
+    counts = Counter(name.lower() for name in names)
     labels = {
-        name: name if NAME_PATTERN.fullmatch(name) else str(index)
+        name: name if NAME_PATTERN.fullmatch(name)
+        and counts[name.lower()] == 1 else str(index)
         for index, name in enumerate(names, 1)
     }
 

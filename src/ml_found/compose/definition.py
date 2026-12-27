@@ -19,6 +19,7 @@ from ml_found.compose.parts import (
     Batches, Joint, Mixed, Points, Unknowns
 )
 from ml_found.compose.scope import RowError, Scope
+from ml_found.compose.slopes import slope_errors
 from ml_found.compose.streams import generator_of
 from ml_found.formula import Formula
 from ml_found.formula_syntax import (
@@ -764,7 +765,7 @@ def batch_errors(
     errors: list[str]
         直す所の文 (無ければ空)
     """
-    errors, moved = [], set()
+    errors, moved, rows = [], set(), set()
     count = len(next(iter(batch.values()))) if batch else 1
     place = f" ({place_name(split)}の {count:,} 件)" if split else ""
     advice = (
@@ -782,9 +783,12 @@ def batch_errors(
             try:
                 value = formula.value(scope)
             except RowError as error:
-                # 途中の量は使う行の数だけ同じエラーになるので, 1 回だけ追加
-                text = f"{error.row}{place}: {error.reason}{advice}"
-                errors += [text] if text not in errors else []
+                # 途中の量は使う行の数だけエラーになるので, 1 回だけ追加
+                if error.row not in rows:
+                    errors.append(
+                        f"{error.row}{place}: {error.reason}{advice}"
+                    )
+                rows.add(error.row)
                 continue
             except FormulaError as error:
                 errors.append(f"「{name}」の式{place}: {error}{advice}")
@@ -979,10 +983,10 @@ def syntax_errors(definition: Mapping) -> list[str]:
         *((name, item[key], models, True) for loop in parts["loops"].values()
           for name, item in loop["state"].items() for key in ("start", "next"))
     ]
-    errors = []
+    errors, trees = [], []
     for name, text, callables, mixed in texts:
         try:
-            Formula(str(text), callables, mixed)
+            trees.append((name, Formula(str(text), callables, mixed).tree))
         except FormulaError as error:
             errors.append(f"「{name}」の式: {error}")
     if not errors:
@@ -993,6 +997,7 @@ def syntax_errors(definition: Mapping) -> list[str]:
             except FormulaError as error:
                 errors.append(str(error))
                 break
+        errors = errors or slope_errors(trees, book)
 
     return errors
 

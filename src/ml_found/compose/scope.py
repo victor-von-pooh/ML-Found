@@ -21,7 +21,7 @@ DRAW_LIMIT = 10 ** 8
 class RowError(FormulaError):
     def __init__(self, row: str, reason: str):
         # 起きた行と理由をつなげて, エラーの文を作成
-        super().__init__(f"{row}: {reason}")
+        super(RowError, self).__init__(f"{row}: {reason}")
 
         # 使う側の行の名前を付けずに伝えられるように, 行と理由を保存
         self.row = row
@@ -261,13 +261,12 @@ class Scope:
         Raises
         ----------
         FormulaError
-            モデルが無いか, 渡す値の数が合わない場合
-        ShapeError
-            1 件に 2 つ以上の数を受け取るモデルに, 数をそのまま渡した場合
+            モデルが無い場合
         """
         if name not in self.networks:
             raise FormulaError(f"{name} というモデルが渡されていません。")
-        network = self.networks[name]
+        likes = self.likes(name, len(inputs))
+        inputs = [fitted(item, like) for item, like in zip(inputs, likes)]
         sample = next((item for item in inputs
                        if isinstance(item, torch.Tensor) and item.ndim), None)
         inputs = [
@@ -275,8 +274,68 @@ class Scope:
             else lone(item, self.device) if sample is None
             else spread(item, sample) for item in inputs
         ]
+        if len(inputs) != 1 or not is_listed(inputs[0], likes[0]):
+            return self.passed(name, inputs)
 
+        # 並べた点は 1 点を 1 行にして計算し, 出力も同じ並びに戻す
+        # (u(観測点) = 観測値 のように, 並べた値とそのまま比べられるように)
+        value = self.passed(name, [inputs[0][:, None]])
+        value = (
+            Outputs(map(listed, value), value.names)
+            if isinstance(value, Outputs) else listed(value)
+        )
+
+        return value
+
+    def likes(self, name: str, count: int) -> list[Optional[torch.Tensor]]:
+        """
+        モデルの行に書いた, 受け取る値を順に返す関数
+
+        Parameters
+        ----------
+        name: str
+            モデルの名前
+        count: int
+            渡す値の数
+
+        Returns
+        ----------
+        likes: list[Optional[torch.Tensor]]
+            受け取る値の例 (座標かデータでない所と, 数が合わないモデルでは
+            None)
+        """
+        names = self.book.models.get(name, ())
+        likes = [self.values.get(item) for item in names] if (
+            len(names) == count
+        ) else [None] * count
+
+        return likes
+
+    def passed(self, name: str, inputs: list[torch.Tensor]) -> Any:
+        """
+        形をそろえた値をモデルに渡して計算する関数
+
+        Parameters
+        ----------
+        name: str
+            モデルの名前
+        inputs: list[torch.Tensor]
+            渡す値
+
+        Returns
+        ----------
+        value: Any
+            出力 (2 つ以上なら, 添字で選べる組)
+
+        Raises
+        ----------
+        FormulaError
+            渡す値の数が合わない場合
+        ShapeError
+            1 つの数か並びをそのまま渡して, モデルが受け取る形と合わない場合
+        """
         # ML-ModelControl のモデルは, 定義の入力の名前で受け取る
+        network = self.networks[name]
         names = getattr(network, "input_names", None)
         named = isinstance(names, (Mapping, list, tuple))
         if named and len(names) != len(inputs):
@@ -291,13 +350,10 @@ class Scope:
                 raise
             raise count_error(name, names, len(inputs)) from error
         except RuntimeError as error:
-            if sample is not None or not re.search("shape|size", str(error)):
+            advice = input_advice(name, inputs)
+            if not advice or not re.search("shape|size|dimension", str(error)):
                 raise
-            raise ShapeError(
-                f"数は 1 つずつ 1 × 1 の形で渡すので、モデル {name} が受け取る"
-                "形と合いません。p: [[0, 1]] のように 1 件分の数を並べた値を"
-                f"作り、{name}(p) と書いてください。"
-            ) from error
+            raise ShapeError(advice) from error
         if isinstance(value, Mapping):
             value = Outputs(value.values(), value)
         elif isinstance(value, (tuple, list)):
@@ -599,6 +655,131 @@ def refused_names(
     return names
 
 
+def input_advice(name: str, inputs: Sequence[torch.Tensor]) -> str:
+    """
+    1 つの数や並びを渡してモデルの形と合わないときに, 書き方を伝える関数
+
+    Parameters
+    ----------
+    name: str
+        モデルの名前
+    inputs: Sequence[torch.Tensor]
+        渡した値
+
+    Returns
+    ----------
+    text: str
+        直し方の文 (件と列に並んだ値を渡していれば空)
+    """
+    row = next((item for item in inputs if item.ndim == 1), None)
+    if row is not None:
+        return (
+            f"並び (形は {len(row)}) は 1 件分の数として渡すので、モデル "
+            f"{name} が受け取る形と合いません。点を並べるときは、[[0.5], "
+            "[1.0]] のように 1 点を 1 行に書いてください。"
+        )
+    text = (
+        f"数は 1 つずつ 1 × 1 の形で渡すので、モデル {name} が受け取る形と"
+        "合いません。p: [[0.5, 1.0]] のように 1 件分の数を並べた値を作り、"
+        f"{name}(p) と書いてください。"
+    ) if all(item.shape == (1, 1) for item in inputs) else ""
+
+    return text
+
+
+def fitted(value: Any, like: Optional[torch.Tensor]) -> Any:
+    """
+    整数だけで書いた値を, モデルが受け取る値と同じ種類にそろえる関数
+
+    Parameters
+    ----------
+    value: Any
+        渡す値
+    like: Optional[torch.Tensor]
+        モデルが受け取る値の例 (分からなければ None)
+
+    Returns
+    ----------
+    value: Any
+        小数か複素数を受け取るモデルに渡す整数の tensor なら, 種類を替えた値
+    """
+    if isinstance(value, torch.Tensor) and isinstance(like, torch.Tensor) and (
+        is_measured(like) and not is_measured(value)
+    ):
+        value = value.to(like.dtype)
+
+    return value
+
+
+def is_measured(value: torch.Tensor) -> bool:
+    """
+    番号でなく量を表す値 (小数か複素数) かを返す関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        値
+
+    Returns
+    ----------
+    found: bool
+        小数か複素数なら True
+    """
+    found = value.is_floating_point() or value.is_complex()
+
+    return found
+
+
+def is_listed(value: torch.Tensor, like: Optional[torch.Tensor]) -> bool:
+    """
+    1 列の値だけを受け取るモデルに, 点の並びを渡したかを返す関数
+
+    1 件に 2 つ以上の数を受け取るモデルでは, 並びが 1 件分の数を表すので, 受け
+    取る値が 1 列だと分かるモデルだけを対象にする
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        渡す値
+    like: Optional[torch.Tensor]
+        モデルが受け取る値の例 (分からなければ None)
+
+    Returns
+    ----------
+    found: bool
+        2 つ以上の点の並びなら True
+    """
+    found = (
+        value.ndim == 1 and len(value) > 1 and is_measured(value)
+        and isinstance(like, torch.Tensor) and like.ndim == 2
+        and like.shape[1] == 1
+    )
+
+    return found
+
+
+def listed(value: Any) -> Any:
+    """
+    点ごとに 1 つの値が縦に並んだ出力を, 軸が 1 つの並びにする関数
+
+    Parameters
+    ----------
+    value: Any
+        モデルの出力
+
+    Returns
+    ----------
+    row: Any
+        (点の数,) の並び. 1 列でない出力なら元の値
+    """
+    row = (
+        value[:, 0] if isinstance(value, torch.Tensor)
+        and value.ndim == 2 and value.shape[1] == 1 else value
+    )
+
+    return row
+
+
 def lone(value: Any, device: torch.device) -> torch.Tensor:
     """
     ほかに並ぶ入力の無い 1 つの数を, 1 件の 1 列の値にする関数
@@ -615,9 +796,7 @@ def lone(value: Any, device: torch.device) -> torch.Tensor:
     column: torch.Tensor
         (1, 1) の値. 整数の tensor は, 埋め込みに渡す番号なので形を変えない
     """
-    if isinstance(value, torch.Tensor) and not (
-        value.is_floating_point() or value.is_complex()
-    ):
+    if isinstance(value, torch.Tensor) and not is_measured(value):
         return value
     column = tensor_of(value).to(device).reshape(1, 1)
 

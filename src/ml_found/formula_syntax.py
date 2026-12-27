@@ -203,7 +203,9 @@ FUNCTIONS = {
     "solve": {"args": (2, 2), "options": (),
               "label": "連立方程式の解。solve(A, b) は A @ x = b になる x。b "
                        "が表なら列ごとに解く。行ごとに解くときは "
-                       "transpose(solve(A, transpose(b)))"},
+                       "transpose(solve(A, transpose(b)))。A が transpose(X) "
+                       "@ X の形なら lstsq を使う (solve では、解けないことに"
+                       "気付けない場合がある)"},
     "lstsq": {"args": (2, 3), "options": (),
               "label": "最小 2 乗法の解。lstsq(X, y) は X @ w と y の差の 2 乗"
                        "の合計が最小の w。lstsq(X, y, 0.01) は、差の 2 乗の合"

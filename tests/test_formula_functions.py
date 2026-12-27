@@ -1156,14 +1156,12 @@ def test_only_the_rounding_of_tables_stops_equations() -> None:
     ----------
     None
     """
-    generator = torch.Generator().manual_seed(0)
-    table = torch.randn(20, 3, generator=generator)
-    table[:, 2] = table[:, 0] + table[:, 1]
-    text = "solve(transpose(X) @ X, transpose(X) @ y)"
+    # 2 つの行が, 単精度の最後の 1 桁だけ違う表. どの環境でも同じ値になるよう
+    # に, 丸めの誤差が出る計算をせずに作る
+    table = torch.tensor([[1, 1], [1, 1 + torch.finfo(torch.float32).eps]])
     for kind in (torch.float32, torch.float64):
-        target = torch.randn(20, generator=generator, dtype=kind)
         with pytest.raises(FormulaError, match="条件数"):
-            value_at(text, {"X": table, "y": target})
+            value_at("solve(K, y)", {"K": table, "y": torch.ones(2).to(kind)})
 
     # 式に書いた数は単精度だが, 倍精度の表なら条件数が大きくても正しく解ける
     stiff = torch.tensor([[1, 1], [1, 1 + 1e-9]], dtype=torch.float64)

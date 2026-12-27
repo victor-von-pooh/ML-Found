@@ -1,0 +1,190 @@
+# 途中の量と繰り返しの式, それぞれの式が使う名前. 計算はしないので PyTorch を
+# 読まない (問題の設定の画面が, 書いた式をその場で確かめるため)
+import ast
+from typing import Iterable, Mapping, Optional
+
+from ml_found.formula_syntax import (
+    DRAWS, FormulaError, formula_names, parse_formula
+)
+
+# 繰り返しの中で使う, 今の回数 (0 から) の名前
+STEP = "step"
+
+
+class Loop:
+    def __init__(self, name: str, settings: Mapping, models: Iterable[str]):
+        # 名前と, 進める回数を保存
+        self.name = name
+        self.steps = int(settings["steps"])
+
+        # 状態ごとの, 始めの値と次の値の式を保存
+        self.starts, self.nexts = {}, {}
+        for state, item in settings["state"].items():
+            self.starts[state], self.nexts[state] = (
+                parse_formula(str(item[key]), models, mixed=True)
+                for key in ("start", "next")
+            )
+
+
+class Book:
+    def __init__(
+        self, models: Optional[Mapping[str, Optional[Mapping]]] = None,
+        rows: Optional[Mapping[str, str]] = None,
+        loops: Optional[Mapping[str, Mapping]] = None,
+        trees: Iterable[ast.expr] = ()
+    ):
+        # モデルを括弧なしで書いたときに渡す名前と, 出力に付けた名前を保存
+        self.models = {name: tuple((item or {}).get("inputs") or ())
+                       for name, item in (models or {}).items()}
+        self.outputs = {
+            output: name for name, item in (models or {}).items()
+            for output in (item or {}).get("outputs") or ()
+        }
+
+        # 途中の量と繰り返しの式を保存
+        self.rows = {name: parse_formula(str(text), self.models, mixed=True)
+                     for name, text in (rows or {}).items()}
+        self.loops = {name: Loop(name, item, self.models)
+                      for name, item in (loops or {}).items()}
+        self.owners = {state: loop for loop in self.loops.values()
+                       for state in loop.starts}
+
+        # d で微分する名前 (値を作るときに, 微分できるようにする) と, 乱数を
+        # 引く式があるかを保存
+        every = [
+            *self.rows.values(), *trees,
+            *(item for loop in self.loops.values()
+              for item in (*loop.starts.values(), *loop.nexts.values()))
+        ]
+        self.slopes = slope_names(every)
+        self.random = draws_any(every)
+
+        # 名前ごとに, 計算に要る名前を調べた結果の入れ物を用意
+        self.found: dict = {}
+
+    def __contains__(self, name: str) -> bool:
+        """
+        計算して求める名前かを返す関数
+
+        Parameters
+        ----------
+        name: str
+            名前
+
+        Returns
+        ----------
+        derived: bool
+            モデル, その出力, 途中の量, 繰り返しの状態のどれかなら True
+        """
+        derived = any(name in part for part in (
+            self.models, self.outputs, self.rows, self.owners
+        ))
+
+        return derived
+
+    def reach(
+        self, name: str, held: frozenset = frozenset(), path: tuple = ()
+    ) -> frozenset:
+        """
+        名前の値を計算するのに要る全ての名前を, たどって返す関数
+
+        Parameters
+        ----------
+        name: str
+            名前
+        held: frozenset = frozenset()
+            値が決まっているので, その先をたどらない名前
+        path: tuple = ()
+            ここまでにたどった名前と, そのときに値が決まっていた名前
+
+        Returns
+        ----------
+        names: frozenset
+            要る名前 (自分も含む)
+
+        Raises
+        ----------
+        FormulaError
+            途中の量が自分自身を使う場合
+        """
+        if name in held or name not in self:
+            return frozenset([name])
+        if (name, held) in self.found:
+            return self.found[name, held]
+        loop = self.owners.get(name)
+        # 繰り返しの中では状態の値が決まっているので, 同じ途中の量に戻って
+        # も, 決まっている名前が違えば自分自身には戻っていない
+        key = (name if loop is None else loop, held)
+        if key in path:
+            raise FormulaError(
+                f"{name} の式をたどると、{name} 自身に戻ります。前の値を使って"
+                "進めたいときは、繰り返しとして書いてください。"
+            )
+        path = (*path, key)
+
+        # 直に使う名前を, 順にたどる
+        names = {name}
+        if loop is not None:
+            states = frozenset([*loop.starts, STEP])
+            for tree in loop.starts.values():
+                for child in formula_names(tree):
+                    names |= self.reach(child, held, path)
+            for tree in loop.nexts.values():
+                for child in formula_names(tree):
+                    names |= self.reach(child, held | states, path) - states
+        else:
+            children = (
+                formula_names(self.rows[name]) if name in self.rows
+                else [self.outputs[name]] if name in self.outputs
+                else self.models[name]
+            )
+            for child in children:
+                names |= self.reach(child, held, path)
+        self.found[name, held] = frozenset(names)
+
+        return self.found[name, held]
+
+
+def draws_any(trees: Iterable[ast.expr]) -> bool:
+    """
+    乱数を引く関数を使う式があるかを返す関数
+
+    Parameters
+    ----------
+    trees: Iterable[ast.expr]
+        全ての式の構文木
+
+    Returns
+    ----------
+    found: bool
+        1 つでもあれば True
+    """
+    found = any(
+        isinstance(node, ast.Call) and node.func.id in DRAWS
+        for tree in trees for node in ast.walk(tree)
+    )
+
+    return found
+
+
+def slope_names(trees: Iterable[ast.expr]) -> frozenset:
+    """
+    d の 2 つ目からに書いた名前を集める関数
+
+    Parameters
+    ----------
+    trees: Iterable[ast.expr]
+        全ての式の構文木
+
+    Returns
+    ----------
+    names: frozenset
+        微分する名前
+    """
+    names = frozenset(
+        item.id for tree in trees for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and node.func.id == "d"
+        for item in node.args[1:] if isinstance(item, ast.Name)
+    )
+
+    return names

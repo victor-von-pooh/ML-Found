@@ -1,0 +1,317 @@
+# 学習の結果を実験に残す部分. 式ごとの値, 満たす式を破った量, 求めた値, 学んだ
+# モデルの出力の図を書く
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import torch
+
+from ml_found.compose.book import STEP
+from ml_found.compose.definition import Composition
+from ml_found.compose.parts import Unknowns
+from ml_found.experiment.results import save_evaluation, save_sample
+from ml_found.utils.batch import move_to_device
+
+if TYPE_CHECKING:
+    from ml_found.compose.composer import Composer
+    from ml_found.experiment import Experiment
+
+# 解の表に書く行の数の上限 (全ての値は solution.json に書く)
+SOLUTION_ROWS = 200
+
+# 図にする, モデルの出力の列と繰り返しの状態の列の数の上限
+FIELD_COLUMNS = 4
+PATH_COLUMNS = 6
+
+
+def save_results(
+    composer: "Composer", batch: dict, split: str, after: dict, before: dict,
+    rival: str
+) -> None:
+    """
+    式の値, 満たす式を破った量, 求めた値を実験に書く関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    batch: dict
+        測った分割の, 1 回分の点とデータ
+    split: str
+        測った分割
+    after: dict
+        学習した後の値
+    before: dict
+        比べる相手の値
+    rival: str
+        比べる相手の名前
+
+    Returns
+    ----------
+    None
+    """
+    composition, experiment = composer.composition, composer.experiment
+    epoch = composer.checkpoint.best_epoch
+
+    # 式ごとの値
+    rows = [
+        {"name": name, "formula": term.formula.text,
+         "kind": "小さくする" if term.formula.relation is None else "満たす",
+         "value": after["values"][name],
+         "value_baseline": before["values"][name],
+         "worst": after["breaches"].get(name)}
+        for name, term in composition.terms.items()
+    ]
+    save_evaluation(
+        experiment, "terms", rows, split, baseline=rival, epoch=epoch,
+        description="式ごとの値。満たす式は、破った量の 2 乗の平均と、最も"
+                    "大きく破った量 (worst)", better={"value": "lower"}
+    )
+
+    # 測る式の値と, 既知の値
+    if composition.measures:
+        row, better, known = {}, {}, composition.known()
+        for name, item in composition.settings["measures"].items():
+            row[name] = after["values"][name]
+            row[f"{name}_baseline"] = before["values"][name]
+            if name in known:
+                row[f"{name}_known"] = known[name]
+            better[name] = item.get("better", "lower")
+        save_evaluation(experiment, "measures", row, split, baseline=rival,
+                        epoch=epoch, description="確認に使う値",
+                        better=better)
+
+    # 求めた値と, 学んだモデルの出力の図
+    if composition.settings["unknowns"]:
+        save_solution(composer.model.unknowns, experiment, split)
+    save_fields(composition, composer, split)
+    save_paths(composition, composer, batch, split)
+    for row in rows:
+        composer.logger.info(
+            f"{row['name']}: {row['value']:.6g} (比べる相手 "
+            f"{row['value_baseline']:.6g}: {rival})"
+        )
+
+
+def save_solution(
+    unknowns: Unknowns, experiment: "Experiment", split: str
+) -> None:
+    """
+    求めた変数の値を, 実験の solution.json と評価の表に書く関数
+
+    Parameters
+    ----------
+    unknowns: Unknowns
+        求めた変数
+    experiment: Experiment
+        実験
+    split: str
+        評価の表に書く分割の名前
+
+    Returns
+    ----------
+    None
+    """
+    solution, columns = {}, {}
+    for name, value in unknowns.actual().items():
+        value = value.detach().cpu()
+        parts = (
+            {f"{name}_real": value.real, f"{name}_imag": value.imag}
+            if value.is_complex() else {name: value}
+        )
+        solution[name] = (
+            {key.rsplit("_", 1)[1]: part.tolist()
+             for key, part in parts.items()} if value.is_complex()
+            else value.tolist()
+        )
+        # 1 行が 1 つ目の軸, 残りの軸は列に並べる
+        for key, part in parts.items():
+            table = part.reshape(len(part), -1) if part.ndim else (
+                part.reshape(1, 1)
+            )
+            for index in range(table.shape[1]):
+                label = key if table.shape[1] == 1 else f"{key}_{index}"
+                columns[label] = table[:SOLUTION_ROWS, index].tolist()
+    path = Path(experiment.run_dir) / "solution.json"
+    path.write_text(json.dumps(solution, ensure_ascii=False, indent=2),
+                    encoding="utf-8")
+
+    # 長さの違う変数は, 足りない行を空にする
+    length = max(len(values) for values in columns.values())
+    rows = [
+        {"index": index, **{key: values[index] if index < len(values)
+                            else None for key, values in columns.items()}}
+        for index in range(length)
+    ]
+    save_evaluation(
+        experiment, "solution", rows, split,
+        description=f"求めた変数の値 ({SOLUTION_ROWS} 行まで。全ての値は "
+                    "solution.json)"
+    )
+
+
+def save_fields(
+    composition: Composition, composer: "Composer", split: str
+) -> None:
+    """
+    座標だけを受け取るモデルの出力を, 座標の範囲で図か曲線にして書く関数
+
+    座標が 1 つなら曲線, 2 つ以上なら始めの 2 つを軸にした画像 (残りの座標は
+    範囲の真ん中)
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    composer: Composer
+        学習を終えた Composer
+    split: str
+        評価と見本に書く分割の名前
+
+    Returns
+    ----------
+    None
+    """
+    places = {name: item for name, item in composition.places.items()
+              if item["size"] == 1}
+    for name, inputs in composition.book.models.items():
+        if not inputs or any(item not in places for item in inputs):
+            continue
+        counts = [200] if len(inputs) == 1 else [128, 128]
+        axes = [torch.linspace(places[item]["low"], places[item]["high"],
+                               count) for item, count in zip(inputs, counts)]
+        grid = torch.meshgrid(*axes, indexing="ij")
+        points = {item: part.reshape(-1, 1)
+                  for item, part in zip(inputs, grid)}
+        for item in inputs[2:]:
+            middle = (places[item]["low"] + places[item]["high"]) / 2
+            points[item] = torch.full_like(points[inputs[0]], middle)
+        scope = composition.scope(
+            composer.model, move_to_device(points, composer.device)
+        )
+        value = scope[name].detach().cpu()
+        label = f"学んだ {name} の値"
+        if value.is_complex():
+            value, label = value.abs(), f"学んだ {name} の値の大きさ"
+        if value.ndim != 2:
+            continue
+        for column in range(min(value.shape[1], FIELD_COLUMNS)):
+            title = label if value.shape[1] == 1 else (
+                f"{label} ({column} 列目)"
+            )
+            save_field(composer.experiment, f"field_{name}_{column}", split,
+                       list(inputs), axes, value[:, column], title)
+
+
+def save_field(
+    experiment: "Experiment", key: str, split: str, inputs: list, axes: list,
+    value: torch.Tensor, title: str
+) -> None:
+    """
+    座標の格子で計算した 1 列の値を, 曲線か画像にして書く関数
+
+    Parameters
+    ----------
+    experiment: Experiment
+        実験
+    key: str
+        評価か見本の名前
+    split: str
+        分割の名前
+    inputs: list
+        座標の名前
+    axes: list
+        軸ごとの座標の値
+    value: torch.Tensor
+        格子の順に並べた値
+    title: str
+        説明
+
+    Returns
+    ----------
+    None
+    """
+    if len(axes) == 1:
+        save_evaluation(
+            experiment, key, {inputs[0]: axes[0].tolist(),
+                              "value": value.tolist()},
+            split, kind="curve", x=inputs[0], description=title
+        )
+    else:
+        save_sample(
+            experiment, key,
+            heat_map(value.reshape([len(axis) for axis in axes])),
+            kind="image", split=split,
+            caption=f"{title}。縦が {inputs[0]}、横が {inputs[1]}、明るいほど"
+                    f"大きい ({float(value.min()):.3g} から "
+                    f"{float(value.max()):.3g})"
+        )
+
+
+def save_paths(
+    composition: Composition, composer: "Composer", batch: dict, split: str
+) -> None:
+    """
+    繰り返しの状態を, 時刻ごとの曲線にして書く関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    composer: Composer
+        学習を終えた Composer
+    batch: dict
+        1 回分の点とデータ
+    split: str
+        評価に書く分割の名前
+
+    Returns
+    ----------
+    None
+    """
+    if not composition.book.loops:
+        return
+    scope = composition.scope(
+        composer.model, move_to_device(batch, composer.device),
+        torch.Generator().manual_seed(0)
+    )
+    for name in composition.book.owners:
+        value = scope[name].detach().cpu()
+        if value.is_complex():
+            value = torch.view_as_real(value)
+        table = value.reshape(len(value), -1)[:, :PATH_COLUMNS]
+        columns = {
+            f"{name}_{index}" if table.shape[1] > 1 else name: part.tolist()
+            for index, part in enumerate(table.unbind(1))
+        }
+        save_evaluation(
+            composer.experiment, f"path_{name}",
+            {STEP: list(range(len(table))), **columns}, split, kind="curve",
+            x=STEP, description=f"繰り返しの {name} の値 (始めの "
+                                f"{table.shape[1]} 列)"
+        )
+
+
+def heat_map(value: torch.Tensor) -> torch.Tensor:
+    """
+    2 次元の値を, 大きいほど明るい色の画像にする関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        縦と横の値
+
+    Returns
+    ----------
+    image: torch.Tensor
+        (3, 縦, 横) の 0 から 1 の色. 上が 1 つ目の座標の大きい側
+    """
+    from matplotlib import colormaps
+
+    spread = (value.max() - value.min()).clamp(min=1e-12)
+    level = ((value - value.min()) / spread).flip(0)
+    image = torch.as_tensor(
+        colormaps["viridis"](level.numpy())[..., :3], dtype=torch.float32
+    ).permute(2, 0, 1)
+
+    return image

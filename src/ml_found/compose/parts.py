@@ -1,0 +1,484 @@
+# 学習で動くもの (モデルと求める値) と, 1 歩ごとに用意する値 (範囲から引いた
+# 点と, データの件)
+import math
+from typing import Iterable, Iterator, Mapping, Optional
+
+import torch
+from torch import nn
+
+# 満たす式の強さを, 書いた重みの何倍まで上げるか
+STRENGTH_LIMIT = 1000
+
+
+class Unknowns(nn.Module):
+    def __init__(
+        self, settings: Mapping[str, Mapping], seed: int = 0,
+        starts: Optional[Mapping[str, torch.Tensor]] = None
+    ):
+        # 親クラスのコンストラクタを呼び出す
+        super(Unknowns, self).__init__()
+
+        # 求める値ごとの形, 範囲, 複素数かどうかを保存
+        self.settings = {name: dict(item) for name, item in settings.items()}
+
+        # 始めの値 (書いていなければ, 範囲の中から引いた値) で始める変数を
+        # 定義. 範囲を -1 から 1 に直した値で持つので, 範囲の大きさが違って
+        # も同じ学習率で動かせる
+        generator = torch.Generator().manual_seed(seed)
+        begin = {**self.draw(generator), **{
+            name: self.inward(name, value)
+            for name, value in (starts or {}).items()
+        }}
+        self.scaled = nn.ParameterDict({
+            name: nn.Parameter(value) for name, value in begin.items()
+        })
+
+    def draw(self, generator: torch.Generator) -> dict:
+        """
+        範囲の中から, 全ての求める値を 1 組引く関数
+
+        Parameters
+        ----------
+        generator: torch.Generator
+            乱数生成器
+
+        Returns
+        ----------
+        scaled: dict
+            名前から, 範囲を -1 から 1 に直した値 (範囲の片側か両側が無ければ
+            標準正規分布の値)
+        """
+        scaled = {}
+        for name, item in self.settings.items():
+            shape = tuple(int(size) for size in item.get("shape") or [1])
+            bounded = None not in (item.get("low"), item.get("high"))
+            parts = [
+                2 * torch.rand(shape, generator=generator) - 1 if bounded
+                else torch.randn(shape, generator=generator)
+                for _ in range(2 if item.get("complex") else 1)
+            ]
+            scaled[name] = torch.complex(*parts) if len(parts) == 2 else (
+                parts[0]
+            )
+
+        return scaled
+
+    def actual(self, scaled: Optional[Mapping] = None) -> dict:
+        """
+        範囲を -1 から 1 に直した値を, 元の範囲の値に戻す関数
+
+        Parameters
+        ----------
+        scaled: Optional[Mapping] = None
+            直した値 (None なら今の変数の値)
+
+        Returns
+        ----------
+        values: dict
+            名前から, 式で使う値
+        """
+        values = {}
+        for name, value in (self.scaled if scaled is None else scaled).items():
+            middle, half = self.span(name, value.is_complex())
+            value = middle + half * value if half is not None else value
+            values[name] = torch.exp(value) if (
+                half is not None and self.settings[name].get("log")
+            ) else value
+
+        return values
+
+    def span(self, name: str, paired: bool) -> tuple:
+        """
+        求める値の範囲の, 中央と幅の半分を返す関数
+
+        Parameters
+        ----------
+        name: str
+            求める値の名前
+        paired: bool
+            複素数か (範囲は, 実部と虚部のそれぞれの範囲)
+
+        Returns
+        ----------
+        span: tuple
+            中央と幅の半分. log: true なら対数の範囲. 範囲の片側か両側が
+            無ければ, 直さないので 2 つとも None
+        """
+        item = self.settings[name]
+        if None in (item.get("low"), item.get("high")):
+            return None, None
+        low, high = float(item["low"]), float(item["high"])
+        if item.get("log"):
+            low, high = math.log(low), math.log(high)
+        middle, half = (low + high) / 2, (high - low) / 2
+
+        return complex(middle, middle) if paired else middle, half
+
+    def inward(self, name: str, value: torch.Tensor) -> torch.Tensor:
+        """
+        元の範囲の値を, 範囲を -1 から 1 に直した値にする関数
+
+        Parameters
+        ----------
+        name: str
+            求める値の名前
+        value: torch.Tensor
+            元の範囲の値
+
+        Returns
+        ----------
+        scaled: torch.Tensor
+            直した値
+        """
+        middle, half = self.span(name, value.is_complex())
+        if half is None:
+            return value
+        if self.settings[name].get("log"):
+            value = torch.log(value)
+        scaled = (value - middle) / half
+
+        return scaled
+
+    @torch.no_grad()
+    def settle(self) -> None:
+        """
+        更新で範囲の外に出た値を, 範囲の端に戻す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        for name, item in self.settings.items():
+            low, high = item.get("low"), item.get("high")
+            limits = (
+                {"min": -1.0, "max": 1.0} if None not in (low, high) else {
+                    key: float(end) for key, end in (("min", low),
+                                                     ("max", high))
+                    if end is not None
+                }
+            )
+            if limits:
+                value = self.scaled[name]
+                parts = torch.view_as_real(value) if value.is_complex() else (
+                    value
+                )
+                parts.clamp_(**limits)
+
+
+class Multiplier(nn.Module):
+    # 満たす式を, 条件ごとの乗数を使って小さくする値にする部分 (拡張
+    # ラグランジュ法). 破った量の 2 乗だけでは, 重みが小さいと条件を破った
+    # まま止まり, 大きいと残りの式が小さくならない. 乗数を足すと, 重みを
+    # 大きくしなくても条件を満たす解に近づく
+    def __init__(self, gap: torch.Tensor, relation: str, weight: float):
+        # 親クラスのコンストラクタを呼び出す
+        super(Multiplier, self).__init__()
+
+        # 比べる記号と, 強さの上限を保存
+        self.relation = relation
+        self.limit = weight * STRENGTH_LIMIT
+
+        # 条件ごとの乗数 (0 から始める), 強さ, 前に更新したときの破った量の
+        # 最大を定義 (再開できるように一緒に保存する)
+        self.register_buffer("value", torch.zeros_like(gap))
+        self.register_buffer("strength", torch.tensor(2.0 * weight))
+        self.register_buffer("last", torch.tensor(math.inf))
+
+    def forward(self, gap: torch.Tensor) -> torch.Tensor:
+        """
+        小さくする値を計算する関数
+
+        Parameters
+        ----------
+        gap: torch.Tensor
+            左と右の差 (0 以下なら満たす. == では 0 のときだけ満たす)
+
+        Returns
+        ----------
+        value: torch.Tensor
+            乗数が 0 なら, 破った量の 2 乗の平均に重みを掛けた値と同じ
+        """
+        if self.relation == "==":
+            pull = self.value.conj() * gap
+            size = gap.real ** 2 + gap.imag ** 2 if gap.is_complex() else (
+                gap ** 2
+            )
+            value = (pull.real if pull.is_complex() else pull) + (
+                self.strength / 2 * size
+            )
+        else:
+            raised = torch.relu(self.value + self.strength * gap)
+            value = (raised ** 2 - self.value ** 2) / (2 * self.strength)
+        value = value.mean()
+
+        return value
+
+    @torch.no_grad()
+    def update(self, gap: torch.Tensor) -> None:
+        """
+        今の破った量に合わせて, 乗数と強さを更新する関数
+
+        Parameters
+        ----------
+        gap: torch.Tensor
+            左と右の差
+
+        Returns
+        ----------
+        None
+        """
+        raised = self.value + self.strength * gap
+        broken = gap.abs() if self.relation == "==" else torch.relu(gap)
+        self.value.copy_(raised if self.relation == "==" else (
+            torch.relu(raised)
+        ))
+
+        # 破った量があまり減っていなければ, 強くする
+        worst = broken.max()
+        if worst > 0.8 * self.last and self.strength < self.limit:
+            self.strength.mul_(1.5)
+        self.last.copy_(worst)
+
+
+class Joint(nn.Module):
+    def __init__(
+        self, networks: Mapping[str, nn.Module], unknowns: Unknowns,
+        settings: Optional[Mapping[str, Mapping]] = None
+    ):
+        # 親クラスのコンストラクタを呼び出す
+        super(Joint, self).__init__()
+
+        # モデルごとの設定 (固定するか, どのモデルを追いかけるか) を保存
+        settings = {name: dict((settings or {}).get(name) or {})
+                    for name in networks}
+        self.follows = {
+            name: (item["follows"], float(item.get("rate", 0.01)))
+            for name, item in settings.items() if item.get("follows")
+        }
+
+        # 固定したモデルは, 学習で変わらないので保存と更新の対象にしない
+        self.fixed = {name: network.requires_grad_(False).eval()
+                      for name, network in networks.items()
+                      if settings[name].get("frozen")}
+        self.networks = nn.ModuleDict({
+            name: network for name, network in networks.items()
+            if name not in self.fixed
+        })
+        self.unknowns = unknowns
+
+        # 満たす式ごとの乗数の入れ物を用意 (再開できるように一緒に保存する)
+        self.multipliers = nn.ModuleDict()
+
+        # 追いかけるモデルは, 相手と同じ重みから始める
+        for name, (leader, _) in self.follows.items():
+            follower = self.networks[name].requires_grad_(False)
+            follower.load_state_dict(self.networks[leader].state_dict())
+
+    @property
+    def callables(self) -> dict:
+        """
+        式から呼べる全てのモデルを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        networks: dict
+            名前からモデル
+        """
+        networks = {**dict(self.networks.items()), **self.fixed}
+
+        return networks
+
+    @torch.no_grad()
+    def follow(self) -> None:
+        """
+        追いかけるモデルの重みを, 相手の今の重みに少しだけ近づける関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        for name, (leader, rate) in self.follows.items():
+            pairs = zip(self.networks[name].state_dict().values(),
+                        self.networks[leader].state_dict().values())
+            for old, new in pairs:
+                if old.is_floating_point() or old.is_complex():
+                    old.lerp_(new, rate)
+                else:
+                    old.copy_(new)
+
+    def movable(self, names: Optional[Iterable[str]] = None) -> list:
+        """
+        名前のモデルと求める値の, 学習するパラメータを返す関数
+
+        Parameters
+        ----------
+        names: Optional[Iterable[str]] = None
+            名前 (None なら全て)
+
+        Returns
+        ----------
+        params: list
+            学習するパラメータ
+        """
+        if names is None:
+            params = list(self.parameters())
+        else:
+            params = []
+            for name in names:
+                params += (
+                    list(self.networks[name].parameters())
+                    if name in self.networks else [self.unknowns.scaled[name]]
+                )
+        params = [param for param in params if param.requires_grad]
+
+        return params
+
+
+class Points:
+    def __init__(
+        self, places: Mapping[str, Mapping], count: int, batches: int,
+        seed: Optional[int] = None
+    ):
+        # 座標の範囲と列の数, 1 回に引く点の数, 引く回数を保存
+        self.places = dict(places)
+        self.count = count
+        self.batches = batches
+
+        # 毎回同じ点にする場合の種を保存 (None なら学習の乱数で引く)
+        self.seed = seed
+
+    def __len__(self) -> int:
+        """
+        1 エポックに引く回数を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        batches: int
+            引く回数
+        """
+        return self.batches
+
+    def __iter__(self) -> Iterator[dict]:
+        """
+        範囲の中から一様に引いた点を, 順に返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        points: Iterator[dict]
+            座標の名前から (点の数, 列の数) の値 (座標が無ければ空の辞書)
+        """
+        generator = None
+        if self.seed is not None:
+            generator = torch.Generator().manual_seed(self.seed)
+        for _ in range(self.batches):
+            yield {
+                name: item["low"] + (item["high"] - item["low"]) * torch.rand(
+                    self.count, item["size"], generator=generator
+                ) for name, item in self.places.items()
+            }
+
+
+class Batches:
+    def __init__(
+        self, tensors: Mapping[str, torch.Tensor], size: int, shuffle: bool
+    ):
+        # 件ごとに並べた値, 1 回に渡す件数, 並べ替えるかを保存
+        self.tensors = dict(tensors)
+        self.size = size
+        self.shuffle = shuffle
+
+        # 件数を保存
+        self.count = len(next(iter(self.tensors.values())))
+
+    def __len__(self) -> int:
+        """
+        1 エポックに渡す回数を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        batches: int
+            渡す回数
+        """
+        return math.ceil(self.count / self.size)
+
+    def __iter__(self) -> Iterator[dict]:
+        """
+        名前を付けたデータを, 決めた件数ずつ返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        batches: Iterator[dict]
+            名前から, 選んだ件の値
+        """
+        order = (
+            torch.randperm(self.count) if self.shuffle
+            else torch.arange(self.count)
+        )
+        for index in order.split(self.size):
+            yield {name: value[index] for name, value in self.tensors.items()}
+
+
+class Mixed:
+    def __init__(self, batches: Iterable[dict], points: Points):
+        # データを順に返すものと, その 1 回ごとに引く点を保存
+        self.batches = batches
+        self.points = points
+
+    def __len__(self) -> int:
+        """
+        1 エポックに渡す回数を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        batches: int
+            データを渡す回数
+        """
+        return len(self.batches)
+
+    def __iter__(self) -> Iterator[dict]:
+        """
+        データの件と, 範囲から引いた点を組にして返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        batches: Iterator[dict]
+            名前から値 (データの件数と点の数は違ってよい)
+        """
+        for batch, points in zip(self.batches, self.points):
+            yield {**batch, **points}

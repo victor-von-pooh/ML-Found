@@ -1,0 +1,466 @@
+# config の compose に並べた式を小さくする学習. 1 歩の値で全ての式を計算し,
+# 合計を小さくする. 比べる相手を測り, 結果を実験に残すところまでを受け持つ.
+# モデルの組み立てはプロジェクトの train.py が受け持ち, ここでは名前を付けた
+# nn.Module を受け取る
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
+
+import torch
+from torch import nn
+
+from ml_found.compose.definition import (
+    CHECK_SEEDS, Composition, joint_of, loaders_of
+)
+from ml_found.compose.parts import Joint, Multiplier, Unknowns
+from ml_found.compose.results import save_results
+from ml_found.training.trainer import Trainer
+from ml_found.utils.batch import move_to_device
+
+if TYPE_CHECKING:
+    from ml_found.experiment import Experiment
+
+
+class Composer(Trainer):
+    def __init__(
+        self, composition: Composition, joint: Joint,
+        experiment: "Experiment"
+    ):
+        # 親クラスのコンストラクタを呼び出す
+        super(Composer, self).__init__(joint, experiment)
+
+        # 並べた行を保存し, 毎回渡すデータを学習の機器に移す
+        self.composition = composition
+        composition.fixed = move_to_device(composition.fixed, self.device)
+        for network in joint.fixed.values():
+            network.to(self.device)
+
+        # 検証で使う乱数生成器の入れ物を用意
+        self.generator: Optional[torch.Generator] = None
+
+    def on_epoch_start(self, phase: str) -> None:
+        """
+        検証の乱数を, 毎回同じ値から始める関数
+
+        Parameters
+        ----------
+        phase: str
+            train か valid
+
+        Returns
+        ----------
+        None
+        """
+        super(Composer, self).on_epoch_start(phase)
+        self.generator = None if phase == "train" else check_generator(phase)
+
+    def step(self, batch: Any, phase: str) -> dict:
+        """
+        式の値の合計を計算する関数
+
+        Parameters
+        ----------
+        batch: Any
+            引いた点とデータ (どちらも無い課題では空の辞書)
+        phase: str
+            train か valid
+
+        Returns
+        ----------
+        outputs: dict
+            loss, 式ごとの値, 検証では測る式の値
+        """
+        # 式の中に微分があれば, 検証でも勾配を計算できるようにする
+        joint = self.model if phase == "train" else self.eval_model()
+        with torch.set_grad_enabled(
+            phase == "train" or self.composition.sloped
+        ):
+            scope = self.composition.scope(joint, batch, self.generator)
+            losses = self.composition.losses(
+                scope, joint.multipliers if phase == "train" else None
+            )
+            loss = losses.pop("loss")
+            if phase != "train":
+                loss = loss.detach()
+                losses.update(self.composition.measured(scope, final=False))
+            elif self.composition.grouped:
+                loss = grouped_loss(self.composition, joint, losses, loss)
+        outputs = {
+            "loss": loss,
+            **{name: value.detach() for name, value in losses.items()},
+            "batch_size": batch_count(batch)
+        }
+
+        return outputs
+
+    def after_update(self) -> None:
+        """
+        更新の後に, 範囲の外に出た求める値を戻し, 追いかけるモデルを近づける
+        関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        self.model.unknowns.settle()
+        self.model.follow()
+        super(Composer, self).after_update()
+
+    def on_epoch_end(self, phase: str) -> dict:
+        """
+        学習の 1 エポックの後に, 満たす式の乗数を更新する関数
+
+        Parameters
+        ----------
+        phase: str
+            train か valid
+
+        Returns
+        ----------
+        metrics: dict
+            追加の指標 (無し)
+        """
+        metrics = super(Composer, self).on_epoch_end(phase)
+        if phase == "train" and len(self.model.multipliers):
+            with torch.set_grad_enabled(self.composition.sloped):
+                scope = self.composition.scope(self.model, {})
+                gaps = {name: self.composition.terms[name].formula.gap(scope)
+                        for name in self.model.multipliers}
+            for name, gap in gaps.items():
+                self.model.multipliers[name].update(gap.detach())
+
+        return metrics
+
+
+def add_multipliers(composition: Composition, joint: Joint) -> None:
+    """
+    満たす式ごとに, 0 から始める乗数を用意する関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        求める値
+
+    Returns
+    ----------
+    None
+    """
+    scope = composition.scope(joint, {})
+    for name, term in composition.terms.items():
+        if term.formula.relation is not None:
+            joint.multipliers[name] = Multiplier(
+                term.formula.gap(scope).detach(), term.formula.relation,
+                term.weight
+            )
+
+
+def grouped_loss(
+    composition: Composition, joint: Joint, losses: Mapping,
+    total: torch.Tensor
+) -> torch.Tensor:
+    """
+    式ごとに決めたものだけを動かす勾配になる loss を作る関数
+
+    動かすものごとに勾配を先に求め, 逆伝播するとその勾配になる 1 次式を返す.
+    全ての勾配は更新の前の値で求めるので, 書いた順では変わらない
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値
+    losses: Mapping
+        式の名前から値
+    total: torch.Tensor
+        重みを掛けた合計 (記録に使う値)
+
+    Returns
+    ----------
+    loss: torch.Tensor
+        値は合計と同じで, 勾配だけが動かすものごとに決まる loss
+    """
+    loss = total.detach()
+    for moves, names in composition.groups().items():
+        part = sum(composition.terms[name].weight * losses[name]
+                   for name in names)
+        params = joint.movable(moves)
+        slopes = torch.autograd.grad(part, params, retain_graph=True,
+                                     allow_unused=True)
+        for param, slope in zip(params, slopes):
+            if slope is not None:
+                gap = (slope.conj() * (param - param.detach())).sum()
+                loss = loss + (gap.real if gap.is_complex() else gap)
+
+    return loss
+
+
+def check_generator(split: str) -> torch.Generator:
+    """
+    検証とテストで毎回同じ乱数を引く生成器を作る関数
+
+    Parameters
+    ----------
+    split: str
+        分割の名前
+
+    Returns
+    ----------
+    generator: torch.Generator
+        乱数生成器
+    """
+    generator = torch.Generator().manual_seed(CHECK_SEEDS.get(split, 0))
+
+    return generator
+
+
+def batch_count(batch: Mapping) -> int:
+    """
+    1 回に渡した件数を返す関数
+
+    Parameters
+    ----------
+    batch: Mapping
+        引いた点とデータ
+
+    Returns
+    ----------
+    count: int
+        始めの値の件数 (何も渡さない課題では 1)
+    """
+    count = 1
+    for value in batch.values():
+        count = len(value)
+        break
+
+    return count
+
+
+def totals_of(
+    composition: Composition, joint: Joint, loader: Iterable, split: str,
+    device: torch.device
+) -> dict:
+    """
+    1 つの分割で, 式の値の平均と, 破った量の最大を計算する関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        測るモデルと求める値
+    loader: Iterable
+        分割の値を順に返すもの
+    split: str
+        分割の名前
+    device: torch.device
+        計算する機器
+
+    Returns
+    ----------
+    totals: dict
+        values (式と測る式の名前から平均の値) と breaches (満たす式の名前から
+        破った量の最大)
+    """
+    sums, count, breaches = {}, 0, {}
+    generator = check_generator(split)
+    joint.eval()
+    for batch in loader:
+        batch = move_to_device(batch, device)
+        size = batch_count(batch)
+        with torch.set_grad_enabled(composition.sloped):
+            scope = composition.scope(joint, batch, generator)
+            found = {**composition.losses(scope),
+                     **composition.measured(scope)}
+            worst = composition.breaches(scope)
+        for name, value in found.items():
+            sums[name] = sums.get(name, 0.0) + size * float(value.detach())
+        for name, value in worst.items():
+            breaches[name] = max(breaches.get(name, 0.0), float(value))
+        count += size
+    totals = {
+        "values": {name: value / count for name, value in sums.items()},
+        "breaches": breaches
+    }
+
+    return totals
+
+
+def best_trial(
+    composition: Composition, loader: Iterable, split: str, count: int,
+    seed: int, device: torch.device
+) -> dict:
+    """
+    範囲の中から無作為に引いた解のうち, 最も良いものの値を返す関数
+
+    満たす式を破った量の合計が小さいものを選び, 同じなら, 小さくする式の
+    合計が小さいものを選ぶ
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    loader: Iterable
+        分割の値を順に返すもの
+    split: str
+        分割の名前
+    count: int
+        引く回数
+    seed: int
+        乱数の種
+    device: torch.device
+        計算する機器
+
+    Returns
+    ----------
+    totals: dict
+        選んだ解の値 (totals_of と同じ形)
+    """
+    unknowns = Unknowns(composition.settings["unknowns"], seed)
+    joint = Joint({}, unknowns).to(device)
+    generator = torch.Generator().manual_seed(seed + 1)
+    batch = move_to_device(next(iter(loader)), device)
+    best, chosen = None, None
+    for _ in range(count):
+        values = move_to_device(unknowns.draw(generator), device)
+        found = composition.losses(composition.scope(
+            joint, batch, check_generator(split), values
+        ))
+        broken, cost = 0.0, 0.0
+        for name, term in composition.terms.items():
+            if term.formula.relation is None:
+                cost += term.weight * float(found[name].detach())
+            else:
+                broken += float(found[name].detach())
+        if best is None or (broken, cost) < best:
+            best, chosen = (broken, cost), values
+    with torch.no_grad():
+        for name, value in chosen.items():
+            unknowns.scaled[name].copy_(value)
+    totals = totals_of(composition, joint, loader, split, device)
+
+    return totals
+
+
+def train_composition(
+    cfg: Any, experiment: "Experiment",
+    networks: Optional[Mapping[str, nn.Module]] = None,
+    tensors: Optional[Mapping[str, Mapping]] = None,
+    given: Optional[Mapping] = None
+) -> Composer:
+    """
+    config の compose に並べた式で学習し, 結果を実験に残す関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config (compose と, 任意で data.batch_size)
+    experiment: Experiment
+        start_experiment で始めた実験
+    networks: Optional[Mapping[str, nn.Module]] = None
+        名前ごとのモデル (求める値だけの課題では無し)
+    tensors: Optional[Mapping[str, Mapping]] = None
+        分割の名前から, 名前を付けたデータ
+    given: Optional[Mapping] = None
+        件に依らず毎回渡すデータ (距離の表, 観測した点など)
+
+    Returns
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    """
+    seed = int(cfg.experiment.seed)
+    composition = Composition(plain(cfg.compose), given)
+    joint = joint_of(composition, networks, seed)
+    loaders = loaders_of(composition, tensors,
+                         int((cfg.get("data") or {}).get("batch_size", 64)))
+    if composition.fixed_problem and not tensors:
+        add_multipliers(composition, joint)
+    choose_best(composition, joint, experiment)
+    composer = Composer(composition, joint, experiment)
+
+    # 比べる相手. 求める値だけの課題は, 更新と同じ回数だけ無作為に試した解.
+    # ほかは学習する前のモデル
+    split = "test" if "test" in loaders else "valid"
+    if composition.searchable and not tensors:
+        count = min(int(composition.settings["trials"]),
+                    int(cfg.trainer.epochs) * len(loaders["train"]))
+        rival = f"無作為に {count:,} 回試した中で最も良い解"
+        before = best_trial(composition, loaders[split], split, count, seed,
+                            composer.device)
+    else:
+        rival = "学習する前の状態"
+        before = totals_of(composition, composer.model, loaders[split], split,
+                           composer.device)
+
+    composer.fit(loaders["train"], loaders.get("valid"))
+    after = totals_of(composition, composer.model, loaders[split], split,
+                      composer.device)
+    save_results(composer, next(iter(loaders[split])), split, after, before,
+                 rival)
+
+    return composer
+
+
+def choose_best(
+    composition: Composition, joint: Joint, experiment: "Experiment"
+) -> None:
+    """
+    最良の時点の選び方を, 書いた行に合わせて決める関数
+
+    動かすものを式ごとに分けた課題では, 式の合計は良さを表さない (競い合う式
+    は打ち消し合う). 条件ごとの乗数を使う課題では, 途中に合計が小さくても条件
+    を破った時点がある. どちらも, 選ぶ測る式が無ければ最後の時点を使う
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値
+    experiment: Experiment
+        実験. trainer.monitor を書いた config は変えない
+
+    Returns
+    ----------
+    None
+    """
+    trainer, best = experiment.cfg.trainer, composition.settings["best"]
+    if trainer.monitor is not None:
+        return
+    if best is not None:
+        item = composition.settings["measures"][best]
+        trainer.monitor = f"valid/{best}"
+        trainer.mode = "max" if item.get("better") == "higher" else "min"
+    elif (composition.grouped or len(joint.multipliers)) and (
+        not trainer.early_stopping.use
+    ):
+        trainer.select_best = False
+
+
+def plain(section: Any) -> dict:
+    """
+    config の一部を, 普通の辞書にする関数
+
+    Parameters
+    ----------
+    section: Any
+        DictConfig か辞書
+
+    Returns
+    ----------
+    values: dict
+        辞書
+    """
+    from omegaconf import OmegaConf
+
+    values = (
+        OmegaConf.to_container(section, resolve=True)
+        if OmegaConf.is_config(section) else dict(section)
+    )
+
+    return values

@@ -151,7 +151,17 @@ FUNCTIONS = {
              "label": "ここから先へ勾配を流さない"},
     "noise": {"args": (1, 1), "options": (),
               "label": "同じ形の標準正規分布の乱数"},
+    "normal": {"args": (1, None), "options": (),
+               "label": "標準正規分布の乱数。normal(256, 2) は 256 件 2 列"},
+    "uniform": {"args": (1, None), "options": (),
+                "label": "0 から 1 の一様な乱数。uniform(256, 2) は 256 件 "
+                         "2 列"},
+    "randint": {"args": (2, None), "options": (),
+                "label": "整数の乱数。randint(10, 256) は 0 から 9 を 256 件"},
 }
+
+# 乱数を引く関数
+DRAWS = ("noise", "normal", "uniform", "randint")
 
 # Python の決まった語のうち, 名前のつもりで書いたとはみなさないもの
 OPERATOR_WORDS = ("and", "or", "not", "if", "else", "for", "is")
@@ -249,7 +259,9 @@ def normal_name(name: str) -> str:
     return normal
 
 
-def parse_formula(text: str) -> ast.expr:
+def parse_formula(
+    text: str, models: Iterable[str] = (), mixed: bool = False
+) -> ast.expr:
     """
     式の文字を構文木にし, 使えない書き方を断る関数
 
@@ -257,6 +269,11 @@ def parse_formula(text: str) -> ast.expr:
     ----------
     text: str
         式. 例: mean((u - v)**2)
+    models: Iterable[str] = ()
+        関数のように u(x, t) と呼べるモデルの名前
+    mixed: bool = False
+        条件を 0 か 1 の値として計算に混ぜてよいか. 小さくする式では, 満たす
+        条件の書き間違いと見分けられないので断る
 
     Returns
     ----------
@@ -296,8 +313,9 @@ def parse_formula(text: str) -> ast.expr:
         raise FormulaError(
             "式が複雑すぎます。いくつかの式に分けて書いてください。"
         )
-    check_node(tree, True)
-    check_conditions(tree)
+    check_node(tree, tuple(models), True)
+    if not mixed:
+        check_conditions(tree)
     if nested_count(tree) > MAX_NESTED:
         raise FormulaError(
             f"微分と at を重ねすぎています。d の回数と at の数は、合わせて "
@@ -421,7 +439,9 @@ def weighted_condition(tree: ast.expr) -> Optional[float]:
     return weight
 
 
-def check_node(node: ast.AST, top: bool = False) -> None:
+def check_node(
+    node: ast.AST, models: tuple = (), top: bool = False
+) -> None:
     """
     構文木に使えない書き方が無いことを確かめる関数
 
@@ -429,6 +449,8 @@ def check_node(node: ast.AST, top: bool = False) -> None:
     ----------
     node: ast.AST
         確かめる節
+    models: tuple = ()
+        関数のように呼べるモデルの名前
     top: bool = False
         式の一番外側か (満たす式は一番外側だけに書ける)
 
@@ -458,7 +480,7 @@ def check_node(node: ast.AST, top: bool = False) -> None:
         check_compare(node, top)
         children = [node.left, *node.comparators]
     elif isinstance(node, ast.Call):
-        check_call(node)
+        check_call(node, models)
         children = [*node.args, *(item.value for item in node.keywords)]
     elif isinstance(node, ast.Subscript):
         children = [node.value, *index_parts(node.slice)]
@@ -466,7 +488,7 @@ def check_node(node: ast.AST, top: bool = False) -> None:
         raise unusable(node)
 
     for child in children:
-        check_node(child)
+        check_node(child, models)
 
 
 def index_parts(index: ast.AST) -> list[ast.expr]:
@@ -528,7 +550,7 @@ def check_compare(node: ast.Compare, top: bool) -> None:
         )
 
 
-def check_call(node: ast.Call) -> None:
+def check_call(node: ast.Call, models: tuple = ()) -> None:
     """
     関数の名前と引数の書き方を確かめる関数
 
@@ -536,6 +558,8 @@ def check_call(node: ast.Call) -> None:
     ----------
     node: ast.Call
         関数の呼び出し
+    models: tuple = ()
+        関数のように呼べるモデルの名前
 
     Returns
     ----------
@@ -549,8 +573,15 @@ def check_call(node: ast.Call) -> None:
     if not isinstance(node.func, ast.Name):
         raise unusable(node)
     name = node.func.id
+    if name in models:
+        if node.keywords or not node.args:
+            raise FormulaError(
+                f"「{ast.unparse(node)}」の書き方は使えません。モデルは "
+                f"{name}(x, t) のように、渡す値を順に並べて書いてください。"
+            )
+        return
     if name not in FUNCTIONS:
-        near = near_names(name, FUNCTIONS)
+        near = near_names(name, [*models, *FUNCTIONS])
         raise FormulaError(
             f"{name} という関数は使えません。"
             + (f"近い名前の関数: {'、'.join(near)}。" if near else "")
@@ -701,7 +732,8 @@ def formula_names(tree: ast.expr) -> list[str]:
 
 
 def formula_error(
-    text: str, names: Iterable[str], coordinates: Iterable[str] = ()
+    text: str, names: Iterable[str], coordinates: Iterable[str] = (),
+    models: Iterable[str] = (), mixed: bool = False
 ) -> Optional[str]:
     """
     書いた式を計算の前に確かめ, 直す所があれば伝える文を返す関数
@@ -714,6 +746,10 @@ def formula_error(
         使える変数の名前
     coordinates: Iterable[str] = ()
         使える名前のうち, 微分と at で使える名前 (座標と, 求める変数)
+    models: Iterable[str] = ()
+        関数のように呼べるモデルの名前
+    mixed: bool = False
+        条件を 0 か 1 の値として計算に混ぜてよいか (parse_formula と同じ)
 
     Returns
     ----------
@@ -721,7 +757,7 @@ def formula_error(
         直す所の文 (無ければ None)
     """
     try:
-        tree = parse_formula(text)
+        tree = parse_formula(text, models, mixed)
     except FormulaError as error:
         return str(error)
 
@@ -781,7 +817,9 @@ def relation_of(tree: ast.expr) -> Optional[str]:
     return relation
 
 
-def split_weight(text: str) -> tuple[float, str]:
+def split_weight(
+    text: str, models: Iterable[str] = ()
+) -> tuple[float, str]:
     """
     式の先頭に掛けた数を, 重みとして分ける関数
 
@@ -791,6 +829,8 @@ def split_weight(text: str) -> tuple[float, str]:
     ----------
     text: str
         書いた式. 例: 10 * mean(u**2)
+    models: Iterable[str] = ()
+        関数のように呼べるモデルの名前
 
     Returns
     ----------
@@ -804,7 +844,7 @@ def split_weight(text: str) -> tuple[float, str]:
     FormulaError
         式を読めない場合
     """
-    tree = parse_formula(text)
+    tree = parse_formula(text, models)
     weight = 1.0
     formula = clean_text(text)
     if isinstance(tree, ast.BinOp) and isinstance(tree.op, ast.Mult):

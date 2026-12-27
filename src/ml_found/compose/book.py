@@ -164,6 +164,87 @@ class Book:
 
         return self.found[name, held]
 
+    def takes_step(self, name: str, tree: ast.expr) -> bool:
+        """
+        式が, 繰り返しの状態を 1 歩分の値として使うかを返す関数
+
+        繰り返しの中で計算する途中の量は, いつも 1 歩分の値を使う. ほかの所で
+        w[-1] のように歩の番号を選んでいれば, 全ての歩が並んだ値を使う式とみ
+        なす
+
+        Parameters
+        ----------
+        name: str
+            状態の名前
+        tree: ast.expr
+            at の中の式
+
+        Returns
+        ----------
+        single: bool
+            1 歩分の値として使うなら True
+        """
+        loop = self.owners[name]
+        states = frozenset([*loop.starts, STEP])
+        inside, outside = (
+            {found for part in parts for child in formula_names(part)
+             for found in self.reach(child, states)}
+            for parts in (loop.nexts.values(), [tree])
+        )
+        trees = [tree]
+        for child in outside - inside - states:
+            if child in self.rows:
+                trees.append(self.rows[child])
+            elif child in self.owners:
+                other = self.owners[child]
+                trees += [*other.starts.values(), *other.nexts.values()]
+        single = not any(
+            isinstance(node, ast.Subscript) and self.picks_step(name, node)
+            for part in trees for node in ast.walk(part)
+        )
+
+        return single
+
+    def picks_step(self, name: str, tree: ast.Subscript) -> bool:
+        """
+        繰り返しの外の添字が, 状態の歩の番号を選ぶかを返す関数
+
+        繰り返しの外では, 状態を使う値にも 1 つ目の軸に歩が並ぶ. 状態の名前に
+        付けた w[-1] のほか, (2 * w)[-1] や, w から計算した z に付けた z[-1]
+        も, 歩の番号を選ぶ
+
+        Parameters
+        ----------
+        name: str
+            状態の名前
+        tree: ast.Subscript
+            添字の付いた式
+
+        Returns
+        ----------
+        picks: bool
+            歩の番号を選ぶなら True
+        """
+        if isinstance(tree.value, ast.Name) and tree.value.id == name:
+            return True
+
+        # z[:, 0] のように 1 つ目の軸を全て残す添字は, 歩を選ばない
+        first = tree.slice
+        if isinstance(first, ast.Tuple) and first.elts:
+            first = first.elts[0]
+        if isinstance(first, ast.Slice) and not any(
+            (first.lower, first.upper, first.step)
+        ):
+            return False
+
+        # 別の繰り返しの状態に付けた添字は, その繰り返しの歩の番号なので, 状
+        # 態の先はたどらない
+        states = frozenset([*self.owners, STEP])
+        picks = any(name in self.reach(child, states)
+                    for child in formula_names(tree.value))
+
+        return picks
+
 
 def draws_any(trees: Iterable[ast.expr]) -> bool:
     """

@@ -30,7 +30,8 @@ DEFINITION = {
         "relation": "mean((y - mean(y)) * (curve - mean(curve)))",
         "share": "gap / max(abs(gap))", "slope": "d(curve, x)",
         "way": "normal(3, 8)", "shaken": "z + noise(z)",
-        "twice": "2 * p", "thrice": "3 * p", "cubic": "twice^2 * thrice"
+        "twice": "2 * p", "thrice": "3 * p", "cubic": "twice^2 * thrice",
+        "turned": "stack(z @ turn, sin(z @ turn), dim=2)[:, :, 1]"
     },
     "loops": {
         "進む": {"steps": 3, "state": {
@@ -39,6 +40,10 @@ DEFINITION = {
         }},
         "混ざる": {"steps": 2, "state": {
             "near": {"start": "y", "next": "near - 0.5 * mean(near, dim=0)"}
+        }},
+        "回す": {"steps": 3, "state": {
+            "turn": {"start": "mix", "next": "turn - 0.1 * turn @ turn"},
+            "size": {"start": "1", "next": "0.9 * size"}
         }}
     },
     "terms": {"差": {"formula": "mean(gap^2)"}}
@@ -83,6 +88,8 @@ FORMULAS = [
     "max(abs(d(slope, x)))", "std(at(curve, x=x + 1))",
     "sum(at(curve, x=0.5))", "sum(at(curve, x=grid)^2)", "std(s[-1])",
     "max(s)", "std(s - x)", "std(total[-1] / 3)", "sum(near[-1])", "a * 2",
+    # 繰り返しの 1 歩の値で計算し直す式
+    "std(at(turned, turn=turn[-1]))", "sum(at(z * size, size=size[-1]))",
     # 範囲から引いた点
     "sum(p^2)", "max(u(p)) - max(u(x))", "mean(dist(p))", "std(d(u(p), p))",
     "sum(at(curve, x=p))", "mean(at(d(cubic, twice), thrice=twice))",

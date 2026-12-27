@@ -494,7 +494,7 @@ class Scope:
 
         return value
 
-    def moved(self, places: Mapping[str, Any]) -> "Scope":
+    def moved(self, places: Mapping[str, Any], tree: ast.expr) -> "Scope":
         """
         座標などの値を替えた, 新しい Scope を返す関数
 
@@ -502,6 +502,8 @@ class Scope:
         ----------
         places: Mapping[str, Any]
             名前から, 替える値
+        tree: ast.expr
+            値を替えてから計算する式
 
         Returns
         ----------
@@ -513,7 +515,7 @@ class Scope:
         FormulaError
             モデルの名前の場合
         """
-        changed = {}
+        changed, single = {}, set()
         for name, value in places.items():
             if name in self.book.models:
                 raise FormulaError(
@@ -521,8 +523,12 @@ class Scope:
                     f" {name}(…) と書いてください。"
                 )
             old = self[name]
+            if name in self.book.owners and name not in self.values and (
+                self.book.takes_step(name, tree)
+            ):
+                single.add(name)
             if isinstance(old, torch.Tensor):
-                value = placed(name, value, old)
+                value = placed(name, value, old, name in single)
                 if old.requires_grad and not value.requires_grad:
                     value.requires_grad_()
             changed[name] = value
@@ -540,7 +546,8 @@ class Scope:
                     changed[name] = value.clone()
         scope = self.child(changed)
         if any(isinstance(changed[name], torch.Tensor) and changed[name].ndim
-               and len(changed[name]) != len(self[name]) for name in places):
+               and len(changed[name]) != len(self[name])
+               for name in places if name not in single):
             scope.note = (
                 "at で点の並びを渡すときは、他の座標にも同じ数の点を渡して"
                 "ください。"
@@ -1052,7 +1059,9 @@ def spread(value: Any, sample: torch.Tensor) -> torch.Tensor:
     return column
 
 
-def placed(name: str, value: Any, old: torch.Tensor) -> torch.Tensor:
+def placed(
+    name: str, value: Any, old: torch.Tensor, single: bool = False
+) -> torch.Tensor:
     """
     at で渡した値を, 座標の形にする関数
 
@@ -1064,7 +1073,10 @@ def placed(name: str, value: Any, old: torch.Tensor) -> torch.Tensor:
         渡した値. 1 つの数か 1 点の位置なら, 全ての点に使う. 点の並びなら,
         元の座標と点の数が違ってもよい (観測した場所での値を求めるため)
     old: torch.Tensor
-        元の座標
+        元の座標 (繰り返しの状態なら, 全ての歩の値)
+    single: bool = False
+        繰り返しの状態を, 1 歩分の値として使う式か (True なら, 1 歩分の値を全
+        ての歩の数だけ並べない)
 
     Returns
     ----------
@@ -1082,11 +1094,14 @@ def placed(name: str, value: Any, old: torch.Tensor) -> torch.Tensor:
     place = torch.as_tensor(value, dtype=old.dtype, device=old.device)
     row = old.shape[1:]
     if place.numel() == 1:
-        place = place.reshape((1,) * old.ndim).expand_as(old)
+        shape = row if single else old.shape
+        place = place.reshape((1,) * len(shape)).expand(shape)
     elif place.shape in (row, (1, *row)):
-        place = place.reshape(1, *row).expand_as(old)
+        if not single or place.ndim == old.ndim:
+            place = place.reshape(1, *row).expand_as(old)
     elif place.ndim != old.ndim or place.shape[1:] != row:
-        wanted = " × ".join(["点の数", *map(str, row)])
+        lead = [] if single and row else ["点の数"]
+        wanted = " × ".join([*lead, *map(str, row)])
         raise FormulaError(
             f"at の {name}= に渡した値の形 ({shape_text(place)}) が合いません。"
             f"1 つの数か、{wanted} の形の値を渡してください。"

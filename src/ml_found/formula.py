@@ -263,7 +263,7 @@ def apply_node(tree: ast.AST, scope: "Scope") -> Any:
         # 座標の値を替えて, 中の式の全体を計算し直す
         places = {item.arg: compute(item.value, scope)
                   for item in tree.keywords}
-        value = compute(tree.args[0], scope.moved(places))
+        value = compute(tree.args[0], scope.moved(places, tree.args[0]))
     else:
         name = tree.func.id
         inputs = [compute(item, scope) for item in tree.args]

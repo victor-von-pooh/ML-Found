@@ -1,6 +1,7 @@
 # config の compose に並べた行を読み, 1 歩分の値から式の値を計算する. 学ばせ方
 # は選ばせず, 書いた行から決まる (データがあればデータの件を, 無ければ範囲
 # から引いた点を渡す)
+import ast
 import keyword
 from typing import Any, Iterable, Mapping, Optional
 
@@ -8,6 +9,11 @@ import torch
 from torch import nn
 
 from ml_found.compose.book import STEP, Book
+from ml_found.compose.checks import (
+    RESERVED, batch_size_of, config_errors, data_names, model_errors,
+    part_errors, place_name, range_errors, tensor_errors, untouched,
+    value_errors
+)
 from ml_found.compose.constants import constants_of, settled, starts_of
 from ml_found.compose.parts import (
     Batches, Joint, Mixed, Points, Unknowns
@@ -16,7 +22,7 @@ from ml_found.compose.scope import Scope
 from ml_found.compose.streams import generator_of
 from ml_found.formula import Formula
 from ml_found.formula_syntax import (
-    CONSTANTS, FUNCTIONS, FormulaError, normal_name
+    CONSTANTS, DRAWS, FUNCTIONS, FormulaError, formula_names, normal_name
 )
 
 # compose に書かなかった項目の値. points は範囲から 1 回に引く点の数, steps は
@@ -45,9 +51,6 @@ COUNTS = ("points", "steps", "check_points", "trials")
 
 # 実験の種を変えても, 毎回同じ点と乱数で比べる分割
 CHECKS = ("valid", "test")
-
-# 定義を確かめるときに渡す件数と点の数
-TRIAL_ROWS = 16
 
 
 class Term:
@@ -116,25 +119,6 @@ class Composition:
         return grouped
 
     @property
-    def fixed_problem(self) -> bool:
-        """
-        毎回同じ値を小さくする課題かを返す関数
-
-        Parameters
-        ----------
-        None
-
-        Returns
-        ----------
-        fixed: bool
-            求める値だけの課題で, 乱数も引かなければ True (条件ごとの乗数を
-            使える)
-        """
-        fixed = self.searchable and not self.book.random
-
-        return fixed
-
-    @property
     def sloped(self) -> bool:
         """
         式の中に微分があるかを返す関数
@@ -171,6 +155,80 @@ class Composition:
         )
 
         return searchable
+
+    def names_in(self, formula: Formula) -> frozenset:
+        """
+        式の値を計算するのに要る名前を, 途中の量の先までたどって返す関数
+
+        Parameters
+        ----------
+        formula: Formula
+            式
+
+        Returns
+        ----------
+        names: frozenset
+            名前
+        """
+        names = frozenset().union(*(
+            self.book.reach(name) for name in formula_names(formula.tree)
+        ))
+
+        return names
+
+    def uses(self, formula: Formula) -> frozenset:
+        """
+        式の値に関わる全ての名前を, 呼び出すモデルと関数も含めて返す関数
+
+        Parameters
+        ----------
+        formula: Formula
+            式
+
+        Returns
+        ----------
+        used: frozenset
+            値, モデル, 関数の名前
+        """
+        names = self.names_in(formula)
+        trees = [formula.tree, *(self.book.rows[name] for name in names
+                                 if name in self.book.rows)]
+        for name in names:
+            if name in self.book.owners:
+                loop = self.book.owners[name]
+                trees += [*loop.starts.values(), *loop.nexts.values()]
+        called = frozenset(
+            node.func.id for tree in trees for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+        )
+        used = names | called
+
+        return used
+
+    def steady_terms(self, data: Iterable[str] = ()) -> list[str]:
+        """
+        いつも同じ条件になる満たす式を返す関数
+
+        モデル, 範囲の点, データ, 乱数のどれも使わない式がこれに当たる. 条件
+        ごとに乗数を持てるので, 重みを大きくしなくても条件を満たせる. ほかの
+        満たす式は, 破った量の 2 乗に重みを掛けて小さくするだけになる
+
+        Parameters
+        ----------
+        data: Iterable[str] = ()
+            渡したデータの名前
+
+        Returns
+        ----------
+        steady: list[str]
+            満たす式の名前
+        """
+        moving = {*self.places, *self.settings["models"], *data, *DRAWS}
+        steady = [name for name, term in self.terms.items()
+                  if term.formula.relation is not None
+                  and not self.uses(term.formula) & moving]
+
+        return steady
 
     def scope(
         self, joint: Joint, values: Mapping[str, Any],
@@ -227,16 +285,40 @@ class Composition:
         """
         parts = {name: term.formula.value(scope)
                  for name, term in self.terms.items()}
-        multipliers = multipliers or {}
-        loss = sum(
-            multipliers[name](term.formula.gap(scope))
-            if name in multipliers
-            else term.weight * parts[name]
-            for name, term in self.terms.items()
-        )
+        loss = sum(self.shares(scope, parts, multipliers).values())
         losses = {"loss": loss, **parts}
 
         return losses
+
+    def shares(
+        self, scope: Scope, parts: Mapping,
+        multipliers: Optional[Mapping] = None
+    ) -> dict:
+        """
+        式ごとに, 合計に足す値を計算する関数
+
+        Parameters
+        ----------
+        scope: Scope
+            式に渡す Scope
+        parts: Mapping
+            式の名前から, 重みを掛ける前の値
+        multipliers: Optional[Mapping] = None
+            満たす式の名前から, 条件ごとの乗数
+
+        Returns
+        ----------
+        shares: dict
+            式の名前から, 重みか乗数を使った値
+        """
+        multipliers = multipliers or {}
+        shares = {
+            name: multipliers[name](term.formula.gap(scope))
+            if name in multipliers else term.weight * parts[name]
+            for name, term in self.terms.items()
+        }
+
+        return shares
 
     def known(self) -> dict:
         """
@@ -501,10 +583,11 @@ def joint_of(
 
 def definition_errors(
     definition: Mapping, networks: Optional[Mapping[str, nn.Module]] = None,
-    tensors: Optional[Mapping] = None, given: Optional[Mapping] = None
+    tensors: Optional[Mapping] = None, given: Optional[Mapping] = None,
+    cfg: Any = None
 ) -> list[str]:
     """
-    実験の出力先を作る前に, 全ての式を 1 回計算して直す所を返す関数
+    定義とモデルとデータの食い違いを, 学習の前に全て見つける関数
 
     Parameters
     ----------
@@ -516,73 +599,212 @@ def definition_errors(
         分割の名前から, 名前を付けたデータ
     given: Optional[Mapping] = None
         件に依らず毎回渡すデータ
+    cfg: Any = None
+        load_project_config で読んだ config. 渡すと, 1 回の件数を学習とそろ
+        え, optimizer と早期終了の設定も確認
 
     Returns
     ----------
     errors: list[str]
         直す所の文 (無ければ空)
     """
-    errors = row_errors(definition)
+    if not isinstance(definition, Mapping):
+        return ["compose には、terms などの項目の名前と中身を書いてください。"]
+    definition = plain(definition)
+    errors = row_errors(definition) or tensor_errors(tensors)
     if errors:
         return errors
     definition = normal_definition(definition)
     networks = normal_keys(networks)
-    names = [*normal_keys(next(iter((tensors or {}).values()), {})),
-             *normal_keys(given)]
-    errors = setting_errors(definition, names) or syntax_errors(definition)
+    names = [*data_names(tensors), *normal_keys(given)]
+    errors = setting_errors(definition, names) or syntax_errors(
+        definition
+    ) or model_errors(definition["models"], networks, definition["terms"])
     if errors:
         return errors
 
-    # モデルの渡し忘れと, 追いかける相手の間違い
-    models = definition.get("models") or {}
-    for name in models:
-        if name not in (networks or {}):
-            errors.append(f"モデル {name} が渡されていません。")
-    for name, item in models.items():
-        leader = (item or {}).get("follows")
-        if leader is not None and (leader == name or leader not in models):
-            errors.append(
-                f"モデル {name} が追いかける相手 {leader} がありません。"
-            )
-    if errors:
-        return errors
-
-    # 決まっている値と始めの値を求め, 1 回分の値で全ての式を計算
+    # 決まっている値と始めの値を求め, 学習の設定と一緒に使えるかを確認
     try:
         composition = Composition(definition, given)
         composition.known()
         joint = joint_of(composition, networks, 0)
     except FormulaError as error:
         return [str(error)]
-    batch = next(iter(loaders_of(composition, tensors, TRIAL_ROWS)["train"]))
-    scope = composition.scope(
-        joint, {name: value[:TRIAL_ROWS] for name, value in batch.items()},
-        generator_of("trial")
+    errors = weight_errors(composition) + config_errors(
+        composition, tensors, cfg
     )
-    formulas = {name: term.formula for name, term in composition.terms.items()}
-    for name, formula in {**formulas, **composition.measures}.items():
-        try:
-            value = formula.value(scope)
-        except FormulaError as error:
-            errors.append(f"「{name}」の式: {error}")
-            continue
-        if not torch.isfinite(value):
-            errors.append(
-                f"「{name}」の式の値が、始めの状態で有限の数になりません。"
-                "0 で割る所や、log と sqrt に 0 以下の値が入る所が無いかを"
-                "確認してください。"
-            )
-        elif name in formulas:
-            errors.extend(still_errors(composition, joint, name, value))
+    if errors:
+        return errors
+
+    # 学習と同じ件数の値で, 全ての式を計算
+    loaders = loaders_of(composition, tensors, batch_size_of(cfg))
+    with untouched(joint):
+        errors = trial_errors(composition, joint, loaders)
 
     return errors
 
 
-def still_errors(
-    composition: Composition, joint: Joint, name: str, value: torch.Tensor
+def weight_errors(composition: Composition) -> list[str]:
+    """
+    満たす式の重みが 0 以下のときの文を返す関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    errors = [
+        f"「{name}」は満たす式なので、重みを 0 より大きい数にしてください "
+        f"({term.weight:g})。値を見るだけなら、測る式に書いてください。"
+        for name, term in composition.terms.items()
+        if term.formula.relation is not None and not term.weight > 0
+    ]
+
+    return errors
+
+
+def trial_errors(
+    composition: Composition, joint: Joint, loaders: Mapping
 ) -> list[str]:
     """
-    小さくする式が, 動かすものを使っていないときの文を返す関数
+    件数の違う回ごとに全ての式を計算し, 計算できない所を返す関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値
+    loaders: Mapping
+        分割の名前から, 値を順に返すもの
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    formulas = [*(term.formula for term in composition.terms.values()),
+                *composition.measures.values()]
+    used = frozenset().union(*map(composition.uses, formulas))
+    first = loaders["train"].samples()[0]
+    joint.train()
+    errors = batch_errors(composition, joint, first, "", True)
+    if errors:
+        return errors + unused_errors(composition, used)
+    seen = {batch_shape(first)}
+    for split, loader in sorted(loaders.items(),
+                                key=lambda pair: pair[0] != "train"):
+        joint.train(split == "train")
+        for batch in loader.samples():
+            missing = [name for name in first
+                       if name in used and name not in batch]
+            if missing:
+                errors.append(
+                    f"{place_name(split)}のデータに {'、'.join(missing)} が"
+                    "ありません。学習のデータと同じ名前で渡してください。"
+                )
+                break
+            if batch_shape(batch) in seen:
+                continue
+            seen.add(batch_shape(batch))
+            errors += batch_errors(composition, joint, batch, split, False)
+    errors += unused_errors(composition, used)
+
+    return errors
+
+
+def batch_shape(batch: Mapping) -> tuple:
+    """
+    1 回分の値の, 名前と形を返す関数
+
+    Parameters
+    ----------
+    batch: Mapping
+        引いた点とデータ
+
+    Returns
+    ----------
+    shape: tuple
+        名前と形の組 (同じなら, 式が計算できるかも同じ)
+    """
+    shape = tuple(sorted(
+        (name, tuple(value.shape)) for name, value in batch.items()
+    ))
+
+    return shape
+
+
+def batch_errors(
+    composition: Composition, joint: Joint, batch: Mapping, split: str,
+    learned: bool
+) -> list[str]:
+    """
+    1 回分の値で全ての式を計算し, 直す所の文を返す関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値
+    batch: Mapping
+        引いた点とデータ
+    split: str
+        分割の名前 (学習の始めの回では空)
+    learned: bool
+        求める値とモデルが, どれかの式で動くかも確かめるか
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    errors, moved = [], set()
+    count = len(next(iter(batch.values()))) if batch else 1
+    place = f" ({place_name(split)}の {count:,} 件)" if split else ""
+    advice = (
+        "学習の始めの回では計算できるので、件数に依る書き方をしていないかを"
+        "確認してください。normal(64, 1) のように件数を書く代わりに noise(x) "
+        "と書くと、x と同じ件数になります。"
+    ) if split else ""
+    if split and composition.places:
+        advice += ("範囲から引く点の数は、学習が points、検証とテストが "
+                   "check_points です。")
+    formulas = {name: term.formula for name, term in composition.terms.items()}
+    with torch.set_grad_enabled(learned or composition.sloped):
+        scope = composition.scope(joint, batch, generator_of("trial"))
+        for name, formula in {**formulas, **composition.measures}.items():
+            try:
+                value = formula.value(scope)
+            except FormulaError as error:
+                errors.append(f"「{name}」の式{place}: {error}{advice}")
+                continue
+            if not torch.isfinite(value):
+                errors.append(
+                    f"「{name}」の式の値が、始めの状態で有限の数になりません"
+                    f"{place}。0 で割る所や、log と sqrt に 0 以下の値が入る"
+                    "所、データの欠損が無いかを確認してください。"
+                )
+            elif learned and name in formulas:
+                found = moved_names(composition, joint, name, value)
+                moved |= found
+                errors += still_errors(composition, name, found)
+    if learned and not errors:
+        errors = idle_errors(composition, joint, moved)
+
+    return errors
+
+
+def moved_names(
+    composition: Composition, joint: Joint, name: str, value: torch.Tensor
+) -> set:
+    """
+    1 つの式の値を小さくするときに動く, モデルと求める値の名前を返す関数
 
     Parameters
     ----------
@@ -597,22 +819,127 @@ def still_errors(
 
     Returns
     ----------
-    errors: list[str]
-        直す所の文 (使っていれば空)
+    moved: set
+        勾配が届く名前
     """
-    moves = composition.terms[name].moves
-    params = joint.movable(moves)
-    found = torch.autograd.grad(
-        value, params, retain_graph=True, allow_unused=True
-    ) if params and value.requires_grad else [None]
+    names = composition.terms[name].moves
+    if names is None:
+        names = [*composition.settings["models"],
+                 *composition.settings["unknowns"]]
+    owners = [(target, param) for target in names
+              if target not in joint.fixed
+              for param in joint.movable([target])]
+    if not owners or not value.requires_grad:
+        return set()
+    slopes = torch.autograd.grad(value, [param for _, param in owners],
+                                 retain_graph=True, allow_unused=True)
+    moved = {target for (target, _), slope in zip(owners, slopes)
+             if slope is not None}
+
+    return moved
+
+
+def still_errors(
+    composition: Composition, name: str, moved: Iterable[str]
+) -> list[str]:
+    """
+    小さくする式が, 動かすものを使っていないときの文を返す関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    name: str
+        式の名前
+    moved: Iterable[str]
+        その式で動く名前
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
     errors = []
-    if all(item is None for item in found):
-        learned = moves or [*composition.settings["models"],
-                            *composition.settings["unknowns"]]
+    if not moved:
+        learned = composition.terms[name].moves or [
+            *composition.settings["models"], *composition.settings["unknowns"]
+        ]
         errors.append(
             f"「{name}」の式の値は、学ぶもの ({'、'.join(learned)}) を動かして"
             "も変わらないので、小さくできません。"
         )
+
+    return errors
+
+
+def idle_errors(
+    composition: Composition, joint: Joint, moved: Iterable[str]
+) -> list[str]:
+    """
+    どの式を小さくしても動かない, モデルと求める値を伝える関数
+
+    そのまま学習すると, 始めの値を求めた値として答えてしまう
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値
+    moved: Iterable[str]
+        どれかの式で動く名前
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    models = composition.settings["models"]
+    names = [
+        *(name for name, item in models.items()
+          if name not in joint.fixed and not (item or {}).get("follows")
+          and joint.movable([name])), *composition.settings["unknowns"]
+    ]
+    advice = "moves を書いた式では、moves にも名前を足してください。" if (
+        composition.grouped
+    ) else ""
+    errors = [
+        f"{'モデル' if name in models else '求める値'}「{name}」は、どの式を"
+        "小さくしても変わらず、始めの状態のまま終わります。小さくする式か"
+        f"満たす式の中で使うか、使わないなら消してください。{advice}"
+        for name in names if name not in moved
+    ]
+
+    return errors
+
+
+def unused_errors(
+    composition: Composition, used: Iterable[str]
+) -> list[str]:
+    """
+    どの式にも出てこない, 固定したモデルと追いかけるモデルを伝える関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    used: Iterable[str]
+        全ての式が使う名前
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    models = {name: item or {} for name, item
+              in composition.settings["models"].items()}
+    leaders = {item.get("follows") for item in models.values()}
+    errors = [
+        f"モデル「{name}」は、どの式にも出てきません。式の中で使うか、使わ"
+        "ないなら消してください。" for name, item in models.items()
+        if (item.get("frozen") or item.get("follows"))
+        and name not in used and name not in leaders
+    ]
 
     return errors
 
@@ -683,7 +1010,9 @@ def row_errors(definition: Mapping) -> list[str]:
         f"compose に {name} という項目はありません。使えるもの: "
         f"{'、'.join(DEFAULTS)}。" for name in definition
         if name not in DEFAULTS
-    ]
+    ] + part_errors(definition, DEFAULTS)
+    if errors:
+        return errors
     for name in COUNTS:
         count = definition.get(name)
         if count is not None and (type(count) is not int or count < 1):
@@ -715,6 +1044,7 @@ def row_errors(definition: Mapping) -> list[str]:
             errors.append(f"「{name}」の better は、lower (小さいほど良い) か "
                           "higher (大きいほど良い) にしてください "
                           f"({item['better']})。")
+    errors += value_errors(definition)
 
     return errors
 
@@ -832,20 +1162,16 @@ def setting_errors(
                 f"({ends[0]} と {ends[1]})。"
             )
 
-    for name, item in parts["unknowns"].items():
-        if item.get("log") and not float(item.get("low") or 0) > 0:
-            errors.append(
-                f"{name} を対数の範囲で探すには、下限を 0 より大きくして"
-                "ください。"
-            )
+    errors.extend(range_errors(parts["unknowns"]))
 
     # 記録の名前に使えない式の名前
-    seen = ["loss"]
+    seen = [*RESERVED]
     for name in [*parts["terms"], *parts["measures"]]:
         if "/" in str(name) or name in seen:
             errors.append(
                 f"式の名前「{name}」は使えません。/ を含まない、ほかの式と"
-                "重ならない名前にしてください (loss も使えません)。"
+                f"重ならない名前にしてください ({'、'.join(RESERVED)} も"
+                "使えません)。"
             )
         seen.append(name)
 
@@ -883,3 +1209,27 @@ def name_errors(names: Iterable[str]) -> list[str]:
         seen.append(name)
 
     return errors
+
+
+def plain(section: Any) -> dict:
+    """
+    config の一部を, 普通の辞書にする関数
+
+    Parameters
+    ----------
+    section: Any
+        DictConfig か辞書
+
+    Returns
+    ----------
+    values: dict
+        辞書
+    """
+    from omegaconf import OmegaConf
+
+    values = (
+        OmegaConf.to_container(section, resolve=True)
+        if OmegaConf.is_config(section) else dict(section)
+    )
+
+    return values

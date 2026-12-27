@@ -2,13 +2,14 @@
 # モデルの出力の図を書く
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Mapping
 
 import torch
 
 from ml_found.compose.book import STEP
 from ml_found.compose.definition import Composition
 from ml_found.compose.parts import Unknowns
+from ml_found.compose.scope import Outputs
 from ml_found.compose.streams import generator_of
 from ml_found.experiment.results import save_evaluation, save_sample
 from ml_found.utils.batch import move_to_device
@@ -190,18 +191,78 @@ def save_fields(
         scope = composition.scope(
             composer.model, move_to_device(points, composer.device)
         )
-        value = scope[name].detach().cpu()
-        label = f"学んだ {name} の値"
+        with torch.no_grad():
+            value = scope[name]
+        columns = field_columns(named_outputs(composition, name, value))
+        for index, (title, column) in enumerate(columns):
+            save_field(composer.experiment, f"field_{name}_{index}", split,
+                       list(inputs), axes, column, title)
+
+
+def named_outputs(
+    composition: Composition, name: str, value: Any
+) -> dict[str, torch.Tensor]:
+    """
+    モデルの出力に, 式の中で呼ぶときの名前を付ける関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    name: str
+        モデルの名前
+    value: Any
+        モデルの出力 (1 つの値か Outputs)
+
+    Returns
+    ----------
+    outputs: dict[str, torch.Tensor]
+        名前から出力. 名前を付けていない出力は, 番号で呼ぶ形 (u[1] など)
+    """
+    if not isinstance(value, Outputs):
+        return {name: value}
+    names = value.names or [output for output, owner
+                            in composition.book.outputs.items()
+                            if owner == name]
+    outputs = {
+        names[index] if index < len(names) else f"{name}[{index}]": part
+        for index, part in enumerate(value)
+    }
+
+    return outputs
+
+
+def field_columns(
+    outputs: Mapping[str, torch.Tensor]
+) -> list[tuple[str, torch.Tensor]]:
+    """
+    図にするモデルの出力の列を, 題と一緒に並べる関数
+
+    Parameters
+    ----------
+    outputs: Mapping[str, torch.Tensor]
+        名前から出力
+
+    Returns
+    ----------
+    columns: list[tuple[str, torch.Tensor]]
+        題と, 点ごとの 1 つの値 (1 つの出力につき FIELD_COLUMNS 列まで. 点
+        ごとの値が並びでない出力は除く)
+    """
+    columns = []
+    for name, value in outputs.items():
+        value, label = value.detach().cpu(), f"学んだ {name} の値"
         if value.is_complex():
             value, label = value.abs(), f"学んだ {name} の値の大きさ"
         if value.ndim != 2:
             continue
-        for column in range(min(value.shape[1], FIELD_COLUMNS)):
-            title = label if value.shape[1] == 1 else (
-                f"{label} ({column} 列目)"
-            )
-            save_field(composer.experiment, f"field_{name}_{column}", split,
-                       list(inputs), axes, value[:, column], title)
+        columns += [
+            (label if value.shape[1] == 1 else f"{label} ({column} 列目)",
+             value[:, column])
+            for column in range(min(value.shape[1], FIELD_COLUMNS))
+        ]
+
+    return columns
 
 
 def save_field(
@@ -277,7 +338,8 @@ def save_paths(
         generator_of("path")
     )
     for name in composition.book.owners:
-        value = scope[name].detach().cpu()
+        with torch.set_grad_enabled(composition.sloped):
+            value = scope[name].detach().cpu()
         if value.is_complex():
             value = torch.view_as_real(value)
         table = value.reshape(len(value), -1)[:, :PATH_COLUMNS]

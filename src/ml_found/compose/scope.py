@@ -425,13 +425,16 @@ class Scope:
         FormulaError
             状態の形が途中で変わる場合
         """
-        current = {name: tensor_of(compute(tree, self))
+        # 数だけの式の値は CPU にできるので, 計算する機器に統一
+        current = {name: tensor_of(compute(tree, self)).to(self.device)
                    for name, tree in loop.starts.items()}
         history = {name: [value] for name, value in current.items()}
         for index in range(loop.steps):
             inner = self.child({**current, STEP: index})
-            following = {name: tensor_of(compute(tree, inner))
-                         for name, tree in loop.nexts.items()}
+            following = {
+                name: tensor_of(compute(tree, inner)).to(self.device)
+                for name, tree in loop.nexts.items()
+            }
             for name, value in following.items():
                 before = history[name][-1]
                 # 1 つの数で始めた状態は, 1 回進めた後の形に広げる

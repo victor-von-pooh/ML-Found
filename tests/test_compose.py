@@ -6,6 +6,7 @@ import subprocess
 import sys
 from typing import Optional
 
+from omegaconf import OmegaConf
 import pytest
 import torch
 from torch import nn
@@ -17,7 +18,8 @@ from ml_found.compose import (
 )
 from ml_found.compose.composer import best_trial, grouped_loss
 from ml_found.compose.definition import joint_of, loaders_of
-from ml_found.compose.parts import Joint, Unknowns
+from ml_found.compose.parts import Batches, Joint, Unknowns
+from ml_found.compose.results import save_fields, save_paths
 from ml_found.training.callbacks import load_checkpoint
 
 # 熱の方程式 (厳密解が分かる始めと端の条件)
@@ -75,6 +77,21 @@ SADDLE = {
     "measures": {"ずれ": {"formula": "norm(x - 1) + norm(y + 0.5)"}}
 }
 
+# 合計が 1 になるように分ける割り当て. 答えは [0, 0.7, 0.3, 0] で, 値は 1.358
+SHARING = {
+    "constants": {"cost": [3.0, 1.0, 2.0, 5.0]},
+    "unknowns": {"p": {"shape": [4], "low": 0, "high": 1}},
+    "terms": {
+        "費用": {"formula": "sum(cost * p) + 0.1 * sum(p^2)"},
+        "合計": {"formula": "sum(p) = 1"},
+        "上限 0.7": {"formula": "p[1] <= 0.7"}
+    }
+}
+
+# Mac の GPU が無い環境では飛ばすテスト
+needs_mps = pytest.mark.skipif(not torch.backends.mps.is_available(),
+                               reason="Mac の GPU (mps) が無い")
+
 
 class Net(nn.Module):
     def __init__(self, inputs: int, outputs: int, width: int = 32):
@@ -106,11 +123,73 @@ class Net(nn.Module):
         return outputs
 
 
+class Flow(nn.Module):
+    def __init__(self, inputs: int, names: tuple, named: bool):
+        # 親クラスのコンストラクタを呼び出す
+        super(Flow, self).__init__()
+
+        # 出力の名前と, 名前を付けて返すかを保存
+        self.names = names
+        self.named = named
+
+        # 層の定義
+        self.net = Net(inputs, len(names))
+
+    def forward(self, *values: torch.Tensor) -> object:
+        """
+        1 列ずつに分けた出力を計算する関数
+
+        Parameters
+        ----------
+        values: torch.Tensor
+            座標
+
+        Returns
+        ----------
+        outputs: object
+            名前から出力の辞書か, 出力の組
+        """
+        parts = self.net(*values).split(1, -1)
+        outputs = dict(zip(self.names, parts)) if self.named else parts
+
+        return outputs
+
+
+class Normed(nn.Module):
+    def __init__(self):
+        # 親クラスのコンストラクタを呼び出す
+        super(Normed, self).__init__()
+
+        # 層の定義
+        self.layers = nn.Sequential(
+            nn.Linear(1, 8), nn.BatchNorm1d(8), nn.Tanh(), nn.Dropout(0.1),
+            nn.Linear(8, 1)
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """
+        出力を計算する関数
+
+        Parameters
+        ----------
+        x: torch.Tensor
+            入力
+
+        Returns
+        ----------
+        outputs: torch.Tensor
+            出力
+        """
+        outputs = self.layers(x)
+
+        return outputs
+
+
 def learn(
     folder: Path, definition: dict, networks: Optional[dict] = None,
     given: Optional[dict] = None, tensors: Optional[dict] = None,
     epochs: int = 40, rate: float = 5e-3, settle: bool = False,
-    **trainer: object
+    device: str = "cpu", optimizer: str = "Adam", **trainer: object
 ) -> tuple[Composer, Path]:
     """
     定義を config に書いて学習する関数
@@ -133,6 +212,10 @@ def learn(
         学習率
     settle: bool = False
         学習率を最後に 0 まで下げるか
+    device: str = "cpu"
+        学習に使う機器
+    optimizer: str = "Adam"
+        optimizer の名前
     trainer: object
         config の trainer に足す項目
 
@@ -144,8 +227,8 @@ def learn(
     for part in ("default", "experiment"):
         (folder / "configs" / part).mkdir(parents=True, exist_ok=True)
     config = {
-        "experiment": {"name": "compose", "device": "cpu"},
-        "optimizer": {"name": "Adam", "params": {"lr": rate}},
+        "experiment": {"name": "compose", "device": device},
+        "optimizer": {"name": optimizer, "params": {"lr": rate}},
         "trainer": {"epochs": epochs, "progress_bar": False, **trainer},
         "compose": definition
     }
@@ -157,8 +240,8 @@ def learn(
         encoding="utf-8"
     )
     (folder / "configs/experiment/train.yaml").write_text("{}")
-    assert definition_errors(definition, networks, tensors, given) == []
     cfg, diff = load_project_config(str(folder), [])
+    assert definition_errors(definition, networks, tensors, given, cfg) == []
     experiment = start_experiment(cfg, diff, str(folder))
     composer = train_composition(cfg, experiment, networks, tensors, given)
 
@@ -479,12 +562,14 @@ def test_resume_gives_same_result(tmp_path: Path) -> None:
     ----------
     None
     """
-    whole, _ = learn(tmp_path / "whole", LAYOUT, epochs=6, rate=2e-2)
-    half, run_dir = learn(tmp_path / "half", LAYOUT, epochs=3, rate=2e-2)
-    again, _ = learn(tmp_path / "again", LAYOUT, epochs=6, rate=2e-2,
+    # 満たす式の乗数を直してから, 次に直すまでの途中で止める
+    definition = {**LAYOUT, "steps": 7}
+    whole, _ = learn(tmp_path / "whole", definition, epochs=6, rate=2e-2)
+    _, run_dir = learn(tmp_path / "half", definition, epochs=4, rate=2e-2)
+    again, _ = learn(tmp_path / "again", definition, epochs=6, rate=2e-2,
                      resume_from=str(run_dir / "last.pt"))
     state, wanted = again.model.state_dict(), whole.model.state_dict()
-    assert any("multipliers" in name for name in wanted)
+    assert wanted["multipliers.0.waited"] == 42 - 40
     for name, value in wanted.items():
         assert torch.equal(state[name], value), name
 
@@ -626,6 +711,45 @@ def test_final_measure_is_taken_once(tmp_path: Path) -> None:
     ({"terms": {"差": {"weight": 1}}}, "「差」に formula を書いて"),
     ({"terms": {"loss": {"formula": "mean(p)"}}}, "式の名前「loss」"),
     ({"terms": {"a/b": {"formula": "mean(p)"}}}, "式の名前「a/b」"),
+    ({"terms": {"extra": {"formula": "mean(p)"}}}, "式の名前「extra」"),
+    ({"terms": {"batch_size": {"formula": "mean(p)"}}}, "batch_size、extra も"),
+    ({"terms": {1: {"formula": "mean(p)"}}}, "式の名前「1」が文字に"),
+    ({"terms": [{"formula": "mean(p)"}]}, "terms には、名前と中身を組にして"),
+    ({"unknowns": ["p"]}, "unknowns には、名前と中身を組にして"),
+    ({"unknowns": {"p": {"shape": 3}}}, "整数を並べて書いてください (3)"),
+    ({"unknowns": {"p": {"shape": [0]}}}, "整数を並べて書いてください ([0])"),
+    ({"unknowns": {"p": {"shape": [2.5]}}}, "書いてください ([2.5])"),
+    ({"unknowns": {"p": {"shape": [8, 2], "low": 0, "high": "2*pi"}}},
+     "「p」の high には、数を書いてください (2*pi)"),
+    ({"unknowns": {"p": {"shape": [8, 2], "log": "no"}}},
+     "true か false を書いてください (no)"),
+    ({"unknowns": {"p": {"shape": [8, 2], "low": 0.1, "log": True}}},
+     "上限 (high) も"),
+    ({"unknowns": {"p": {"shape": [8, 2], "low": 1, "high": 2, "log": True,
+                         "complex": True}}}, "複素数なので、対数の範囲では"),
+    ({"places": {"x": [0, "one"]}}, "「x」の high には、数を"),
+    ({"places": {"x": {"low": 0, "high": 1, "size": 1.5}}},
+     "「x」の size には、1 以上の整数"),
+    ({"terms": {"差": {"formula": "mean(p)", "weight": "大"}}},
+     "「差」の weight には、数を書いてください (大)"),
+    ({"terms": {"差": {"formula": "mean(p)", "weight": None}}},
+     "「差」の weight には、数を書いてください (空)"),
+    ({"terms": {"間隔": {"formula": "dist(p) >= 1", "weight": 0}}},
+     "「間隔」は満たす式なので、重みを 0 より大きい数に"),
+    ({"terms": {"間隔": {"formula": "dist(p) >= 1", "weight": -1}}},
+     "0 より大きい数にしてください (-1)"),
+    ({"terms": {"差": {"formula": "mean(p)", "moves": "p"}}},
+     "名前を並べて書いてください (p)"),
+    ({"unknowns": {**LAYOUT["unknowns"], "q": {}}},
+     "求める値「q」は、どの式を小さくしても変わらず"),
+    ({"unknowns": {**LAYOUT["unknowns"], "q": {}},
+      "measures": {"量": {"formula": "mean(q)"}}},
+     "求める値「q」は、どの式を小さくしても変わらず"),
+    ({"unknowns": {**LAYOUT["unknowns"], "q": {}},
+      "terms": {"差": {"formula": "mean(p) + mean(q)", "moves": ["p"]}}},
+     "moves にも名前を足して"),
+    ({"measures": {"量": {"formula": "mean(p)"}}, "best": "量"},
+     "best を消してください"),
     ({"terms": {"差": {"formula": "p.data"}}}, "「差」の式: 「p.data」"),
     ({"terms": {"差": {"formula": "mean(q)"}}}, "q という名前がありません"),
     ({"terms": {"差": {"formula": "p"}}}, "1 つの数になりません"),
@@ -670,7 +794,7 @@ def test_mistakes_are_told_before_training(change: dict, part: str) -> None:
     ----------
     None
     """
-    errors = definition_errors({**LAYOUT, "measures": {}, **change}, None)
+    errors = definition_errors({**LAYOUT, "measures": {}, **change})
     assert any(part in message for message in errors), errors
 
 
@@ -791,5 +915,572 @@ def test_random_course_is_same_with_seed(tmp_path: Path) -> None:
         assert len(means) == 1
         found.append(solution(run_dir)["w"])
     assert found[0] == found[1]
-    assert not composer.composition.fixed_problem
     assert all(math.isfinite(value) for value in found[0])
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_outputs_of_model_are_drawn_by_name(
+    tmp_path: Path, named: bool
+) -> None:
+    """
+    2 つ以上の値を返すモデルでも学習の後の図まで残り, 題が出力の名前になる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    named: bool
+        モデルが名前を付けて返すか
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"x": [0, 1]}, "points": 32, "check_points": 32, "steps": 2,
+        "models": {"flow": {"inputs": ["x"], "outputs": ["u", "v"]}},
+        "terms": {"連続": {"formula": "d(u, x) = v"},
+                  "始め": {"formula": "at(u, x=0) = 1"}}
+    }
+    composer, run_dir = learn(tmp_path, definition,
+                              {"flow": Flow(1, ("u", "v"), named)}, epochs=1)
+    titles = [evaluation(run_dir, f"field_flow_{index}")["description"]
+              for index in range(2)]
+    assert titles == ["学んだ u の値", "学んだ v の値"]
+
+    # 図の値は, 式の中の v と同じ
+    rows = evaluation(run_dir, "field_flow_1")["rows"]
+    composer.model.eval()
+    scope = composer.composition.scope(
+        composer.model, {"x": torch.tensor([[row["x"]] for row in rows])}
+    )
+    assert torch.allclose(torch.tensor([[row["value"]] for row in rows]),
+                          scope["v"], atol=1e-5)
+
+
+@needs_mps
+def test_loop_from_number_on_gpu(tmp_path: Path) -> None:
+    """
+    数だけの式で始めた繰り返しが, GPU でも学習できることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composer, _ = learn(tmp_path, {**CART, "trials": 2}, epochs=1,
+                        device="mps")
+    scope = composer.composition.scope(composer.model, {})
+    assert scope["pos"].device.type == "mps" and len(scope["pos"]) == 51
+
+
+@pytest.mark.parametrize("device", [
+    "cpu", pytest.param("mps", marks=needs_mps)
+])
+def test_fixed_model_is_shared_with_ema(tmp_path: Path, device: str) -> None:
+    """
+    EMA を使っても固定したモデルは複製されず, 学習の機器で検証できることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    device: str
+        学習に使う機器
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"x": [-1, 1]}, "points": 32, "check_points": 32, "steps": 2,
+        "models": {"student": {}, "teacher": {"frozen": True}},
+        "terms": {"まねる": {"formula": "mse(student(x), teacher(x))"}}
+    }
+    teacher = Net(1, 1)
+    composer, _ = learn(tmp_path, definition,
+                        {"student": Net(1, 1), "teacher": teacher}, epochs=1,
+                        device=device, ema={"decay": 0.9})
+    assert composer.model.fixed["teacher"] is teacher
+    assert composer.ema_model.module.fixed["teacher"] is teacher
+    assert next(teacher.parameters()).device.type == device
+
+
+@pytest.mark.parametrize(("steps", "epochs"), [(1, 1600), (5, 320), (40, 40)])
+def test_conditions_hold_with_any_steps(
+    tmp_path: Path, steps: int, epochs: int
+) -> None:
+    """
+    1 エポックの更新の回数に依らず, 条件を満たした答えになることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    steps: int
+        1 エポックの更新の回数
+    epochs: int
+        エポック数
+
+    Returns
+    ----------
+    None
+    """
+    _, run_dir = learn(tmp_path, {**SHARING, "steps": steps, "trials": 2},
+                       epochs=epochs, rate=5e-2, settle=True)
+    rows = {row["name"]: row for row in evaluation(run_dir, "terms")["rows"]}
+    assert rows["費用"]["value"] == pytest.approx(1.358, abs=2e-3)
+    assert max(rows[name]["worst"] for name in ("合計", "上限 0.7")) < 1e-3
+
+
+@pytest.mark.parametrize("part", ["モデル", "データ", "乱数", "動かすもの"])
+def test_steady_conditions_hold_beside_other_terms(
+    tmp_path: Path, part: str
+) -> None:
+    """
+    モデル, データ, 乱数を使う式や, 動かすものを分けた式と一緒でも, いつも
+    同じ条件は満たされることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    part: str
+        一緒に使うもの
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    definition, networks, tensors = copy.deepcopy(SHARING), None, None
+    if part == "モデル":
+        definition.update(places={"x": [0, 1]}, points=32, check_points=32,
+                          models={"u": {}})
+        definition["terms"]["モデル"] = {"formula": "u(x) = x"}
+        networks = {"u": Net(1, 1)}
+    elif part == "データ":
+        tensors = {split: {"scale": 1 + 0.1 * torch.randn(128, 1)}
+                   for split in ("train", "valid")}
+        definition["terms"]["費用"]["formula"] = (
+            "mean(scale) * sum(cost * p) + 0.1 * sum(p^2)"
+        )
+    elif part == "乱数":
+        definition["terms"]["費用"]["formula"] += " + 0.01 * mean(normal(8))"
+        definition["measures"] = {"乱数": {"formula": "mean(uniform(8))"}}
+    else:
+        definition["unknowns"]["y"] = {"low": -1, "high": 1}
+        for name in ("費用", "合計", "上限 0.7"):
+            definition["terms"][name]["moves"] = ["p"]
+        definition["terms"]["相手"] = {
+            "formula": "sum((y - p[1])^2)", "moves": ["y"]
+        }
+    composer, run_dir = learn(
+        tmp_path, definition, networks, tensors=tensors, rate=2e-2,
+        settle=True, epochs=600 if tensors else 60
+    )
+    assert composer.model.conditions == ["合計", "上限 0.7"]
+    assert not composer.trainer_cfg.select_best
+    rows = {row["name"]: row for row in evaluation(run_dir, "terms")["rows"]}
+    assert max(rows[name]["worst"] for name in ("合計", "上限 0.7")) < 5e-3
+    assert solution(run_dir)["p"] == pytest.approx([0, 0.7, 0.3, 0], abs=0.02)
+
+
+def test_moving_conditions_have_no_multiplier() -> None:
+    """
+    点, データ, 乱数, モデルのどれかを使う満たす式には, 途中の量と繰り返しを
+    通して使う場合も, 条件ごとの乗数を持たせないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    formulas = {
+        "同じ": "a = 1", "途中の同じ": "twice <= 1",
+        "繰り返しの同じ": "s[-1] = 1", "点": "a * x = 1", "データ": "a * y = 1",
+        "乱数": "a * noise(a) = 1", "モデル": "u(a) = 1", "途中の点": "far = 1",
+        "途中の乱数": "rough = 1", "途中のモデル": "made = 1",
+        "繰り返しの乱数": "w[-1] = 1"
+    }
+    composition = Composition({
+        "places": {"x": [0, 1]}, "unknowns": {"a": {}}, "models": {"u": {}},
+        "values": {"twice": "2 * a", "far": "a * x", "made": "u(a)",
+                   "rough": "a + normal(1)"},
+        "loops": {
+            "同じ": {"steps": 2, "state": {
+                "s": {"start": "0", "next": "s + sum(twice)"}
+            }},
+            "揺れる": {"steps": 2, "state": {
+                "w": {"start": "0", "next": "w + sum(rough)"}
+            }}
+        },
+        "terms": {name: {"formula": formula}
+                  for name, formula in formulas.items()}
+    })
+    assert composition.steady_terms(["y"]) == [
+        "同じ", "途中の同じ", "繰り返しの同じ"
+    ]
+
+
+def test_one_sided_range_is_kept_from_start() -> None:
+    """
+    下限か上限の片方だけを書いた求める値と, 比べる相手が, 始めから範囲の中に
+    あることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    settings = {
+        "low": {"shape": [200], "low": 2}, "high": {"shape": [200], "high": 2},
+        "both": {"shape": [200], "low": 1, "complex": True}
+    }
+    values = Unknowns(settings, 0).actual()
+    assert values["low"].min() >= 2 >= values["high"].max()
+    assert min(values["both"].real.min(), values["both"].imag.min()) >= 1
+
+    # 範囲の中の最小は 18. 範囲の外の解は比べる相手に選ばない
+    composition = Composition({
+        "unknowns": {"s": {"shape": [2], "low": 0}},
+        "terms": {"差": {"formula": "sum((s + 3)^2)"}}
+    })
+    rival = best_trial(composition, loaders_of(composition)["test"], "test",
+                       200, 0, torch.device("cpu"))
+    assert rival["values"]["差"] >= 18
+
+
+def test_rival_skips_values_that_cannot_be_calculated() -> None:
+    """
+    始めに試した解の値が計算できなくても, 計算できた解が比べる相手になること
+    を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    composition = Composition({
+        "unknowns": {"a": {"low": -1, "high": 1}},
+        "terms": {"差": {"formula": "sum(a - log(a))"}}
+    })
+    for seed in range(6):
+        rival = best_trial(composition, loaders_of(composition)["test"],
+                           "test", 100, seed, torch.device("cpu"))
+        assert rival["values"]["差"] == pytest.approx(1, abs=0.01)
+
+
+@pytest.mark.parametrize(("change", "part"), [
+    ({"valid": None}, "train と、valid か test に分けて"),
+    ({"train": None}, "(今は valid)"),
+    ({"valid": {"x": (9, 1)}}, "検証のデータに y がありません"),
+    ({"valid": {"x": (0, 1), "y": (0, 1)}}, "検証のデータが 0 件です"),
+    ({"train": {"x": (70, 1), "y": (80, 1)}},
+     "学習のデータの件数がそろっていません (x は 70 件、y は 80 件)"),
+])
+def test_mistakes_of_data_are_told(change: dict, part: str) -> None:
+    """
+    渡したデータの食い違いを, 学習の前に伝えることを確かめる関数
+
+    Parameters
+    ----------
+    change: dict
+        分割の名前から, 名前ごとの形 (None なら分割ごと渡さない)
+    part: str
+        伝える文の一部
+
+    Returns
+    ----------
+    None
+    """
+    shapes = {"train": {"x": (70, 1), "y": (70, 1)},
+              "valid": {"x": (30, 1), "y": (30, 1)}, **change}
+    tensors = {split: {name: torch.rand(shape)
+                       for name, shape in values.items()}
+               for split, values in shapes.items() if values}
+    definition = {"models": {"u": {}},
+                  "terms": {"差": {"formula": "u(x) = y"}}}
+    errors = definition_errors(definition, {"u": Net(1, 1)}, tensors)
+    assert any(part in message for message in errors), errors
+
+
+@pytest.mark.parametrize(("change", "part"), [
+    ({"terms": {"差": {"formula": "mean((u(x + normal(512, 1)) - x)^2)"}}},
+     "「差」の式 (検証の 2,000 件)"),
+    ({"terms": {"差": {"formula": "mean((u(x + normal(512, 1)) - x)^2)"}},
+      "check_points": 512}, ""),
+    ({"terms": {"差": {"formula": "mean(u(x)^2) + u(x)[100, 0]^2"}}}, ""),
+    ({"terms": {"差": {"formula": "mean((u(x + normal(16, 1)) - x)^2)"}}},
+     "「差」の式: 「x + normal(16, 1)」を計算できません"),
+])
+def test_formulas_are_tried_with_real_counts(change: dict, part: str) -> None:
+    """
+    件数に依る式を, 学習と検証で本当に使う件数で確かめる関数
+
+    Parameters
+    ----------
+    change: dict
+        定義に足す項目
+    part: str
+        伝える文の一部 (正しい定義では空)
+
+    Returns
+    ----------
+    None
+    """
+    definition = {"places": {"x": [0, 1]}, "models": {"u": {}}, **change}
+    errors = definition_errors(definition, {"u": Net(1, 1)})
+    assert (errors == []) if not part else any(
+        part in message for message in errors
+    ), errors
+
+
+def test_last_small_batch_is_checked() -> None:
+    """
+    データの最後の少ない回で計算できない式を見つけ, 1 回の件数を config から
+    読むことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    tensors = {split: {"x": torch.rand(96, 1)} for split in ("train", "valid")}
+    definition = {"models": {"u": {}}, "terms": {
+        "差": {"formula": "mean((u(x) + normal(48, 1))^2)"}
+    }}
+    config = {"data": {}, "optimizer": {"name": "Adam"},
+              "trainer": {"early_stopping": {"use": False}}}
+    networks = {"u": Net(1, 1)}
+    for size, part in ((48, ""), (72, "「差」の式: "), ("大", "batch_size に")):
+        config["data"]["batch_size"] = size
+        errors = definition_errors(definition, networks, tensors, None,
+                                   OmegaConf.create(config))
+        assert len(errors) == int(size != 48), errors
+        assert not errors or part in errors[0]
+
+    # 始めの回だけ件数が合う場合
+    config["data"]["batch_size"] = 48
+    for split in tensors:
+        tensors[split]["x"] = torch.rand(60, 1)
+    errors = definition_errors(definition, networks, tensors, None,
+                               OmegaConf.create(config))
+    assert "「差」の式 (学習の 12 件)" in errors[0], errors
+
+
+def test_lone_row_is_left_out_only_in_training(tmp_path: Path) -> None:
+    """
+    最後に 1 件だけ余る件数でも BatchNorm のあるモデルを学習でき, 検証では全て
+    の件を使うことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    values = {"x": torch.arange(129.0).reshape(-1, 1)}
+    for shuffle, counts in ((True, [64, 64]), (False, [64, 64, 1])):
+        batches = Batches(values, 64, shuffle)
+        assert [len(batch["x"]) for batch in batches] == counts
+        assert len(batches) == len(counts)
+    assert len(Batches(values, 1, True)) == 129
+    assert len(Batches({"x": values["x"][:1]}, 64, True)) == 1
+    tensors = {split: {"x": torch.rand(65, 1), "y": torch.rand(65, 1)}
+               for split in ("train", "valid")}
+    definition = {"models": {"u": {}},
+                  "terms": {"差": {"formula": "u(x) = y"}}}
+    learn(tmp_path, definition, {"u": Normed()}, tensors=tensors, epochs=2)
+
+
+def test_check_leaves_model_and_random_numbers() -> None:
+    """
+    学習の前の確認が, BatchNorm の平均と分散, 学習か評価かの状態, 乱数の続きを
+    変えないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    network = Normed().eval()
+    before = copy.deepcopy(network.state_dict())
+    definition = {"places": {"x": [0, 1]}, "models": {"u": {}},
+                  "terms": {"差": {"formula": "u(x) = noise(x)"}}}
+    torch.manual_seed(0)
+    wanted = torch.rand(3)
+    torch.manual_seed(0)
+    assert definition_errors(definition, {"u": network}) == []
+    assert torch.equal(torch.rand(3), wanted)
+    assert not network.training
+    for name, value in network.state_dict().items():
+        assert torch.equal(value, before[name]), name
+
+
+@pytest.mark.parametrize(("models", "moves", "part"), [
+    ({"u": {}, "w": {}}, None, "モデル「w」は、どの式を小さくしても変わらず"),
+    ({"u": {}, "w": {"frozen": True}}, None,
+     "モデル「w」は、どの式にも出てきません"),
+    ({"u": {}, "w": {"follows": "u"}}, None,
+     "モデル「w」は、どの式にも出てきません"),
+    ({"u": {}, "w": {"follows": "u", "rate": 2}}, None, "rate は、0 より"),
+    ({"u": {"frozen": True}, "w": {"follows": "u"}}, None,
+     "u は固定したモデルなので"),
+    ({"u": {}, "w": {"frozen": True}}, ["u", "w"], "moves から消して"),
+    ({"u": {}, "wide": {"follows": "u"}}, None, "作りが違います"),
+    ({"u": {"inputs": "x"}}, None, "名前を並べて書いてください (x)"),
+])
+def test_mistakes_of_models_are_told(
+    models: dict, moves: Optional[list], part: str
+) -> None:
+    """
+    使わないモデルと, 固定や追いかけ方の書き間違いを伝えることを確かめる関数
+
+    Parameters
+    ----------
+    models: dict
+        モデルの行
+    moves: Optional[list]
+        式で動かすもの
+    part: str
+        伝える文の一部
+
+    Returns
+    ----------
+    None
+    """
+    definition = {"places": {"x": [0, 1]}, "models": models, "terms": {
+        "差": {"formula": "u(x) = x", "moves": moves}
+    }}
+    networks = {"u": Net(1, 1), "w": Net(1, 1), "wide": Net(1, 1, 64)}
+    errors = definition_errors(definition, networks)
+    assert any(part in message for message in errors), errors
+
+
+def test_settings_that_do_not_fit_formulas_are_refused(tmp_path: Path) -> None:
+    """
+    式と一緒には使えない学習の設定を, 確認でも学習の始めでも断ることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    with pytest.raises(AssertionError, match="LBFGS を使えません"):
+        learn(tmp_path / "moves", SADDLE, optimizer="LBFGS")
+    with pytest.raises(AssertionError, match="早期終了を使えません"):
+        learn(tmp_path / "stop", SHARING, early_stopping={"use": True})
+
+    # 確認を通さずに学習を始めた場合
+    folder = tmp_path / "moves"
+    cfg, diff = load_project_config(str(folder), [])
+    experiment = start_experiment(cfg, diff, str(folder))
+    with pytest.raises(ValueError, match="LBFGS を使えません"):
+        train_composition(cfg, experiment)
+
+    # 監視する値を書いた config でも, 条件がある課題では最後の時点を使う
+    composer, _ = learn(tmp_path / "last", SHARING, epochs=2,
+                        monitor="valid/費用")
+    assert not composer.trainer_cfg.select_best
+
+
+def test_best_is_allowed_with_equations(tmp_path: Path) -> None:
+    """
+    方程式を満たす式を持つモデルの課題では, 正解とのずれで最良の時点を選べる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composer, _ = learn(tmp_path, {**HEAT, "best": "相対誤差"},
+                        {"u": Net(2, 1)}, epochs=1)
+    assert composer.trainer_cfg.monitor == "valid/相対誤差"
+    assert composer.trainer_cfg.select_best
+
+
+def test_results_are_saved_without_gradient(tmp_path: Path) -> None:
+    """
+    学習の後の図と繰り返しの記録が, 勾配を求めるための値をメモリに残さない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"x": [0, 1]}, "points": 16, "check_points": 16, "steps": 1,
+        "models": {"u": {"inputs": ["x"]}},
+        "loops": {"動き": {"steps": 3, "state": {
+            "s": {"start": "x", "next": "s + 0.1 * u(s)"}
+        }}},
+        "terms": {"着く": {"formula": "s[-1] = 1"}}
+    }
+    composer, _ = learn(tmp_path, definition, {"u": Net(1, 1)}, epochs=1)
+    kept = []
+    with torch.autograd.graph.saved_tensors_hooks(
+        lambda value: kept.append(value) or value, lambda value: value
+    ):
+        save_fields(composer.composition, composer, "test")
+        save_paths(composer.composition, composer,
+                   {"x": torch.rand(16, 1)}, "test")
+    assert not kept
+
+
+def test_definition_may_be_config() -> None:
+    """
+    読んだ config の compose を, 辞書に直さずに渡しても確かめられることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    definition = OmegaConf.create(HEAT)
+    assert definition_errors(definition, {"u": Net(2, 1)}) == []
+    assert "compose には" in definition_errors(["terms"])[0]

@@ -11,6 +11,10 @@ from ml_found.compose.streams import generator_of
 # 満たす式の強さを, 書いた重みの何倍まで上げるか
 STRENGTH_LIMIT = 1000
 
+# 満たす式の乗数と強さを直してから, 次に直すまでに待つ更新の回数. 待たずに
+# 直すと, 求める値が追いつく前に強さだけが上がり, 条件を破ったまま止まる
+SETTLE_STEPS = 20
+
 
 class Unknowns(nn.Module):
     def __init__(
@@ -53,10 +57,11 @@ class Unknowns(nn.Module):
         scaled = {}
         for name, item in self.settings.items():
             shape = tuple(int(size) for size in item.get("shape") or [1])
-            bounded = None not in (item.get("low"), item.get("high"))
+            low, high = item.get("low"), item.get("high")
             parts = [
-                2 * torch.rand(shape, generator=generator) - 1 if bounded
-                else torch.randn(shape, generator=generator)
+                2 * torch.rand(shape, generator=generator) - 1
+                if None not in (low, high)
+                else beyond(torch.randn(shape, generator=generator), low, high)
                 for _ in range(2 if item.get("complex") else 1)
             ]
             scaled[name] = torch.complex(*parts) if len(parts) == 2 else (
@@ -184,11 +189,12 @@ class Multiplier(nn.Module):
         self.relation = relation
         self.limit = weight * STRENGTH_LIMIT
 
-        # 条件ごとの乗数 (0 から始める), 強さ, 前に更新したときの破った量の
-        # 最大を定義 (再開できるように一緒に保存する)
+        # 条件ごとの乗数 (0 から始める), 強さ, 前に直したときの破った量の
+        # 最大, 直してからの更新の回数を定義 (再開できるように一緒に保存する)
         self.register_buffer("value", torch.zeros_like(gap))
         self.register_buffer("strength", torch.tensor(2.0 * weight))
         self.register_buffer("last", torch.tensor(math.inf))
+        self.register_buffer("waited", torch.tensor(0))
 
     def forward(self, gap: torch.Tensor) -> torch.Tensor:
         """
@@ -219,10 +225,28 @@ class Multiplier(nn.Module):
 
         return value
 
+    def due(self) -> bool:
+        """
+        更新を 1 回数え, 乗数と強さを直す時になったかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        due: bool
+            前に直してから SETTLE_STEPS 回以上更新していれば True
+        """
+        self.waited += 1
+        due = int(self.waited) >= SETTLE_STEPS
+
+        return due
+
     @torch.no_grad()
     def update(self, gap: torch.Tensor) -> None:
         """
-        今の破った量に合わせて, 乗数と強さを更新する関数
+        今の破った量に合わせて, 乗数と強さを直す関数
 
         Parameters
         ----------
@@ -244,6 +268,7 @@ class Multiplier(nn.Module):
         if worst > 0.8 * self.last and self.strength < self.limit:
             self.strength.mul_(1.5)
         self.last.copy_(worst)
+        self.waited.zero_()
 
 
 class Joint(nn.Module):
@@ -272,8 +297,10 @@ class Joint(nn.Module):
         })
         self.unknowns = unknowns
 
-        # 満たす式ごとの乗数の入れ物を用意 (再開できるように一緒に保存する)
-        self.multipliers = nn.ModuleDict()
+        # 満たす式の名前と, その乗数の入れ物を用意 (再開できるように一緒に
+        # 保存する. 名前には . も使えるように, 乗数は番号で持つ)
+        self.conditions: list[str] = []
+        self.multipliers = nn.ModuleList()
 
         # 追いかけるモデルは, 相手と同じ重みから始める
         for name, (leader, _) in self.follows.items():
@@ -297,6 +324,24 @@ class Joint(nn.Module):
         networks = {**dict(self.networks.items()), **self.fixed}
 
         return networks
+
+    @property
+    def pressures(self) -> dict:
+        """
+        満たす式の名前から, 条件ごとの乗数を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        pressures: dict
+            名前から乗数 (乗数を使わない式は入らない)
+        """
+        pressures = dict(zip(self.conditions, self.multipliers))
+
+        return pressures
 
     @torch.no_grad()
     def follow(self) -> None:
@@ -399,6 +444,23 @@ class Points:
                 ) for name, item in self.places.items()
             }
 
+    def samples(self) -> list[dict]:
+        """
+        件数の違う回を, 1 回ずつ返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        samples: list[dict]
+            始めの回 (どの回も同じ件数)
+        """
+        samples = [next(iter(self))]
+
+        return samples
+
 
 class Batches:
     def __init__(
@@ -409,8 +471,12 @@ class Batches:
         self.size = size
         self.shuffle = shuffle
 
-        # 件数を保存
+        # 件数と, 学習で最後に 1 件だけ余るかを保存. 1 件ではモデルの
+        # BatchNorm が計算できないので, 余った件はその回だけ使わない
         self.count = len(next(iter(self.tensors.values())))
+        self.lone = shuffle and size > 1 and self.count > size and (
+            self.count % size == 1
+        )
 
     def __len__(self) -> int:
         """
@@ -425,7 +491,9 @@ class Batches:
         batches: int
             渡す回数
         """
-        return math.ceil(self.count / self.size)
+        batches = math.ceil(self.count / self.size) - int(self.lone)
+
+        return batches
 
     def __iter__(self) -> Iterator[dict]:
         """
@@ -444,8 +512,32 @@ class Batches:
             torch.randperm(self.count) if self.shuffle
             else torch.arange(self.count)
         )
+        if self.lone:
+            order = order[:-1]
         for index in order.split(self.size):
             yield {name: value[index] for name, value in self.tensors.items()}
+
+    def samples(self) -> list[dict]:
+        """
+        件数の違う回を, 1 回ずつ返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        samples: list[dict]
+            始めの回と, 件数が少なければ最後の回
+        """
+        rest = 0 if self.lone else self.count % self.size
+        parts = [slice(0, self.size)]
+        if rest and self.count > self.size:
+            parts.append(slice(self.count - rest, self.count))
+        samples = [{name: value[part] for name, value in self.tensors.items()}
+                   for part in parts]
+
+        return samples
 
 
 class Mixed:
@@ -484,3 +576,50 @@ class Mixed:
         """
         for batch, points in zip(self.batches, self.points):
             yield {**batch, **points}
+
+    def samples(self) -> list[dict]:
+        """
+        件数の違う回を, 1 回ずつ返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        samples: list[dict]
+            始めの回と, 件数が少なければ最後の回
+        """
+        points = self.points.samples()[0]
+        samples = [{**batch, **points} for batch in self.batches.samples()]
+
+        return samples
+
+
+def beyond(
+    value: torch.Tensor, low: Optional[float], high: Optional[float]
+) -> torch.Tensor:
+    """
+    下限か上限の片方だけを書いた値を, その内側に移す関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        標準正規分布から引いた値
+    low: Optional[float]
+        下限 (書いていなければ None)
+    high: Optional[float]
+        上限 (書いていなければ None)
+
+    Returns
+    ----------
+    moved: torch.Tensor
+        下限以上か, 上限以下の値 (どちらも無ければ, 渡した値のまま)
+    """
+    moved = value
+    if low is not None:
+        moved = float(low) + value.abs()
+    elif high is not None:
+        moved = float(high) - value.abs()
+
+    return moved

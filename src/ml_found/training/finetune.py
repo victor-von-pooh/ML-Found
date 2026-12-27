@@ -4,6 +4,7 @@ import logging
 import pickle
 from pathlib import Path
 from typing import Any, ContextManager, Optional, Union
+import warnings
 
 from omegaconf import DictConfig
 import torch
@@ -116,7 +117,7 @@ def resolve_weights_path(path: str, project_dir: Path) -> Path:
     return resolved
 
 
-def read_init_weights(path: str, project_dir: Path) -> dict:
+def read_init_weights(path: str, project_dir: Path) -> tuple[dict, dict]:
     """
     学習を始める前に読む重みのファイルから, 重みの辞書を取り出す関数
 
@@ -134,6 +135,9 @@ def read_init_weights(path: str, project_dir: Path) -> dict:
     ----------
     weights: dict
         キーごとのテンソル (cpu の上. 大きなファイルでも読み込まずに参照)
+    omitted: dict
+        trained_weights.pt が省いた重みの記録 (weight_record), 他のファイル
+        では空
     """
     # ファイルがあることの確認
     resolved = resolve_weights_path(path, project_dir)
@@ -163,10 +167,13 @@ def read_init_weights(path: str, project_dir: Path) -> dict:
         raise not_weights from error
 
     # ML-Found のチェックポイントと trained_weights.pt はモデルの重みを取り出し
+    omitted = {}
     if (
         isinstance(state, dict) and isinstance(state.get("model"), dict)
         and any(key in state for key in ("monitor", "weights_only", "omitted"))
     ):
+        if isinstance(state.get("omitted"), dict):
+            omitted = state["omitted"]
         state = state["model"]
 
     # キーが文字で値がテンソルの辞書だけを重みとして受け入れ
@@ -177,7 +184,7 @@ def read_init_weights(path: str, project_dir: Path) -> dict:
         raise not_weights
     weights = state
 
-    return weights
+    return weights, omitted
 
 
 def listed(keys: list[str]) -> str:
@@ -227,7 +234,7 @@ def load_init_weights(
         ファイルのキー (unused)
     """
     # ファイルの重みのうち前置きで始まるものを, 前置きを付け替えて選択
-    weights = read_init_weights(init_cfg.path, project_dir)
+    weights, omitted = read_init_weights(init_cfg.path, project_dir)
     source_prefix = init_cfg.source_prefix
     target_prefix = init_cfg.target_prefix
     selected = {
@@ -267,6 +274,27 @@ def load_init_weights(
             f"(ファイルに無いモデルの重み: {listed(missing) or '無し'}、"
             f"モデルに無いファイルの重み: {listed(unused) or '無し'})。"
         )
+
+    # ファイルが省いた重みは, 元のモデルが違ってもエラーにならずに結果だけが
+    # 変わるので確認 (一部だけを別のモデルに移す使い方もあるので警告だけ)
+    records = {
+        target_prefix + key[len(source_prefix):]: record
+        for key, record in omitted.items() if key.startswith(source_prefix)
+    }
+    changed = [
+        key for key, record in records.items()
+        if key in model_state and weight_record(model_state[key]) != record
+    ]
+    if changed:
+        message = (
+            f"trainer.init_weights.path ({init_cfg.path!r}) に無い重みが、"
+            f"ファイルの重みを学習したときと違います: {listed(changed)}。"
+            "別のモデルに一部だけを移すのでなければ、学習したときと同じ元の"
+            "モデル (名前とリビジョン、重みの型) を使ってください。"
+        )
+        warnings.warn(message, stacklevel=3)
+        if logger is not None:
+            logger.warning(message)
 
     # 選んだ重みだけを読み込み, 結果を記録
     model.load_state_dict(
@@ -461,6 +489,30 @@ def frozen_records(model: nn.Module) -> dict[str, dict]:
     return records
 
 
+def compact_weight(value: torch.Tensor) -> torch.Tensor:
+    """
+    ファイルに保存する重みを, cpu の上の重みの分だけのテンソルにする関数
+
+    大きなテンソルの一部を指す重みをそのまま保存すると, 指していない部分まで
+    ファイルに入る
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        重み
+
+    Returns
+    ----------
+    compact: torch.Tensor
+        cpu の上の同じ値 (元から重みの分だけなら, 複製せずに共有)
+    """
+    compact = value.detach().cpu()
+    if compact.untyped_storage().nbytes() > compact.nbytes:
+        compact = compact.clone()
+
+    return compact
+
+
 def trained_weights(state: dict, records: dict[str, dict]) -> dict:
     """
     元のモデルから変わった重みだけの, trained_weights.pt の中身を作る関数
@@ -491,7 +543,7 @@ def trained_weights(state: dict, records: dict[str, dict]) -> dict:
         "format_version": TRAINED_WEIGHTS_VERSION,
         "model": {
             key: (
-                value.detach().cpu() if isinstance(value, torch.Tensor)
+                compact_weight(value) if isinstance(value, torch.Tensor)
                 else value
             )
             for key, value in state.items() if key not in omitted
@@ -530,7 +582,8 @@ def read_trained_weights(path: Union[str, Path]) -> dict:
     ):
         raise ValueError(
             f"{path} は、学習で変わった重みだけのファイル "
-            f"({TRAINED_WEIGHTS_FILE}) ではありません。"
+            f"({TRAINED_WEIGHTS_FILE}) ではないか、途中で切れて壊れている"
+            "可能性があります。"
         )
 
     # 新しい形は, 省いた重みの扱いが変わっているかもしれないので読まない

@@ -1,5 +1,7 @@
+from collections import OrderedDict
 from pathlib import Path
 from typing import Iterator
+import warnings
 
 import pytest
 import torch
@@ -7,7 +9,7 @@ from torch import nn
 
 from ml_found.experiment.setup import check_precision
 from ml_found.training import load_trained_weights
-from ml_found.training.finetune import weight_record
+from ml_found.training.finetune import trained_weights, weight_record
 from ml_found.training.trainer import Trainer
 
 from test_trainer import (
@@ -1081,6 +1083,10 @@ def test_load_trained_weights_errors(tmp_path: Path) -> None:
     plain.write_text("重みではない", encoding="utf-8")
     with pytest.raises(ValueError, match="だけのファイル"):
         load_trained_weights(model, plain)
+    for size in (0, 100, path.stat().st_size // 2):
+        plain.write_bytes(path.read_bytes()[:size])
+        with pytest.raises(ValueError, match="途中で切れて壊れている"):
+            load_trained_weights(model, plain)
     torch.save({**read_weights(path), "format_version": 2}, plain)
     with pytest.raises(ValueError, match="バージョン 2 は読めません"):
         load_trained_weights(make_base_model(), plain)
@@ -1110,6 +1116,103 @@ def test_init_from_trained_weights(tmp_path: Path) -> None:
     again = Trainer(make_base_model(), experiment, regression_step)
     assert same_weights(again.model.state_dict(), trainer.model.state_dict())
     assert set(again.init_weights_report["missing"]) == FROZEN
+
+
+@pytest.mark.parametrize("prefix", ["", "encoder."])
+def test_init_from_trained_weights_warns_other_base(
+    tmp_path: Path, prefix: str
+) -> None:
+    """
+    trained_weights.pt を読む元のモデルが学習したときと違えば警告し, 重みは
+    読めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    prefix: str
+        読む側のモデルで重みの名前に付く前置き
+
+    Returns
+    ----------
+    None
+    """
+    def build(seed: int) -> nn.Module:
+        """
+        名前に前置きが付いたモデルを作る関数
+
+        Parameters
+        ----------
+        seed: int
+            初期値の乱数のシード
+
+        Returns
+        ----------
+        model: nn.Module
+            読む側のモデル
+        """
+        model = make_base_model(seed)
+        if prefix:
+            model = nn.Sequential(OrderedDict(encoder=model))
+
+        return model
+
+    # 同じ元のモデルなら警告せず, 違うモデルなら省いた重みの名前を挙げて警告
+    trainer = fit_model(tmp_path / "first", FINAL_ONLY, make_base_model(), 1)
+    path = trainer.experiment.run_dir / "trained_weights.pt"
+    text = (
+        f"trainer:\n  init_weights:\n    path: {path}\n"
+        f"    target_prefix: '{prefix}'\n"
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        Trainer(
+            build(7), make_experiment(tmp_path / "same", text),
+            regression_step
+        )
+    experiment = make_experiment(tmp_path / "other", text)
+    with pytest.warns(UserWarning, match="学習したときと違います") as record:
+        other = Trainer(build(8), experiment, regression_step)
+    message = str(record[0].message)
+    assert f"{prefix}backbone.0.weight" in message
+    assert "head" not in message
+    assert message in (experiment.run_dir / "train.log").read_text(
+        encoding="utf-8"
+    )
+    assert torch.equal(
+        other.model.state_dict()[f"{prefix}head.weight"],
+        trainer.model.head.weight
+    )
+
+
+def test_trained_weights_of_partial_tensor(tmp_path: Path) -> None:
+    """
+    大きなテンソルの一部だけを学習しても, 省いた分までファイルに入らないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 先頭は凍結し, 残りだけを学習する 1 つのテンソル
+    table = torch.zeros(100000)
+    content = trained_weights(
+        {"base": table[:99990], "extra": table[99990:]},
+        {"base": weight_record(table[:99990])}
+    )
+    assert set(content["omitted"]) == {"base"}
+    torch.save(content, tmp_path / "trained_weights.pt")
+    assert (tmp_path / "trained_weights.pt").stat().st_size < 10000
+
+    # 元から重みの分だけなら, 複製せずに保存
+    whole = torch.ones(3)
+    content = trained_weights({"whole": whole}, {})
+    assert content["model"]["whole"].data_ptr() == whole.data_ptr()
 
 
 @pytest.mark.parametrize(

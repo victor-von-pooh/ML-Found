@@ -1484,3 +1484,47 @@ def test_definition_may_be_config() -> None:
     definition = OmegaConf.create(HEAT)
     assert definition_errors(definition, {"u": Net(2, 1)}) == []
     assert "compose には" in definition_errors(["terms"])[0]
+
+
+def test_choices_are_learned_from_rewards(tmp_path: Path) -> None:
+    """
+    確率で選んだ番号の報酬だけから, 状況ごとの良い選び方を学べ, 検証では毎回
+    同じ番号を引くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "constants": {"状況の数": 3},
+        "models": {"policy": {"inputs": ["状況"]}},
+        "values": {
+            "s": "randint(状況の数, 256)",
+            "状況": "1.0 * one_hot(s, 状況の数)",
+            "手": "pick(policy)",
+            "報酬": "where(手 == s + 1, 1, 0)",
+            "選びやすさ": "log_softmax(policy)[arange(256), 手]"
+        },
+        "terms": {"方策": {
+            "formula": "-mean((報酬 - mean(報酬)) * 選びやすさ)"
+        }},
+        "measures": {
+            "当たり": {"formula": "mean(報酬)", "better": "higher",
+                     "known": 1},
+            "乱数": {"formula": "mean(pick(zeros(256, 5)))"}
+        }
+    }
+    _, run_dir = learn(
+        tmp_path, definition, {"policy": Net(3, 4)}, epochs=8, rate=1e-2
+    )
+    rows = [row.split(",") for row in
+            (run_dir / "history.csv").read_text().splitlines()]
+    columns = {name: [float(row[index]) for row in rows[1:]]
+               for index, name in enumerate(rows[0]) if "valid/" in name}
+    assert columns["valid/当たり"][-1] > 0.95
+    assert len(set(columns["valid/乱数"])) == 1

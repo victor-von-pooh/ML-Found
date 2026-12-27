@@ -9,7 +9,7 @@ from torch import nn, optim
 
 from ml_found.compose.book import Book
 from ml_found.compose.scope import Scope
-from ml_found.formula import COMPUTERS, Formula, compute
+from ml_found.formula import COMPUTERS, MAKERS, Formula, compute
 from ml_found.formula_syntax import (
     DRAWS, FUNCTIONS, FormulaError, clean_text, formula_error, formula_names,
     parse_formula, relation_of, split_weight
@@ -369,7 +369,8 @@ def test_every_function_is_listed_and_computed() -> None:
     None
     """
     # 乱数の関数は, 学習の乱数を持つ Scope が計算する
-    assert set(COMPUTERS) | {"at", "eye"} | set(DRAWS) == set(FUNCTIONS)
+    groups = [*COMPUTERS, *MAKERS, *DRAWS, "at"]
+    assert sorted(groups) == sorted(FUNCTIONS)
     a, b = torch.rand(3, 3) + 0.1, torch.rand(3, 3) + 0.1
     c = torch.complex(a, b)
     samples = {
@@ -447,7 +448,7 @@ def test_random_functions() -> None:
     None
     """
     texts = {"normal(500, 2)": (500, 2), "uniform(500, 2)": (500, 2),
-             "randint(4, 500)": (500,), "noise(a)": (3, 4)}
+             "randint(4, 500)": (500,), "noise(a)": (3, 4), "pick(a)": (3,)}
     assert {text.split("(")[0] for text in texts} == set(DRAWS)
     for text, shape in texts.items():
         found = [

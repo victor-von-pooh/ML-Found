@@ -371,7 +371,7 @@ def omit_keys(
 
 def complete_weights(
     partial: dict, reference: dict, frozen: dict, prefix: str = "",
-    label: str = "model", copy: bool = False
+    label: str = "model"
 ) -> dict:
     """
     学習するパラメータだけのチェックポイントの重みを, 今のモデルの学習しない
@@ -389,8 +389,6 @@ def complete_weights(
         重みの辞書のキーの前置き (EMA の module. など)
     label: str = "model"
         エラーメッセージに出す重みの名前
-    copy: bool = False
-        補う値を cpu に複製するか (学習で書き換わらないように保持する場合)
 
     Returns
     ----------
@@ -432,10 +430,7 @@ def complete_weights(
         key = prefix + name
         if key in weights:
             continue
-        value = reference[key]
-        if copy:
-            value = value.detach().to("cpu", copy=True)
-        weights[key] = value
+        weights[key] = reference[key]
 
     return weights
 

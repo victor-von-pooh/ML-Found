@@ -18,8 +18,8 @@ from ml_found.experiment.seed import (
     EXTRA_RNGS, FIXED_RNGS, get_rng_state, set_rng_state, set_seed
 )
 from ml_found.training.callbacks import (
-    Checkpoint, EarlyStopping, copy_state_dict, load_checkpoint,
-    save_checkpoint, without_best_model
+    Checkpoint, EarlyStopping, load_checkpoint, save_checkpoint,
+    without_best_model
 )
 from ml_found.training.ema import (
     build_ema_model, ema_state_dict, reset_ema_model
@@ -42,6 +42,7 @@ from ml_found.training.optim import (
     uses_named_optimizers
 )
 from ml_found.training.heartbeat import PostHeartbeat, end_heartbeats
+from ml_found.training.shared import SharedWeights, same_weight
 from ml_found.training.status import STOP_FILE, RunStatus, record_not_started
 from ml_found.utils.batch import find_batch_size, move_to_device
 from ml_found.utils.model_summary import (
@@ -688,6 +689,12 @@ class Trainer:
             tiebreak_mode=self.trainer_cfg.monitor_tiebreak_mode,
             best_weights_only=self.trainer_cfg.checkpoint.best_weights_only,
             last_with_best=self.trainer_cfg.checkpoint.last_with_best
+        )
+
+        # 学習の途中で持つ重みは, 学習で変わるものだけを複製
+        self.shared_weights = SharedWeights()
+        self.checkpoint.hold_weights = functools.partial(
+            self.shared_weights.hold, "best"
         )
 
         # エポックごとの記録と, 最初と最後のエポックを保存
@@ -1583,6 +1590,9 @@ class Trainer:
         ----------
         None
         """
+        # 途中で学習する設定に変えた重みがあれば, 変わる前に複製
+        self.shared_weights.release_trainable()
+
         # 自分で更新する設定の場合は, 逆伝播と更新を行わずに回数のカウントだけ
         if self.trainer_cfg.manual_optimization:
             self.last_grad_norm = None
@@ -2062,6 +2072,15 @@ class Trainer:
         state: dict
             モデル, Optimizer, Scheduler, 記録, 乱数などの状態
         """
+        # ベストモデルの重みのうち, 複製していないものが変わっていないかの確認
+        # (このエポックがベストモデルなら持ったばかりで, 学習しない重みを除く
+        # 設定ではファイルに入れないので, どちらも不要)
+        if not (
+            self.checkpoint.best_epoch == epoch
+            or self.trainer_cfg.checkpoint.trainable_only
+        ):
+            self.check_shared_best()
+
         # 学習を再開するのに必要な状態を全て集約
         state = {
             "epoch": epoch,
@@ -2192,7 +2211,7 @@ class Trainer:
         ):
             checkpoint_state["best_model"] = complete_weights(
                 checkpoint_state["best_model"], reference, frozen,
-                label="checkpoint.best_model", copy=True
+                label="checkpoint.best_model"
             )
         ema = state.get("ema")
         if isinstance(ema, dict) and self.ema_model is not None:
@@ -2471,6 +2490,7 @@ class Trainer:
         # config と比べるため, 読み込む前の値を保持
         # (パラメータを持たないモデルは Optimizer と Scheduler が無し)
         self.model.load_state_dict(state["model"])
+        self.start_shared()
         if self.named:
             self.resume_named(state)
         elif not self.no_params:
@@ -2497,6 +2517,7 @@ class Trainer:
             self.checkpoint.best_epoch = 0
             self.checkpoint.best_tiebreak = None
             self.checkpoint.best_model_state = None
+            self.shared_weights.drop("best")
         elif self.checkpoint.best_model_state is None:
             self.restore_best_weights(state, checkpoint_path)
 
@@ -2741,7 +2762,9 @@ class Trainer:
         # モデルと違うので best.pt から
         separate = self.source_separate(state)
         if state["epoch"] == best_epoch and not separate:
-            self.checkpoint.best_model_state = copy_state_dict(state["model"])
+            self.checkpoint.best_model_state = self.checkpoint.hold_weights(
+                state["model"]
+            )
             return
 
         # 同じディレクトリの best.pt が同じエポックのものなら, その重みを使用
@@ -2753,18 +2776,7 @@ class Trainer:
             best = torch.load(
                 best_path, map_location="cpu", weights_only=True, mmap=True
             )
-            # 重みだけの best.pt はベストモデルの重みそのもの, そうでなければ
-            # 今のモデルの重み (再開元の eval_model が別の場合は best_model に
-            # 保存. best_model は別の場合だけ入るので, あればそれを使用)
-            weights = None
-            if best["epoch"] == best_epoch:
-                stored = (best.get("checkpoint") or {}).get("best_model")
-                if best.get("weights_only"):
-                    weights = best["model"]
-                elif stored is not None:
-                    weights = stored
-                elif not separate:
-                    weights = best["model"]
+            weights = self.stored_best_weights(best, separate)
             if weights is not None:
                 # 学習するパラメータだけの best.pt は今のモデルで補完
                 meta = best.get("trainable_only")
@@ -2773,7 +2785,9 @@ class Trainer:
                         weights, self.model.state_dict(),
                         meta.get("frozen") or {}, label=best_path.name
                     )
-                self.checkpoint.best_model_state = copy_state_dict(weights)
+                self.checkpoint.best_model_state = (
+                    self.checkpoint.hold_weights(weights)
+                )
                 self.logger.info(
                     f"ベストモデル (エポック {best_epoch}) の重みを "
                     f"{best_path} から戻しました"
@@ -2799,6 +2813,120 @@ class Trainer:
         )
         self.logger.warning(message)
         warnings.warn(message, stacklevel=2)
+
+    def stored_best_weights(
+        self, best: dict, separate: bool
+    ) -> Optional[dict]:
+        """
+        best.pt の内容から, 今のベストモデルの重みを取り出す関数
+
+        Parameters
+        ----------
+        best: dict
+            best.pt の内容
+        separate: bool
+            best.pt を書いた学習が, ベストモデルの重みを学習するモデルと別の
+            モデルから取っていたか
+
+        Returns
+        ----------
+        weights: Optional[dict]
+            ベストモデルの重み (学習するパラメータだけのこともある). 別の
+            エポックのものか, ベストモデルの重みを含まない場合は None
+        """
+        # 重みだけの best.pt はベストモデルの重みそのもの, そうでなければ
+        # 今のモデルの重み (eval_model が別の場合は best_model に保存.
+        # best_model は別の場合だけ入るので, あればそれを使用)
+        weights = None
+        if best["epoch"] == self.checkpoint.best_epoch:
+            stored = (best.get("checkpoint") or {}).get("best_model")
+            if best.get("weights_only"):
+                weights = best["model"]
+            elif stored is not None:
+                weights = stored
+            elif not separate:
+                weights = best["model"]
+
+        return weights
+
+    def start_shared(self) -> None:
+        """
+        学習しない重みを複製せずに済ませる準備をする関数
+
+        ML-Found が勾配で更新する場合だけ使う. 自分で更新する設定と, 勾配を
+        使わない Optimizer は, 学習しない設定の重みも書き換えることがあるので
+        今まで通り全て複製する
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        self.shared_weights.start(
+            self.model, enabled=(
+                self.use_gradients
+                and not self.trainer_cfg.manual_optimization
+            )
+        )
+
+    def check_shared_best(self) -> None:
+        """
+        複製していないベストモデルの重みが書き換わっていれば, best.pt の値に
+        戻す関数
+
+        学習しない設定のまま step などで書き換えた重みが対象. best.pt に無い
+        場合は戻せないので警告する
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        keys = self.shared_weights.changed("best")
+        if not keys:
+            return
+
+        # 同じエポックの best.pt にある値だけを取り出して置き換え
+        path = self.experiment.run_dir / "best.pt"
+        weights = None
+        if path.exists():
+            weights = self.stored_best_weights(
+                torch.load(
+                    str(path), map_location="cpu", weights_only=True, mmap=True
+                ), self.checkpoint.separate_best_model
+            )
+        found = {key: weights[key] for key in keys if key in (weights or {})}
+        self.shared_weights.replace("best", found)
+        epoch = self.checkpoint.best_epoch
+        if found:
+            self.logger.info(
+                "学習しない重みが途中で書き換わったので、ベストモデル "
+                f"(エポック {epoch}) の値を {path.name} から戻しました: "
+                f"{listed(sorted(found))}"
+            )
+
+        # 残っていない値は, 今の値のままになることを通知
+        lost = [key for key in keys if key not in found]
+        if lost:
+            held = self.shared_weights.held["best"]
+            self.shared_weights.replace(
+                "best", {key: held[key] for key in lost}
+            )
+            message = (
+                "学習しない重みが途中で書き換わりましたが、ベストモデル "
+                f"(エポック {epoch}) のときの値が残っていません。ベストモデルに"
+                f"戻しても、次の重みは今の値のままです: {listed(sorted(lost))}。"
+                "trainer.checkpoint の save_best を true、trainable_only を "
+                "false にすると、best.pt から戻せます。"
+            )
+            self.logger.warning(message)
+            warnings.warn(message, stacklevel=2)
 
     def source_separate(self, state: dict) -> bool:
         """
@@ -3375,9 +3503,22 @@ class Trainer:
         )
 
         # fit を呼び直した場合に続けられるように, 置き換える前の重みを cpu に退避
+        # (学習しない重みは, 置き換えても値が同じなら不要)
         self.continue_weights = None
+        if uses_best:
+            self.check_shared_best()
         if uses_best or self.eval_model() is not self.model:
-            self.continue_weights = clone_to_cpu(self.model.state_dict())
+            target = (
+                self.checkpoint.best_model_state if uses_best
+                else self.eval_model().state_dict()
+            )
+            frozen = frozen_parameters(self.model)
+            self.continue_weights = clone_to_cpu({
+                key: value for key, value in self.model.state_dict().items()
+                if not (
+                    key in frozen and same_weight(target.get(key), value)
+                )
+            })
         if uses_best:
             self.checkpoint.restore_best(self.model)
             self.final_weights = "best"
@@ -3417,7 +3558,23 @@ class Trainer:
         self.logger.info(f"学習時間: {elapsed_time:.2f} 秒")
 
         # エポックの途中で止めたときに戻すための状態は, 学習の後は不要なので解放
+        self.drop_start_state()
+
+    def drop_start_state(self) -> None:
+        """
+        学習を始めた時点の状態を手放す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
         self.start_state = None
+        for slot in ("start", "start_ema"):
+            self.shared_weights.drop(slot)
 
     def save_final_weights(self, run_dir: Path) -> None:
         """
@@ -3695,11 +3852,11 @@ class Trainer:
         ----------
         state: dict
             モデル, Optimizer, Scheduler, 更新回数, 乱数, loader (環境の
-            状態と乱数), 継承したクラスが加えた状態 (テンソルは cpu のコピー)
+            状態と乱数), 継承したクラスが加えた状態 (テンソルは cpu のコピー.
+            学習しない重みは, 複製せずにモデルの重みを指す)
         """
         # チェックポイントと同じ名前で, 戻すのに必要なものだけを写す
         state = clone_to_cpu({
-            "model": self.model.state_dict(),
             "optimizer": (
                 None if self.optimizer is None
                 else self.optimizer.state_dict()
@@ -3711,9 +3868,19 @@ class Trainer:
             "global_step": self.global_step,
             "rng": get_rng_state(),
             "loaders": self.loader_states(),
-            "ema": self.ema_state(),
             "extra": self.extra_state_dict()
         })
+
+        # モデルと EMA の重みは, 学習で変わるものだけを複製
+        state["model"] = self.shared_weights.hold(
+            "start", self.model.state_dict()
+        )
+        ema = self.ema_state()
+        if ema is not None:
+            ema["state"] = self.shared_weights.hold(
+                "start_ema", ema["state"], "module."
+            )
+        state["ema"] = ema
 
         return state
 
@@ -3778,8 +3945,10 @@ class Trainer:
         # last.pt の状態に戻す
         last_path = self.experiment.run_dir / "last.pt"
         source = None
+        rewritten = []
         if epoch == self.start_epoch and self.start_state is not None:
             source = self.start_state
+            rewritten = self.shared_weights.changed("start")
             message += "。状態は学習を始めた時点のものに戻しました"
         elif last_path.exists():
             last = torch.load(
@@ -3818,6 +3987,19 @@ class Trainer:
                 message += (
                     "。評価に使うモデル (eval_model) の状態は extra_state_dict "
                     f"に無いので戻せず、{self.final_file} は途中までの重みです。"
+                )
+                self.logger.warning(message)
+                warnings.warn(message, stacklevel=2)
+                return
+
+            # 学習しない設定のまま途中で書き換えた重みは, 始めた時点の値を
+            # 持っていないので途中までの重み
+            if rewritten:
+                self.partial_weights = True
+                message += (
+                    "。学習しない重みのうち、途中で書き換わった "
+                    f"{listed(sorted(rewritten))} は戻せないので、"
+                    f"{self.final_file} は途中までの重みです。"
                 )
                 self.logger.warning(message)
                 warnings.warn(message, stacklevel=2)
@@ -4076,8 +4258,11 @@ class Trainer:
         None
         """
         # Optimizer の状態と揃うように, 最後のエポックの重みに復元
+        # (退避していない重みは, 置き換えても値が同じだったもの)
         if self.continue_weights is not None:
-            self.model.load_state_dict(self.continue_weights)
+            self.model.load_state_dict({
+                **self.model.state_dict(), **self.continue_weights
+            })
             self.continue_weights = None
 
         # Early Stopping の止めた目印と我慢の回数の初期化
@@ -4208,8 +4393,15 @@ class Trainer:
             )
 
         # 続きの学習は, 確認を全て通ってからモデルの重みなどを変更
+        # (前の fit のベストモデルの重みは, 学習しない設定が変わったものを複製)
         if continuing:
+            self.shared_weights.release_trainable()
+            self.check_shared_best()
             self.apply_continue()
+
+        # 学習しない重みを複製せずに済ませる準備 (再開では重みを読んだときに済)
+        if self.trainer_cfg.resume_from is None or continuing:
+            self.start_shared()
 
         # Early Stopping で既に止めた学習を再開した場合は学習なし
         epochs = range(self.start_epoch, self.end_epoch + 1)
@@ -4291,6 +4483,10 @@ class Trainer:
                     value = self.get_monitor_value(record, monitor)
                     tiebreak = self.get_tiebreak(record)
                 self.history.append(record)
+
+                # 始めた時点の状態に戻すのは, 最初のエポックを記録する前に
+                # 止まった場合だけなので解放
+                self.drop_start_state()
 
                 # epoch ごとに学習率を更新する場合はここで更新
                 # (判定しないエポックでは ReduceLROnPlateau だけ更新なし)

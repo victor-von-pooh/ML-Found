@@ -1,7 +1,7 @@
 import copy
 import math
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import torch
 from torch import nn
@@ -372,6 +372,10 @@ class Checkpoint:
         # から取るかどうか, Trainer が eval_model に合わせて設定
         self.separate_best_model = False
 
+        # ベストモデルの重みを学習で書き換わらないように持つ関数, Trainer が
+        # 学習しない重みを複製しないものに設定
+        self.hold_weights: Callable[[dict], dict] = copy_state_dict
+
         # これまでの最良値, そのエポック, その時の重みを保存
         self.best_value: Optional[float] = None
         self.best_epoch = 0
@@ -413,7 +417,7 @@ class Checkpoint:
             self.best_value = value
             self.best_tiebreak = tiebreak
             self.best_epoch = epoch
-            self.best_model_state = copy_state_dict(model.state_dict())
+            self.best_model_state = self.hold_weights(model.state_dict())
 
         return improved
 
@@ -552,4 +556,4 @@ class Checkpoint:
 
         # ベストモデルの重みがある場合は復元
         if state["best_model"] is not None:
-            self.best_model_state = copy_state_dict(state["best_model"])
+            self.best_model_state = self.hold_weights(state["best_model"])

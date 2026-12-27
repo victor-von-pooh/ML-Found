@@ -875,6 +875,38 @@ def test_every_draw_has_a_source() -> None:
     assert set(SOURCES) == set(DRAWS)
 
 
+def test_reaching_the_goal_broken_is_a_failure() -> None:
+    """
+    目標に着くのと同時に失敗した歩を, 1 つずつ進めても, まとめて進めても, 成功
+    に数えないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "state": {"x": {"start": "randint(2, 1)", "next": "x + 2"}},
+        "action": {"u": {"choice": 2}}, "reward": "-u",
+        "success": "x > 3", "failure": "x > 4", "steps": 9
+    }
+    env = make_formula_env(definition)
+    policy, buffer = Policy(definition), ExperienceBuffer()
+    ends = {}
+    for seed in range(8):
+        start = int(env.reset(seed=seed)[0][0])
+        env.step(0)
+        _, _, terminated, _, info = env.step(0)
+        ends[start] = (terminated, info["is_success"])
+        stats = env.run_episodes(policy, buffer, Exploration(), True, 1,
+                                 [seed], success_key="is_success")
+        assert stats[0]["success"] is info["is_success"]
+    assert ends == {0: (True, True), 1: (True, False)}
+
+
 def test_lost_state_stops_the_episode() -> None:
     """
     観測にも報酬にも使わない状態が NaN になったら伝えることを確かめる関数
@@ -970,6 +1002,12 @@ def test_wrong_calls_stop() -> None:
         "angle": {"start": "eye(2)[0]", "next": "angle + faster[0]"},
         "speed": {"start": "eye(2)[0]", "next": "faster"}
     }}, "形"),
+
+    # 1 つの数で始めた状態が, 書き間違いで並びになる
+    ({"state": {**PENDULUM["state"],
+                "speed": {"start": "0", "next": "faster + zeros(2)"}},
+      "reward": "-speed^2 - force^2"},
+     "始めの値が 1 つの数なのに、次の値が並び (形は 2) になっています。"),
 
     # どの行動でも 1 歩目で終わる条件
     ({"success": "speed > -9"},

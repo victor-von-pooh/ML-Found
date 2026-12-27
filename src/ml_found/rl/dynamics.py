@@ -291,8 +291,18 @@ class Dynamics:
                     f"{shape_text(value)})。sum( ) や max( ) で 1 つにまとめる"
                     "か、[0] のように 1 つを選んでください。"
                     + "".join(map(last_advice, self.rules.lists(tree)[:1]))
+                    + "".join(
+                        f"「{name}」は、始めの値が 1 つの数なのに、次の値が並"
+                        f"び (形は {shape_text(item)}) になっています。"
+                        for name, item in following.items()
+                        if item.ndim and not state[name].ndim
+                    )
                 )
             found[key] = value.reshape(()).to(torch.get_default_dtype())
+
+        # 目標に着くのと同時に失敗した歩は, 成功に数えない
+        if "success" in found and "failure" in found:
+            found["success"] = found["success"] * (found["failure"] == 0)
         found["observation"] = self.observe(following, step + 1, draws)
 
         return following, found

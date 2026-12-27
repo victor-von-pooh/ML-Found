@@ -20,9 +20,6 @@ from ml_found.compose.results import save_results, save_starts
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
 from ml_found.compose.whole import Gauge, gauge_of
-from ml_found.training.optim import (
-    class_requires_closure, class_uses_gradients, resolve_optimizer_class
-)
 from ml_found.training.trainer import Trainer
 from ml_found.utils.batch import move_to_device
 
@@ -30,10 +27,10 @@ if TYPE_CHECKING:
     from ml_found.experiment import Experiment
     from ml_found.training.history import History
 
-# 条件ごとの乗数を使う課題で, 書いていなければ使う勾配のノルムの上限の最小
+# 条件ごとの乗数を使う課題で, 学習の前に決める勾配のノルムの上限の下限
 GRADIENT_LIMIT = 1.0
 
-# 小さくする式の勾配の大きさを測るときに, 求める値を範囲から引く回数
+# 小さくする式の勾配の大きさを測るときに, 求める値を範囲の中で無作為に選ぶ回数
 LIMIT_DRAWS = 9
 
 
@@ -221,7 +218,7 @@ class Composer(Trainer):
         grad_norm: Optional[float]
             クリップ前の勾配のノルム (組を並べたときは, 一番良い組のもの)
         """
-        limit = self.trainer_cfg.grad_clip_norm
+        limit = self.max_grad_norm
         if self.starts is None or (
             limit is None and not self.trainer_cfg.log_grad_norm
         ):
@@ -574,8 +571,8 @@ def train_composition(
     add_multipliers(composition, joint,
                     composition.steady_terms(data_names(tensors)))
     choose_best(composition, joint, experiment)
-    limit_gradients(composition, joint, loaders["train"], experiment, seed)
     composer = Composer(composition, joint, experiment)
+    limit_gradients(composer, loaders["train"], seed)
 
     # 比べる相手. 求める値だけの課題は, 更新と同じ回数だけ無作為に試した解.
     # ほかは学習する前のモデル
@@ -642,28 +639,23 @@ def choose_best(
         trainer.select_best = False
 
 
-def limit_gradients(
-    composition: Composition, joint: Joint, loader: Any,
-    experiment: "Experiment", seed: int
-) -> None:
+def limit_gradients(composer: Composer, loader: Any, seed: int) -> None:
     """
     条件ごとの乗数を使う課題で, 勾配のノルムに上限を付ける関数
 
     条件を大きく破っている間の勾配は, 残りの式の勾配の何千倍にもなることがあ
     る. Adam は勾配の大きさを長く覚えていて, その分だけ歩幅を小さくする. 上限
     が無いと, 条件を満たした後に残りの式が小さくならないまま止まる. 小さくする
-    式の勾配まで抑えないように, 上限は, 小さくする式だけの勾配より小さくしない
+    式の勾配まで抑えないように, 上限は, 小さくする式だけの勾配のノルムの中央値
+    より小さくしない
 
     Parameters
     ----------
-    composition: Composition
-        並べた行
-    joint: Joint
-        学習するモデルと求める値
+    composer: Composer
+        学習を始める前の Composer. trainer.grad_clip_norm を書いた課題では,
+        書いた上限を使う
     loader: Any
         学習の値を順に返すもの (loaders_of で作ったもの)
-    experiment: Experiment
-        実験. trainer.grad_clip_norm を書いた config は変えない
     seed: int
         乱数の種
 
@@ -671,30 +663,36 @@ def limit_gradients(
     ----------
     None
     """
-    cfg = experiment.cfg
-    optimizer = resolve_optimizer_class(cfg.optimizer.name)
-    if not len(joint.multipliers) or cfg.trainer.grad_clip_norm is not None:
+    composition, joint = composer.composition, composer.model
+    if not len(joint.multipliers) or composer.max_grad_norm is not None:
         return
     # LBFGS は勾配の変わり方から曲がり具合を見積もるので, 上限を付けない
-    if class_requires_closure(optimizer) or not (
-        class_uses_gradients(optimizer)
-    ):
+    if composer.use_closure or not composer.use_gradients:
         return
 
-    # 範囲から引いた値での, 小さくする式だけの勾配のノルム. 始めの値で測る
-    # と, たまたま一番小さい所から始めたときに 0 になる
+    # 範囲の中で無作為に選んだ値での, 小さくする式だけの勾配のノルム. 始めの
+    # 値で測ると, たまたま一番小さい所から始めたときに 0 になる
     generator, sizes = generator_of("limit", seed), []
+    batch = move_to_device(loader.samples()[0], composer.device)
     for _ in range(LIMIT_DRAWS):
-        values = {name: value.requires_grad_() for name, value
-                  in joint.unknowns.draw(generator).items()}
-        sizes.append(cost_slope(composition, joint, loader, values))
+        drawn = move_to_device(joint.unknowns.draw(generator),
+                               composer.device)
+        values = {name: value.requires_grad_()
+                  for name, value in drawn.items()}
+        sizes.append(cost_slope(composition, joint, batch, values))
     sizes = sorted(size for size in sizes if math.isfinite(size))
     middle = sizes[len(sizes) // 2] if sizes else 0.0
-    cfg.trainer.grad_clip_norm = max(GRADIENT_LIMIT, middle)
+    composer.max_grad_norm = max(GRADIENT_LIMIT, middle)
+    shown = float(f"{composer.max_grad_norm:.3g}")
+    composer.logger.info(
+        f"勾配のノルムの上限を {shown:,.10g} にしました。守る条件を大きく破っ"
+        "ている間の大きな勾配で、学習が進まなくなるのを防ぎます。変えるときは "
+        "trainer.grad_clip_norm を書いてください。"
+    )
 
 
 def cost_slope(
-    composition: Composition, joint: Joint, loader: Any, values: Mapping
+    composition: Composition, joint: Joint, batch: Mapping, values: Mapping
 ) -> float:
     """
     求める値を決めて, 小さくする式の合計の勾配のノルムを計算する関数
@@ -705,8 +703,8 @@ def cost_slope(
         並べた行
     joint: Joint
         学習するモデルと求める値
-    loader: Any
-        学習の値を順に返すもの (loaders_of で作ったもの)
+    batch: Mapping
+        学習の始めの回の値
     values: Mapping
         求める値の名前から, 範囲を -1 から 1 に直した値
 
@@ -717,7 +715,7 @@ def cost_slope(
     """
     # モデルの状態と, 学習で引く乱数は変えない
     with untouched(joint):
-        scope = composition.scope(joint, loader.samples()[0],
+        scope = composition.scope(joint, batch,
                                   composition.generator("train"), values)
         cost = sum(term.weight * term.formula.value(scope)
                    for term in composition.terms.values()

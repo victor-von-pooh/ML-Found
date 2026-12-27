@@ -1328,7 +1328,8 @@ def test_strength_stays_low_after_conditions_are_met(
 def test_gradient_limit_follows_other_terms(tmp_path: Path) -> None:
     """
     勾配のノルムの上限は, 条件ごとの乗数を使う課題だけに付き, 小さくする式の勾
-    配より小さくならないことを確かめる関数. 書いた上限と LBFGS は変えない
+    配より小さくならないことを確かめる関数. 書いた上限と LBFGS は変えず, 決め
+    た上限は config に残さない
 
     Parameters
     ----------
@@ -1351,7 +1352,10 @@ def test_gradient_limit_follows_other_terms(tmp_path: Path) -> None:
     }
     for name, (definition, options, wanted) in cases.items():
         composer, _ = learn(tmp_path / name, definition, epochs=1, **options)
-        assert composer.trainer_cfg.grad_clip_norm == wanted, name
+        assert composer.max_grad_norm == wanted, name
+        assert composer.trainer_cfg.grad_clip_norm == (
+            options.get("grad_clip_norm")
+        ), name
 
 
 @pytest.mark.parametrize("part", ["モデル", "データ", "乱数", "動かすもの"])

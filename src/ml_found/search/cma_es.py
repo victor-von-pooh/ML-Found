@@ -286,8 +286,11 @@ class Evolution:
         # 名前ごとの値を 1 列に並べた場合の, 下限と範囲の広さ
         items = list(variables.values())
         counts = [item.count for item in items]
-        self.low = np.repeat([item.low for item in items], counts)
-        high = np.repeat([item.high for item in items], counts)
+        self.low, high = (np.concatenate([
+            np.broadcast_to(limit, count)
+            for limit, count in zip(limits, counts)
+        ]) for limits in ([item.low for item in items],
+                          [item.high for item in items]))
         self.span = high - self.low
         self.splits = np.cumsum(counts)[:-1]
 

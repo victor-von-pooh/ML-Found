@@ -2,7 +2,7 @@ import math
 import operator
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Union
 
 import numpy as np
 
@@ -33,12 +33,13 @@ MAX_ELEMENTS = 100_000
 
 @dataclass(frozen=True)
 class Variable:
-    # 名前, 種類, 並びの形, 下限, 上限 (order と choice は 0 から size - 1)
+    # 名前, 種類, 並びの形, 下限, 上限 (order と choice は 0 から size - 1).
+    # 下限と上限は, 要素ごとに違えば, 要素の順に並べた数
     name: str
     kind: str
     shape: tuple[int, ...]
-    low: float
-    high: float
+    low: Union[float, tuple[float, ...]]
+    high: Union[float, tuple[float, ...]]
 
     @property
     def count(self) -> int:
@@ -57,6 +58,27 @@ class Variable:
         count = math.prod(self.shape)
 
         return count
+
+    def ends(self, index: int) -> tuple[float, float]:
+        """
+        要素の下限と上限を返す関数
+
+        Parameters
+        ----------
+        index: int
+            要素の番号
+
+        Returns
+        ----------
+        ends: tuple[float, float]
+            下限と上限 (両端を含む)
+        """
+        low, high = (
+            limit[index] if isinstance(limit, tuple) else limit
+            for limit in (self.low, self.high)
+        )
+
+        return low, high
 
     @property
     def size(self) -> int:
@@ -186,7 +208,7 @@ def check_shape(value: Any, name: str) -> tuple[int, ...]:
     return shape
 
 
-def check_limits(spec: Mapping, kind: str, name: str) -> tuple[float, float]:
+def check_limits(spec: Mapping, kind: str, name: str) -> tuple:
     """
     決めるものが取れる値の下限と上限を確認する関数
 
@@ -201,8 +223,8 @@ def check_limits(spec: Mapping, kind: str, name: str) -> tuple[float, float]:
 
     Returns
     ----------
-    limits: tuple[float, float]
-        下限と上限 (両端を含む)
+    limits: tuple
+        下限と上限 (両端を含む). 要素ごとに違えば, 要素の順に並べた数
     """
     # 並べ替えと番号の選択は 0 から size - 1 まで, するかしないかは 0 と 1
     if kind in ("order", "choice"):
@@ -216,21 +238,63 @@ def check_limits(spec: Mapping, kind: str, name: str) -> tuple[float, float]:
         return 0, 1
 
     # 整数と連続の値は, 書いた下限と上限
-    convert = to_integer if kind == "integer" else to_number
-    low = convert(spec["low"], f"{name} の low")
-    high = convert(spec["high"], f"{name} の high")
-    if low >= high:
-        raise ValueError(
-            f"{name} の low は high より小さくしてください "
-            f"({low} と {high})。決まっている値は、決めるものに入れません。"
-        )
-    if kind == "integer" and max(abs(low), abs(high)) > MAX_INTEGER:
-        raise ValueError(
-            f"{name} の整数の範囲は、-{MAX_INTEGER} から {MAX_INTEGER} まで"
-            "にしてください。円を千円にするなど、単位を大きくすると収まります。"
-        )
+    shape = check_shape(spec.get("shape") or (), name)
+    low, high = (check_limit(spec[key], kind, shape, f"{name} の {key}")
+                 for key in ("low", "high"))
+    pairs = np.broadcast_arrays(np.asarray(low), np.asarray(high))
+    for bottom, top in zip(*(ends.reshape(-1).tolist() for ends in pairs)):
+        if bottom >= top:
+            raise ValueError(
+                f"{name} の low は high より小さくしてください "
+                f"({bottom} と {top})。決まっている値は、決めるものに入れませ"
+                "ん。"
+            )
+        if kind == "integer" and max(abs(bottom), abs(top)) > MAX_INTEGER:
+            raise ValueError(
+                f"{name} の整数の範囲は、-{MAX_INTEGER} から {MAX_INTEGER} ま"
+                "でにしてください。円を千円にするなど、単位を大きくすると収ま"
+                "ります。"
+            )
 
     return low, high
+
+
+def check_limit(
+    value: Any, kind: str, shape: tuple[int, ...], label: str
+) -> Union[float, tuple[float, ...]]:
+    """
+    下限か上限を, 1 つの数か, 要素の順に並べた数にする関数
+
+    Parameters
+    ----------
+    value: Any
+        書いた値. 1 つの数か, 並びの形に合う数の並び (後ろの軸の分だけ書け
+        ば, 前の軸では同じ数を使う)
+    kind: str
+        決めるものの種類 (integer か real)
+    shape: tuple[int, ...]
+        並びの形
+    label: str
+        エラーの文に出す, 決めるものと項目の名前
+
+    Returns
+    ----------
+    limit: Union[float, tuple[float, ...]]
+        全ての要素に使う数か, 要素の順に並べた数
+    """
+    convert = to_integer if kind == "integer" else to_number
+    if not isinstance(value, (list, tuple, np.ndarray)):
+        return convert(value, label)
+    try:
+        table = np.broadcast_to(np.array(value, dtype=object), shape)
+    except ValueError:
+        raise ValueError(
+            f"{label} の並びの形が、決めるものの形 {list(shape)} に合いませ"
+            f"ん ({value!r})。"
+        ) from None
+    limit = tuple(convert(item, label) for item in table.reshape(-1).tolist())
+
+    return limit
 
 
 def check_variables(variables: Any) -> dict[str, Variable]:
@@ -321,7 +385,8 @@ def random_batch(
         名前ごとの値. 1 つ目の次元が組, 2 つ目の次元が要素 (order は
         2 つ目が本数, 3 つ目が並べ替えの中の位置)
     """
-    # 範囲の中で, どの値も同じ確率で選択
+    # 範囲の中で, どの値も同じ確率で選択 (要素ごとに違う下限と上限は, 2 つ目
+    # の次元に合う並びで渡す)
     batch = {}
     for name, variable in variables.items():
         shape = (count, variable.count)

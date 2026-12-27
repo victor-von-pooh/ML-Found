@@ -231,19 +231,25 @@ class Mover:
         # 数や合計を決める条件を守ったまま動ける
         second = self.rng.randrange(variable.count - 1)
         second += second >= first
-        if move == "swap" and array[first] != array[second]:
+        if move == "swap" and array[first] != array[second] and all(
+            low <= array[other] <= high for (low, high), other in (
+                (variable.ends(first), second), (variable.ends(second), first)
+            )
+        ):
             array[first], array[second] = array[second], array[first]
             return []
         if move == "transfer":
             shift = min(
                 abs(self.draw_shift(1, first, variable)),
-                variable.high - array[first], array[second] - variable.low
+                variable.ends(first)[1] - array[first],
+                array[second] - variable.ends(second)[0]
             )
             array[first] += shift
             array[second] -= shift
             return [first]
 
-        # 値が同じで入れ替えても変わらない場合と, 2 つを別々に動かす場合
+        # 値が同じで入れ替えても変わらない場合, 入れ替えると範囲を出る場合, 2
+        # つを別々に動かす場合
         stepped = self.move_one(array, first, variable)
         stepped += self.move_one(array, second, variable)
 
@@ -279,14 +285,15 @@ class Mover:
             return []
 
         # 連続の値と整数は, 普段は今の値から動かし, ときどき選び直す
+        low, high = variable.ends(index)
         if self.rng.random() >= RESET_RATE:
             value = float(array[index]) + self.draw_shift(0, index, variable)
-            array[index] = fold(value, variable.low, variable.high)
+            array[index] = fold(value, low, high)
             return [index]
         if variable.kind == "integer":
-            array[index] = self.rng.randint(variable.low, variable.high)
+            array[index] = self.rng.randint(low, high)
         else:
-            array[index] = self.rng.uniform(variable.low, variable.high)
+            array[index] = self.rng.uniform(low, high)
 
         return []
 
@@ -310,8 +317,8 @@ class Mover:
         """
         # 正規分布から選び, 整数では 1 以上動かす
         width = self.steps[variable.name][row, index]
-        span = variable.high - variable.low
-        shift = self.rng.gauss(0.0, 1.0) * float(width) * span
+        low, high = variable.ends(index)
+        shift = self.rng.gauss(0.0, 1.0) * float(width) * (high - low)
         if variable.kind == "integer":
             shift = round(shift) or self.rng.choice((-1, 1))
 

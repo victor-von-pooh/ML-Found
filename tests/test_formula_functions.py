@@ -227,6 +227,46 @@ def gathered(
     return result
 
 
+def lower(value: torch.Tensor) -> torch.Tensor:
+    """
+    その値以下で最も大きい整数を, 1 で割った余りを引いて求める関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        値
+
+    Returns
+    ----------
+    result: torch.Tensor
+        整数 (勾配は無い)
+    """
+    value = value.detach()
+    result = value - value.remainder(1)
+
+    return result
+
+
+def products(value: torch.Tensor) -> torch.Tensor:
+    """
+    最後の軸の先頭から順に掛けた積を, 1 つずつ計算する関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        2 つの軸の値
+
+    Returns
+    ----------
+    result: torch.Tensor
+        同じ形の積
+    """
+    result = torch.stack([value[:, :stop].prod(1)
+                          for stop in range(1, value.shape[1] + 1)], 1)
+
+    return result
+
+
 def spectrum(value: torch.Tensor, onesided: bool = True) -> torch.Tensor:
     """
     長さ 8 の区間を 4 ずつずらした, 短い区間ごとのフーリエ変換を計算する関数
@@ -275,6 +315,7 @@ CASES: list[tuple[str, str, Callable]] = [
     ])),
     ("stack(1, 2)", "", lambda: torch.tensor([1, 2])),
     ("zeros(3, 2)", "", lambda: torch.zeros(3, 2)),
+    ("ones(3, 2)", "", lambda: torch.zeros(3, 2) + 1),
     ("arange(5)", "", lambda: torch.arange(5)),
     ("linspace(-1, 2, 7)", "", lambda: torch.linspace(-1, 2, 7)),
     ("linspace(one, v[1], 5)", "one v", lambda one, v: torch.stack([
@@ -335,10 +376,18 @@ CASES: list[tuple[str, str, Callable]] = [
     ("where(i > 1, v[0], i)", "v i", lambda v, i: torch.stack([
         i[0].double(), v[0], i[2].double(), i[3].double()
     ])),
+    # 切り下げと切り上げには勾配が流れず, 掛けた値にだけ流れる
+    ("a * floor(3 * a)", "a", lambda a: a * lower(3 * a)),
+    ("a * ceil(3 * a)", "a", lambda a: a * -lower(-3 * a)),
     ("cumsum(i)", "i", lambda i: torch.tensor([0, 2, 3, 4])),
     ("cumsum(y, dim=0)", "y", lambda y: torch.stack([y[0], y[0] + y[1]])),
     ("cumsum(a, dim=0)", "a",
      lambda a: torch.ones(4, 4, dtype=torch.double).tril() @ a),
+    ("cumprod(a)", "a", products), ("cumprod(za)", "za", products),
+    ("cumprod(a, dim=0)", "a", lambda a: products(a.T).T),
+    # 途中に 0 があっても, 0 の所の勾配が残る
+    ("cumprod(a - stop(a[1]), dim=0)", "a",
+     lambda a: products((a - a[1].detach()).T).T),
     ("2 ** where(i > 0, i, -1)", "i",
      lambda i: torch.tensor([0.5, 4.0, 2.0, 2.0])),
     ("where(i > 0, i, 4) ** -1", "i",
@@ -461,6 +510,7 @@ MISTAKES = [
     ("cat(1, 2)", "stack に書きます"), ("cat(a, m, dim=1)", "4 × 3、3 × 3"),
     ("cat(a, b, dim=2)", "dim= に書いた番号の軸"),
     ("stack(a, m)", "4 × 3、3 × 3"), ("zeros(0)", "正の整数"),
+    ("ones(2, 0)", "ones の大きさには、正の整数"),
     ("zeros(2, 1.5)", "正の整数"), ("arange(-3)", "正の整数"),
     ("linspace(0, 1, 0)", "正の整数"), ("linspace(v, 1, 5)", "1 つずつ"),
     ("zeros(100000, 100000)", "10,000,000,000 個"),
@@ -683,10 +733,11 @@ def test_every_new_function_is_compared() -> None:
     None
     """
     names = [
-        "reshape", "cat", "stack", "zeros", "arange", "linspace", "one_hot",
-        "put", "int", "argmin", "argmax", "argsort", "log_softmax", "logp",
-        "cdf", "cross", "svd", "eigh", "expm", "einsum", "conv", "stft",
-        "resample", "kl", "sum_at", "min_at", "max_at", "solve", "lstsq"
+        "reshape", "cat", "stack", "zeros", "ones", "arange", "linspace",
+        "one_hot", "put", "int", "floor", "ceil", "argmin", "argmax",
+        "argsort", "cumprod", "log_softmax", "logp", "cdf", "cross", "svd",
+        "eigh", "expm", "einsum", "conv", "stft", "resample", "kl", "sum_at",
+        "min_at", "max_at", "solve", "lstsq"
     ]
     compared = " ".join(case[0] for case in CASES)
     for name in names:
@@ -1046,8 +1097,8 @@ def test_made_values_follow_the_device() -> None:
     """
     # 計算をせずに形, 種類, デバイスだけを持つ meta を, GPU の代わりに使う
     values = {"a": torch.ones(3, 3, device="meta")}
-    for text in ("zeros(3)", "arange(3)", "linspace(0, 1, 3)", "eye(3)",
-                 "stack(0, 1, 2)", "reshape(1, 1, 1)", "stack(a, a)",
+    for text in ("zeros(3)", "ones(3)", "arange(3)", "linspace(0, 1, 3)",
+                 "eye(3)", "stack(0, 1, 2)", "reshape(1, 1, 1)", "stack(a, a)",
                  "cat(a, a)", "conv(a, a)", "stft(a, 2, 1)", "svd(a)[1]"):
         assert value_at(text, values).device.type == "meta", text
 

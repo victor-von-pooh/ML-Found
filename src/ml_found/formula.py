@@ -1907,14 +1907,16 @@ def pile(
     return result
 
 
-def zeros(
-    *sizes: Any, device: Optional[torch.device] = None
+def filled(
+    name: str, *sizes: Any, device: Optional[torch.device] = None
 ) -> torch.Tensor:
     """
-    0 の表を作る関数
+    全て 0 か, 全て 1 の表を作る関数
 
     Parameters
     ----------
+    name: str
+        zeros か ones
     sizes: Any
         軸ごとの大きさ
     device: Optional[torch.device] = None
@@ -1923,11 +1925,11 @@ def zeros(
     Returns
     ----------
     result: torch.Tensor
-        小数の 0 の表
+        小数の表
     """
-    shape = [size_of("zeros", size) for size in sizes]
-    check_count("zeros", *shape)
-    result = torch.zeros(shape, device=device)
+    shape = [size_of(name, size) for size in sizes]
+    check_count(name, *shape)
+    result = torch.full(shape, float(name == "ones"), device=device)
 
     return result
 
@@ -3187,7 +3189,8 @@ def identity(size: Any, device: Optional[torch.device] = None) -> torch.Tensor:
 
 # 数だけからも新しい値を作るので, 置くデバイスを受け取る関数
 MAKERS = {
-    "eye": identity, "zeros": zeros, "arange": counting, "linspace": evenly,
+    "eye": identity, "zeros": partial(filled, "zeros"),
+    "ones": partial(filled, "ones"), "arange": counting, "linspace": evenly,
     "one_hot": one_hot, "reshape": reshape, "cat": join, "stack": pile
 }
 
@@ -3220,7 +3223,9 @@ COMPUTERS = {
     "log_softmax": partial(along, torch.log_softmax, -1),
     "cdf": partial(on_tensor, torch.special.ndtr),
     "sign": partial(on_tensor, torch.sign),
-    "round": partial(on_tensor, torch.round), "int": truncated,
+    "round": partial(on_tensor, torch.round),
+    "floor": partial(on_tensor, torch.floor),
+    "ceil": partial(on_tensor, torch.ceil), "int": truncated,
     "clip": clip, "where": choose,
     "real": partial(on_tensor, torch.real),
     "imag": partial(on_tensor, torch.imag),
@@ -3237,6 +3242,9 @@ COMPUTERS = {
     "roll": roll,
     "diff": partial(along, lambda value, dim: torch.diff(value, dim=dim), -1),
     "cumsum": running_total,
+    "cumprod": partial(
+        along, lambda value, dim: torch.cumprod(value, dim=dim), -1
+    ),
     "sort": partial(along, sorted_values, -1),
     "fft": partial(along, partial(transform, torch.fft.fft), -1),
     "ifft": partial(along, partial(transform, torch.fft.ifft), -1),

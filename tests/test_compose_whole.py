@@ -57,6 +57,8 @@ FORMULAS = [
     "sum(mean(z, dim=0)^2)", "chamfer(z, z @ mix)", "sum(dist(z))",
     "nce(z, z @ mix)", "max(cumsum(y, dim=0))", "sum(diff(y, dim=0)^2)",
     "std(max(x, y))", "max(sum(x), sum(y))", "std(roll(y, 1, dim=0))",
+    "mean(cumprod(cos(y), dim=0))", "std(cumprod(z, dim=1)[:, -1])",
+    "std(floor(3 * y) + 2 * ceil(x))",
     # 軸と形
     "max(sum(z^2, dim=1))", "std(softmax(logits(z), dim=-1)[:, 0])",
     "max(softmax(logits(z), dim=0))", "std(cosine(z, z @ mix))",

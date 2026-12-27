@@ -102,8 +102,13 @@ FUNCTIONS = {
             "label": "標準正規分布で、その値以下になる確率"},
     "sign": {"args": (1, 1), "options": (), "label": "符号"},
     "round": {"args": (1, 1), "options": (), "label": "四捨五入"},
+    "floor": {"args": (1, 1), "options": (),
+              "label": "その値以下で最も大きい整数。floor(-0.5) は -1"},
+    "ceil": {"args": (1, 1), "options": (),
+             "label": "その値以上で最も小さい整数。ceil(0.2) は 1"},
     "int": {"args": (1, 1), "options": (),
-            "label": "小数点の下を切り捨てた整数。番号に使うときに書く"},
+            "label": "小数点の下を切り捨てた整数。int(-0.5) は 0。番号に使う"
+                     "ときに書く"},
     "clip": {"args": (3, 3), "options": (),
              "label": "範囲に収める。clip(x, 下限, 上限)"},
     "where": {"args": (3, 3), "options": (),
@@ -129,8 +134,10 @@ FUNCTIONS = {
               "label": "新しい軸を作って並べる。stack(a, b, dim=1)。dim を"
                        "書かなければ先頭の軸"},
     "zeros": {"args": (1, None), "options": (),
-              "label": "0 の表。zeros(3, 2) は 3 行 2 列。1 の表は "
-                       "1 + zeros(3, 2)"},
+              "label": "0 の表。zeros(3, 2) は 3 行 2 列"},
+    "ones": {"args": (1, None), "options": (),
+             "label": "1 の表。ones(3, 2) は 3 行 2 列。全て 5 の表は "
+                      "5 * ones(3, 2)"},
     "arange": {"args": (1, 1), "options": (),
                "label": "0 から始まる整数の並び。arange(5) は 0 から 4"},
     "linspace": {"args": (3, 3), "options": (),
@@ -168,6 +175,8 @@ FUNCTIONS = {
              "label": "端をつないでずらす。roll(x, 1)"},
     "diff": {"args": (1, 1), "options": ("dim",), "label": "隣との差"},
     "cumsum": {"args": (1, 1), "options": ("dim",), "label": "累計 (整数なら整数)"},
+    "cumprod": {"args": (1, 1), "options": ("dim",),
+                "label": "先頭から順に掛けた積"},
     "sort": {"args": (1, 1), "options": ("dim",),
              "label": "小さい順に並べる"},
     "fft": {"args": (1, 1), "options": ("dim",),

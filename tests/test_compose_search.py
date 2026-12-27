@@ -1205,7 +1205,9 @@ def test_numbers_are_computed_in_groups(tmp_path: Path, formula: str) -> None:
 @pytest.mark.parametrize(("formula", "flat"), [
     ("w = mean(w, dim=0)", False), ("w - mean(w, dim=0) = 0", False),
     ("w - mean(w) <= 0.1", False), ("real(ifft(fft(w))) - mean(w) = 0", False),
-    ("round(w) = 0", True), ("count(w > 0) <= 3", True)
+    ("round(w) = 0", True), ("count(w > 0) <= 3", True),
+    ("floor(w) = 0", True), ("ceil(w) <= 1", True),
+    ("floor(w) <= w - 1", False)
 ])
 def test_only_flat_formulas_are_sent_to_search(
     formula: str, flat: bool

@@ -10,6 +10,7 @@ import torch
 from torch import nn
 
 from ml_found.compose.book import STEP, Book
+from ml_found.compose.breach import breach_share
 from ml_found.compose.checks import (
     MAX_STARTS, RESERVED, batch_size_of, config_errors, count_texts,
     data_names, model_errors, part_errors, place_name, range_errors,
@@ -287,9 +288,29 @@ class Composition:
         used: frozenset
             値, モデル, 関数の名前
         """
-        names = self.names_in(formula)
-        trees = [formula.tree, *(self.book.rows[name] for name in names
-                                 if name in self.book.rows)]
+        used = self.reached(formula.tree)
+
+        return used
+
+    def reached(self, tree: ast.AST) -> frozenset:
+        """
+        式の一部の値に関わる全ての名前を, モデルと関数も含めて返す関数
+
+        Parameters
+        ----------
+        tree: ast.AST
+            式か, その一部の構文木
+
+        Returns
+        ----------
+        used: frozenset
+            値, モデル, 関数の名前
+        """
+        names = frozenset().union(*(
+            self.book.reach(name) for name in formula_names(tree)
+        ))
+        trees = [tree, *(self.book.rows[name] for name in names
+                         if name in self.book.rows)]
         for name in names:
             if name in self.book.owners:
                 loop = self.book.owners[name]
@@ -565,6 +586,40 @@ class Composition:
         }
 
         return values
+
+    def breach_shares(self, scope: Scope) -> dict:
+        """
+        満たす式を破った量の, 比べる値の大きさに対する割合を計算する関数
+
+        Parameters
+        ----------
+        scope: Scope
+            式に渡す Scope
+
+        Returns
+        ----------
+        shares: dict
+            満たす式の名前から割合 (決められなければ None)
+        """
+        # 乱数を引く条件を計算し直しても, 次の回の乱数を変えない
+        generator = scope.generator
+        state = None if generator is None else generator.get_state()
+        moving = {*self.settings["unknowns"], *self.settings["models"], *DRAWS}
+        shares = {}
+        for name, term in self.terms.items():
+            if term.formula.relation is None:
+                continue
+            tree = term.formula.tree
+            shares[name] = breach_share(
+                term.formula, scope, self.book.rows,
+                bool(self.names_in(term.formula) & set(self.places)),
+                tuple(not self.reached(side) & moving
+                      for side in (tree.left, tree.comparators[0]))
+            )
+        if state is not None:
+            generator.set_state(state)
+
+        return shares
 
     def groups(self) -> dict:
         """

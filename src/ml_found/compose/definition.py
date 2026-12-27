@@ -44,7 +44,8 @@ DEFAULTS = {
     "starts": 1, "best": None, "search": None
 }
 
-# それぞれの行に必ず書く項目と, 書いてもよい項目
+# それぞれの行に必ず書く項目と, 書いてもよい項目. measures の better を書かない
+# 値 (使ったお金, 着いた位置など) は, 良し悪しを決めずに値だけを残す
 KEYS = {
     "places": (("low", "high"), ("size",)),
     "unknowns": ((), ("shape", "low", "high", "log", "complex", "start",

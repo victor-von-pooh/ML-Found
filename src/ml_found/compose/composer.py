@@ -627,6 +627,6 @@ def choose_best(
     if best is not None:
         item = composition.settings["measures"][best]
         trainer.monitor = f"valid/{best}"
-        trainer.mode = "max" if item.get("better") == "higher" else "min"
+        trainer.mode = "max" if item["better"] == "higher" else "min"
     elif composition.grouped and not trainer.early_stopping.use:
         trainer.select_best = False

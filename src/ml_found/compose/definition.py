@@ -205,6 +205,25 @@ class Composition:
         return grouped
 
     @property
+    def staged(self) -> list[str]:
+        """
+        学習の進み具合で変わる式を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        staged: list[str]
+            小さくする式と満たす式のうち, 進み具合を使うものの名前
+        """
+        staged = [name for name, term in self.terms.items()
+                  if PROGRESS in self.uses(term.formula)]
+
+        return staged
+
+    @property
     def several(self) -> bool:
         """
         始めの値の違う組を同時に解くかを返す関数
@@ -1382,9 +1401,7 @@ def trial_errors(
 
     # 小さくする式が学習の進み具合を使うなら, 途中で長さや番号が合わなくならな
     # いかも確かめる. 測る式は, いつも進み具合が 1 の値で計算するので 1 だけ
-    moving = any(PROGRESS in composition.uses(term.formula)
-                 for term in composition.terms.values())
-    *early, last = STAGES if moving else (None,)
+    *early, last = STAGES if composition.staged else (None,)
     errors: list = []
     for stage in early:
         errors = errors or batch_errors(composition, joint, first, "", False,

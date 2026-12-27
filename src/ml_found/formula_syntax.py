@@ -201,7 +201,9 @@ FUNCTIONS = {
             "label": "逆行列。inv(A) @ b を計算するなら、solve(A, b) の方が正"
                      "確"},
     "solve": {"args": (2, 2), "options": (),
-              "label": "連立方程式の解。solve(A, b) は A @ x = b になる x"},
+              "label": "連立方程式の解。solve(A, b) は A @ x = b になる x。b "
+                       "が表なら列ごとに解く。行ごとに解くときは "
+                       "transpose(solve(A, transpose(b)))"},
     "lstsq": {"args": (2, 3), "options": (),
               "label": "最小 2 乗法の解。lstsq(X, y) は X @ w と y の差の 2 乗"
                        "の合計が最小の w。lstsq(X, y, 0.01) は、差の 2 乗の合"

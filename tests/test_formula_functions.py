@@ -383,6 +383,8 @@ CASES: list[tuple[str, str, Callable]] = [
      lambda h: torch.linalg.eigh(h).eigenvectors.abs()),
     ("solve(m, transpose(a))", "m a", lambda m, a: m.inverse() @ a.T),
     ("solve(m, v)", "m v", lambda m, v: m.inverse() @ v),
+    ("transpose(solve(m, transpose(a)))", "m a",
+     lambda m, a: torch.stack([m.inverse() @ row for row in a])),
     ("solve(zm, v)", "zm v",
      lambda m, v: m.inverse() @ v.to(torch.cdouble)),
     ("solve(W[:, 0], a)", "W a",
@@ -516,8 +518,10 @@ MISTAKES = [
     ("conv(v, m)", "縦 × 横 なら最後の 2 つの軸"),
     ("chamfer(v, a)", "chamfer には"),
     ("solve(a, b)", r"行と列の数が同じ表.*lstsq\(A, b\)"),
-    ("solve(m, a)", "行の数をそろえてください .3 行と 4 行"),
-    ("solve(m, one)", "3 行と 1 行"), ("lstsq(v, v)", "列が係数の表"),
+    ("solve(m, a)", r"行の数をそろえてください .3 行と 4 行.*行ごとに解くとき"
+                    r"は、transpose\(solve\(A, transpose\(b\)\)\)"),
+    ("lstsq(transpose(a), b)", r"transpose\(lstsq\(X, transpose\(y\)\)\)"),
+    ("solve(m, one)", "3 行と 1 行.。$"), ("lstsq(v, v)", "列が係数の表"),
     ("lstsq(a, v)", "4 行と 3 行"), ("lstsq(a, b, -1)", "0 以上の数"),
     ("lstsq(a, b, stack(1, 2))", r"\(3 個\)"),
     ("lstsq(a, b, za)", "0 以上の数"),
@@ -1138,6 +1142,88 @@ def test_units_do_not_stop_equations() -> None:
         value_at("solve(stack(m, 0 * m), v)", values)
     # 欠損の値は, 行列の形のせいにしない
     assert value_at("solve(m / (0 * m), v)", values).isnan().all()
+
+
+def test_only_the_rounding_of_tables_stops_equations() -> None:
+    """
+    解けるかを, 右の値の精度に依らず, 左の表の精度で決めることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    generator = torch.Generator().manual_seed(0)
+    table = torch.randn(20, 3, generator=generator)
+    table[:, 2] = table[:, 0] + table[:, 1]
+    text = "solve(transpose(X) @ X, transpose(X) @ y)"
+    for kind in (torch.float32, torch.float64):
+        target = torch.randn(20, generator=generator, dtype=kind)
+        with pytest.raises(FormulaError, match="条件数"):
+            value_at(text, {"X": table, "y": target})
+
+    # 式に書いた数は単精度だが, 倍精度の表なら条件数が大きくても正しく解ける
+    stiff = torch.tensor([[1, 1], [1, 1 + 1e-9]], dtype=torch.float64)
+    found = value_at("solve(K, 0.5 * eye(2))", {"K": stiff})
+    assert torch.allclose(stiff @ found, 0.5 * torch.eye(2).double(),
+                          atol=1e-6)
+
+
+@pytest.mark.parametrize(("name", "left", "right"), [
+    ("solve", "A", "b"), ("lstsq", "X", "y")
+])
+def test_lists_and_shared_tables_are_not_mixed_up(
+    name: str, left: str, right: str
+) -> None:
+    """
+    件数が行の数と同じときも, 件ごとの並びと共通の表を取り違えないことを確かめ
+    る関数
+
+    件数が違うときだけ正しい式を, 気付かずに使い続けないようにするため
+
+    Parameters
+    ----------
+    name: str
+        方程式を解く関数
+    left: str
+        エラーの文での表の名前
+    right: str
+        エラーの文での右の値の名前
+
+    Returns
+    ----------
+    None
+    """
+    generator = torch.Generator().manual_seed(0)
+    plain, shared = f"{name}({left}, {right})", torch.eye(3).double()
+    for count in (3, 2, 4):
+        tables = 4 * shared + torch.randn(count, 3, 3, generator=generator,
+                                          dtype=torch.double)
+        rows = torch.randn(count, 3, generator=generator, dtype=torch.double)
+        wanted = [(rows, (tables.inverse() @ rows[..., None])[..., 0]),
+                  (shared, tables.inverse())]
+        if count == 3:
+            with pytest.raises(FormulaError, match="とも読めます") as caught:
+                value_at(plain, {left: tables, right: shared})
+            message = str(caught.value)
+            texts = [message.split(part)[1].split(end)[0] for part, end in (
+                ("並びなら ", "、どの"), ("使う表なら ", " と書いて")
+            )]
+        for text, (target, answer) in zip(texts, wanted):
+            values = {left: tables, right: target}
+            found = value_at(text, values)
+            assert found.shape == answer.shape, text
+            assert torch.allclose(found, answer), text
+            if count != 3:
+                assert torch.allclose(value_at(plain, values), answer)
+
+    # 前の軸が 2 つあり, 件ごとの並びとしか読めない形
+    groups = (4 * shared).expand(2, 3, 3, 3)
+    found = value_at(plain, {left: groups, right: torch.ones(2, 3, 3)})
+    assert torch.allclose(found, torch.full((2, 3, 3), 0.25).double())
 
 
 @pytest.mark.parametrize(("text", "exact", "right"), [

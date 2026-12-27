@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 import torch
 from torch import nn
 
-from ml_found.compose.book import PROGRESS
 from ml_found.compose.checks import (
     batch_size_of, config_errors, data_names, untouched
 )
@@ -363,11 +362,11 @@ def add_multipliers(
     scopes = [composition.scope(joint, {}, progress=stage)
               for stage in STAGES]
     groups = composition.settings["starts"] if composition.several else None
+    staged = composition.staged
     for name in names:
         term = composition.terms[name]
-        moving = PROGRESS in composition.uses(term.formula)
         gaps = [term.formula.gap(scope).detach()
-                for scope in (scopes if moving else scopes[-1:])]
+                for scope in (scopes if name in staged else scopes[-1:])]
         if len({gap.shape for gap in gaps}) > 1:
             continue
         joint.conditions.append(name)
@@ -713,9 +712,8 @@ def limit_gradients(composer: Composer, loader: Any, seed: int) -> None:
     # 具合で変わる式は, どの段階の勾配も抑えないように, 一番大きい段階を使う
     generator, middles = generator_of("limit", seed), [GRADIENT_LIMIT]
     batch = move_to_device(loader.samples()[0], composer.device)
-    moving = any(PROGRESS in composition.uses(term.formula)
-                 for term in composition.terms.values()
-                 if term.formula.relation is None)
+    moving = any(composition.terms[name].formula.relation is None
+                 for name in composition.staged)
     for stage in STAGES if moving else (1.0,):
         sizes = []
         for _ in range(LIMIT_DRAWS):

@@ -43,10 +43,10 @@ CHECKED: MutableMapping = WeakTensorKeyDictionary()
 SEVERAL = ("max と min に値を 2 つ以上並べるときは、dim と keepdim を書けませ"
            "ん。")
 
-# 連立方程式を解けるとみなす, 条件数と渡した値の丸めの誤差の積の上限. これを
-# 超えると, 丸めの誤差だけで答えが 1 割近くずれる. 行の足りない X から作った
-# transpose(X) @ X には逆行列が無いが, 丸めの誤差で計算できてしまうことがある.
-# その場合も積はこれを超える
+# 連立方程式を解けるとみなす, 条件数と行列の丸めの誤差の積の上限. これを超える
+# と, 丸めの誤差だけで答えが 1 割ほどずれることがある. 行の足りない X から作っ
+# た transpose(X) @ X には逆行列が無いが, 丸めの誤差で計算できてしまうことがあ
+# る. その場合も積はこれを超える
 SOLVABLE = 3
 
 # 最小 2 乗法を解けるとみなす, transpose(X) @ X の条件数の上限. X の条件数の
@@ -2575,10 +2575,9 @@ def solution(
             "きは、lstsq(A, b) で A @ x と b の差の 2 乗の合計が最小の x を求"
             "められます。"
         )
-    columns, single = columns_of("solve(A, b) の A と b", left, right)
-    limit = SOLVABLE / torch.finfo(
-        torch.promote_types(left.dtype, right.dtype)
-    ).eps
+    columns, single = columns_of(("solve", "A", "b"), left, right)
+    # 右の値の丸めの誤差は, 条件数が大きくても答えにほとんど響かないので見ない
+    limit = SOLVABLE / torch.finfo(left.dtype).eps
     result = solved(
         *widened(left, columns), limit,
         "この行列では、答えが正しく決まりません{}。ある行をほかの行の組み合わ"
@@ -2628,7 +2627,7 @@ def least_squares(
         raise ShapeError(
             "lstsq(X, y) の X には、行がデータ、列が係数の表を渡してください。"
         )
-    columns, single = columns_of("lstsq(X, y) の X と y", left, right)
+    columns, single = columns_of(("lstsq", "X", "y"), left, right)
     count = left.shape[-1]
     weights = torch.as_tensor(
         strength, dtype=None if isinstance(strength, torch.Tensor)
@@ -2659,15 +2658,15 @@ def least_squares(
 
 
 def columns_of(
-    names: str, table: torch.Tensor, target: torch.Tensor
+    names: tuple[str, str, str], table: torch.Tensor, target: torch.Tensor
 ) -> tuple[torch.Tensor, bool]:
     """
     方程式の右の値を, 解く組を列に並べた表にそろえる関数
 
     Parameters
     ----------
-    names: str
-        エラーの文での 2 つの値の呼び方
+    names: tuple[str, str, str]
+        エラーの文での, 関数と 2 つの値の名前
     table: torch.Tensor
         左の行列
     target: torch.Tensor
@@ -2681,17 +2680,38 @@ def columns_of(
     Raises
     ----------
     ShapeError
-        2 つの値の行の数が違う場合
+        2 つの値の行の数が違うか, 右の値を並びとも表とも読める場合
     """
+    name, left, right = names
+    rows, shape = table.shape[-2], tuple(target.shape)
     single = target.ndim < 2 or target.shape == table.shape[:-1]
+    # 件数が行の数と同じときだけ別の意味になるのを防ぐため, 決めずに断る. 1 行
+    # なら, どちらに読んでも同じ値
+    fits = all(size == count or 1 in (size, count) for size, count in zip(
+        reversed(shape[:-2]), reversed(table.shape[:-2])
+    ))
+    if single and target.ndim > 1 and shape[-2] == rows > 1 and fits:
+        listed = ", ".join(map(str, shape[1:]))
+        axes = ", ".join([":"] * target.ndim)
+        raise ShapeError(
+            f"{right} の形 {shape_text(target)} は、{left} の表ごとに 1 つず"
+            f"つの並びとも、どの {left} にも使う {rows} 行の表とも読めます。1 "
+            f"つずつの並びなら {name}({left}, reshape({right}, -1, {listed}, "
+            f"1))[{axes}, 0]、どの {left} にも使う表なら {name}({left}, "
+            f"reshape({right}, 1, {shape[0]}, {listed})) と書いてください。"
+        )
     columns = target.reshape(*target.shape, 1) if target.ndim else (
         target.reshape(1, 1)
     )
     columns = columns if single else target
-    if columns.shape[-2] != table.shape[-2]:
+    if columns.shape[-2] != rows:
+        advice = (
+            f"{right} の行ごとに解くときは、transpose({name}({left}, transpose"
+            f"({right}))) と書いてください。"
+        ) if columns.shape[-1] == rows else ""
         raise ShapeError(
-            f"{names} の行の数をそろえてください ({table.shape[-2]} 行と "
-            f"{columns.shape[-2]} 行)。"
+            f"{name}({left}, {right}) の {left} と {right} の行の数をそろえて"
+            f"ください ({rows} 行と {columns.shape[-2]} 行)。{advice}"
         )
     pair = columns, single
 

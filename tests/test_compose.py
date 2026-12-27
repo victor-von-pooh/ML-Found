@@ -2151,6 +2151,20 @@ def test_settings_that_do_not_fit_formulas_are_refused(tmp_path: Path) -> None:
     with pytest.raises(AssertionError, match="早期終了を使えません"):
         learn(tmp_path / "stop", SHARING, early_stopping={"use": True})
 
+    # 学習の途中で変わる式. 測る式だけが変わるときは断らない
+    moving = {
+        "unknowns": {"p": {"shape": [2]}}, "values": {"goal": "3 * progress"},
+        "terms": {"差": {"formula": "sum((p - goal)^2)"}}
+    }
+    with pytest.raises(AssertionError, match="progress で変わる式 .差.*LBFGS"):
+        learn(tmp_path / "curve", moving, optimizer="LBFGS")
+    with pytest.raises(AssertionError, match="変わる式 .差.*早期終了を使えま"):
+        learn(tmp_path / "early", moving, early_stopping={"use": True})
+    fixed = {**moving, "terms": {"差": {"formula": "sum((p - 3)^2)"}},
+             "measures": {"途中の差": {"formula": "sum(abs(p - goal))"}}}
+    learn(tmp_path / "fixed", fixed, epochs=1, optimizer="LBFGS",
+          early_stopping={"use": True})
+
     # 確認を通さずに学習を始めた場合
     folder = tmp_path / "moves"
     cfg, diff = load_project_config(str(folder), [])

@@ -254,8 +254,9 @@ def test_sequences_are_padded_with_masks_and_labels() -> None:
         "terms": {"次": {"formula": "ce(lm, text_labels)"}}
     }
     network = Reader().eval()
+    rows = {key: values[key] for key in ("ask", "say")}
     assert definition_errors(definition, {"lm": network}, {
-        "train": {key: values[key] for key in ("ask", "say")}
+        "train": rows, "valid": rows
     }) == []
     composition = Composition(definition)
     joint = joint_of(composition, {"lm": network}, 0)
@@ -724,8 +725,8 @@ def test_answers_written_during_training_are_used(tmp_path: Path) -> None:
 
     # 作り替える関数が, ほかの行と同じ名前を足したら伝える
     taken = {**definition, "values": {"score": "1"}}
-    errors = definition_errors(taken, {"policy": Reader()}, tensors, None,
-                               rewarded)
+    errors = definition_errors(taken, {"policy": Reader()}, tensors,
+                               remake=rewarded)
     assert errors == ["「score」という名前が 2 つあります。"]
 
 
@@ -756,7 +757,7 @@ def test_answers_written_during_training_are_used(tmp_path: Path) -> None:
     ({"terms": {"正解": {"formula": "ce(policy(text_mask, text), text_labels)",
                       "moves": ["still"]}},
       "models": {"policy": {}, "still": {"frozen": True}}},
-     "動かすもの still は、学習しないモデルです"),
+     "動かすもの still は、固定したモデルか"),
     ({"sequences": {"text": {"prompt": "ask", "answer": "said"}}},
      "書いた列 said が、train のデータにありません。使える列: ask、say"),
     ({"sequences": {"text": {"prompt": "ask"}}}, "どちらか 1 つを書いて"),
@@ -786,14 +787,15 @@ def test_mistakes_of_tuning_are_told(change: dict, part: str) -> None:
             "formula": "ce(policy(text_mask, text), text_labels)"
         }}, **change
     }
-    tensors = {"train": {"ask": [[1, 2], [3]], "say": [[2], [3]]}}
+    tensors = {split: {"ask": [[1, 2], [3]], "say": [[2], [3]]}
+               for split in ("train", "valid")}
     networks = {"policy": Reader(), "still": Reader()}
     errors = definition_errors(definition, networks, tensors)
     assert any(part in error for error in errors), errors
 
 
 @pytest.mark.parametrize(("columns", "part"), [
-    ({"ask": [[1], [2]], "say": [[1]]}, "件数が、train のデータで違います"),
+    ({"ask": [[1], [2]], "say": [[1]]}, "学習のデータの件数がそろって"),
     ({"ask": [[1], [2]], "say": [[1], []]}, "say の 1 番目 (0 から)"),
     ({"ask": [[1], []], "say": [[1], [2]]}, "当てる番号がありません"),
     (None, "sequences に書いた列のデータが渡されていません")
@@ -819,8 +821,11 @@ def test_rows_without_answers_are_told(
         "sequences": TEXT, "models": {"policy": {"inputs": INPUTS}},
         "terms": {"正解": {"formula": "ce(policy, text_labels)"}}
     }
-    errors = definition_errors(definition, {"policy": Reader()},
-                               None if columns is None else {"train": columns})
+    errors = definition_errors(
+        definition, {"policy": Reader()}, None if columns is None else {
+            "train": columns, "valid": {"ask": [[1]], "say": [[2]]}
+        }
+    )
     assert len(errors) == 1 and part in errors[0]
 
 
@@ -839,12 +844,14 @@ def test_model_without_lora_is_told(before: nn.Module) -> None:
     None
     """
     pytest.importorskip("peft")
-    tensors = {"train": {"ask": [[1, 2], [3]], "say": [[2], [3]]}}
+    tensors = {split: {"ask": [[1, 2], [3]], "say": [[2], [3]]}
+               for split in ("train", "valid")}
     definition = {
         "sequences": TEXT,
         "models": {"policy": {"inputs": INPUTS},
                    "base": {"of": "policy", "lora": "off"}},
-        "terms": {"正解": {"formula": "ce(policy, text_labels)"}}
+        "terms": {"正解": {"formula": "ce(policy, text_labels)"}},
+        "measures": {"元の答え方": {"formula": "ce(base, text_labels)"}}
     }
     errors = definition_errors(definition, {"policy": Reader()}, tensors)
     assert len(errors) == 1 and "policy に LoRA が付いていません" in errors[0]
@@ -863,6 +870,7 @@ def test_model_without_lora_is_told(before: nn.Module) -> None:
                                  "policy": {"inputs": INPUTS}}
     }), {"policy": network}, 0).callables["base"], WithoutLora)
 
+    del definition["measures"]
     definition["models"] = {"policy": {"inputs": INPUTS,
                                        "checkpointing": True}}
     errors = definition_errors(definition, {"policy": Reader()}, tensors)
@@ -888,7 +896,7 @@ def test_missing_peft_is_told(monkeypatch: pytest.MonkeyPatch) -> None:
         "sequences": TEXT, "models": {"policy": {"inputs": INPUTS, "lora": 4}},
         "terms": {"正解": {"formula": "ce(policy, text_labels)"}}
     }
-    errors = definition_errors(definition, {"policy": Reader()}, {
-        "train": {"ask": [[1, 2]], "say": [[2]]}
-    })
+    rows = {"ask": [[1, 2]], "say": [[2]]}
+    errors = definition_errors(definition, {"policy": Reader()},
+                               {"train": rows, "valid": rows})
     assert len(errors) == 1 and 'pip install "peft>=0.14"' in errors[0]

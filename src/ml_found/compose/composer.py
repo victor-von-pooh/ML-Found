@@ -489,7 +489,7 @@ def best_trial(
     generator = generator_of("rival", seed)
     batch = composition.prepared(
         joint, move_to_device(next(iter(loader)), device),
-        check_generator(split)
+        composition.generator(split)
     )
     best, chosen = None, None
     for _ in range(count):

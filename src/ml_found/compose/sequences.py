@@ -212,7 +212,7 @@ def sequence_errors(
                 f"ありません。使える列: {'、'.join(values) or '無し'}。"
             )
             continue
-        errors.extend(length_errors(name, item, split, values))
+        errors.extend(length_errors(item, split, values))
     errors += [
         f"データの {name} は、tensor にするか、sequences の行で名前を付けて"
         "ください (長さの違う列は、そのままでは式で使えません)。"
@@ -224,15 +224,13 @@ def sequence_errors(
 
 
 def length_errors(
-    name: str, item: Mapping, split: str, values: Mapping[str, Any]
+    item: Mapping, split: str, values: Mapping[str, Any]
 ) -> list[str]:
     """
-    件数の違いと, 学べない短い件を伝える関数
+    学べない短い件を伝える関数
 
     Parameters
     ----------
-    name: str
-        行の名前
     item: Mapping
         行の中身
     split: str
@@ -252,10 +250,6 @@ def length_errors(
                 "空です。空の件を除いてください。"] if empty else []
     answers = values[item["answer"]]
     prompts = values[item["prompt"]] if item.get("prompt") else None
-    if prompts is not None and len(prompts) != len(answers):
-        return [f"「{name}」の {item['prompt']} と {item['answer']} の件数が、"
-                f"{split} のデータで違います ({len(prompts)} と "
-                f"{len(answers)})。"]
 
     # 答えが空か, 前に何も無い 1 つだけの番号では, 当てる番号が無い
     short = [

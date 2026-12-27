@@ -1397,10 +1397,9 @@ def moved_names(
     """
     names = composition.terms[name].moves
     if names is None:
-        names = [*composition.settings["models"],
+        names = [*learned_models(composition.settings["models"]),
                  *composition.settings["unknowns"]]
     owners = [(target, param) for target in names
-              if target not in joint.fixed
               for param in joint.movable([target])]
     if not owners or not value.requires_grad:
         return set()
@@ -1434,10 +1433,8 @@ def still_errors(
     """
     errors = []
     if not moved:
-        models = composition.settings["models"]
-        still = still_models(models)
         learned = composition.terms[name].moves or [
-            *(model for model in models if model not in still),
+            *learned_models(composition.settings["models"]),
             *composition.settings["unknowns"]
         ]
         errors.append(
@@ -1448,9 +1445,9 @@ def still_errors(
     return errors
 
 
-def still_models(models: Mapping[str, Optional[Mapping]]) -> list[str]:
+def learned_models(models: Mapping[str, Optional[Mapping]]) -> list[str]:
     """
-    学習しないモデルの名前を集める関数
+    学習するモデルの名前を集める関数
 
     Parameters
     ----------
@@ -1460,11 +1457,11 @@ def still_models(models: Mapping[str, Optional[Mapping]]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        固定するもの, 追いかけるもの, 調整の前の状態で呼ぶもの
+        固定するもの, 追いかけるもの, 調整の前の状態で呼ぶものを除いた名前
     """
     names = [name for name, item in models.items()
-             if any((item or {}).get(key)
-                    for key in ("frozen", "follows", "of"))]
+             if not any((item or {}).get(key)
+                        for key in ("frozen", "follows", "of"))]
 
     return names
 
@@ -1493,8 +1490,7 @@ def idle_errors(
     """
     models = composition.settings["models"]
     names = [
-        *(name for name in models
-          if name not in still_models(models) and joint.movable([name])),
+        *(name for name in learned_models(models) if joint.movable([name])),
         *composition.settings["unknowns"]
     ]
     advice = "moves を書いた式では、moves にも名前を足してください。" if (
@@ -1537,7 +1533,7 @@ def unused_errors(
     errors = [
         f"モデル「{name}」は、どの式にも出てきません。式の中で使うか、使わ"
         "ないなら消してください。" for name, item in models.items()
-        if name in still_models(models)
+        if name not in learned_models(models)
         and name not in used and name not in leaders
     ]
 

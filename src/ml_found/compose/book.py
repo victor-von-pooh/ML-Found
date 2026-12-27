@@ -182,8 +182,9 @@ class Book:
         Returns
         ----------
         uses: tuple[list, list]
-            w[-1] のように歩の番号を選ぶ式と, 番号を選ばずに使う名前 (状態か,
-            繰り返しの中で計算する途中の量)
+            歩の番号を選ぶ所と, 選ばない所のリスト. 要素は (w[-1] のような番号
+            を選ぶ式か, 番号を選ばずに使う名前, それを使う tree の中の書き方)
+            の組
         """
         loop = self.owners[name]
         states = frozenset([*loop.starts, STEP])
@@ -192,30 +193,33 @@ class Book:
                   for found in self.reach(child, states)}
         every = frozenset([*self.owners, STEP])
 
-        # 式と, それを囲む歩の番号の式 (無ければ空) を, 順にたどる
+        # 式と, それを囲む歩の番号の式 (無ければ空) と, たどり始めた tree の
+        # 中の書き方 (tree の中なら空) を, 順にたどる
         picked, plain, seen = [], [], set()
-        waiting = [(tree, "")]
+        waiting = [(tree, "", "")]
         while waiting:
-            node, pick = waiting.pop()
+            node, pick, start = waiting.pop()
             if isinstance(node, ast.Subscript):
                 if not pick and self.picks_step(name, node):
                     pick = ast.unparse(node)
-                waiting += [(node.value, pick), (node.slice, "")]
+                waiting += [(node.value, pick, start), (node.slice, "", start)]
             elif isinstance(node, ast.Call):
                 # 中の at が替える名前は, その at の中では使わない
                 inner = {item.arg for item in node.keywords}
                 if node.func.id != "at" or name not in inner:
-                    waiting += [(item, pick) for item in node.args]
-                waiting += [(item.value, "") for item in node.keywords]
+                    waiting += [(item, pick, start) for item in node.args]
+                waiting += [(item.value, "", start) for item in node.keywords]
             elif not isinstance(node, ast.Name):
-                waiting += [(item, pick)
+                waiting += [(item, pick, start)
                             for item in ast.iter_child_nodes(node)]
             elif node.id == name or node.id in inside:
                 if name in self.reach(node.id, every):
-                    (picked if pick else plain).append(pick or node.id)
+                    text = pick or node.id
+                    (picked if pick else plain).append((text, start or text))
             elif (node.id, bool(pick)) not in seen:
                 seen.add((node.id, bool(pick)))
-                waiting += self.parts(node.id, loop, pick)
+                waiting += [(*part, start or pick or node.id)
+                            for part in self.parts(node.id, loop, pick)]
 
         return picked, plain
 

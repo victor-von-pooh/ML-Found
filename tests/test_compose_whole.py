@@ -31,7 +31,8 @@ DEFINITION = {
         "share": "gap / max(abs(gap))", "slope": "d(curve, x)",
         "way": "normal(3, 8)", "shaken": "z + noise(z)",
         "twice": "2 * p", "thrice": "3 * p", "cubic": "twice^2 * thrice",
-        "turned": "stack(z @ turn, sin(z @ turn), dim=2)[:, :, 1]"
+        "turned": "stack(z @ turn, sin(z @ turn), dim=2)[:, :, 1]",
+        "paced": "z @ turn / (1 + step)"
     },
     "loops": {
         "進む": {"steps": 3, "state": {
@@ -90,6 +91,7 @@ FORMULAS = [
     "max(s)", "std(s - x)", "std(total[-1] / 3)", "sum(near[-1])", "a * 2",
     # 繰り返しの 1 歩の値で計算し直す式
     "std(at(turned, turn=turn[-1]))", "sum(at(z * size, size=size[-1]))",
+    "std(at(paced, turn=turn[-1], step=2))", "std(at(y / (1 + step), step=2))",
     # 範囲から引いた点
     "sum(p^2)", "max(u(p)) - max(u(x))", "mean(dist(p))", "std(d(u(p), p))",
     "sum(at(curve, x=p))", "mean(at(d(cubic, twice), thrice=twice))",

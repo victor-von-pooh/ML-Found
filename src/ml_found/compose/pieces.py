@@ -297,9 +297,10 @@ class Reader:
         needed = {found for name in formula_names(tree.args[0])
                   for found in book.reach(name, self.held)}
         # 状態を 1 歩分の値に替えると軸の数が変わり, 替える前の値では件の並ぶ
-        # 軸を調べられない
+        # 軸を調べられない. 歩の番号は, 替える前の値が無い
         if needed & self.moving and any(
-            item.arg in book.owners and item.arg not in self.scope.values
+            (item.arg in book.owners or item.arg == STEP)
+            and item.arg not in self.scope.values
             for item in tree.keywords
         ):
             raise Coupled()

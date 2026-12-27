@@ -13,8 +13,8 @@ from torch import nn
 from ml_found.compose.book import PROGRESS, STEP, Book, Loop
 from ml_found.compose.tuning import HALVES
 from ml_found.formula import (
-    ShapeError, all_hold, check_count, check_order, compute, shape_text,
-    tensor_of
+    ShapeError, all_hold, check_count, check_order, compute, is_whole,
+    numbers_of, shape_text, tensor_of
 )
 from ml_found.formula_syntax import FormulaError, normal_name
 
@@ -165,6 +165,12 @@ class Scope:
                     f"{name} (学習の進み具合) は、決まっている値や始めの値のよ"
                     "うに、学習の前に 1 回だけ計算する式では使えません。小さく"
                     "する式、測る式、そこで使う途中の量で使ってください。"
+                )
+            if name == STEP and self.book.loops:
+                raise FormulaError(
+                    f"{name} は、繰り返しの中だけで使う歩の番号 (0 から) で"
+                    f"す。繰り返しの外では、at(…, {name}=0) のように番号を渡し"
+                    "てください。"
                 )
             named = [item for item in self.values if item != PROGRESS]
             always = [f"{PROGRESS} (学習の進み具合)"] if (
@@ -523,6 +529,10 @@ class Scope:
                     f"at でモデル {name} は替えられません。渡す値を替えるときは"
                     f" {name}(…) と書いてください。"
                 )
+            if name == STEP and STEP not in self.values and self.book.loops:
+                changed[name] = step_number(value)
+                single.add(name)
+                continue
             old = self[name]
             if name in self.book.owners and name not in self.values and (
                 self.takes_step(name, value, tree)
@@ -533,8 +543,10 @@ class Scope:
                 if old.requires_grad and not value.requires_grad:
                     value.requires_grad_()
             changed[name] = value
-        self.check_steps({name for name in single
-                          if changed[name].ndim < self[name].ndim}, tree)
+        self.check_steps({
+            name for name in single
+            if name == STEP or changed[name].ndim < self[name].ndim
+        }, tree)
 
         # ほかの値から計算した場所を渡したときは, 動かす値を全てつなぎ直す.
         # at(d(u, x), t=x) が, t を通さない x だけの微分になるように
@@ -593,26 +605,32 @@ class Scope:
                 f" {name}[-1] のように、番号を 1 つ書いて選んでください。"
             )
         if picked and plain and (given.numel() == 1 or given.shape == row):
+            # 式に書いた名前で伝える (同じ途中の量の中に両方があれば, その中の
+            # 名前)
+            pick, use = next(
+                ((left[1], right[1]) for left in picked for right in plain
+                 if left[1] != right[1]), (picked[0][0], plain[0][0])
+            )
             raise FormulaError(
                 f"at で {name} を 1 歩分の値に替える式に、歩の番号を選ぶ "
-                f"{picked[0]} と、番号を選ばない {plain[0]} の両方があります。"
-                f"別の at に分けて書いてください。例: "
-                f"at({plain[0]}, {name}=…) と at({picked[0]}, {name}=…)。"
+                f"{pick} と、番号を選ばない {use} の両方があります。別の at に"
+                f"分けて書いてください。例: at({use}, {name}=…) と "
+                f"at({pick}, {name}=…)。"
             )
 
         return not picked
 
     def check_steps(self, single: set, tree: ast.expr) -> None:
         """
-        1 歩分の値に替えた状態と一緒に進む状態が, 全ての歩の値のまま残ってい
-        ないかを確かめる関数
+        1 歩分の値に替えた状態か, 番号を決めた step と一緒に使う状態が, 全て
+        の歩の値のまま残っていないかを確かめる関数
 
         データの件数と歩の数が同じだと, 件と歩を取り違えた計算が止まらない
 
         Parameters
         ----------
         single: set
-            1 歩分の値に替えた状態の名前
+            1 歩分の値に替えた状態の名前 (番号を決めたなら step も)
         tree: ast.expr
             at の中の式
 
@@ -626,16 +644,21 @@ class Scope:
             全ての歩の値のまま使う状態がある場合
         """
         for name in sorted(single):
-            if not self.book.step_uses(name, tree)[1]:
+            if name == STEP:
+                states, change = self.book.owners, " の番号を決めた"
+            elif self.book.step_uses(name, tree)[1]:
+                states = self.book.owners[name].starts
+                change = " を 1 歩分の値に替えた"
+            else:
                 continue
-            for other in self.book.owners[name].starts:
+            for other in states:
                 if other in single or other in self.values or (
                     not self.book.step_uses(other, tree)[1]
                 ):
                     continue
                 raise FormulaError(
-                    f"at で {name} を 1 歩分の値に替えた式の中で、{other} は"
-                    f"全ての歩の値のままです。{other}={other}[-1] のように "
+                    f"at で {name}{change}式の中で、{other} は全ての歩の値の"
+                    f"ままです。{other}={other}[-1] のように "
                     f"1 歩分の値も渡すか、{other} を使う所を at の外に書いてく"
                     "ださい。"
                 )
@@ -1142,6 +1165,39 @@ def spread(value: Any, sample: torch.Tensor) -> torch.Tensor:
     )
 
     return column
+
+
+def step_number(value: Any) -> Any:
+    """
+    at で渡した歩の番号を確かめる関数
+
+    Parameters
+    ----------
+    value: Any
+        渡した値
+
+    Returns
+    ----------
+    number: Any
+        0 以上の整数か, 1 つの整数の tensor
+
+    Raises
+    ----------
+    FormulaError
+        0 以上の整数 1 つでない場合
+    """
+    given = tensor_of(value)
+    number = given if is_whole(given) else numbers_of(given)
+    if number is None or number.numel() != 1 or not all_hold(number >= 0):
+        raise FormulaError(
+            f"at の {STEP}= には、歩の番号を 0 以上の整数 1 つで書いてくださ"
+            "い。"
+        )
+    number = number.reshape(()) if isinstance(value, torch.Tensor) else (
+        int(value)
+    )
+
+    return number
 
 
 def placed(

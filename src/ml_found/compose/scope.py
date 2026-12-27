@@ -1,18 +1,31 @@
 # 式が名前を引く所. 渡した値, モデル, 途中の量, 繰り返しを 1 つの名前の表で
 # 扱う. 途中の量は使うときに 1 回だけ計算し, at と繰り返しで値を替えたとき
 # は, 替えた名前に依る量だけを計算し直す
+import ast
+import inspect
 import math
-from typing import Any, Iterable, Mapping, Optional
+import re
+from typing import Any, Iterable, Mapping, Optional, Sequence
 
 import torch
 from torch import nn
 
 from ml_found.compose.book import STEP, Book, Loop
-from ml_found.formula import compute, shape_text, tensor_of
+from ml_found.formula import ShapeError, compute, shape_text, tensor_of
 from ml_found.formula_syntax import FormulaError, normal_name
 
 # 1 回に引く乱数の数の上限
 DRAW_LIMIT = 10 ** 8
+
+
+class RowError(FormulaError):
+    def __init__(self, row: str, reason: str):
+        # 起きた行と理由をつなげて, エラーの文を作成
+        super().__init__(f"{row}: {reason}")
+
+        # 使う側の行の名前を付けずに伝えられるように, 行と理由を保存
+        self.row = row
+        self.reason = reason
 
 
 class Outputs(tuple):
@@ -118,7 +131,8 @@ class Scope:
         Raises
         ----------
         FormulaError
-            無い名前の場合
+            無い名前の場合と, 途中の量か繰り返しを計算できない場合 (起きた行の
+            名前を持つ RowError)
         """
         if name in self.values:
             return self.values[name]
@@ -148,9 +162,9 @@ class Scope:
                 self.kept.update(states)
                 self.tracked.update(dict.fromkeys(states, tracked))
             elif name in self.book.rows:
-                self.kept[name] = self.marked(
-                    name, compute(self.book.rows[name], self)
-                )
+                self.kept[name] = self.marked(name, row_value(
+                    f"「{name}」の式", self.book.rows[name], self
+                ))
             elif name in self.book.outputs:
                 self.kept[name] = self.named(name)
             else:
@@ -236,7 +250,8 @@ class Scope:
         name: str
             モデルの名前
         inputs: list
-            渡す値 (数は, ほかの値と同じ件数に広げる)
+            渡す値 (数は, ほかの値と同じ件数に広げる. 数だけなら, 1 件の
+            1 列の値にする)
 
         Returns
         ----------
@@ -247,6 +262,8 @@ class Scope:
         ----------
         FormulaError
             モデルが無いか, 渡す値の数が合わない場合
+        ShapeError
+            1 件に 2 つ以上の数を受け取るモデルに, 数をそのまま渡した場合
         """
         if name not in self.networks:
             raise FormulaError(f"{name} というモデルが渡されていません。")
@@ -254,25 +271,33 @@ class Scope:
         sample = next((item for item in inputs
                        if isinstance(item, torch.Tensor) and item.ndim), None)
         inputs = [
-            spread(item, sample) if sample is not None and (
-                not isinstance(item, torch.Tensor) or not item.ndim
-            ) else tensor_of(item)
-            if not isinstance(item, torch.Tensor) else item
-            for item in inputs
+            item if isinstance(item, torch.Tensor) and item.ndim
+            else lone(item, self.device) if sample is None
+            else spread(item, sample) for item in inputs
         ]
 
         # ML-ModelControl のモデルは, 定義の入力の名前で受け取る
         names = getattr(network, "input_names", None)
-        if isinstance(names, (Mapping, list, tuple)):
-            names = list(names)
-            if len(names) != len(inputs):
-                raise FormulaError(
-                    f"モデル {name} に渡す値の数が合いません ({len(inputs)} "
-                    f"つ)。{len(names)} つ ({'、'.join(names)}) にしてください。"
-                )
-            value = network(**dict(zip(names, inputs)))
-        else:
-            value = network(*inputs)
+        named = isinstance(names, (Mapping, list, tuple))
+        if named and len(names) != len(inputs):
+            raise count_error(name, list(names), len(inputs))
+        try:
+            value = network(**dict(zip(names, inputs))) if named else (
+                network(*inputs)
+            )
+        except TypeError as error:
+            names = refused_names(network, inputs)
+            if not names:
+                raise
+            raise count_error(name, names, len(inputs)) from error
+        except RuntimeError as error:
+            if sample is not None or not re.search("shape|size", str(error)):
+                raise
+            raise ShapeError(
+                f"数は 1 つずつ 1 × 1 の形で渡すので、モデル {name} が受け取る"
+                "形と合いません。p: [[0, 1]] のように 1 件分の数を並べた値を"
+                f"作り、{name}(p) と書いてください。"
+            ) from error
         if isinstance(value, Mapping):
             value = Outputs(value.values(), value)
         elif isinstance(value, (tuple, list)):
@@ -422,18 +447,22 @@ class Scope:
 
         Raises
         ----------
-        FormulaError
-            状態の形が途中で変わる場合
+        RowError
+            計算できないか, 状態の形が途中で変わる場合
         """
         # 数だけの式の値は CPU にできるので, 計算する機器に統一
-        current = {name: tensor_of(compute(tree, self)).to(self.device)
-                   for name, tree in loop.starts.items()}
+        current = {
+            name: tensor_of(
+                row_value(f"「{name}」の始めの値", tree, self)
+            ).to(self.device) for name, tree in loop.starts.items()
+        }
         history = {name: [value] for name, value in current.items()}
         for index in range(loop.steps):
             inner = self.child({**current, STEP: index})
             following = {
-                name: tensor_of(compute(tree, inner)).to(self.device)
-                for name, tree in loop.nexts.items()
+                name: tensor_of(
+                    row_value(f"「{name}」の次の値", tree, inner)
+                ).to(self.device) for name, tree in loop.nexts.items()
             }
             for name, value in following.items():
                 before = history[name][-1]
@@ -443,8 +472,9 @@ class Scope:
                         (1,) * value.ndim
                     ).expand_as(value)
                 elif value.shape != before.shape:
-                    raise FormulaError(
-                        f"繰り返しの {name} の形が、進める前と後で変わります "
+                    raise RowError(
+                        f"「{name}」の次の値",
+                        "進める前と後で形が変わります "
                         f"({shape_text(before)} から {shape_text(value)})。"
                     )
                 history[name].append(value)
@@ -457,6 +487,39 @@ class Scope:
             )
 
         return stacked
+
+
+def row_value(row: str, tree: ast.AST, scope: Scope) -> Any:
+    """
+    途中の量か繰り返しの行を計算し, エラーに起きた行の名前を付ける関数
+
+    Parameters
+    ----------
+    row: str
+        行を画面に出すときの呼び方
+    tree: ast.AST
+        行の式
+    scope: Scope
+        名前から値を引くもの
+
+    Returns
+    ----------
+    value: Any
+        値
+
+    Raises
+    ----------
+    RowError
+        計算できない場合 (式が使うほかの行で起きたなら, その行の名前)
+    """
+    try:
+        value = compute(tree, scope)
+    except RowError:
+        raise
+    except FormulaError as error:
+        raise RowError(row, str(error)) from error
+
+    return value
 
 
 def device_of(values: Iterable[Any]) -> torch.device:
@@ -479,6 +542,86 @@ def device_of(values: Iterable[Any]) -> torch.device:
     device = devices[0] if devices else torch.device("cpu")
 
     return device
+
+
+def count_error(name: str, names: list[str], count: int) -> FormulaError:
+    """
+    モデルに渡す値の数が合わないときのエラーを返す関数
+
+    Parameters
+    ----------
+    name: str
+        モデルの名前
+    names: list[str]
+        モデルが受け取る値の名前
+    count: int
+        渡した値の数
+
+    Returns
+    ----------
+    error: FormulaError
+        画面に出す文のエラー
+    """
+    error = FormulaError(
+        f"モデル {name} に渡す値の数が合いません ({count} つ)。{len(names)} "
+        f"つ ({'、'.join(names)}) にしてください。"
+    )
+
+    return error
+
+
+def refused_names(
+    network: nn.Module, inputs: Sequence[torch.Tensor]
+) -> list[str]:
+    """
+    渡した値の数が合わないモデルの, 必ず受け取る値の名前を返す関数
+
+    Parameters
+    ----------
+    network: nn.Module
+        モデル
+    inputs: Sequence[torch.Tensor]
+        渡した値
+
+    Returns
+    ----------
+    names: list[str]
+        forward の引数の名前 (数が合っていれば空)
+    """
+    form = inspect.signature(network.forward)
+    try:
+        form.bind(*inputs)
+        names = []
+    except TypeError:
+        names = [name for name, item in form.parameters.items()
+                 if item.default is item.empty]
+
+    return names
+
+
+def lone(value: Any, device: torch.device) -> torch.Tensor:
+    """
+    ほかに並ぶ入力の無い 1 つの数を, 1 件の 1 列の値にする関数
+
+    Parameters
+    ----------
+    value: Any
+        数か, 軸の無い tensor
+    device: torch.device
+        モデルがあるデバイス
+
+    Returns
+    ----------
+    column: torch.Tensor
+        (1, 1) の値. 整数の tensor は, 埋め込みに渡す番号なので形を変えない
+    """
+    if isinstance(value, torch.Tensor) and not (
+        value.is_floating_point() or value.is_complex()
+    ):
+        return value
+    column = tensor_of(value).to(device).reshape(1, 1)
+
+    return column
 
 
 def spread(value: Any, sample: torch.Tensor) -> torch.Tensor:

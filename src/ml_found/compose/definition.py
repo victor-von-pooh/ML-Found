@@ -18,7 +18,7 @@ from ml_found.compose.constants import constants_of, settled, starts_of
 from ml_found.compose.parts import (
     Batches, Joint, Mixed, Points, Unknowns
 )
-from ml_found.compose.scope import Scope
+from ml_found.compose.scope import RowError, Scope
 from ml_found.compose.streams import generator_of
 from ml_found.formula import Formula
 from ml_found.formula_syntax import (
@@ -781,6 +781,11 @@ def batch_errors(
         for name, formula in {**formulas, **composition.measures}.items():
             try:
                 value = formula.value(scope)
+            except RowError as error:
+                # 途中の量は使う行の数だけ同じエラーになるので, 1 回だけ追加
+                text = f"{error.row}{place}: {error.reason}{advice}"
+                errors += [text] if text not in errors else []
+                continue
             except FormulaError as error:
                 errors.append(f"「{name}」の式{place}: {error}{advice}")
                 continue

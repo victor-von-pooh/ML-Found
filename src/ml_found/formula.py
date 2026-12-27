@@ -62,6 +62,11 @@ REASONS = (
 )
 
 
+class ShapeError(ValueError):
+    # 値の形の違いのエラー (文は, そのまま画面に出す)
+    pass
+
+
 def compute(tree: ast.AST, scope: "Scope") -> Any:
     """
     構文木をたどって, 式の値を計算する関数
@@ -137,6 +142,8 @@ def reason_text(error: Exception) -> str:
     text: str
         理由の文 (知らないエラーなら, 元の文を添える)
     """
+    if isinstance(error, ShapeError):
+        return str(error)
     detail = str(error).splitlines()[0] if str(error) else ""
     for words, text in REASONS:
         if re.search(words, detail):
@@ -251,7 +258,7 @@ def check_spread(*values: Any) -> None:
 
     Raises
     ----------
-    FormulaError
+    ShapeError
         (件数, 1) と (件数,) のように, 軸の数の違う値が掛け合わさって
         広がる場合 (エラーにならずに, 別の件どうしを計算してしまうため)
     """
@@ -262,10 +269,43 @@ def check_spread(*values: Any) -> None:
             continue
         spread = torch.broadcast_shapes(left.shape, right.shape)
         if math.prod(spread) > max(left.numel(), right.numel()):
-            raise FormulaError(
+            raise ShapeError(
                 "計算する 2 つの値の形が合いません "
                 f"({shape_text(left)} と {shape_text(right)})。"
+                f"{axis_advice(left, right)}"
             )
+
+
+def axis_advice(first: torch.Tensor, second: torch.Tensor) -> str:
+    """
+    軸の数の違う 2 つの値の, そろえ方を伝える文を返す関数
+
+    Parameters
+    ----------
+    first: torch.Tensor
+        値
+    second: torch.Tensor
+        もう 1 つの値
+
+    Returns
+    ----------
+    text: str
+        直し方と例 (軸の数が同じなら空)
+    """
+    small, large = sorted((first, second), key=torch.Tensor.dim)
+    if small.ndim == large.ndim:
+        return ""
+    text = "軸の数をそろえてください。"
+    if large.shape == (*small.shape, 1):
+        text += (f"例: 形が {shape_text(large)} の値の後ろに "
+                 f"[{':, ' * small.ndim}0] を付けると、形が "
+                 f"{shape_text(small)} になります。")
+    elif small.ndim == 1 and large.ndim == 2 and large.shape[1] == 1:
+        text += (f"例: 形が {len(small)} の値を 1 × {len(small)} にします。"
+                 "数の並びなら [[1, 2]] のように [ ] を二重に書き、求める値"
+                 f"なら大きさを 1 × {len(small)} と書きます。")
+
+    return text
 
 
 def check_order(*values: Any) -> None:
@@ -987,14 +1027,15 @@ def same_shape(first: Any, second: Any) -> tuple:
 
     Raises
     ----------
-    FormulaError
+    ShapeError
         形が違う場合 (広げて計算すると, 別の件どうしを比べてしまうため)
     """
     pair = tensor_of(first), tensor_of(second)
     if pair[1].ndim and pair[0].ndim and pair[0].shape != pair[1].shape:
-        raise FormulaError(
+        raise ShapeError(
             "比べる 2 つの値の形が違います "
             f"({shape_text(pair[0])} と {shape_text(pair[1])})。"
+            f"{axis_advice(*pair)}"
         )
 
     return pair

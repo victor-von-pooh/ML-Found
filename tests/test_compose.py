@@ -12,14 +12,20 @@ import torch
 from torch import nn
 import yaml
 
-from ml_found import load_evaluations, load_project_config, start_experiment
+from ml_found import (
+    load_evaluations, load_project_config, load_samples, start_experiment
+)
 from ml_found.compose import (
     Composer, Composition, definition_errors, train_composition
 )
+from ml_found.compose.book import Book
 from ml_found.compose.composer import best_trial, grouped_loss
 from ml_found.compose.definition import joint_of, loaders_of
 from ml_found.compose.parts import Batches, Joint, Unknowns
 from ml_found.compose.results import save_fields, save_paths
+from ml_found.compose.scope import Scope
+from ml_found.formula import compute
+from ml_found.formula_syntax import parse_formula
 from ml_found.training.callbacks import load_checkpoint
 
 # 熱の方程式 (厳密解が分かる始めと端の条件)
@@ -151,6 +157,35 @@ class Flow(nn.Module):
         """
         parts = self.net(*values).split(1, -1)
         outputs = dict(zip(self.names, parts)) if self.named else parts
+
+        return outputs
+
+
+class Pair(nn.Module):
+    def __init__(self):
+        # 親クラスのコンストラクタを呼び出す
+        super(Pair, self).__init__()
+
+        # 層の定義
+        self.net = Net(2, 1)
+
+    def forward(self, x: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+        """
+        2 つの座標から出力を計算する関数
+
+        Parameters
+        ----------
+        x: torch.Tensor
+            座標
+        t: torch.Tensor
+            もう 1 つの座標
+
+        Returns
+        ----------
+        outputs: torch.Tensor
+            出力
+        """
+        outputs = self.net(x, t)
 
         return outputs
 
@@ -508,6 +543,114 @@ def test_named_data_and_complex_unknown(tmp_path: Path) -> None:
                           torch.tensor(found["imag"]))
     assert (guess - answer).abs().max() < 0.05
     assert evaluation(run_dir, "terms")["baseline"] == "学習する前の状態"
+
+
+def test_japanese_names_reach_the_results(tmp_path: Path) -> None:
+    """
+    日本語の名前のモデルと状態でも結果を残し, 元の名前を説明で読めることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"x": [0, 1], "時刻": [0, 1]}, "steps": 2, "points": 16,
+        "unknowns": {"力": {"shape": [5]}},
+        "models": {"温度": {"inputs": ["x"]}, "u": {"inputs": ["x"]},
+                   "圧力": {"inputs": ["x", "時刻"]}},
+        "loops": {"動き": {"steps": 5, "state": {
+            "v": {"start": "0", "next": "v + 力[step]"},
+            "位置": {"start": "0", "next": "位置 + v"}
+        }}},
+        "terms": {"差": {"formula": "mean((温度 - x)^2 + u^2 + 圧力^2)"},
+                  "着く": {"formula": "位置[-1] = 1"}}
+    }
+    networks = {"温度": Net(1, 1), "u": Net(1, 1), "圧力": Net(2, 1)}
+    _, run_dir = learn(tmp_path, definition, networks, epochs=1)
+
+    # 英数字の名前はそのまま, ほかは config に書いた順番
+    titles = {
+        **{item["name"]: item["description"]
+           for item in load_evaluations(run_dir)},
+        **{item["name"]: item["caption"] for item in load_samples(run_dir)}
+    }
+    for name, part in {
+        "field_1_0": "学んだ 温度 の値", "field_u_0": "学んだ u の値",
+        "field_3_0": "学んだ 圧力 の値", "path_v": "繰り返しの v の値",
+        "path_2": "繰り返しの 位置 の値"
+    }.items():
+        assert part in titles[name], titles
+    rows = evaluation(run_dir, "path_2")["rows"]
+    assert len(rows) == 6 and rows[0]["位置"] == 0
+
+
+def test_start_value_is_learned_as_written(tmp_path: Path) -> None:
+    """
+    「u(0) = 1」と書いた始めの条件のまま, 微分方程式を学べることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"x": [0, 1]}, "models": {"u": {"inputs": ["x"]}},
+        "points": 64,
+        "terms": {"方程式": {"formula": "d(u, x) = -u"},
+                  "始め": {"formula": "u(0) = 1", "weight": 10}},
+        "measures": {"誤差": {"formula": "max(abs(u - exp(-x)))"}}
+    }
+    _, run_dir = learn(tmp_path, definition, {"u": Net(1, 1)}, epochs=20)
+    row = evaluation(run_dir, "measures")["rows"][0]
+    assert row["誤差"] < 0.05, row
+
+
+@pytest.mark.parametrize("device", [
+    "cpu", pytest.param("mps", marks=needs_mps)
+])
+def test_numbers_are_given_to_models(device: str) -> None:
+    """
+    モデルに渡した数が, 1 件の 1 列の値になることを確かめる関数
+
+    Parameters
+    ----------
+    device: str
+        モデルを置く機器
+
+    Returns
+    ----------
+    None
+    """
+    networks = {"u": Net(1, 1).to(device), "w": Pair().to(device),
+                "code": nn.Embedding(4, 3).to(device)}
+    values = {name: torch.tensor(value, device=device) for name, value in {
+        "a": 0.5, "x": [[0.0], [1.0]], "n": [2, 1]
+    }.items()}
+    scope = Scope(values, Book(dict.fromkeys(networks, ())), networks,
+                  device=torch.device(device))
+    for text, same in (
+        ("u(0.5)", "u(x * 0 + 0.5)[:1]"), ("u(a)", "u(x * 0 + 0.5)[:1]"),
+        ("w(0, 1)", "w(x * 0, x * 0 + 1)[:1]"), ("w(x, 1)", "w(x, x * 0 + 1)")
+    ):
+        value, wanted = (compute(parse_formula(part, networks), scope)
+                         for part in (text, same))
+        assert value.shape == (len(wanted), 1), text
+        assert torch.allclose(value, wanted, atol=1e-6), text
+
+    # 整数の番号は, 埋め込みにそのまま渡す
+    value = compute(parse_formula("code(n[0])", networks), scope)
+    assert torch.equal(value, networks["code"].weight[2])
 
 
 def test_frozen_and_following_models(tmp_path: Path) -> None:
@@ -1250,6 +1393,80 @@ def test_formulas_are_tried_with_real_counts(change: dict, part: str) -> None:
     assert (errors == []) if not part else any(
         part in message for message in errors
     ), errors
+
+
+@pytest.mark.parametrize(("change", "wanted"), [
+    # 形の違い (途中の量で起きたら, 使う行の数に関わらず 1 回だけ)
+    ({"values": {"強さ": "sum(w * sin(n * x), dim=1)"}},
+     ["「強さ」の式: 「n * x」を計算できません (n の形は 4、x の形は 512 × "
+      "1)。計算する 2 つの値の形が合いません (4 と 512 × 1)。軸の数をそろえて"
+      "ください。例: 形が 4 の値を 1 × 4 にします。数の並びなら [[1, 2]] の"
+      "ように [ ] を二重に書き、求める値なら大きさを 1 × 4 と書きます。"]),
+    ({"values": {"強さ": "x[:, 0]"}, "terms": {"差": {"formula": "強さ = x"}},
+      "measures": {}},
+     ["「差」の式: 「強さ = x」を計算できません (強さ の形は 512、x の形は "
+      "512 × 1)。計算する 2 つの値の形が合いません (512 と 512 × 1)。軸の数を"
+      "そろえてください。例: 形が 512 × 1 の値の後ろに [:, 0] を付けると、"
+      "形が 512 になります。"]),
+    ({"values": {"強さ": "mse(x, x[:, 0]) + sum(w)"}},
+     ["「強さ」の式: 「mse(x, x[:, 0])」を計算できません (x の形は 512 × 1)。"
+      "比べる 2 つの値の形が違います (512 × 1 と 512)。軸の数をそろえて"
+      "ください。例: 形が 512 × 1 の値の後ろに [:, 0] を付けると、形が 512 "
+      "になります。"]),
+    # 途中の量が使う, ほかの途中の量と繰り返し
+    ({"values": {"強さ": "倍率 * w", "倍率": "min(1, step / 1000)"}},
+     ["「倍率」の式: step という名前がありません。使える名前: n、x、w、強さ、"
+      "倍率。"]),
+    ({"values": {"強さ": "v[-1] * w"}, "loops": {"動き": {
+        "steps": 5, "state": {"v": {"start": "0", "next": "v + w[step]"}}
+    }}},
+     ["「v」の次の値: 「w[step]」を計算できません (w の形は 4)。[ ] の中の"
+      "番号に当たる値がありません。"]),
+    ({"values": {"強さ": "v[-1] * w"}, "loops": {"動き": {
+        "steps": 5, "state": {"v": {"start": "q", "next": "v"}}
+    }}},
+     ["「v」の始めの値: q という名前がありません。使える名前: n、x、w、強さ、"
+      "v。"]),
+    ({"values": {"強さ": "sum(v) * w"}, "loops": {"動き": {
+        "steps": 5, "state": {"v": {"start": "w", "next": "v[:3]"}}
+    }}},
+     ["「v」の次の値: 進める前と後で形が変わります (4 から 3)。"]),
+    # モデルに渡す数
+    ({"models": {"u": {}}, "values": {"強さ": "u(0) * w"}},
+     ["「強さ」の式: モデル u に渡す値の数が合いません (1 つ)。2 つ (x、t) に"
+      "してください。"]),
+    ({"models": {"wide": {}}, "values": {"強さ": "wide(0) * w"}},
+     ["「強さ」の式: 「wide(0)」を計算できません。数は 1 つずつ 1 × 1 の形で"
+      "渡すので、モデル wide が受け取る形と合いません。p: [[0, 1]] のように "
+      "1 件分の数を並べた値を作り、wide(p) と書いてください。"])
+])
+def test_mistake_is_told_at_its_row(change: dict, wanted: list) -> None:
+    """
+    計算できない所を, 起きた行の名前, 式の部分, 直し方で伝えることを確かめる
+    関数
+
+    Parameters
+    ----------
+    change: dict
+        定義に足す項目
+    wanted: list
+        伝える文の全て
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"x": [0, 1]}, "constants": {"n": [0, 1, 2, 3]},
+        "unknowns": {"w": {"shape": [4]}},
+        "terms": {"漏れ": {"formula": "sum(強さ^2)"},
+                  "明るさ": {"formula": "強さ[0] = 1"}},
+        "measures": {"最大": {"formula": "max(abs(強さ))"}}, **change
+    }
+    networks = {name: network for name, network in {
+        "u": Pair(), "wide": Net(2, 1)
+    }.items() if name in definition.get("models", {})}
+    assert definition_errors(definition, networks) == wanted
 
 
 def test_last_small_batch_is_checked() -> None:

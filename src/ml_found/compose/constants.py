@@ -4,6 +4,7 @@ from typing import Any, Mapping, Optional
 import torch
 
 from ml_found.compose.book import Book
+from ml_found.compose.parts import shape_of
 from ml_found.compose.scope import RowError, Scope
 from ml_found.compose.streams import generator_of
 from ml_found.formula import compute, shape_text, tensor_of
@@ -156,7 +157,7 @@ def starts_of(
             value = settled(item["start"], fixed, generator)
         except FormulaError as error:
             raise FormulaError(f"「{name}」の始めの値: {error}") from error
-        shape = tuple(int(size) for size in item.get("shape") or [1])
+        shape = tuple(shape_of(item))
         kind = torch.complex64 if item.get("complex") else (
             torch.get_default_dtype()
         )
@@ -167,11 +168,16 @@ def starts_of(
                 "書いてください。"
             )
         try:
-            value = tensor_of(value).to(kind).expand(shape).clone()
+            value = tensor_of(value).to(kind)
+            # [0.5] のような 1 個の並びも, 1 つの数の始めの値として使う
+            if not shape and value.numel() == 1:
+                value = value.reshape(shape)
+            value = value.expand(shape).clone()
         except RuntimeError as error:
             raise FormulaError(
                 f"「{name}」の始めの値の形 ({shape_text(value)}) が、求める値の"
-                f"形 ({' × '.join(map(str, shape))}) に合いません。"
+                f"形 ({' × '.join(map(str, shape)) or '1 つの数'}) に合いませ"
+                "ん。"
             ) from error
         parts = torch.view_as_real(value) if value.is_complex() else value
         low, high = item.get("low"), item.get("high")

@@ -27,6 +27,27 @@ SETTLE_STEPS = 20
 MET = 1e-3
 
 
+def shape_of(item: Mapping) -> list[int]:
+    """
+    求める値の形を返す関数
+
+    Parameters
+    ----------
+    item: Mapping
+        求める値の設定
+
+    Returns
+    ----------
+    shape: list[int]
+        書いた形. [] は 1 つの数で, 書いていなければ 1 個の並び (前に書き出した
+        config と, 途中の保存の形を変えないため)
+    """
+    shape = item.get("shape")
+    shape = [1] if shape is None else [int(size) for size in shape]
+
+    return shape
+
+
 class Unknowns(nn.Module):
     def __init__(
         self, settings: Mapping[str, Mapping], seed: int = 0,
@@ -67,7 +88,7 @@ class Unknowns(nn.Module):
         """
         scaled = {}
         for name, item in self.settings.items():
-            shape = tuple(int(size) for size in item.get("shape") or [1])
+            shape = tuple(shape_of(item))
             low, high = item.get("low"), item.get("high")
             parts = [
                 2 * torch.rand(shape, generator=generator) - 1

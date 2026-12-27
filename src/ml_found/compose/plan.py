@@ -8,7 +8,7 @@ import numpy as np
 import torch
 
 from ml_found.compose.checks import count_texts
-from ml_found.compose.parts import Batches, Points, Unknowns
+from ml_found.compose.parts import Batches, Points, Unknowns, shape_of
 from ml_found.compose.scope import RowError
 from ml_found.formula_syntax import FormulaError
 from ml_found.search.variables import (
@@ -230,8 +230,10 @@ def search_settings(unknowns: Mapping[str, Mapping]) -> dict:
     settings = {}
     for name, item in unknowns.items():
         kind = kind_of(item)
-        # order の形は並べ替えの本数だけ. 他は, 書かなければ 1 つの値の並び
-        shape = list(item.get("shape") or ([] if kind == "order" else [1]))
+        # order の形は並べ替えの本数だけ. 他は, 書かなければ 1 個の並び
+        shape = list(item.get("shape") or []) if kind == "order" else (
+            shape_of(item)
+        )
         if kind in ("order", "choice"):
             extra = {"size": item[kind]}
         elif kind == "integer":

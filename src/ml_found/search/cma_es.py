@@ -8,7 +8,13 @@ from ml_found.search.variables import Variable
 # 初めの分布の幅 (0 から 1 に直した範囲に対する割合)
 SIGMA_START = 0.3
 
-# 最近の世代の良さの幅が, 最良の値に対してこれより小さければ, 収束とみなす
+# 計算できない組ばかりの場合に狭める, 分布の幅の下限. 式に渡す値は float32
+# なので, これより狭めても値はほとんど変わらない
+SIGMA_FLOOR = 1e-6
+
+# 最近の世代の良さの幅が, 最良の値に対してこれより小さければ, 収束とみなす.
+# 決まった大きさや初めの世代の幅は基準にしない. 費用の単位が小さい場合や, 初めの
+# 費用だけが桁違いに大きい場合に, 途中で収束とみなすため
 VALUE_TOLERANCE = 1e-12
 
 # 分布の幅が, 初めの幅のこの割合より小さくなれば収束, 大きくなれば発散
@@ -103,7 +109,8 @@ class CmaEs:
             raw >= 0, raw / good.sum(), limit * raw / -bad.sum()
         )
 
-        # 幅の学習率と変化の抑え (55), 標準正規分布に従う点の長さの期待値
+        # 幅の学習率と変化の抑え (55), 標準正規分布に従う点の長さの期待値.
+        # 学習率の分母の 5 は論文の値 (著者の実装の pycma では 3)
         self.rate_sigma = (effective + 2) / (dim + effective + 5)
         self.damping = 1 + self.rate_sigma + 2 * max(
             0.0, math.sqrt((effective - 1) / (dim + 1)) - 1
@@ -268,7 +275,8 @@ CMA_NAMES = (
 
 class Evolution:
     # 連続の値だけを探す CMA-ES. 収束するたびに, 1 世代の点の数を 2 倍にして
-    # 別の場所から始め直す (Auger, Hansen 2005 の IPOP-CMA-ES).
+    # 別の場所から始め直す (Auger, Hansen 2005 の IPOP-CMA-ES). 計算できない
+    # 組ばかりの場合は, 計算できた点の周りに範囲を狭める.
     # ask で試す組を受け取り, tell で費用と破った量を返すと 1 世代進む
     def __init__(self, variables: dict[str, Variable], seed: int):
         # 決めるものと乱数生成器を保存
@@ -283,26 +291,41 @@ class Evolution:
         self.span = high - self.low
         self.splits = np.cumsum(counts)[:-1]
 
-        # 1 回目の分布を用意
+        # 1 回目の分布を, 無作為に選んだ場所に用意
         self.asked = np.zeros((0, len(self.low)))
-        self.start(None)
+        self.start(None, None)
 
-    def start(self, size: Optional[int]) -> None:
+    def start(
+        self, size: Optional[int], center: Optional[np.ndarray],
+        sigma: float = SIGMA_START
+    ) -> None:
         """
-        範囲の中から無作為に選んだ場所で, 分布を作り直す関数
+        分布を作り直す関数
 
         Parameters
         ----------
         size: Optional[int]
             1 世代の点の数, None の場合は次元から決める
+        center: Optional[np.ndarray]
+            分布の中心, None の場合は範囲の中から無作為に選ぶ
+        sigma: float = SIGMA_START
+            分布の幅
 
         Returns
         ----------
         None
         """
-        # 分布と, 世代ごとの最良の値, 守る条件の重み, 破った量の平均を初期化
-        center = self.rng.random(len(self.low))
-        self.cma = CmaEs(center, SIGMA_START, size)
+        # 計算できない組ばかりになった場合に中心にする, 計算できた点を初期化
+        # (世代ごとに, その世代の最良の点に更新)
+        self.anchor = center
+        if center is None:
+            center = self.rng.random(len(self.low))
+
+        # 分布を用意. 狭い幅から始めても, 収束と発散は同じ幅を基準に判定
+        self.cma = CmaEs(center, sigma, size)
+        self.cma.first_sigma = SIGMA_START
+
+        # 世代ごとの最良の値, 守る条件の重み, 破った量の平均を初期化
         self.recent: list[float] = []
         self.weight: Optional[float] = None
         self.amount: Optional[float] = None
@@ -347,24 +370,49 @@ class Evolution:
         ----------
         None
         """
-        # 良い順に並べて分布を更新
+        # 良い順に並べ, 1 つも計算できなかった場合は範囲を狭めて始め直す
         fitness = self.rank_values(np.array(costs), np.array(broken))
         order = np.argsort(fitness, kind="stable")
+        best = float(fitness[order[0]])
+        if not math.isfinite(best):
+            self.narrow()
+            return
+
+        # 最良の点を保存し, 分布を更新
+        self.anchor = self.asked[order[0]].copy()
         self.cma.update(self.asked[order])
 
-        # 収束したか, 全ての組を計算できなかった場合は始め直す
-        best = float(fitness[order[0]])
+        # 収束したかを判定し, 収束した場合は別の場所から始め直す
         self.recent.append(best)
         length = 10 + math.ceil(30 * self.cma.dim / self.cma.size)
         self.recent = self.recent[-length:]
         flat = False
-        if len(self.recent) == length and math.isfinite(best):
+        if len(self.recent) == length:
             values = [*self.recent, *fitness.tolist()]
-            flat = max(values) - min(values) <= VALUE_TOLERANCE * max(
-                abs(best), 1.0
-            )
-        if flat or not math.isfinite(best) or self.cma.is_finished():
-            self.start(2 * self.cma.size)
+            flat = max(values) - min(values) <= VALUE_TOLERANCE * abs(best)
+        if flat or self.cma.is_finished():
+            self.start(2 * self.cma.size, None)
+
+    def narrow(self) -> None:
+        """
+        1 世代の組を 1 つも計算できなかった場合に, 分布を作り直す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        # 計算できた点があれば, そこを中心に幅を半分にする. 計算できる範囲が
+        # 狭いと, 別の場所や多くの点を試しても, ほとんどが範囲の外になるため.
+        # 計算できた点が無いか, 狭めきった場合は, 別の場所から始め直す
+        sigma = min(self.cma.sigma, SIGMA_START) / 2
+        if self.anchor is None or sigma < SIGMA_FLOOR:
+            self.start(self.cma.size, None)
+        else:
+            self.start(self.cma.size, self.anchor, sigma)
 
     def rank_values(
         self, costs: np.ndarray, broken: np.ndarray
@@ -422,10 +470,11 @@ class Evolution:
         Returns
         ----------
         state: dict
-            分布, 渡している点, 守る条件の重み, 乱数の状態など
+            分布, 渡している点, 計算できた点, 守る条件の重み, 乱数の状態など
         """
         state = {
             "cma": self.cma.state_dict(), "asked": self.asked,
+            "anchor": self.anchor,
             "recent": list(self.recent), "weight": self.weight,
             "amount": self.amount, "rng": self.rng.bit_generator.state
         }
@@ -439,7 +488,7 @@ class Evolution:
         Parameters
         ----------
         state: dict
-            分布, 渡している点, 守る条件の重み, 乱数の状態など
+            分布, 渡している点, 計算できた点, 守る条件の重み, 乱数の状態など
 
         Returns
         ----------
@@ -451,6 +500,7 @@ class Evolution:
         for name in CMA_NAMES:
             setattr(self.cma, name, saved[name])
         self.asked = state["asked"]
+        self.anchor = state["anchor"]
         self.recent = list(state["recent"])
         self.weight = state["weight"]
         self.amount = state["amount"]

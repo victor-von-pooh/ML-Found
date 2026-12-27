@@ -13,6 +13,10 @@ WARMUP_SHARE = 0.1
 # 悪くなる動きを, 初めにこの割合で採用する温度から始める
 START_ACCEPT = 0.4
 
+# 温度を決める段で計算できる組が続かなかった場合に, 冷やす段で温度を決める
+# までに見る動きの数
+SCALE_COUNT = 20
+
 # 終わりの温度の, 初めの温度に対する割合
 END_TEMPERATURE = 1e-3
 
@@ -60,9 +64,10 @@ class Annealing:
         self.best_state = self.state
         self.best = UNKNOWN
 
-        # 試した回数, 温度, 守る条件の重み, 最近の採用した割合
+        # 試した回数, 温度, 守る条件の重み, 最近の採用した割合. 温度は, 費用の
+        # 変化の大きさが分かるまで無限大 (計算できる組への動きを全て採用)
         self.tried = 0
-        self.start_temperature = 1.0
+        self.start_temperature = math.inf
         self.weight = 1.0
         self.first_weight = 1.0
         self.rate = 0.5
@@ -187,6 +192,13 @@ class Annealing:
         ----------
         None
         """
+        # 計算できない組ばかりで温度が決まっていなければ, ここで決定
+        if math.isinf(self.start_temperature):
+            changes = [(*self.now, *result) for result in results]
+            self.changes += [item for item in changes if is_known(item)]
+            if len(self.changes) >= SCALE_COUNT:
+                self.set_scale()
+
         # 前から順に見て, 採用した組で終了
         finishing = tried >= self.cool_end
         temperature = self.temperature(tried)
@@ -195,8 +207,9 @@ class Annealing:
                 accepted = not is_better(self.now, result)
             else:
                 rise = energy_change(self.now, result, self.weight)
-                accepted = rise <= 0 or self.rng.random() < math.exp(
-                    -rise / temperature
+                accepted = rise <= 0 or (
+                    math.isfinite(rise)
+                    and self.rng.random() < math.exp(-rise / temperature)
                 )
             self.mover.learn(moved, accepted, result != self.now)
             self.rate = MEMORY * self.rate + (1 - MEMORY) * accepted
@@ -218,7 +231,8 @@ class Annealing:
         Returns
         ----------
         temperature: float
-            初めの温度から終わりの温度まで, 同じ割合で下がる値
+            初めの温度から終わりの温度まで, 同じ割合で下がる値. 初めの温度が
+            決まるまでは無限大
         """
         # 冷やす段の中の進み具合から計算
         length = max(self.cool_end - self.warm_end, 1)
@@ -254,7 +268,7 @@ class Annealing:
 
     def set_scale(self) -> None:
         """
-        初めに動いた結果から, 守る条件の重みと初めの温度を決める関数
+        動いた結果から, 守る条件の重みと初めの温度を決める関数
 
         Parameters
         ----------
@@ -265,7 +279,7 @@ class Annealing:
         None
         """
         # 計算できた組どうしの, 費用と破った量の変化
-        pairs = [item for item in self.changes if np.isfinite(item).all()]
+        pairs = [item for item in self.changes if is_known(item)]
         costs = [abs(new[2] - new[0]) for new in pairs if new[2] != new[0]]
         amounts = [abs(new[3] - new[1]) for new in pairs if new[3] != new[1]]
 
@@ -360,6 +374,25 @@ def is_better(
     return better
 
 
+def is_known(numbers: tuple[float, ...]) -> bool:
+    """
+    費用と破った量を, 全て計算できたかを判定する関数
+
+    Parameters
+    ----------
+    numbers: tuple[float, ...]
+        1 つ以上の組の費用と破った量
+
+    Returns
+    ----------
+    known: bool
+        全て有限の数なら True
+    """
+    known = all(math.isfinite(number) for number in numbers)
+
+    return known
+
+
 def energy_change(
     old: tuple[float, float], new: tuple[float, float], weight: float
 ) -> float:
@@ -382,10 +415,9 @@ def energy_change(
         動く場合は負の無限大か 0
     """
     # 計算できない組どうしは同じ良さ, 計算できる組を優先
-    known = math.isfinite(old[0]) and math.isfinite(old[1])
-    if not (math.isfinite(new[0]) and math.isfinite(new[1])):
-        change = math.inf if known else 0.0
-    elif not known:
+    if not is_known(new):
+        change = math.inf if is_known(old) else 0.0
+    elif not is_known(old):
         change = -math.inf
     else:
         change = new[0] - old[0] + weight * (new[1] - old[1])

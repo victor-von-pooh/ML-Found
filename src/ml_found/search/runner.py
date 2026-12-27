@@ -23,14 +23,15 @@ CMA_LIMIT = 300
 # 無作為に試すときに, 1 回に作る組の数
 RANDOM_BLOCK = 64
 
-# 試す回数を決めない場合の, 回数の下限と上限
-BUDGET_LIMITS = (2000, 300_000)
+# 試す回数を決めない場合の, 回数の下限と上限. 下限は, 配送 8 か所や 8 人の
+# 割り当てのような小さい課題で, 乱数の種を変えても最良に届いた回数
+BUDGET_LIMITS = (8000, 300_000)
 
-# run_search で, 途中の結果を渡す間隔の秒数
+# run_search で, 途中の結果を渡す間隔の秒数の目安
 CALLBACK_SECONDS = 1.0
 
-# 組の値を受け取り, 費用か, 費用と破った量の組を返す関数. order と choice の
-# 値は添字に使える int64, 他は既定の浮動小数の型のテンソル
+# 組の値を受け取り, 費用か, 費用と破った量のタプルを返す関数. order と choice
+# の値は添字に使える int64, 他は既定の浮動小数の型のテンソル
 Score = Callable[[dict[str, torch.Tensor]], Any]
 
 
@@ -189,14 +190,28 @@ def read_numbers(value: Any, count: Optional[int], label: str) -> list[float]:
     numbers: list[float]
         組ごとの数
     """
+    # 数にできない値 (return を書き忘れた場合の None, 文字列など) はエラー
+    kind = "1 つの実数" if count is None else f"{count} 組それぞれの実数"
+    if value is None:
+        raise ValueError(
+            f"{label}が None です。良さを返す関数が、{kind}を return している"
+            "かを確認してください。"
+        )
+    try:
+        tensor = torch.as_tensor(value)
+    except (TypeError, ValueError, RuntimeError, OverflowError) as error:
+        raise ValueError(
+            f"{label}は {kind}にしてください "
+            f"(返した値の型は {type(value).__name__})。"
+        ) from error
+
     # 1 組なら 1 つの数, まとめた場合は組の数だけの並びかを確認
-    tensor = torch.as_tensor(value).detach().cpu()
+    tensor = tensor.detach().cpu()
     expected = (1,) if count is None else (count,)
     single = count is None and tensor.numel() == 1
     if tensor.is_complex() or not (single or tensor.shape == expected):
-        kind = "1 つの実数" if count is None else f"{count} 組それぞれの実数"
         raise ValueError(
-            f"{label}は{kind}にしてください (形は {tuple(tensor.shape)}、"
+            f"{label}は {kind}にしてください (形は {tuple(tensor.shape)}、"
             f"型は {tensor.dtype})。"
         )
     numbers = tensor.double().reshape(-1).tolist()
@@ -351,7 +366,8 @@ class Search:
         count: Optional[int] = None
             進める回数, None の場合は残りの全て
         seconds: Optional[float] = None
-            この秒数を過ぎたら, count の前でも戻る. None の場合は戻らない
+            この秒数を過ぎたら, count の前でも戻る. 0 の場合は, 1 回に渡す組
+            だけを試して戻る. None の場合は戻らない
 
         Returns
         ----------
@@ -438,7 +454,7 @@ class Search:
         Parameters
         ----------
         returned: Any
-            費用, または費用と破った量の組
+            費用, または費用と破った量のタプル
         count: Optional[int]
             まとめて渡した組の数, 1 組だけ渡した場合は None
 
@@ -449,8 +465,10 @@ class Search:
         broken: list[float]
             破った量, tolerance 以下は 0, 計算できない組は無限大
         """
-        # 費用だけの場合は, 守る条件が無いものとして計算
-        if isinstance(returned, (tuple, list)) and len(returned) == 2:
+        # 費用だけの場合は, 守る条件が無いものとして計算. まとめて渡した場合の
+        # リストは, 2 組の費用と区別できないので, 組ごとの費用として読む
+        kinds = (tuple, list) if count is None else tuple
+        if isinstance(returned, kinds) and len(returned) == 2:
             costs = read_numbers(returned[0], count, "費用")
             broken = read_numbers(returned[1], count, "守る条件を破った量")
         else:
@@ -634,7 +652,7 @@ def random_best(
     settings: Any
         決めるものの説明 (check_variables と同じ)
     score: Score
-        組の値を受け取り, 費用か, 費用と破った量の組を返す関数
+        組の値を受け取り, 費用か, 費用と破った量のタプルを返す関数
     count: int
         試す回数
     seed: int = 0
@@ -667,21 +685,31 @@ def run_search(
     """
     最後まで探し, 同じ回数だけ無作為に試した結果と一緒に返す関数
 
+    計算できない組では, 費用に nan か inf を返す. その組は最も悪い組として
+    扱い, 探し続ける. 例外を出すと, そこで止まり, それまでの最良の組も返らない.
+    守る条件を満たさない組では, 費用と一緒に, 条件を破った量を返す. 費用を inf
+    にしたり, 費用に大きな罰を足したりするより, 条件を満たす組に近づいているか
+    が分かるので, 良い組を見つけやすい
+
     Parameters
     ----------
     settings: Any
         決めるものの説明 (check_variables と同じ)
     score: Score
-        組の値を受け取り, 費用か, 費用と破った量の組を返す関数. 小さいほど
+        組の値を受け取り, 費用か, 費用と破った量のタプルを返す関数. 小さいほど
         良い. 費用より先に, 破った量の小ささで比べる
     seed: int = 0
         乱数の種
     budget: Optional[int] = None
-        試す回数の合計, None の場合は決めるものの数から決める
+        探す側が試す回数の合計, None の場合は決めるものの数から決める
     callback: Optional[Callable[[Search], Any]] = None
-        約 1 秒ごとに, 途中の Search を受け取る関数. 真の値を返すと止める
+        約 1 秒ごとと, 探し終えたときに, Search を受け取る関数. 真の値を返すと
+        止める. 全体の進み具合は, Search の tried (試した回数) を budget
+        (試す回数の合計) で割った値になる
     compare: bool = True
-        同じ回数だけ無作為に試すかどうか (試す回数の合計が 2 倍になる)
+        同じ回数だけ無作為に試すかどうか. 探す側と交互に試すので, 途中で
+        止めても同じ回数の結果と比べられる. 式を呼ぶ回数は budget の 2 倍に
+        なる
     batch_size: int = 1
         一度に渡す組の数. 1 なら 1 組ずつ渡す. 2 以上なら, 値の先頭に組の
         次元を付けて渡すので, 組の数だけの費用と破った量を返す
@@ -696,20 +724,33 @@ def run_search(
     result: SearchResult
         最良の組, 費用, 破った量, 途中の記録, 無作為に試した結果
     """
-    # 終わるか止める要求があるまで, 少しずつ進行
+    # 探す側と, 比べる相手として無作為に試す側を用意
     search = Search(
         settings, score, seed, budget, batch_size, tolerance, method
     )
-    stopped = False
-    while not search.done and not stopped:
-        search.advance(seconds=CALLBACK_SECONDS)
-        stopped = bool(callback is not None and callback(search))
-    result = search.result(stopped and not search.done)
-
-    # 実際に試した回数だけ, 無作為に試した結果を追加
+    rival = None
     if compare:
-        result.random = random_best(
-            settings, score, search.tried, seed, batch_size, tolerance
+        rival = Search(
+            settings, score, seed, search.budget, batch_size, tolerance,
+            "random"
         )
+
+    # 終わるか止める要求があるまで, 1 回に渡す組ごとに交互に進行. 交代を時間で
+    # 決めると, 乱数を使う式の結果が実行のたびに変わるので, 回数で決める
+    stopped = False
+    notified = time.monotonic()
+    while not search.done and not stopped:
+        count = search.advance(seconds=0)
+        if rival is not None:
+            rival.advance(count)
+        now = time.monotonic()
+        if search.done or now - notified >= CALLBACK_SECONDS:
+            stopped = bool(callback is not None and callback(search))
+            notified = time.monotonic()
+
+    # 途中で止めた場合も, 同じ回数の結果を追加
+    result = search.result(stopped and not search.done)
+    if rival is not None:
+        result.random = rival.result()
 
     return result

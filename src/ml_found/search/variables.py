@@ -258,6 +258,10 @@ def check_variables(variables: Any) -> dict[str, Variable]:
     # 名前ごとに, 種類と項目の過不足, 値の範囲を確認
     checked = {}
     for name, spec in variables.items():
+        if not isinstance(name, str):
+            raise ValueError(
+                f"決めるものの名前は文字列にしてください ({name!r})。"
+            )
         if not isinstance(spec, Mapping):
             raise ValueError(f"{name} の説明は辞書にしてください ({spec!r})。")
         kind = spec.get("kind")
@@ -283,7 +287,7 @@ def check_variables(variables: Any) -> dict[str, Variable]:
             )
         shape = check_shape(spec.get("shape") or (), name)
         low, high = check_limits(spec, kind, name)
-        checked[name] = Variable(str(name), kind, shape, low, high)
+        checked[name] = Variable(name, kind, shape, low, high)
 
     # 決めるものの数の合計が上限を超える場合はエラー
     total = sum(variable.elements for variable in checked.values())

@@ -79,6 +79,28 @@ def rosenbrock(values: dict) -> torch.Tensor:
     return cost
 
 
+def narrow_cost(values: dict) -> torch.Tensor:
+    """
+    狭い範囲の中だけで計算できる費用 (最小は全てが 0.73 のときの 0)
+
+    Parameters
+    ----------
+    values: dict
+        x を持つ組
+
+    Returns
+    ----------
+    cost: torch.Tensor
+        関数の値, 範囲の外では nan
+    """
+    # 計算できる範囲は, 0 から 1 までのうち 0.58 から 0.82 まで
+    x = values["x"]
+    cost = ((x - 0.73) ** 2).sum()
+    cost = torch.where((x - 0.7).abs().max() > 0.12, math.nan, cost)
+
+    return cost
+
+
 def pack_problem(count: int) -> tuple[dict, Callable[[dict], tuple], int]:
     """
     容量のある荷物の選択の問題と, 動的計画法で求めた最良の価値を作る関数
@@ -326,7 +348,7 @@ def test_evolution_rates(
     dim: int, rate_one: float, rate_many: float, total: float
 ) -> None:
     """
-    CMA-ES の学習率と重みが, 論文 (arXiv:1604.00772) の著者の実装
+    CMA-ES の共分散行列の学習率と重みが, 論文 (arXiv:1604.00772) の著者の実装
     (pycma 4.6.0) と同じ値になることを確かめる関数
 
     論文の図 7 にある重みの合計は, 表 1 の式と少し違う値 (次元 5 で -0.95)
@@ -640,6 +662,90 @@ def test_stop_keeps_best() -> None:
     assert same_progress(search, before)
 
 
+def test_random_follows_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    探す側と無作為の側を交互に進め, 止めたらすぐに同じ回数の結果を返すことを
+    確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        途中の結果を渡す間隔を変えるための fixture
+
+    Returns
+    ----------
+    None
+    """
+    # 毎回の途中の結果で, 式を呼んだ回数と, 探す側が試した回数を記録
+    monkeypatch.setattr("ml_found.search.runner.CALLBACK_SECONDS", 0)
+    settings, score, _ = pack_problem(12)
+    calls, seen = [], []
+
+    def count_calls(values: dict) -> tuple:
+        """
+        呼んだ回数を数え, 乱数を足した費用を返す関数
+
+        Parameters
+        ----------
+        values: dict
+            take を持つ組
+
+        Returns
+        ----------
+        scored: tuple
+            費用と破った量
+        """
+        calls.append(1)
+        cost, broken = score(values)
+        scored = cost + torch.rand(()), broken
+
+        return scored
+
+    def stop_at_limit(search: Search) -> bool:
+        """
+        limit 回試したら止める関数
+
+        Parameters
+        ----------
+        search: Search
+            途中の Search
+
+        Returns
+        ----------
+        stop: bool
+            limit 回試していれば True
+        """
+        seen.append((search.tried, len(calls)))
+        stop = search.tried >= limit
+
+        return stop
+
+    # 途中で止める場合と, 最後まで進める場合
+    for limit, stopped in ((40, True), (10 ** 6, False)):
+        calls.clear()
+        seen.clear()
+        result = run_search(
+            settings, count_calls, budget=200, callback=stop_at_limit
+        )
+        tried = 40 if stopped else 200
+
+        assert result.stopped == stopped
+        assert result.tried == result.random.tried == tried
+        assert seen == [(count, 2 * count) for count in range(1, tried + 1)]
+        assert len(calls) == 2 * tried
+
+    # 交代は時間によらないので, 乱数を使う式でも, 種が同じなら同じ結果
+    results = []
+    for seconds in (0, 1):
+        monkeypatch.setattr(
+            "ml_found.search.runner.CALLBACK_SECONDS", seconds
+        )
+        torch.manual_seed(0)
+        results.append(run_search(settings, count_calls, budget=200))
+    assert results[0].history == results[1].history
+    assert results[0].random.history == results[1].random.history
+
+
 def test_values_stay_in_range() -> None:
     """
     式に渡す値が, 形と型と範囲を守ることを確かめる関数
@@ -760,6 +866,145 @@ def test_uncomputable_costs() -> None:
         assert nothing.random.best is None and nothing.history == []
 
 
+def test_narrow_computable_area() -> None:
+    """
+    計算できる組が全体の 0.33 % しかない問題で, 計算できた点の周りに範囲を
+    狭めて最小に届くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    settings = {"x": {"kind": "real", "shape": [4], "low": 0, "high": 1}}
+    for seed in range(4):
+        result = run_search(settings, narrow_cost, seed=seed, budget=8000)
+
+        assert result.method == "cma_es"
+        assert result.best_cost < 1e-8 < 1e-5 < result.random.best_cost
+
+
+def test_resume_while_narrowing() -> None:
+    """
+    計算できた点の周りに範囲を狭めている途中で保存しても, 続けて進めた場合と
+    同じ結果になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    settings = {"x": {"kind": "real", "shape": [4], "low": 0, "high": 1}}
+    whole = Search(settings, narrow_cost, budget=2000)
+    whole.advance()
+
+    # 25 回ごとに保存し, 新しい Search で続きを実行
+    parts = Search(settings, narrow_cost, budget=2000)
+    while not parts.done:
+        parts.advance(25)
+        state = parts.state_dict()
+        parts = Search(settings, narrow_cost, budget=2000)
+        parts.load_state_dict(state)
+
+    assert same_progress(parts, whole)
+
+
+@pytest.mark.parametrize("scale", [1e-15, 1.0, 1e15])
+def test_evolution_ignores_unit(scale: float) -> None:
+    """
+    費用の単位を変えても, CMA-ES が同じように最小に届くことを確かめる関数
+
+    Parameters
+    ----------
+    scale: float
+        費用に掛ける値
+
+    Returns
+    ----------
+    None
+    """
+    settings = {"x": {"kind": "real", "shape": [4], "low": -2, "high": 2}}
+    result = run_search(
+        settings, lambda values: scale * rosenbrock(values).double(),
+        budget=6000, compare=False
+    )
+
+    assert result.best_cost / scale < 1e-8
+
+
+def test_evolution_with_steep_cost() -> None:
+    """
+    初めの費用だけが桁違いに大きくても, 途中で収束とみなさずに最小に届くことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 範囲の端では 1e20 を超え, 最小は全てが 0.2 のときの 4
+    settings = {"x": {"kind": "real", "shape": [4], "low": 0, "high": 1}}
+    result = run_search(
+        settings,
+        lambda values: (60 * (values["x"].double() - 0.2).abs()).exp().sum(),
+        budget=6000, compare=False
+    )
+
+    assert result.best_cost == pytest.approx(4, abs=1e-4)
+
+
+def test_temperature_follows_unit() -> None:
+    """
+    初めに計算できる組が続かなくても, 費用の単位によらず同じように探すことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 3 つの位置が決まった順番 (720 通りに 1 つ) だけを計算できる
+    points = torch.rand(10, 2, generator=torch.Generator().manual_seed(3))
+    length = tour_score(points)
+    fixed = torch.tensor([0, 4, 9])
+
+    # 2 の冪を掛けるので, 丸めのずれは起きない
+    histories = []
+    for scale in (2.0 ** -20, 1.0, 2.0 ** 20):
+        search = Search(
+            {"route": {"kind": "order", "size": 10}},
+            lambda values: torch.where(
+                (values["route"][fixed] == fixed).all(),
+                scale * length(values), math.inf
+            ),
+            budget=6000
+        )
+
+        # 温度を決める段 (初めの 1 回の後の 300 回) では, まだ決まらない
+        search.advance(301)
+        assert math.isinf(search.engine.start_temperature)
+
+        search.advance()
+        assert math.isfinite(search.engine.start_temperature)
+        histories.append([
+            (item["tried"], item["cost"] / scale) for item in search.history
+        ])
+
+    assert histories[0] == histories[1] == histories[2]
+
+
 def test_batch_reaches_same_quality() -> None:
     """
     組をまとめて渡しても, 円の上の点の最短に届くことを確かめる関数
@@ -809,6 +1054,53 @@ def test_batch_reaches_same_quality() -> None:
     )
 
 
+def test_batch_accepts_list() -> None:
+    """
+    まとめて渡した組の費用をリストで返しても, 2 組だけの回を費用と破った量に
+    読み違えないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # テンソルで返した場合と同じ結果
+    settings = {"on": {"kind": "binary", "shape": [20]}}
+    sizes = []
+
+    def list_score(values: dict) -> list[float]:
+        """
+        組ごとの合計をリストで返す関数
+
+        Parameters
+        ----------
+        values: dict
+            先頭に組の次元を持つ on
+
+        Returns
+        ----------
+        costs: list[float]
+            組ごとの費用
+        """
+        costs = values["on"].sum(dim=1).tolist()
+        sizes.append(len(costs))
+
+        return costs
+
+    listed = run_search(settings, list_score, budget=1000, batch_size=8)
+    stacked = run_search(
+        settings, lambda values: values["on"].sum(dim=1), budget=1000,
+        batch_size=8
+    )
+
+    assert 2 in sizes
+    assert listed.history == stacked.history
+    assert listed.random.history == stacked.random.history
+
+
 def test_history_and_random_best() -> None:
     """
     途中の記録が良くなった回だけを持ち, 無作為に試す関数を別に呼べることを
@@ -843,6 +1135,7 @@ def test_history_and_random_best() -> None:
         ({}, "1 つ以上"),
         ([], "1 つ以上"),
         ({"x": 3}, "x の説明は辞書"),
+        ({0: {"kind": "binary"}}, "名前は文字列にしてください .0."),
         ({"x": {"kind": "float"}}, "x の kind は order、integer"),
         ({"x": {"kind": "order"}}, "x .順番. に size を"),
         ({"x": {"kind": "real", "low": 0}}, "x .連続の値. に high を"),
@@ -893,10 +1186,14 @@ def test_wrong_scores_and_options() -> None:
     # 戻り値の形, 複素数, 負の破った量
     settings = {"x": {"kind": "real", "shape": [2], "low": 0, "high": 1}}
     wrong = [
-        (lambda values: values["x"], "費用は1 つの実数"),
-        (lambda values: values["x"].sum() * 1j, "費用は1 つの実数"),
-        (lambda values: (0.0, values["x"]), "破った量は1 つの実数"),
-        (lambda values: (0.0, -1.0), "0 以上")
+        (lambda values: values["x"], "費用は 1 つの実数"),
+        (lambda values: values["x"].sum() * 1j, "費用は 1 つの実数"),
+        (lambda values: (0.0, values["x"]), "破った量は 1 つの実数"),
+        (lambda values: (0.0, -1.0), "0 以上"),
+        (lambda values: None, "費用が None です。.* return "),
+        (lambda values: (0.0, None), "破った量が None です"),
+        (lambda values: "3", "費用は 1 つの実数.*型は str"),
+        (lambda values: {"cost": 3.0}, "費用は 1 つの実数.*型は dict")
     ]
     for score, message in wrong:
         with pytest.raises(ValueError, match=message):
@@ -944,7 +1241,7 @@ def test_small_budgets() -> None:
 
 def test_default_budget() -> None:
     """
-    試す回数の目安が, 決めるものの数に合わせて増え, 上限で止まることを
+    試す回数の目安が, 決めるものの数に合わせて増え, 下限と上限を守ることを
     確かめる関数
 
     Parameters
@@ -960,7 +1257,7 @@ def test_default_budget() -> None:
         for size in (3, 30, 60, 1000)
     ]
 
-    assert budgets == [2000, 18000, 72000, 300_000]
+    assert budgets == [8000, 18000, 72000, 300_000]
 
 
 def test_check_without_torch() -> None:

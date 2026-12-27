@@ -37,9 +37,9 @@ from ml_found.training.multi import (
 )
 from ml_found.training.optim import (
     auto_params, build_optimizer, build_scheduler, check_scheduler,
-    class_uses_gradients, missing_data_size_params, named_errors, named_views,
-    needs_data, requires_closure, step_scheduler, to_kwargs,
-    uses_named_optimizers
+    class_uses_gradients, load_scheduler_state, missing_data_size_params,
+    named_errors, named_views, needs_data, portable_state, requires_closure,
+    step_scheduler, to_kwargs, uses_named_optimizers
 )
 from ml_found.training.heartbeat import PostHeartbeat, end_heartbeats
 from ml_found.training.status import STOP_FILE, RunStatus, record_not_started
@@ -2079,7 +2079,7 @@ class Trainer:
             ),
             "scheduler": (
                 None if self.scheduler is None
-                else self.scheduler.state_dict()
+                else portable_state(self.scheduler.state_dict())
             ),
             "scheduler_classes": (
                 {
@@ -2576,7 +2576,7 @@ class Trainer:
                     )
                 self.replay_scheduler(state["scheduler"], [change])
             else:
-                self.scheduler.load_state_dict(state["scheduler"])
+                load_scheduler_state(self.scheduler, state["scheduler"])
                 diffs = self.scheduler_param_diffs(
                     fresh_state, state["scheduler"], fresh_groups
                 )
@@ -3737,7 +3737,7 @@ class Trainer:
         if self.optimizer is not None:
             self.optimizer.load_state_dict(state["optimizer"])
         if self.scheduler is not None and state.get("scheduler") is not None:
-            self.scheduler.load_state_dict(state["scheduler"])
+            load_scheduler_state(self.scheduler, state["scheduler"])
         self.global_step = int(state.get("global_step", self.global_step))
 
         # 乱数, loader, EMA, 継承したクラスが加えた状態の復元

@@ -1,3 +1,4 @@
+from collections import Counter
 import contextlib
 import importlib
 import inspect
@@ -819,6 +820,64 @@ def try_build_optim(cfg: DictConfig, device: torch.device) -> None:
                 f"scheduler の引数で {cfg.scheduler.name} を作れません: "
                 f"{type(error).__name__}: {error}"
             ) from error
+
+
+def portable_state(value: Any) -> Any:
+    """
+    Scheduler の状態を, 任意のコードを動かさない読み方 (weights_only) で
+    開ける値だけに直す関数
+
+    PyTorch 2.2 の OneCycleLR は補間の関数 (anneal_func) を, MultiStepLR は
+    Counter (milestones) を状態に入れ, どちらも入ったままでは開けない. 関数は
+    除き (読み込むと config から作った Scheduler の関数が残る), Counter は普通の
+    辞書にする (load_scheduler_state で戻す)
+
+    Parameters
+    ----------
+    value: Any
+        state_dict で取得した状態か, その中の値
+
+    Returns
+    ----------
+    portable: Any
+        直したコピー (他の値は共有)
+    """
+    # 中に Scheduler を持つもの (SequentialLR) は, 状態がリストの中の辞書
+    if isinstance(value, dict):
+        portable = {
+            key: portable_state(item) for key, item in value.items()
+            if not inspect.isroutine(item)
+        }
+    elif isinstance(value, list):
+        portable = [portable_state(item) for item in value]
+    else:
+        portable = value
+
+    return portable
+
+
+def load_scheduler_state(
+    scheduler: optim.lr_scheduler.LRScheduler, state: dict
+) -> None:
+    """
+    portable_state で直した状態を Scheduler に戻す関数
+
+    Parameters
+    ----------
+    scheduler: optim.lr_scheduler.LRScheduler
+        状態を戻す Scheduler
+    state: dict
+        チェックポイントの状態
+
+    Returns
+    ----------
+    None
+    """
+    # MultiStepLR の milestones は, 中に入っているものも含めて Counter に復元
+    scheduler.load_state_dict(state)
+    for inner in (scheduler, *getattr(scheduler, "_schedulers", [])):
+        if isinstance(inner, optim.lr_scheduler.MultiStepLR):
+            inner.milestones = Counter(inner.milestones)
 
 
 @contextlib.contextmanager

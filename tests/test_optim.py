@@ -1,9 +1,14 @@
+from pathlib import Path
+from typing import Any
+
 from omegaconf import OmegaConf
 import pytest
+import torch
 from torch import nn, optim
 
 from ml_found.training.optim import (
-    build_optimizer, build_scheduler, step_scheduler
+    build_optimizer, build_scheduler, load_scheduler_state, portable_state,
+    step_scheduler
 )
 
 
@@ -269,3 +274,127 @@ def test_reduce_lr_on_plateau_invalid(params: dict, interval: str) -> None:
 
     with pytest.raises(ValueError, match="ReduceLROnPlateau"):
         build_scheduler(cfg, make_optimizer(), mode="max")
+
+
+@pytest.mark.parametrize(
+    "scheduler",
+    [
+        {"name": "OneCycleLR", "params": {"max_lr": 0.5, "total_steps": 9}},
+        {"name": "MultiStepLR", "params": {"milestones": [2, 5, 5]}},
+        {
+            "name": "MultiStepLR", "params": {"milestones": [2, 5]},
+            "warmup_steps": 2
+        }
+    ]
+)
+def test_scheduler_state_without_code(
+    tmp_path: Path, scheduler: dict
+) -> None:
+    """
+    Scheduler の状態が, 古い PyTorch の安全な読み方でも開ける値だけになり,
+    戻すと同じ学習率で続くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    scheduler: dict
+        config の scheduler
+
+    Returns
+    ----------
+    None
+    """
+    def kinds(value: Any) -> set[type]:
+        """
+        状態に入っている値の型を, 入れ物の中まで集める関数
+
+        Parameters
+        ----------
+        value: Any
+            状態か, その中の値
+
+        Returns
+        ----------
+        found: set[type]
+            値の型
+        """
+        found = {type(value)}
+        items = value.values() if isinstance(value, dict) else (
+            value if isinstance(value, (list, tuple)) else ()
+        )
+        for item in items:
+            found |= kinds(item)
+
+        return found
+
+    def build() -> tuple:
+        """
+        Optimizer と Scheduler を作る関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        parts: tuple
+            Optimizer と Scheduler
+        """
+        optimizer = make_optimizer()
+        cfg = OmegaConf.create({"interval": "step", **scheduler})
+        parts = (optimizer, build_scheduler(cfg, optimizer, "min"))
+
+        return parts
+
+    def advance(optimizer: optim.Optimizer, built: Any, steps: int) -> list:
+        """
+        決めた回数だけ進め, 学習率の並びを返す関数
+
+        Parameters
+        ----------
+        optimizer: optim.Optimizer
+            Optimizer
+        built: Any
+            Scheduler
+        steps: int
+            進める回数
+
+        Returns
+        ----------
+        rates: list
+            進めるごとの学習率
+        """
+        rates = []
+        for _ in range(steps):
+            optimizer.step()
+            built.step()
+            rates.append(optimizer.param_groups[0]["lr"])
+
+        return rates
+
+    # PyTorch 2.2 の OneCycleLR と同じく, 関数の入った状態も対象
+    optimizer, built = build()
+    advance(optimizer, built, 4)
+    raw = {**built.state_dict(), "anneal_func": advance}
+    state = portable_state(raw)
+    assert "anneal_func" not in state
+    assert kinds(state) <= {
+        dict, list, tuple, int, float, str, bool, type(None)
+    }
+
+    # 保存して戻すと, 続きの学習率も milestones の型も元と同じ
+    path = tmp_path / "state.pt"
+    torch.save({"scheduler": state, "optimizer": optimizer.state_dict()}, path)
+    saved = torch.load(path, weights_only=True)
+    again, restored = build()
+    again.load_state_dict(saved["optimizer"])
+    load_scheduler_state(restored, saved["scheduler"])
+    assert advance(again, restored, 4) == advance(optimizer, built, 4)
+    for left, right in zip(
+        (built, *getattr(built, "_schedulers", [])),
+        (restored, *getattr(restored, "_schedulers", []))
+    ):
+        assert type(getattr(left, "milestones", None)) is type(
+            getattr(right, "milestones", None)
+        )

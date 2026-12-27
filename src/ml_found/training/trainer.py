@@ -37,9 +37,9 @@ from ml_found.training.multi import (
 )
 from ml_found.training.optim import (
     auto_params, build_optimizer, build_scheduler, check_scheduler,
-    class_uses_gradients, missing_data_size_params, named_errors, named_views,
-    needs_data, requires_closure, step_scheduler, to_kwargs,
-    uses_named_optimizers
+    class_uses_gradients, load_scheduler_state, missing_data_size_params,
+    named_errors, named_views, needs_data, portable_state, requires_closure,
+    step_scheduler, to_kwargs, uses_named_optimizers
 )
 from ml_found.training.heartbeat import PostHeartbeat, end_heartbeats
 from ml_found.training.status import STOP_FILE, RunStatus, record_not_started
@@ -2079,7 +2079,7 @@ class Trainer:
             ),
             "scheduler": (
                 None if self.scheduler is None
-                else self.scheduler.state_dict()
+                else portable_state(self.scheduler.state_dict())
             ),
             "scheduler_classes": (
                 {
@@ -2576,7 +2576,7 @@ class Trainer:
                     )
                 self.replay_scheduler(state["scheduler"], [change])
             else:
-                self.scheduler.load_state_dict(state["scheduler"])
+                load_scheduler_state(self.scheduler, state["scheduler"])
                 diffs = self.scheduler_param_diffs(
                     fresh_state, state["scheduler"], fresh_groups
                 )
@@ -2751,7 +2751,8 @@ class Trainer:
         reason = f"{best_path.name} がありません"
         if best_path.exists():
             best = torch.load(
-                best_path, map_location="cpu", weights_only=True, mmap=True
+                str(best_path), map_location="cpu",
+                weights_only=True, mmap=True
             )
             # 重みだけの best.pt はベストモデルの重みそのもの, そうでなければ
             # 今のモデルの重み (再開元の eval_model が別の場合は best_model に
@@ -2850,7 +2851,7 @@ class Trainer:
         """
         # エポックだけを読むので, テンソルは読み込まずに cpu の上で参照
         best_epoch = torch.load(
-            source, map_location="cpu", weights_only=True, mmap=True
+            str(source), map_location="cpu", weights_only=True, mmap=True
         )["epoch"]
 
         # last.pt の保存の間隔を空けた場合などは, best.pt が再開で捨てる履歴の
@@ -2866,7 +2867,7 @@ class Trainer:
         # 重みだけにする設定で, 再開元が重み以外も含む場合は重みだけを保存
         if self.trainer_cfg.checkpoint.best_weights_only:
             best = torch.load(
-                source, map_location="cpu", weights_only=True, mmap=True
+                str(source), map_location="cpu", weights_only=True, mmap=True
             )
             if not best.get("weights_only"):
                 # ベストモデルの重みを別のモデル (EMA など) から取った場合は,
@@ -3736,7 +3737,7 @@ class Trainer:
         if self.optimizer is not None:
             self.optimizer.load_state_dict(state["optimizer"])
         if self.scheduler is not None and state.get("scheduler") is not None:
-            self.scheduler.load_state_dict(state["scheduler"])
+            load_scheduler_state(self.scheduler, state["scheduler"])
         self.global_step = int(state.get("global_step", self.global_step))
 
         # 乱数, loader, EMA, 継承したクラスが加えた状態の復元
@@ -3783,7 +3784,8 @@ class Trainer:
             message += "。状態は学習を始めた時点のものに戻しました"
         elif last_path.exists():
             last = torch.load(
-                last_path, map_location="cpu", weights_only=True, mmap=True
+                str(last_path), map_location="cpu",
+                weights_only=True, mmap=True
             )
             # この fit で書いた前のエポックのものか, 更新回数でも確認
             # (前の fit が残した同じエポックの last.pt を除外)

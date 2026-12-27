@@ -2,7 +2,7 @@ from typing import Any, Callable, Iterator, Optional
 
 from torch import nn, optim
 
-from ml_found.training.optim import step_scheduler
+from ml_found.training.optim import load_scheduler_state, step_scheduler
 
 
 # config の optimizers に名前付きで書いた複数の Optimizer を, 1 つの Optimizer
@@ -257,7 +257,7 @@ class NamedSchedulers:
                     f"optimizers.{name} の Scheduler の有無が再開元と違います。"
                 )
             if scheduler is not None:
-                scheduler.load_state_dict(states[name])
+                load_scheduler_state(scheduler, states[name])
 
     def __getitem__(
         self, name: str

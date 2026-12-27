@@ -375,8 +375,9 @@ def check_resume_path(cfg: DictConfig, project_dir: Path) -> None:
 
     # 重みだけのチェックポイント (best_weights_only の best.pt) は再開に使えない
     # 大きなファイルでも速いように, テンソルは読み込まずに参照
+    # (PyTorch 2.2 の mmap は Path を受け付けないので, 文字にして指定)
     state = torch.load(
-        resolved, map_location="cpu", weights_only=True, mmap=True
+        str(resolved), map_location="cpu", weights_only=True, mmap=True
     )
     if isinstance(state, dict) and state.get("weights_only"):
         raise ValueError(

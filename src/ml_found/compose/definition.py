@@ -17,6 +17,7 @@ from ml_found.compose.checks import (
     tensor_errors, unfinished_text, untouched, value_errors
 )
 from ml_found.compose.constants import constants_of, settled, starts_of
+from ml_found.compose.labels import label_errors
 from ml_found.compose.parts import (
     Batch, Batches, Joint, Mixed, Points, Team, Unknowns
 )
@@ -62,7 +63,8 @@ KEYS = {
     "places": (("low", "high"), ("size",)),
     "sequences": ((), ("column", "prompt", "answer")),
     "unknowns": ((), ("shape", "low", "high", "log", "complex", "start",
-                      "order", "choice", "binary", "integer")),
+                      "order", "choice", "binary", "integer", "rows",
+                      "columns")),
     "models": ((), ("inputs", "outputs", "follows", "rate", "frozen", "lora",
                     "checkpointing", "of")),
     "loops": (("steps", "state"), ()),
@@ -2080,6 +2082,7 @@ def setting_errors(
             )
 
     errors.extend(range_errors(parts["unknowns"]))
+    errors.extend(label_errors(parts["unknowns"]))
 
     # 試しながら探す課題の書き方 (先に見つけた間違いを直してから確認)
     if not errors:

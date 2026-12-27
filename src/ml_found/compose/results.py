@@ -5,13 +5,17 @@ import json
 import math
 from pathlib import Path
 from statistics import median
-from typing import TYPE_CHECKING, Any, Iterable, Mapping
+import tempfile
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Union
 
 import torch
 
 from ml_found.compose.book import STEP
 from ml_found.compose.definition import Composition
-from ml_found.compose.figures import heat_map, save_uses
+from ml_found.compose.figures import (
+    heat_map, numbered, save_uses, write_csv
+)
+from ml_found.compose.labels import is_labeled, labeled_columns
 from ml_found.compose.parts import Unknowns
 from ml_found.compose.plan import kind_of
 from ml_found.compose.scope import Outputs
@@ -211,7 +215,7 @@ def save_solution(
     ----------
     None
     """
-    solution, columns = {}, {}
+    solution, tables = {}, {}
     for name, value in unknowns.actual().items():
         value = value.detach().cpu()
         # 整数と, するかしないかは, 式では小数で計算するので整数に直す
@@ -226,17 +230,33 @@ def save_solution(
              for key, part in parts.items()} if value.is_complex()
             else value.tolist()
         )
+        # 行か列に名前を付けた値は, その名前の表にする
+        if is_labeled(unknowns.settings[name]):
+            tables[name] = labeled_columns(name, unknowns.settings[name],
+                                           value)
+            continue
+
         # 1 行が 1 つ目の軸, 残りの軸は列に並べる
+        tables[name] = {}
         for key, part in parts.items():
             table = part.reshape(len(part), -1) if part.ndim else (
                 part.reshape(1, 1)
             )
             for index in range(table.shape[1]):
                 label = key if table.shape[1] == 1 else f"{key}_{index}"
-                columns[label] = table[:SOLUTION_ROWS, index].tolist()
+                tables[name][label] = table[:, index]
     path = Path(experiment.run_dir) / "solution.json"
     path.write_text(json.dumps(solution, ensure_ascii=False, indent=2),
                     encoding="utf-8")
+    save_labeled(unknowns, experiment, split, tables, note)
+
+    # 1 つの表に並べる. ほかの値と同じ見出しには, 求める値の名前を足す
+    counts = Counter(title for table in tables.values() for title in table)
+    columns = {
+        title if counts[title] == 1 and title != "index"
+        else f"{name} {title}": plain_list(values[:SOLUTION_ROWS])
+        for name, table in tables.items() for title, values in table.items()
+    }
 
     # 長さの違う変数は, 足りない行を空にする
     length = max(len(values) for values in columns.values())
@@ -250,6 +270,68 @@ def save_solution(
         description=noted(f"求めた変数の値 ({SOLUTION_ROWS} 行まで。全ての値"
                           "は solution.json)", note)
     )
+
+
+def plain_list(values: Union[torch.Tensor, list]) -> list:
+    """
+    1 列の値を, JSON に書ける並びにする関数
+
+    Parameters
+    ----------
+    values: Union[torch.Tensor, list]
+        1 列の値か, 行の名前
+
+    Returns
+    ----------
+    plain: list
+        並び
+    """
+    plain = values.tolist() if isinstance(values, torch.Tensor) else values
+
+    return plain
+
+
+def save_labeled(
+    unknowns: Unknowns, experiment: "Experiment", split: str,
+    tables: Mapping[str, Mapping], note: str = ""
+) -> None:
+    """
+    行か列に名前を付けた求める値を, 画面から受け取れる CSV に残す関数
+
+    Parameters
+    ----------
+    unknowns: Unknowns
+        求めた変数
+    experiment: Experiment
+        実験
+    split: str
+        見本に書く分割の名前
+    tables: Mapping[str, Mapping]
+        求める値の名前から, 見出しと 1 列の値
+    note: str = ""
+        説明に足す, 結果の読み方の文
+
+    Returns
+    ----------
+    None
+    """
+    labels = file_labels(tables)
+    for name, table in tables.items():
+        item = unknowns.settings[name]
+        if not is_labeled(item):
+            continue
+        # 行の名前が無ければ, 1 からの番号を付ける
+        if item.get("rows") is None:
+            table = numbered("番号", len(next(iter(table.values()))), table)
+        text = f"求めた値 {name}。"
+        if kind_of(item) in ("order", "choice"):
+            text += "値は、0 から数えた番号です。"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "values.csv"
+            write_csv(path, table)
+            save_sample(experiment, f"solution_{labels[name]}", path,
+                        kind="file", split=split, caption=f"{text}{note}",
+                        title=name)
 
 
 def file_labels(names: Iterable[str]) -> dict[str, str]:

@@ -178,6 +178,13 @@ def test_data_uses(tmp_path: Path) -> None:
         "use_1", "use_2", *(f"use_3_{index}" for index in range(1, 5)),
         "use_4"
     }
+    # 画面の見出しは, 使う人が付けた名前
+    assert {(item["name"][:5], item["title"]) for item
+            in (*load_evaluations(run_dir), *load_samples(run_dir))
+            if item["name"].startswith("use_")} == {
+        (f"use_{index}", name)
+        for index, name in enumerate(definition["uses"], 1)
+    }
     nets = composer.model.networks
     with torch.no_grad():
         codes = nets["E"](image)

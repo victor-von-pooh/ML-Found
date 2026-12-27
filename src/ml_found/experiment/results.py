@@ -515,7 +515,7 @@ def save_evaluation(
     description: Optional[str] = None, kind: str = "table",
     x: Optional[str] = None, baseline: Optional[str] = None,
     guard: bool = False, epoch: Optional[int] = None,
-    better: Optional[Mapping[str, str]] = None
+    better: Optional[Mapping[str, str]] = None, title: Optional[str] = None
 ) -> Path:
     """
     学習の後のデータ全体の評価を evaluations/<名前>.json に書く関数
@@ -547,6 +547,8 @@ def save_evaluation(
         列ごとの指標の向き (DictConfig などの Mapping も可). 列の名前から lower (小さいほど良い) か
         higher (大きいほど良い). <指標>, <指標>_baseline, <指標>_diff は
         同じ向きで, どれか 1 つに書けば他にも広げて書く
+    title: Optional[str] = None
+        画面の見出しに使う名前 (日本語も使える. None なら書かない)
 
     Returns
     ----------
@@ -571,6 +573,7 @@ def save_evaluation(
         raise ValueError(f"epoch は 0 以上の整数にしてください: {epoch!r}")
     check_optional_text(description, "description")
     check_optional_text(baseline, "baseline")
+    check_optional_text(title, "title")
     directions = check_better(better, columns)
 
     # 一時ファイルから置き換えて書き込み
@@ -588,6 +591,8 @@ def save_evaluation(
         "epoch": epoch,
         "created_at": now_iso()
     }
+    if title is not None:
+        evaluation["title"] = title
     folder = run_dir / EVALUATIONS_DIR
     folder.mkdir(exist_ok=True)
     path = folder / f"{name}.json"
@@ -1392,7 +1397,8 @@ def save_sample(
     target: Any, name: str, value: Any, epoch: Optional[int] = None,
     kind: Optional[str] = None, split: Optional[str] = None,
     caption: Optional[str] = None, sample_rate: Optional[int] = None,
-    classes: Any = None, convention: Optional[dict] = None
+    classes: Any = None, convention: Optional[dict] = None,
+    title: Optional[str] = None
 ) -> Path:
     """
     見本の出力を samples/<名前>/ に書き, 一覧に加える関数
@@ -1422,6 +1428,8 @@ def save_sample(
         (mask だけ)
     convention: Optional[dict] = None
         値の決まり (点群の座標の単位, 正規化のずらしなど. JSON にできる辞書)
+    title: Optional[str] = None
+        画面の見出しに使う名前 (日本語も使える. None なら書かない)
 
     Returns
     ----------
@@ -1435,6 +1443,7 @@ def save_sample(
     stem = sample_stem(epoch)
     check_optional_text(split, "split")
     check_optional_text(caption, "caption")
+    check_optional_text(title, "title")
     checked_convention = check_convention(convention)
     if isinstance(value, os.PathLike):
         suffix = Path(value).suffix.lower()
@@ -1491,7 +1500,7 @@ def save_sample(
                 removed.append(root / str(item.get("file", "")))
                 continue
             kept.append(upgrade_sample(item, version))
-        kept.append({
+        added = {
             "epoch": epoch,
             "name": name,
             "kind": decided,
@@ -1501,7 +1510,10 @@ def save_sample(
             "classes": table,
             "convention": checked_convention,
             "created_at": now_iso()
-        })
+        }
+        if title is not None:
+            added["title"] = title
+        kept.append(added)
         write_json_file(index_path, {
             "format_version": SAMPLES_FORMAT_VERSION, "samples": kept
         })

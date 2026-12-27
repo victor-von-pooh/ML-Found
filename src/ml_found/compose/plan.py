@@ -478,7 +478,8 @@ def kind_errors(name: str, item: Mapping, searching: bool) -> list[str]:
     elif value is not True:
         errors.append(f"「{name}」の {kind} には true を書いてください "
                       f"({value})。")
-    usable = (kind, "shape", *(("low", "high") if kind == "integer" else ()))
+    usable = (kind, "shape", "rows", "columns",
+              *(("low", "high") if kind == "integer" else ()))
     extra = [key for key, given in item.items()
              if key not in usable and is_written(given)]
     if extra:

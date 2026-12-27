@@ -590,6 +590,7 @@ def test_save_evaluation_dataframe(tmp_path: Path) -> None:
         ({"name": "評価"}, "名前"),
         ({"name": ".hidden"}, "名前"),
         ({"epoch": -1}, "epoch"),
+        ({"title": 3}, "title"),
         ({"split": ""}, "split"),
         ({"kind": "curve"}, "横軸"),
         ({"kind": "chart"}, "kind"),
@@ -1022,6 +1023,33 @@ def test_save_samples(tmp_path: Path) -> None:
     assert samples[0]["caption"] == "復元"
     assert samples[3]["file"] == "voice/final.wav"
     assert not list((experiment.run_dir / "samples").rglob("*.tmp"))
+
+
+def test_display_titles(tmp_path: Path) -> None:
+    """
+    画面の見出しに使う名前を渡すと評価と見本に書き, 渡さなければ項目ごと
+    書かないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    experiment = make_experiment(tmp_path)
+    for name, given in (("plain", {}), ("titled", {"title": "戻した信号"})):
+        save_evaluation(experiment, name, {"iou": 0.5}, "test", **given)
+        save_sample(experiment, name, "文", **given)
+    for items in (load_evaluations(experiment.run_dir),
+                  load_samples(experiment.run_dir)):
+        plain, titled = items
+        assert "title" not in plain
+        assert titled["title"] == "戻した信号"
+    with pytest.raises(ValueError, match="title"):
+        save_sample(experiment, "other", "文", title=["戻した信号"])
 
 
 def test_save_sample_replaces(tmp_path: Path) -> None:

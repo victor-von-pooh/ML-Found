@@ -7,6 +7,7 @@ import torch
 from torch import nn
 
 from ml_found.compose.streams import generator_of
+from ml_found.compose.tuning import WithoutLora
 
 # 満たす式の強さを, 書いた重みの何倍まで上げるか
 STRENGTH_LIMIT = 1000
@@ -350,7 +351,11 @@ class Joint(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(Joint, self).__init__()
 
-        # モデルごとの設定 (固定するか, どのモデルを追いかけるか) を保存
+        # モデルごとの設定 (固定するか, どのモデルを追いかけるか, どのモデル
+        # を調整の前の状態で呼ぶか) を保存
+        self.views = {name: item["of"] for name, item in (
+            settings or {}
+        ).items() if (item or {}).get("of")}
         settings = {name: dict((settings or {}).get(name) or {})
                     for name in networks}
         self.follows = {
@@ -393,6 +398,8 @@ class Joint(nn.Module):
             名前からモデル
         """
         networks = {**dict(self.networks.items()), **self.fixed}
+        networks.update({name: WithoutLora(networks[owner])
+                         for name, owner in self.views.items()})
 
         return networks
 

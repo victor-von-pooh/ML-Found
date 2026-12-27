@@ -1,0 +1,902 @@
+# 既製の言語モデルの調整に使う行 (長さの違う列, LoRA, LoRA を切った同じモデル,
+# 値の作り替え) の確認. モデルは手元で作った小さなもの, データは数字の規則から
+# 作ったもの
+import copy
+import math
+from pathlib import Path
+import random
+from typing import Any, Callable, Optional
+
+import pytest
+import torch
+from torch import nn
+
+from ml_found import formula, formula_syntax
+from ml_found.compose import Composition, definition_errors
+from ml_found.compose.definition import joint_of
+from ml_found.compose.sequences import columns_of
+from ml_found.compose.tuning import WithoutLora, add_lora, lora_layers
+from ml_found.training import load_trained_weights
+from test_compose import evaluation, learn
+from test_requirements import hide_modules
+
+# 数字のほかの番号 (問いの終わり, 答えの終わり)
+ASK, END = 10, 11
+WORDS = 12
+
+# 答えの全ての番号を, 1 つも違わずに選ぶ割合. 前の番号が全て正しいときに次も
+# 正しく選ぶので, 1 つずつ書かせたときに同じ答えになる割合と同じ
+EXACT = ("mean(min(where({1} >= 0, argmax({0}, dim=-1) == {1}, 1), "
+         "dim=1))")
+
+# モデルの引数の名前と, 渡す値
+INPUTS = {"input_ids": "text", "attention_mask": "text_mask"}
+TEXT = {"text": {"prompt": "ask", "answer": "say"}}
+
+
+class Reader(nn.Module):
+    # 前の番号だけから次を当てる, transformers を使わない小さなモデル. 引数の
+    # 順と名前が, 渡す順と違っても合うことを確かめるために, 印を先に受け取る
+    def __init__(self, width: int = 16):
+        # 親クラスのコンストラクタを呼び出す
+        super(Reader, self).__init__()
+
+        # 層の定義
+        self.table = nn.Embedding(WORDS, width)
+        self.memory = nn.GRU(width, width, batch_first=True)
+        self.drop = nn.Dropout(0.5)
+        self.head = nn.Linear(width, WORDS)
+
+    def forward(
+        self, attention_mask: torch.Tensor, input_ids: torch.Tensor
+    ) -> dict:
+        """
+        番号ごとの次の番号の点を計算する関数
+
+        Parameters
+        ----------
+        attention_mask: torch.Tensor
+            使う位置の印
+        input_ids: torch.Tensor
+            番号の列
+
+        Returns
+        ----------
+        outputs: dict
+            点と, 式では使えない途中の計算 (既製のモデルと同じ形)
+        """
+        inputs = self.table(input_ids) * attention_mask[..., None]
+        values, last = self.memory(inputs)
+        outputs = {"logits": self.head(self.drop(values)), "cache": [last]}
+
+        return outputs
+
+
+@pytest.fixture(autouse=True)
+def more_functions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    式の関数 logp, argmax と kl の 3 つ目の値がまだ無ければ, 同じ意味のものを
+    仮に置く関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        関数の表に足すのに使う
+
+    Returns
+    ----------
+    None
+    """
+    if "logp" in formula_syntax.FUNCTIONS:
+        return
+
+    def logp(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+        kept = labels != -100
+        table = logits.log_softmax(-1).gather(
+            -1, (labels * kept)[..., None]
+        )[..., 0]
+        return (table * kept).sum(-1)
+
+    def divergence(
+        teacher: torch.Tensor, logits: torch.Tensor, counted: Any = None
+    ) -> torch.Tensor:
+        wanted, given = teacher.log_softmax(-1), logits.log_softmax(-1)
+        gaps = (wanted.exp() * (wanted - given)).sum(-1)
+        flags = torch.ones_like(gaps) if counted is None else counted != 0
+        return (gaps * flags).sum() / flags.sum()
+
+    # argmax は, 軸を書かなければ全体を 1 列に並べたときの番号
+    for name, function, args, options in (
+        ("logp", logp, (2, 2), ()), ("kl", divergence, (2, 3), ()),
+        ("argmax", torch.argmax, (1, 1), ("dim",))
+    ):
+        monkeypatch.setitem(formula_syntax.FUNCTIONS, name, {
+            "args": args, "options": options, "label": "仮"
+        })
+        monkeypatch.setitem(formula.COMPUTERS, name, function)
+
+
+def questions(
+    count: int, seed: int, answer: Callable[[int, random.Random], list],
+    **more: Callable[[int, random.Random], list]
+) -> dict:
+    """
+    長さの違う数字の並びと, 最後の数字を答える列を作る関数
+
+    Parameters
+    ----------
+    count: int
+        件数
+    seed: int
+        種
+    answer: Callable[[int, random.Random], list]
+        最後の数字から, 答えの番号の列を作る関数
+    more: Callable[[int, random.Random], list]
+        ほかの答えの列
+
+    Returns
+    ----------
+    columns: dict
+        ask と say と, 足した列
+    """
+    dice = random.Random(seed)
+    asks = [[dice.randrange(10) for _ in range(dice.randint(2, 6))]
+            for _ in range(count)]
+    columns = {
+        "ask": [[*digits, ASK] for digits in asks],
+        **{name: [[*write(digits[-1], dice), END] for digits in asks]
+           for name, write in {"say": answer, **more}.items()}
+    }
+
+    return columns
+
+
+def split_questions(count: int, **answers: Callable) -> dict:
+    """
+    学習, 検証, テストの 3 つの分割を作る関数
+
+    Parameters
+    ----------
+    count: int
+        学習の件数
+    answers: Callable
+        列の名前から, 答えを作る関数
+
+    Returns
+    ----------
+    tensors: dict
+        分割の名前から列
+    """
+    tensors = {
+        split: questions(size, seed, **answers)
+        for seed, (split, size) in enumerate(
+            {"train": count, "valid": 64, "test": 64}.items()
+        )
+    }
+
+    return tensors
+
+
+def tiny(width: int = 64, layers: int = 2, seed: int = 0) -> nn.Module:
+    """
+    重みを乱数で決めた, transformers の小さな言語モデルを作る関数
+
+    Parameters
+    ----------
+    width: int = 64
+        隠れ層の大きさ
+    layers: int = 2
+        層の数
+    seed: int = 0
+        種
+
+    Returns
+    ----------
+    network: nn.Module
+        モデル (入力の埋め込みと最後の層が, 同じ重みを使う)
+    """
+    transformers = pytest.importorskip("transformers")
+    torch.manual_seed(seed)
+    network = transformers.LlamaForCausalLM(transformers.LlamaConfig(
+        vocab_size=WORDS, hidden_size=width, intermediate_size=2 * width,
+        num_hidden_layers=layers, num_attention_heads=4,
+        max_position_embeddings=32, tie_word_embeddings=True,
+        pad_token_id=END, bos_token_id=None, eos_token_id=END
+    ))
+
+    return network
+
+
+@pytest.fixture(scope="module")
+def before(tmp_path_factory: pytest.TempPathFactory) -> nn.Module:
+    """
+    最後の数字を, 1 回か 2 回のどちらかで答えるモデル (調整の前のモデル) を
+    作る関数
+
+    Parameters
+    ----------
+    tmp_path_factory: pytest.TempPathFactory
+        一時ディレクトリを作るもの
+
+    Returns
+    ----------
+    network: nn.Module
+        モデル (使う側で複製する)
+    """
+    network = tiny()
+    tensors = split_questions(
+        4096, answer=lambda digit, dice: [digit] * dice.randint(1, 2)
+    )
+    composer, _ = learn(
+        tmp_path_factory.mktemp("before"), {
+            "sequences": TEXT, "models": {"lm": {"inputs": INPUTS}},
+            "terms": {"次の番号": {"formula": "ce(lm, text_labels)"}}
+        }, {"lm": network}, tensors=tensors, epochs=5, rate=3e-3, settle=True
+    )
+    network = composer.model.networks["lm"].eval()
+
+    return network
+
+
+def written(network: nn.Module, ask: list) -> list:
+    """
+    一番出やすい番号を 1 つずつ書かせた答えを返す関数
+
+    Parameters
+    ----------
+    network: nn.Module
+        言語モデル
+    ask: list
+        問いの番号の列
+
+    Returns
+    ----------
+    answer: list
+        答えの番号の列
+    """
+    network.eval()
+    ids = torch.tensor([ask])
+    outputs = network.generate(ids, attention_mask=torch.ones_like(ids),
+                               max_new_tokens=6, do_sample=False)
+    answer = outputs[0, len(ask):].tolist()
+
+    return answer
+
+
+def test_sequences_are_padded_with_masks_and_labels() -> None:
+    """
+    長さの違う問いと答えが, 1 つ前にずらした正解と印になり, そろえても 1 件
+    ずつ計算した値と変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    values = {"ask": [[1, 2], [3], []], "say": [[4, 5], [6], [7, 8, 9]],
+              "path": [torch.rand(3, 2), torch.rand(1, 2), torch.rand(2, 2)],
+              "x": torch.rand(3, 4)}
+    columns = columns_of({**TEXT, "move": {"column": "path"}}, values)
+    batch = {name: value[torch.tensor([1, 0, 2])]
+             for name, value in columns.items()}
+    assert batch["text"].tolist() == [[3, 0, 0], [1, 2, 4], [7, 8, 0]]
+    assert batch["text_mask"].tolist() == [[1, 0, 0], [1, 1, 1], [1, 1, 0]]
+    assert batch["text_labels"].tolist() == [
+        [6, -100, -100], [-100, 4, 5], [8, 9, -100]
+    ]
+    assert batch["move"].shape == (3, 3, 2)
+    assert batch["move_mask"].tolist() == [[1, 0, 0], [1, 1, 1], [1, 1, 0]]
+    assert torch.equal(batch["move"][1], values["path"][0])
+    assert torch.equal(batch["x"][0], values["x"][1])
+
+    # まとめて計算した 1 件ごとの値と, 1 件ずつ計算した値
+    definition = {
+        "sequences": TEXT, "models": {"lm": {"inputs": INPUTS}},
+        "terms": {"次": {"formula": "ce(lm, text_labels)"}}
+    }
+    network = Reader().eval()
+    assert definition_errors(definition, {"lm": network}, {
+        "train": {key: values[key] for key in ("ask", "say")}
+    }) == []
+    composition = Composition(definition)
+    joint = joint_of(composition, {"lm": network}, 0)
+    row = formula.Formula("mean(logp(lm, text_labels))", ("lm",))
+    whole = row.value(composition.scope(joint, batch))
+    alone = [row.value(composition.scope(joint, {
+        name: value[torch.tensor([index])] for name, value in columns.items()
+    })) for index in range(3)]
+    assert torch.allclose(whole, sum(alone) / 3, atol=1e-6)
+
+
+def test_answer_form_is_learned(tmp_path: Path, before: nn.Module) -> None:
+    """
+    正解つきの調整で決めた形で答えるようになり, 足した重みだけを保存して読み直
+    せることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    before: nn.Module
+        調整の前のモデル
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("peft")
+    network = copy.deepcopy(before)
+    definition = {
+        "sequences": TEXT,
+        "models": {
+            "policy": {"inputs": INPUTS, "lora": 8, "checkpointing": True},
+            "base": {"of": "policy", "lora": "off"}
+        },
+        "terms": {"正解": {"formula": "ce(policy, text_labels)"}},
+        "measures": {
+            "形と中身": {"formula": EXACT.format("policy", "text_labels"),
+                      "better": "higher", "known": 1},
+            "元の答え方": {"formula": "ce(base, text_labels)"}
+        }
+    }
+
+    # 3 回書く形. 元のモデルが一度も出したことの無い番号を答えに使うと, 埋め
+    # 込みと最後の層を変えない LoRA では覚えるのが遅く, 種に左右される
+    tensors = split_questions(1024, answer=lambda digit, _: [digit] * 3)
+    _, run_dir = learn(
+        tmp_path, definition, {"policy": network}, tensors=tensors, epochs=5,
+        rate=5e-3, settle=True, checkpoint={"final_trainable_only": True}
+    )
+    row = evaluation(run_dir, "measures")["rows"][0]
+    assert row["形と中身_baseline"] == 0 and row["形と中身"] > 0.95
+    assert row["元の答え方"] == pytest.approx(row["元の答え方_baseline"])
+    asks = tensors["test"]["ask"]
+    right = [written(network, ask) == say
+             for ask, say in zip(asks, tensors["test"]["say"])]
+    assert sum(right) / len(right) == pytest.approx(row["形と中身"])
+
+    # 元の重みは変わらず, 足した重みだけが保存され, 組み立て直すと同じになる
+    after = {key.replace(".base_layer", ""): value
+             for key, value in network.state_dict().items()}
+    assert all(torch.equal(after[key], value)
+               for key, value in before.state_dict().items())
+    saved = torch.load(run_dir / "trained_weights.pt", weights_only=True)
+    assert saved["model"] and all("lora_" in key for key in saved["model"])
+    assert not any("lm_head" in key for key in saved["model"])
+    again = joint_of(Composition(definition),
+                     {"policy": copy.deepcopy(before)}, 5)
+    load_trained_weights(again, run_dir / "trained_weights.pt")
+    ids = torch.tensor([asks[0]])
+    assert torch.equal(again.networks["policy"].eval()(ids).logits,
+                       network.eval()(ids).logits)
+
+
+def test_preferred_answers_are_learned(
+    tmp_path: Path, before: nn.Module
+) -> None:
+    """
+    選ばれた答えと選ばれなかった答えの組から, 選ばれた答え方になり, 式の値が
+    別に計算した DPO の loss と同じになることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    before: nn.Module
+        調整の前のモデル (2 つの答え方が半々)
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("peft")
+    network = copy.deepcopy(before)
+    definition = {
+        "sequences": {"good": {"prompt": "ask", "answer": "say"},
+                      "bad": {"prompt": "ask", "answer": "lose"}},
+        "models": {"policy": {"lora": 4},
+                   "base": {"of": "policy", "lora": False}},
+        "values": {
+            "win": "logp(policy(good, good_mask), good_labels)"
+                   " - logp(base(good, good_mask), good_labels)",
+            "drop": "logp(policy(bad, bad_mask), bad_labels)"
+                    " - logp(base(bad, bad_mask), bad_labels)"
+        },
+        "terms": {
+            "好み": {"formula": "mean(softplus(-0.5 * (win - drop)))"},
+            "選ばれた答え": {
+                "formula": "ce(policy(good, good_mask), good_labels)"
+            }
+        },
+        "measures": {"選ばれた答え方": {
+            "formula": EXACT.format("policy(good, good_mask)", "good_labels"),
+            "better": "higher"
+        }}
+    }
+    tensors = split_questions(1024, answer=lambda digit, _: [digit],
+                              lose=lambda digit, _: [digit, digit])
+    _, run_dir = learn(
+        tmp_path, definition, {"policy": network}, tensors=tensors, epochs=3,
+        rate=3e-3, settle=True
+    )
+    network.eval()
+    terms = evaluation(run_dir, "terms")["rows"][0]
+    assert terms["value_baseline"] == pytest.approx(0.6931, abs=1e-3)
+    assert terms["value"] < 0.1
+
+    # 調整の前のモデルを別に持って, 1 件ずつ計算した loss
+    test, losses = tensors["test"], []
+    for ask, say, lose in zip(test["ask"], test["say"], test["lose"]):
+        gains = []
+        for answer in (say, lose):
+            ids = torch.tensor([ask + answer])
+            now, old = (
+                model(ids).logits[0, :-1].log_softmax(-1).gather(
+                    1, ids[0, 1:, None]
+                )[len(ask) - 1:].sum().item() for model in (network, before)
+            )
+            gains.append(now - old)
+        losses.append(math.log1p(math.exp(-0.5 * (gains[0] - gains[1]))))
+    assert terms["value"] == pytest.approx(sum(losses) / len(losses), rel=1e-3)
+    row = evaluation(run_dir, "measures")["rows"][0]
+    assert row["選ばれた答え方"] > 0.9
+    assert row["選ばれた答え方_baseline"] < 0.8
+    assert written(network, tensors["test"]["ask"][0]) == (
+        tensors["test"]["say"][0]
+    )
+
+
+def test_small_model_follows_large_one(
+    tmp_path: Path, before: nn.Module
+) -> None:
+    """
+    大きいモデルの答え方が, 正解を使わずに小さいモデルに移ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    before: nn.Module
+        大きいモデル
+
+    Returns
+    ----------
+    None
+    """
+    student = tiny(32, 1, seed=1)
+    definition = {
+        "sequences": TEXT,
+        "models": {"large": {"inputs": INPUTS, "frozen": True},
+                   "small": {"inputs": INPUTS}},
+        "terms": {"違い": {
+            "formula": "kl(large, small, text_labels >= 0)"
+        }}
+    }
+    tensors = split_questions(
+        4096, answer=lambda digit, dice: [digit] * dice.randint(1, 2)
+    )
+    composer, run_dir = learn(
+        tmp_path, definition, {"large": copy.deepcopy(before),
+                               "small": student},
+        tensors=tensors, epochs=8, rate=1e-2, settle=True
+    )
+    row = evaluation(run_dir, "terms")["rows"][0]
+    assert row["value"] < 0.05 < 1 < row["value_baseline"]
+    assert not any("large" in key for key in composer.model.state_dict())
+
+    # 1 回で終える割合も, 大きいモデルと同じく半分ほどになる
+    ids = torch.tensor([[1, 2, 3, ASK, 3]])
+    chance = student.eval()(ids).logits[0, -1].softmax(-1)[END].item()
+    assert 0.3 < chance < 0.7
+
+
+def test_lora_off_leaves_training_as_is(before: nn.Module) -> None:
+    """
+    LoRA を切って呼んだ値が付ける前と同じで, 間に呼んでも, 途中の結果を捨てる
+    設定でも, 学習の勾配が変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    before: nn.Module
+        調整の前のモデル
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("peft")
+    ids = torch.tensor([[1, 2, ASK, 2], [3, 4, ASK, 4]])
+    wanted = before(ids).logits
+    slopes = []
+    for checkpointing, between in ((False, False), (True, True)):
+        network = copy.deepcopy(before)
+        composition = Composition({
+            "models": {"policy": {"lora": {"rank": 4, "dropout": 0.0},
+                                  "checkpointing": checkpointing},
+                       "base": {"of": "policy", "lora": "off"}},
+            "terms": {"量": {"formula": "mean(policy(ids))"}}
+        }, {"ids": ids})
+        joint = joint_of(composition, {"policy": network}, 0).train()
+        assert checkpointing is any(
+            getattr(module, "gradient_checkpointing", False)
+            for module in network.modules()
+        )
+        for param in joint.movable():
+            nn.init.normal_(param, std=0.1,
+                            generator=torch.Generator().manual_seed(3))
+
+        # 学習しないと決めた LoRA の重みは, 切って戻した後も学習しない
+        joint.movable()[-1].requires_grad_(False)
+        flags = [param.requires_grad for param in joint.parameters()]
+        modes = [module.training for module in joint.modules()]
+        value = joint.callables["policy"](ids).logits
+        assert not torch.allclose(value, wanted, atol=1e-3)
+        if between:
+            plain = joint.callables["base"](ids).logits
+            assert torch.equal(plain, wanted) and not plain.requires_grad
+        assert flags == [param.requires_grad for param in joint.parameters()]
+        assert modes == [module.training for module in joint.modules()]
+        (value ** 2).mean().backward()
+        slopes.append([param.grad for param in joint.movable()])
+        assert all("lora_" in name for name, param in joint.named_parameters()
+                   if param.requires_grad)
+    assert all(torch.allclose(left, right, atol=1e-7)
+               for left, right in zip(*slopes))
+    assert any(slope.abs().max() > 0 for slope in slopes[0])
+
+
+def test_check_leaves_model_and_random_course(before: nn.Module) -> None:
+    """
+    定義の確認が渡したモデルを変えず, 足す重みの始めの値が種だけで決まることを
+    確かめる関数
+
+    Parameters
+    ----------
+    before: nn.Module
+        調整の前のモデル
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("peft")
+    network = copy.deepcopy(before)
+    network.model.embed_tokens.requires_grad_(False)
+    flags = [param.requires_grad for param in network.parameters()]
+    definition = {
+        "sequences": TEXT, "models": {"policy": {"inputs": INPUTS, "lora": 4}},
+        "terms": {"正解": {"formula": "ce(policy, text_labels)"}}
+    }
+    assert definition_errors(
+        definition, {"policy": network},
+        split_questions(8, answer=lambda digit, _: [digit])
+    ) == []
+    state = torch.random.get_rng_state()
+    joints = [joint_of(Composition(definition),
+                       {"policy": copy.deepcopy(before)}, seed)
+              for seed in (0, 0, 1)]
+    assert torch.equal(torch.random.get_rng_state(), state)
+    assert not lora_layers(network)
+    assert list(network.state_dict()) == list(before.state_dict())
+    assert flags == [param.requires_grad for param in network.parameters()]
+    first, same, other = (
+        torch.cat([param.flatten() for param in joint.movable()])
+        for joint in joints
+    )
+    assert torch.equal(first, same) and not torch.equal(first, other)
+
+
+def test_half_precision_keeps_added_weights_in_full(
+    before: nn.Module
+) -> None:
+    """
+    半精度のモデルに足す重みだけが float32 になり, 全ての重みを学習しようと
+    したときは止まることを確かめる関数
+
+    Parameters
+    ----------
+    before: nn.Module
+        調整の前のモデル
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("peft")
+    network = copy.deepcopy(before).to(torch.bfloat16)
+    definition = {
+        "sequences": TEXT, "models": {"policy": {"inputs": INPUTS}},
+        "terms": {"正解": {"formula": "ce(policy, text_labels)"}}
+    }
+    tensors = split_questions(8, answer=lambda digit, _: [digit])
+    errors = definition_errors(definition, {"policy": network}, tensors)
+    assert len(errors) == 1 and "float32 で読み込むか" in errors[0]
+
+    definition["models"]["policy"]["lora"] = 4
+    assert definition_errors(definition, {"policy": network}, tensors) == []
+    joint = joint_of(Composition(definition), {"policy": network}, 0)
+    kinds = {param.requires_grad: param.dtype for param in joint.parameters()}
+    assert kinds == {True: torch.float32, False: torch.bfloat16}
+    joint.callables["policy"](torch.tensor([[1, ASK]])).logits.sum().backward()
+    assert all(param.grad is not None and param.grad.dtype == torch.float32
+               for param in joint.movable())
+
+
+def test_layers_for_lora_are_chosen() -> None:
+    """
+    LoRA を付ける層を名前で選べて, 書かなければ全結合の層だけに付くことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("peft")
+    settings = {"rank": 2, "alpha": 4, "dropout": 0.0, "targets": None}
+    network = nn.Sequential(nn.Linear(4, 4), nn.LayerNorm(4), nn.Sequential(
+        nn.Linear(4, 4), nn.Conv1d(2, 2, 1)
+    ), nn.MultiheadAttention(4, 2))
+    add_lora("net", network, settings, 0)
+    names = [name for name, module in network.named_modules()
+             if module in lora_layers(network)]
+    assert names == ["0", "2.0"]
+
+    network = tiny()
+    add_lora("net", network, {**settings, "targets": ["q_proj"]}, 0)
+    assert len(lora_layers(network)) == 2
+    with pytest.raises(ValueError, match="すでに LoRA が付いています"):
+        add_lora("net", network, settings, 0)
+    with pytest.raises(ValueError, match=r"targets \(w_proj\)"):
+        add_lora("net", tiny(), {**settings, "targets": ["w_proj"]}, 0)
+    with pytest.raises(ValueError, match="全結合の層がありません"):
+        add_lora("net", nn.Conv1d(2, 2, 1), settings, 0)
+
+
+def rewarded(
+    batch: dict, networks: dict, generator: Optional[torch.Generator]
+) -> dict:
+    """
+    今のモデルに答えを 1 つ書かせ, 問いの最後の数字と合えば点を付ける関数
+
+    Parameters
+    ----------
+    batch: dict
+        1 歩分の値
+    networks: dict
+        名前ごとのモデル
+    generator: Optional[torch.Generator]
+        乱数生成器
+
+    Returns
+    ----------
+    made: dict
+        書いた答え, 今までより良いかの点, 平均の点を足した値
+    """
+    assert not torch.is_grad_enabled() and not networks["policy"].training
+    asks, masks = batch["asks"], batch["asks_mask"]
+    ends = masks.sum(1) - 1
+    rows = torch.arange(len(asks))
+    logits = networks["policy"](masks, asks)["logits"][rows, ends]
+    said = torch.multinomial(logits.softmax(-1), 1, generator=generator)
+    labels = torch.full_like(asks, -100)
+    labels[rows, ends] = said[:, 0]
+    score = (said[:, 0] == asks[rows, ends - 1]).float()
+    made = {**batch, "said": labels, "score": score}
+
+    return made
+
+
+def test_answers_written_during_training_are_used(tmp_path: Path) -> None:
+    """
+    学習の途中のモデルが書いた答えに点を付け, その点だけから学べることを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "sequences": {"asks": {"column": "ask"}},
+        "models": {"policy": {"inputs": {
+            "input_ids": "asks", "attention_mask": "asks_mask"
+        }}},
+        "terms": {"良い答えを増やす": {
+            "formula": "-mean((score - mean(score)) * logp(policy, said))"
+        }},
+        "measures": {"正しい割合": {"formula": "mean(score)",
+                                "better": "higher"}},
+        "best": "正しい割合"
+    }
+    tensors = split_questions(2048, answer=lambda digit, _: [digit])
+    for columns in tensors.values():
+        del columns["say"]
+    torch.manual_seed(0)
+    _, run_dir = learn(
+        tmp_path, definition, {"policy": Reader(64)}, tensors=tensors,
+        epochs=20, rate=5e-3, remake=rewarded
+    )
+    row = evaluation(run_dir, "measures")["rows"][0]
+    assert row["正しい割合_baseline"] < 0.3 and row["正しい割合"] > 0.8
+
+    # 作り替える関数が, ほかの行と同じ名前を足したら伝える
+    taken = {**definition, "values": {"score": "1"}}
+    errors = definition_errors(taken, {"policy": Reader()}, tensors, None,
+                               rewarded)
+    assert errors == ["「score」という名前が 2 つあります。"]
+
+
+@pytest.mark.parametrize(("change", "part"), [
+    ({"models": {"policy": {"lora": 0.5}}}, "1 以上の整数"),
+    ({"models": {"policy": {"lora": True}}}, "1 以上の整数"),
+    ({"models": {"policy": {"lora": {"alpha": 8}}}}, "1 以上の整数"),
+    ({"models": {"policy": {"lora": {"rank": 8, "r": 1}}}},
+     "lora に r という項目はありません"),
+    ({"models": {"policy": {"lora": {"rank": 8, "targets": "q_proj"}}}},
+     "層の名前を並べて"),
+    ({"models": {"policy": {"lora": {"rank": 8, "dropout": 1}}}},
+     "0 以上 1 未満"),
+    ({"models": {"policy": {"lora": {"rank": 8, "alpha": 0}}}},
+     "alpha には、正の数"),
+    ({"models": {"policy": {"lora": 8, "frozen": True}}},
+     "frozen を書いたので学習しません"),
+    ({"models": {"policy": {"checkpointing": "yes"}}}, "true か false"),
+    ({"models": {"policy": {"lora": 8}, "still": {"follows": "policy"}}},
+     "追いかける policy には、lora を書けません"),
+    ({"models": {"policy": {}, "base": {"of": "polcy", "lora": "off"}}},
+     "モデル base の of には"),
+    ({"models": {"policy": {}, "base": {"of": "policy"}}},
+     "{of: policy, lora: off} と書いてください"),
+    ({"models": {"policy": {}, "base": {"of": "policy", "lora": "off",
+                                        "frozen": True}}},
+     "{of: policy, lora: off} と書いてください"),
+    ({"terms": {"正解": {"formula": "ce(policy(text_mask, text), text_labels)",
+                      "moves": ["still"]}},
+      "models": {"policy": {}, "still": {"frozen": True}}},
+     "動かすもの still は、学習しないモデルです"),
+    ({"sequences": {"text": {"prompt": "ask", "answer": "said"}}},
+     "書いた列 said が、train のデータにありません。使える列: ask、say"),
+    ({"sequences": {"text": {"prompt": "ask"}}}, "どちらか 1 つを書いて"),
+    ({"sequences": {"text": {"column": "ask", "answer": "say"}}},
+     "どちらか 1 つを書いて"),
+    ({"sequences": {"text": {"answer": "say"}}}, "データの ask は"),
+    ({"constants": {"text_mask": 1}}, "「text_mask」という名前が 2 つ")
+])
+def test_mistakes_of_tuning_are_told(change: dict, part: str) -> None:
+    """
+    調整の行の間違いを, 学習の前に伝えることを確かめる関数
+
+    Parameters
+    ----------
+    change: dict
+        間違えた行
+    part: str
+        伝える文の一部
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "sequences": TEXT, "models": {"policy": {}},
+        "terms": {"正解": {
+            "formula": "ce(policy(text_mask, text), text_labels)"
+        }}, **change
+    }
+    tensors = {"train": {"ask": [[1, 2], [3]], "say": [[2], [3]]}}
+    networks = {"policy": Reader(), "still": Reader()}
+    errors = definition_errors(definition, networks, tensors)
+    assert any(part in error for error in errors), errors
+
+
+@pytest.mark.parametrize(("columns", "part"), [
+    ({"ask": [[1], [2]], "say": [[1]]}, "件数が、train のデータで違います"),
+    ({"ask": [[1], [2]], "say": [[1], []]}, "say の 1 番目 (0 から)"),
+    ({"ask": [[1], []], "say": [[1], [2]]}, "当てる番号がありません"),
+    (None, "sequences に書いた列のデータが渡されていません")
+])
+def test_rows_without_answers_are_told(
+    columns: Optional[dict], part: str
+) -> None:
+    """
+    当てる番号の無い件と, 件数の違いを伝えることを確かめる関数
+
+    Parameters
+    ----------
+    columns: Optional[dict]
+        渡すデータ
+    part: str
+        伝える文の一部
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "sequences": TEXT, "models": {"policy": {"inputs": INPUTS}},
+        "terms": {"正解": {"formula": "ce(policy, text_labels)"}}
+    }
+    errors = definition_errors(definition, {"policy": Reader()},
+                               None if columns is None else {"train": columns})
+    assert len(errors) == 1 and part in errors[0]
+
+
+def test_model_without_lora_is_told(before: nn.Module) -> None:
+    """
+    LoRA の無いモデルを切って呼ぶ行と, 計算し直す仕組みの無いモデルを伝える
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    before: nn.Module
+        調整の前のモデル
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("peft")
+    tensors = {"train": {"ask": [[1, 2], [3]], "say": [[2], [3]]}}
+    definition = {
+        "sequences": TEXT,
+        "models": {"policy": {"inputs": INPUTS},
+                   "base": {"of": "policy", "lora": "off"}},
+        "terms": {"正解": {"formula": "ce(policy, text_labels)"}}
+    }
+    errors = definition_errors(definition, {"policy": Reader()}, tensors)
+    assert len(errors) == 1 and "policy に LoRA が付いていません" in errors[0]
+
+    # 渡す前に自分で LoRA を付けたモデルは, そのまま使えて, 外さない
+    network = copy.deepcopy(before)
+    add_lora("policy", network, {"rank": 2, "alpha": 4, "dropout": 0.0,
+                                 "targets": None}, 0)
+    assert definition_errors(definition, {"policy": network}, tensors) == []
+    definition["models"]["policy"]["lora"] = 8
+    errors = definition_errors(definition, {"policy": network}, tensors)
+    assert len(errors) == 1 and "すでに LoRA が付いています" in errors[0]
+    assert lora_layers(network)
+    assert isinstance(joint_of(Composition({
+        **definition, "models": {**definition["models"],
+                                 "policy": {"inputs": INPUTS}}
+    }), {"policy": network}, 0).callables["base"], WithoutLora)
+
+    definition["models"] = {"policy": {"inputs": INPUTS,
+                                       "checkpointing": True}}
+    errors = definition_errors(definition, {"policy": Reader()}, tensors)
+    assert len(errors) == 1 and "計算し直す仕組みを持っていません" in errors[0]
+
+
+def test_missing_peft_is_told(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    LoRA に必要なライブラリが無ければ, 学習の前に入れ方を伝えることを確かめる
+    関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        peft を隠すのに使う
+
+    Returns
+    ----------
+    None
+    """
+    hide_modules(monkeypatch, {"peft"})
+    definition = {
+        "sequences": TEXT, "models": {"policy": {"inputs": INPUTS, "lora": 4}},
+        "terms": {"正解": {"formula": "ce(policy, text_labels)"}}
+    }
+    errors = definition_errors(definition, {"policy": Reader()}, {
+        "train": {"ask": [[1, 2]], "say": [[2]]}
+    })
+    assert len(errors) == 1 and 'pip install "peft>=0.14"' in errors[0]

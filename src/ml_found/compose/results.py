@@ -90,13 +90,15 @@ def save_results(
          "kind": "小さくする" if term.formula.relation is None else "満たす",
          "value": after["values"][name],
          "value_baseline": before["values"][name],
-         "worst": after["breaches"].get(name)}
+         "worst": after["breaches"].get(name),
+         "worst_share": after["breach_shares"].get(name)}
         for name, term in composition.terms.items()
     ]
     save_evaluation(
         experiment, "terms", rows, split, baseline=rival, epoch=epoch,
         description=noted("式ごとの値。満たす式は、破った量の 2 乗の平均と、"
-                          "最も大きく破った量 (worst)", note),
+                          "最も大きく破った量 (worst) と、比べる値の大きさに対"
+                          "する割合 (worst_share)", note),
         better={"value": "lower"}
     )
 

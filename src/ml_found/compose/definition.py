@@ -10,6 +10,7 @@ import torch
 from torch import nn
 
 from ml_found.compose.book import STEP, Book
+from ml_found.compose.breach import breach_share
 from ml_found.compose.checks import (
     MAX_STARTS, RESERVED, batch_size_of, config_errors, count_texts,
     data_names, model_errors, part_errors, place_name, range_errors,
@@ -503,6 +504,36 @@ class Composition:
         }
 
         return values
+
+    def breach_shares(self, scope: Scope) -> dict:
+        """
+        満たす式を破った量の, 比べる値の大きさに対する割合を計算する関数
+
+        Parameters
+        ----------
+        scope: Scope
+            式に渡す Scope
+
+        Returns
+        ----------
+        shares: dict
+            満たす式の名前から割合 (決められなければ None)
+        """
+        # 乱数を引く条件を計算し直しても, 次の回の乱数を変えない
+        generator = scope.generator
+        state = None if generator is None else generator.get_state()
+        shares = {
+            name: breach_share(
+                term.formula, scope, self.book.rows,
+                bool(self.names_in(term.formula) & set(self.places))
+            )
+            for name, term in self.terms.items()
+            if term.formula.relation is not None
+        }
+        if state is not None:
+            generator.set_state(state)
+
+        return shares
 
     def groups(self) -> dict:
         """

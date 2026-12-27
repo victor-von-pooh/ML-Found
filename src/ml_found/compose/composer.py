@@ -405,10 +405,11 @@ def totals_of(
     Returns
     ----------
     totals: dict
-        values (式と測る式の名前から値) と breaches (満たす式の名前から破った
-        量の最大)
+        values (式と測る式の名前から値), breaches (満たす式の名前から破った
+        量の最大), breach_shares (満たす式の名前から, 破った量の, 比べる値の大
+        きさに対する割合の最大. 決められなければ None)
     """
-    sums, count, breaches = {}, 0, {}
+    sums, count, breaches, breach_shares = {}, 0, {}, {}
     generator = composition.generator(split)
     joint.eval()
     gauge = gauge_of(composition, joint, composition.generator(split),
@@ -425,17 +426,23 @@ def totals_of(
             else:
                 gauge.add(made, scope)
             worst = composition.breaches(scope)
+            shares = composition.breach_shares(scope)
         for name, value in found.items():
             sums[name] = sums.get(name, 0.0) + size * float(value.detach())
         for name, value in worst.items():
             breaches[name] = max(breaches.get(name, 0.0), float(value))
+        for name, value in shares.items():
+            known = [item for item in (breach_shares.get(name), value)
+                     if item is not None]
+            breach_shares[name] = max(known, default=None)
         count += size
     values = {name: value / count for name, value in sums.items()}
     if gauge is not None:
         with torch.set_grad_enabled(composition.sloped):
             values.update({name: float(value)
                            for name, value in gauge.values().items()})
-    totals = {"values": values, "breaches": breaches}
+    totals = {"values": values, "breaches": breaches,
+              "breach_shares": breach_shares}
 
     return totals
 

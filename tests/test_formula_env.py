@@ -860,6 +860,44 @@ def test_complex_noise_moves_both_parts() -> None:
     assert abs((parts[0] * parts[1]).mean()) < 0.05
 
 
+def test_uniform_noise_matches_formulas(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    環境の uniform_noise も, 複素数なら実部と虚部の両方に入り, 0 を引いても log
+    が無限大にならないことを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        0 を引いたことにするのに使う
+
+    Returns
+    ----------
+    None
+    """
+    env = make_formula_env({
+        "state": {"z": {"start": "complex(zeros(4000), 0)",
+                        "next": "uniform_noise(z)"},
+                  "x": {"start": "zeros(3)",
+                        "next": "-log(-log(uniform_noise(x)))"}},
+        "action": {"u": {"low": -1, "high": 1}},
+        "observation": ["real(z)", "imag(z)", "x"], "reward": "-u**2",
+        "steps": 1
+    })
+    env.reset(seed=0)
+    parts = env.step(np.zeros(1))[0][:8000].reshape(2, 4000)
+    assert parts.min() >= 0 and parts.max() < 1
+    assert parts.mean(axis=1) == pytest.approx([0.5, 0.5], abs=0.03)
+    assert abs(np.corrcoef(parts)[0, 1]) < 0.05
+
+    env.reset(seed=0)
+    monkeypatch.setattr("ml_found.rl.formula_env.pull", lambda plan, _: [
+        torch.zeros(shape, dtype=kind) for *_, shape, kind in plan
+    ])
+    assert np.isfinite(env.step(np.zeros(1))[0]).all()
+
+
 def test_every_draw_has_a_source() -> None:
     """
     式で書ける全ての乱数に, 環境の乱数からの引き方があることを確かめる関数

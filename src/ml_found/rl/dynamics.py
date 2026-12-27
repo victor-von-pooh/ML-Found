@@ -22,7 +22,7 @@ SETTLE_STEPS = 4
 # 順に足した幅のどこに入るかで番号を選ぶ
 SOURCES = {
     "normal": "normal", "noise": "normal", "uniform": "uniform",
-    "pick": "uniform", "randint": "randint"
+    "uniform_noise": "uniform", "pick": "uniform", "randint": "randint"
 }
 
 
@@ -43,7 +43,7 @@ class Draws:
         Parameters
         ----------
         name: str
-            normal, uniform, randint, noise, pick のどれか
+            SOURCES のキーのどれか
         inputs: list
             式の括弧の中の値
 
@@ -79,6 +79,10 @@ class Draws:
                 max=ends.shape[-1] - 1
             )
 
+        # log を取っても無限大にならないように, 0 だけを除外
+        if name == "uniform_noise" and not value.is_complex():
+            value = value.clamp(min=torch.finfo(value.dtype).tiny)
+
         return value
 
 
@@ -94,7 +98,7 @@ class DrawnScope(Scope):
         Parameters
         ----------
         name: str
-            normal, uniform, randint, noise, pick のどれか
+            SOURCES のキーのどれか
         inputs: list
             式の括弧の中の値
 
@@ -843,14 +847,16 @@ def pull(
         shape = shape if count is None else (count, *shape)
         if name == "randint":
             value = source.integers(limit, size=shape)
-        elif name == "uniform":
-            value = source.random(shape, dtype=np.float32)
-        elif kind.is_complex:
-            # 大きさの 2 乗の平均が 1 になるように, 実部と虚部に分ける
-            parts = source.standard_normal((*shape, 2), dtype=np.float32)
-            value = (parts[..., 0] + 1j * parts[..., 1]) / math.sqrt(2)
         else:
-            value = source.standard_normal(shape, dtype=np.float32)
+            draw = source.random if name == "uniform" else (
+                source.standard_normal
+            )
+            value = draw((*shape, 2) if kind.is_complex else shape,
+                         dtype=np.float32)
+        if kind.is_complex:
+            # 正規分布は, 大きさの 2 乗の平均が 1 になるように分ける
+            size = math.sqrt(2) if name == "normal" else 1
+            value = (value[..., 0] + 1j * value[..., 1]) / size
         values.append(torch.as_tensor(np.asarray(value)).to(kind))
 
     return values

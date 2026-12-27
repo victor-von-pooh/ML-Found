@@ -24,10 +24,10 @@ from ml_found.compose.plan import (
     searched_batch, wants_search
 )
 from ml_found.compose.scope import RowError, Scope
-from ml_found.compose.slopes import slope_errors
+from ml_found.compose.slopes import Slopes
 from ml_found.compose.streams import generator_of
 from ml_found.compose.whole import whole_errors
-from ml_found.formula import Formula
+from ml_found.formula import Formula, compute
 from ml_found.formula_syntax import (
     CONSTANTS, DRAWS, FUNCTIONS, FormulaError, formula_names, normal_name
 )
@@ -768,8 +768,8 @@ def definition_errors(
         joint = joint_of(composition, networks, 0)
     except FormulaError as error:
         return [str(error)]
-    errors = weight_errors(composition) + config_errors(
-        composition, tensors, cfg
+    errors = zero_slopes(composition, data_names(tensors))[0] or (
+        weight_errors(composition) + config_errors(composition, tensors, cfg)
     )
     if not errors and composition.several and joint.unknowns.same():
         errors.append(
@@ -789,6 +789,87 @@ def definition_errors(
         errors = trial_errors(composition, joint, loaders)
 
     return errors
+
+
+class Single:
+    def __init__(self, composition: Composition):
+        # 決まっている値と, 求める値の代わりに使う同じ形の値を保存
+        held = {
+            name: torch.ones(
+                [int(size) for size in item.get("shape")
+                 or [item.get("order") or 1]],
+                dtype=torch.complex64 if item.get("complex") else None
+            ) for name, item in (
+                (name, item or {}) for name, item
+                in composition.settings["unknowns"].items()
+            )
+        }
+        self.scope = Scope({**composition.fixed, **held}, composition.book)
+
+    def __call__(self, tree: ast.AST) -> bool:
+        """
+        決まっている値と求める値だけの式が, 1 つの数になるかを返す関数
+
+        Parameters
+        ----------
+        tree: ast.AST
+            構文木
+
+        Returns
+        ----------
+        single: bool
+            1 つの数なら True. 計算できない式も, 理由は後の確認が伝えるので
+            True
+        """
+        try:
+            value = compute(tree, self.scope)
+        except FormulaError:
+            return True
+        single = not isinstance(value, tuple) and (
+            torch.as_tensor(value).numel() == 1
+        )
+
+        return single
+
+
+def zero_slopes(
+    composition: Composition, data: Iterable[str]
+) -> tuple[list[str], list[str]]:
+    """
+    いつも 0 になる微分を, 止めるものと, 0 として進めるものに分ける関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    data: Iterable[str]
+        渡したデータの列の名前
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    notes: list[str]
+        0 として進める所を伝える文 (無ければ空)
+    """
+    book = composition.book
+    slopes = Slopes(book, composition.places, composition.settings["unknowns"],
+                    data, Single(composition))
+    aims = [
+        *((name, term.formula.tree)
+          for name, term in composition.terms.items()),
+        *((name, formula.tree)
+          for name, formula in composition.measures.items())
+    ]
+    rows = [
+        *book.rows.items(),
+        *((name, tree) for loop in book.loops.values()
+          for part in (loop.starts, loop.nexts)
+          for name, tree in part.items())
+    ]
+    errors, notes = slopes.check(aims, rows)
+
+    return errors, notes
 
 
 def weight_errors(composition: Composition) -> list[str]:
@@ -1286,10 +1367,10 @@ def syntax_errors(definition: Mapping) -> list[str]:
         *((name, item[key], models, True) for loop in parts["loops"].values()
           for name, item in loop["state"].items() for key in ("start", "next"))
     ]
-    errors, trees = [], []
+    errors = []
     for name, text, callables, mixed in texts:
         try:
-            trees.append((name, Formula(str(text), callables, mixed).tree))
+            Formula(str(text), callables, mixed)
         except FormulaError as error:
             errors.append(f"「{name}」の式: {error}")
     if not errors:
@@ -1300,7 +1381,6 @@ def syntax_errors(definition: Mapping) -> list[str]:
             except FormulaError as error:
                 errors.append(str(error))
                 break
-        errors = errors or slope_errors(trees, book)
 
     return errors
 

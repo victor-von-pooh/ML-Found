@@ -3,6 +3,7 @@
 # モデルの組み立てはプロジェクトの train.py が受け持ち, ここでは名前を付けた
 # nn.Module を受け取る
 import math
+import warnings
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 
 import torch
@@ -12,7 +13,7 @@ from ml_found.compose.checks import (
     batch_size_of, config_errors, data_names
 )
 from ml_found.compose.definition import (
-    Composition, joint_of, loaders_of, plain
+    Composition, joint_of, loaders_of, plain, zero_slopes
 )
 from ml_found.compose.parts import Joint, Multiplier, Unknowns
 from ml_found.compose.results import save_results, save_starts
@@ -547,6 +548,12 @@ def train_composition(
     if errors:
         raise ValueError("\n".join(errors))
 
+    # 0 として進める微分は, 学習の記録と結果の説明に残す
+    notes = zero_slopes(composition, data_names(tensors))[1]
+    for note in notes:
+        experiment.logger.warning(note)
+        warnings.warn(note, stacklevel=2)
+
     # 順番や整数を求める課題と search を書いた課題は, 勾配を使わずに探す
     if composition.searched:
         from ml_found.compose.searcher import search_composition
@@ -581,7 +588,7 @@ def train_composition(
     after = totals_of(composition, composer.model, loaders[split], split,
                       composer.device)
     save_results(composer, next(iter(loaders[split])), split, after, before,
-                 rival)
+                 rival, "".join(notes))
 
     return composer
 

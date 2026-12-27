@@ -20,7 +20,7 @@ from ml_found.compose import (
 )
 from ml_found.compose.book import Book
 from ml_found.compose.composer import best_trial, grouped_loss
-from ml_found.compose.definition import joint_of, loaders_of
+from ml_found.compose.definition import joint_of, loaders_of, zero_slopes
 from ml_found.compose.parts import Batches, Joint, Unknowns
 from ml_found.compose.results import save_fields, save_paths
 from ml_found.compose.scope import Scope
@@ -1580,8 +1580,7 @@ def test_mistake_is_told_at_its_row(change: dict, wanted: list) -> None:
     ("d(free(0), x)", "at(d(free(x), x), x=0) と書いて"),
     ("d(at(u, x=0), x)", "at(d(u, x), x=0) と書いて"),
     ("d(left, x)", "x から計算した値を微分して"),
-    ("d(edge, x)", "x から計算した値を微分して"),
-    ("d(u, t)", "t から計算した値を微分して")
+    ("d(edge, x)", "x から計算した値を微分して")
 ])
 def test_slopes_that_are_always_zero_are_told(text: str, advice: str) -> None:
     """
@@ -1599,7 +1598,7 @@ def test_slopes_that_are_always_zero_are_told(text: str, advice: str) -> None:
     ----------
     None
     """
-    part = f"{text.split(' - ')[0]} は "
+    slope = text.split(" - ")[0]
     definition = {
         "places": {"x": [0, 1], "t": [0, 1]}, "points": 8, "check_points": 8,
         "unknowns": {"p": {"shape": [3]}},
@@ -1622,10 +1621,178 @@ def test_slopes_that_are_always_zero_are_told(text: str, advice: str) -> None:
         errors = definition_errors({**definition, **change}, networks)
         assert len(errors) == int(bool(advice)), errors
         assert not errors or (
-            errors[0].startswith(f"「式」の式: {part}")
-            and "に依らないので、いつも 0 です。" in errors[0]
+            f" に依らないので、{slope} はいつも 0 です。" in errors[0]
             and advice in errors[0]
         ), errors
+
+
+# 場所と時刻で決まる温度を, 決まった数や式の伝わり方で解く定義
+FLOW = {
+    "places": {"x": [0, 1], "t": [0, 1]}, "points": 8, "check_points": 8,
+    "constants": {"k": 2.0, "table": [0.1, 0.2], "line": "linspace(0, 1, 8)"},
+    "unknowns": {"a": {}, "p": {"shape": [8]}},
+    "models": {"u": {"inputs": ["x", "t"]}, "w": {"inputs": ["x"]},
+               "free": {}},
+    "loops": {"動き": {"steps": 2, "state": {
+        "s": {"start": "0", "next": "s + a^2"}
+    }}},
+    "terms": {"基": {
+        "formula": "mean(u^2 + w^2 + free(x)^2) + sum(p^2) + a^2"
+    }}
+}
+
+
+@pytest.mark.parametrize(("text", "values", "plain"), [
+    # 決まった数, 求める 1 つの数, 表から選んだ 1 つの数
+    ("d(k, x) * d(u, x) + k * d(u, x, x) = 1", {}, "k * d(u, x, x) = 1"),
+    ("d(2 * k, x) * u + u = 1", {}, "u = 1"),
+    ("d(a, x) * d(u, x) + a * d(u, x, x) = 1", {}, "a * d(u, x, x) = 1"),
+    ("d(table[0], t) + u = 1", {}, "u = 1"),
+    ("d(sum(line), x, x) - u = 1", {}, "-u = 1"),
+    # 途中の量にした数と, ほかの座標だけで変わる値
+    ("d(c, x) * d(u, x) + c * d(u, x, x) = 1", {"c": "3 * k"},
+     "c * d(u, x, x) = 1"),
+    ("d(c, x) * d(u, x) + d(c, t) * d(u, t) + c * u = 1",
+     {"c": "1 + k * exp(-t)"}, "d(c, t) * d(u, t) + c * u = 1"),
+    ("slope * d(u, x) + k * u = 1", {"slope": "d(k, x)"}, "k * u = 1"),
+    ("mean((d(k, x) * d(u, x) + u)^2)", {}, "mean(u^2)")
+])
+def test_correct_zero_slopes_are_computed(
+    text: str, values: dict, plain: str
+) -> None:
+    """
+    数学として正しく 0 になる微分は止めずに伝え, その項を消した式と同じ値にな
+    ることを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        0 になる微分を含む式
+    values: dict
+        途中の量
+    plain: str
+        0 になる項を消した式
+
+    Returns
+    ----------
+    None
+    """
+    networks = {"u": Net(2, 1), "w": Net(1, 1), "free": Net(1, 1)}
+    found = []
+    for formula in (text, plain):
+        definition = {**FLOW, "values": values, "terms": {
+            **FLOW["terms"], "式": {"formula": formula}
+        }}
+        assert definition_errors(definition, networks) == []
+        composition = Composition(definition)
+        joint = joint_of(composition, networks, 0)
+        places = {name: torch.linspace(0, 1, 8)[:, None] for name in "xt"}
+        scope = composition.scope(joint, places)
+        value = composition.terms["式"].formula.value(scope)
+        found.append(float(value.detach()))
+        if formula == text:
+            errors, notes = zero_slopes(composition, [])
+            assert errors == [] and len(notes) == 1
+            assert "は、0 として計算します (" in notes[0]
+    assert found[0] == pytest.approx(found[1])
+
+
+@pytest.mark.parametrize(("text", "values", "part"), [
+    # 0 が, 求めたかった傾きではない見込みの高い値
+    ("d(w(0), x) * k + u = 1", {}, "at(d(w, x), x=0) と書いて"),
+    ("d(w, t) + u = 1", {},
+     "「式」の式: w は t を受け取らないので、d(w, t) はいつも 0 です。t でも"
+     "変わる値にするなら、w の入力に t を足してください。変わらないのが正し"
+     "ければ、この項を消してください。"),
+    ("d(2 * c, t) + u = 1", {"c": "w(x)^2"}, "w は t を受け取らないので"),
+    ("d(free(x), t) + u = 1", {}, "free の入力に t を足して"),
+    ("d(free(0) + w, t) + u = 1", {}, "free(0) + w は t に依らないので"),
+    ("d(at(t^2, t=0), t) + u = 1", {}, "at(t^2, t=0) は t に依らないので"),
+    ("d(p, x) + u = 1", {}, "p は x に依らないので、d(p, x) はいつも 0"),
+    ("d(line, x) + u = 1", {}, "line は x に依らないので、d(line, x) は"),
+    ("d(line * t, x) + u = 1", {}, "line * t は x に依らないので"),
+    ("d(s[-1], t) + u = 1", {}, "s[-1] は t に依らないので"),
+    # 座標から計算した値での微分
+    ("d(x, r) + u = 1", {"r": "sqrt(x^2 + t^2)"},
+     "「式」の式: r は t と x から計算した値なので、d(x, r) は求められません。"
+     "t と x での微分を使って書いてください。"),
+    ("d(u, r) + u = 1", {"r": "2 * x"}, "r は x から計算した値なので"),
+    # データの列は, 傾きが 0 とは限らない
+    ("d(y, x) * d(u, x) + u = 1", {},
+     "「式」の式: d(y, x) は求められません。y はデータの列なので、x によってど"
+     "う変わるかが分かりません。x も y と同じデータの列にして、u(x) = y のよう"
+     "にモデルを y に合わせる式を足し、d(u, x) と書いてください。"),
+    ("d(c, x) + u = 1", {"c": "2 * y"}, "u(x) = y のようにモデルを"),
+    # 0 にすると, 学習する値が残らない式
+    ("d(k, x) = 0", {},
+     "「式」の式: d(k, x) は 0 です (k は x に依らない値です)。0 にすると式に"
+     "学習する値が残らないので、学習できません。式を確認してください。k を x "
+     "によって変わる値にしたいときは、k を x の式かモデルで書いてください。"),
+    ("d(k, x) * d(u, x) = 1", {}, "学習する値が残らないので"),
+    ("d(k * t^2, x) * u = 1", {}, "k * t^2 の中に x の式かモデルを入れて"),
+    ("mean((d(a, x) * u)^2)", {}, "学習する値が残らないので"),
+    ("slope * u = 1", {"slope": "d(k, x) / 2"}, "学習する値が残らないので")
+])
+def test_doubtful_zero_slopes_still_stop(
+    text: str, values: dict, part: str
+) -> None:
+    """
+    0 になっても書いた人の意図と違う見込みの高い微分は, 学習の前に止めることを
+    確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        微分を使う式
+    values: dict
+        途中の量
+    part: str
+        伝える文の一部
+
+    Returns
+    ----------
+    None
+    """
+    definition = {**FLOW, "values": values, "terms": {
+        **FLOW["terms"], "式": {"formula": text}
+    }}
+    tensors = {split: {"y": torch.rand(8, 1)} for split in ("train", "valid")}
+    networks = {"u": Net(2, 1), "w": Net(1, 1), "free": Net(1, 1)}
+    errors = definition_errors(definition, networks, tensors)
+    assert len(errors) == 1 and part in errors[0], errors
+
+
+def test_zero_slope_is_told_in_the_result(tmp_path: Path) -> None:
+    """
+    決まった数の微分を含む式のまま解け, 0 とした所が学習の警告と結果の説明に残
+    ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 両端が 0 度で, 一様に温める棒. 答えは x (1 - x) / 4
+    definition = {
+        "places": {"x": [0, 1]}, "constants": {"k": 2.0},
+        "unknowns": {"a": {}}, "values": {"u": "a * x * (1 - x)"},
+        "terms": {"つり合い": {
+            "formula": "d(k, x) * d(u, x) + k * d(u, x, x) = -1"
+        }}, "points": 16, "check_points": 16
+    }
+    with pytest.warns(UserWarning, match="「つり合い」の式の d.k, x. は、0"):
+        composer, run_dir = learn(tmp_path, definition, rate=5e-2, epochs=20)
+    peak = float(composer.model.unknowns.actual()["a"].detach())
+    assert peak == pytest.approx(0.25, abs=1e-3)
+    found = next(item for item in load_evaluations(run_dir)
+                 if item["name"] == "terms")
+    assert "d(k, x) は、0 として計算します (k は x に依らない値です)" in (
+        found["description"]
+    )
 
 
 def test_last_small_batch_is_checked() -> None:

@@ -3,18 +3,21 @@
 import ast
 import math
 import operator
-from functools import partial
+import re
+from functools import partial, reduce
+from itertools import combinations
 from typing import Any, Callable, Mapping, Optional
 
 import torch
 from torch import nn
 
 from ml_found.formula_syntax import (
-    FormulaError, constant_number, parse_formula, relation_of
+    FormulaError, constant_number, normal_name, parse_formula, relation_of,
+    weighted_condition
 )
 
-# 距離と長さの平方根に足す値 (同じ点どうしでも勾配が有限になるように)
-TINY = 1e-12
+# 単位行列の行の数の上限 (書き間違いでメモリを使い切らないように)
+MAX_EYE = 4096
 
 OPERATIONS = {
     ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
@@ -25,6 +28,36 @@ COMPARISONS = {
     ast.Eq: operator.eq, ast.Lt: operator.lt, ast.LtE: operator.le,
     ast.Gt: operator.gt, ast.GtE: operator.ge
 }
+
+# 式の計算で起きるエラー (モデルの中で起きたものも, 式の文に直して伝える)
+FAILURES = (RuntimeError, LookupError, TypeError, ValueError, ArithmeticError,
+            AttributeError)
+
+# PyTorch と Python のエラーの文に出てくる語と, 画面に出す文. 上から順に探す
+REASONS = (
+    ("same device|two devices", "CPU と GPU の値が混ざっています。"),
+    ("out of memory|can't allocate", "メモリが足りません。"),
+    ("same dtype|expected .* dtype|non-complex|to be real|must be real|"
+     "not supported for complex|floating point or complex",
+     "値の種類 (実数、複素数、整数) が、この計算に合いません。"),
+    ("Dimension out of range|Dimension specified as",
+     "dim= に書いた番号の軸がありません。"),
+    ("[Rr]esult too large|result out of range|exponentiation|unpacking|"
+     "[Oo]verflow|too large|too big", "数が大きすぎます。"),
+    ("^Target .* out of bounds",
+     "ce に渡した番号が、クラスの数の範囲にありません。"),
+    ("out of bounds|out of range|too many indices",
+     "[ ] の中の番号に当たる値がありません。"),
+    ("slice step", "[ ] の中の範囲の書き方が合いません。"),
+    ("singular", "逆行列の無い行列です。"),
+    ("must match|mismatch|cannot be multiplied|same shape|broadcast|"
+     "expanded size|same size|to have size|to match|square matri|dimension",
+     "値の形が合いません。"),
+    ("division|modulo|negative power", "0 で割っています。"),
+    ("'(int|float|complex)' object|not (int|float|complex)$|"
+     "unsupported operand",
+     "1 つの数では計算できません。変数かデータの名前を書いてください。"),
+)
 
 
 class Scope:
@@ -40,8 +73,16 @@ class Scope:
         self.derive = derive
         self.outputs = tuple(outputs)
 
+        # 式の中での名前から, 付けた名前への対応を保存
+        self.written = {normal_name(name): name
+                        for name in (*self.outputs, *self.values)}
+
         # モデルの出力の入れ物を用意 (式が使うまで計算しない)
         self.derived: Optional[dict] = None
+        self.tracked = False
+
+        # 計算できないときに添える案内を用意 (at が点の数を替えたときだけ)
+        self.note = ""
 
     def __getitem__(self, name: str) -> Any:
         """
@@ -62,12 +103,16 @@ class Scope:
         FormulaError
             無い名前の場合
         """
-        if name in self.values:
-            return self.values[name]
-        if name in self.outputs and self.derive is not None:
-            if self.derived is None:
+        written = self.written.get(name, name)
+        if written in self.values:
+            return self.values[written]
+        if written in self.outputs and self.derive is not None:
+            # 勾配を計算しない状態で求めた出力は, 微分できないので使い回さない
+            tracked = torch.is_grad_enabled()
+            if self.derived is None or (tracked and not self.tracked):
                 self.derived = dict(self.derive(self.values))
-            return self.derived[name]
+                self.tracked = tracked
+            return self.derived[written]
         if name == "pi":
             return math.pi
         known = "、".join([*self.values, *self.outputs])
@@ -89,18 +134,97 @@ class Scope:
         scope: Scope
             モデルの出力を計算し直す Scope
         """
-        values = dict(self.values)
+        # 動かす値は全て新しくつなぎ直す. d(u, x) が x だけの微分になり (t に
+        # x の式を渡したときも), 元の座標や変数にも勾配が流れるようにするため
+        values = {
+            name: value.clone()
+            if isinstance(value, torch.Tensor) and value.requires_grad
+            else value for name, value in self.values.items()
+        }
         for name, value in places.items():
-            old = self[name]
-            if not isinstance(old, torch.Tensor):
-                raise FormulaError(f"at で値を決められるのは座標だけです ({name})。")
-            place = torch.as_tensor(value, dtype=old.dtype, device=old.device)
-            # 替えた場所でも微分できるように, 新しい葉にする
-            values[name] = place.detach().expand_as(old).clone(
-            ).requires_grad_(old.requires_grad)
+            old, written = self[name], self.written.get(name, name)
+            if not isinstance(old, torch.Tensor) or written not in values:
+                raise FormulaError(
+                    f"at で値を決められるのは、座標と変数だけです ({name})。"
+                )
+            place = placed(name, value, old)
+            values[written] = (
+                place if place.requires_grad
+                else place.requires_grad_(old.requires_grad)
+            )
         scope = Scope(values, self.derive, self.outputs)
+        if any(len(scope[name]) != len(self[name]) for name in places
+               if self[name].ndim):
+            scope.note = (
+                "at で点の並びを渡すときは、他の座標にも同じ数の点を渡して"
+                "ください。"
+            )
 
         return scope
+
+    def device(self) -> torch.device:
+        """
+        値があるデバイスを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        device: torch.device
+            GPU の値があればそのデバイス, 無ければ CPU
+        """
+        devices = [value.device for value in self.values.values()
+                   if isinstance(value, torch.Tensor)
+                   and value.device.type != "cpu"]
+        device = devices[0] if devices else torch.device("cpu")
+
+        return device
+
+
+def placed(name: str, value: Any, old: torch.Tensor) -> torch.Tensor:
+    """
+    at で渡した値を, 座標の形にする関数
+
+    Parameters
+    ----------
+    name: str
+        座標の名前
+    value: Any
+        渡した値. 1 つの数か 1 点の位置なら, 全ての点に使う. 点の並びなら,
+        元の座標と点の数が違ってもよい (観測した場所での値を求めるため)
+    old: torch.Tensor
+        元の座標
+
+    Returns
+    ----------
+    place: torch.Tensor
+        座標の新しい値
+
+    Raises
+    ----------
+    FormulaError
+        形が合わない場合と, 実数の座標に複素数を渡した場合
+    """
+    given = tensor_of(value)
+    if given.is_complex() and not old.is_complex():
+        raise FormulaError(f"at の {name}= には実数を渡してください。")
+    place = torch.as_tensor(value, dtype=old.dtype, device=old.device)
+    row = old.shape[1:]
+    if place.numel() == 1:
+        place = place.reshape((1,) * old.ndim).expand_as(old)
+    elif place.shape in (row, (1, *row)):
+        place = place.reshape(1, *row).expand_as(old)
+    elif place.ndim != old.ndim or place.shape[1:] != row:
+        wanted = " × ".join(["点の数", *map(str, row)])
+        raise FormulaError(
+            f"at の {name}= に渡した値の形 ({shape_text(place)}) が合いません。"
+            f"1 つの数か、{wanted} の形の値を渡してください。"
+        )
+    place = place.clone()
+
+    return place
 
 
 def compute(tree: ast.AST, scope: Scope) -> Any:
@@ -124,37 +248,72 @@ def compute(tree: ast.AST, scope: Scope) -> Any:
     FormulaError
         形が合わないなど, 計算できない場合 (どの部分かを文に含む)
     """
-    if isinstance(tree, ast.Constant):
-        return tree.value
-    if isinstance(tree, ast.Name):
-        return scope[tree.id]
-    if isinstance(tree, ast.Call) and tree.func.id == "at":
-        places = {item.arg: compute(item.value, scope)
-                  for item in tree.keywords}
-        value = compute(tree.args[0], scope.moved(places))
-        return value
-
-    # 中の式を先に計算してから, この部分を計算
     try:
         value = apply_node(tree, scope)
     except FormulaError:
         raise
-    except (RuntimeError, IndexError, TypeError, ValueError,
-            OverflowError, ZeroDivisionError) as error:
-        detail = str(error).splitlines()[0] if str(error) else (
-            type(error).__name__
-        )
-        raise FormulaError(
-            f"「{ast.unparse(tree)}」を計算できません"
-            f"{shapes_text(tree, scope)}。{detail}"
-        ) from error
+    except FAILURES as error:
+        raise failure(ast.unparse(tree), tree, scope, error) from error
 
     return value
 
 
+def failure(
+    text: str, tree: ast.AST, scope: Scope, error: Exception
+) -> FormulaError:
+    """
+    計算のエラーを, 式のどこで起きたかが分かるエラーにする関数
+
+    Parameters
+    ----------
+    text: str
+        計算できなかった部分の式
+    tree: ast.AST
+        その構文木
+    scope: Scope
+        名前から値を引くもの
+    error: Exception
+        起きたエラー
+
+    Returns
+    ----------
+    failed: FormulaError
+        画面に出す文のエラー
+    """
+    failed = FormulaError(
+        f"「{text}」を計算できません{shapes_text(tree, scope)}。"
+        f"{reason_text(error)}{scope.note}"
+    )
+
+    return failed
+
+
+def reason_text(error: Exception) -> str:
+    """
+    計算のエラーの理由を, 画面に出す文にする関数
+
+    Parameters
+    ----------
+    error: Exception
+        PyTorch か Python のエラー
+
+    Returns
+    ----------
+    text: str
+        理由の文 (知らないエラーなら, 元の文を添える)
+    """
+    detail = str(error).splitlines()[0] if str(error) else ""
+    for words, text in REASONS:
+        if re.search(words, detail):
+            return text
+    text = f"エラーの文: {type(error).__name__} {detail}".rstrip()
+
+    return text
+
+
 def apply_node(tree: ast.AST, scope: Scope) -> Any:
     """
-    演算, 比べる式, 関数, 添字の 1 つを計算する関数
+    数, 名前, 演算, 比べる式, 関数, 添字の 1 つを計算する関数
 
     Parameters
     ----------
@@ -168,19 +327,26 @@ def apply_node(tree: ast.AST, scope: Scope) -> Any:
     value: Any
         値
     """
-    if isinstance(tree, ast.BinOp):
+    if isinstance(tree, ast.Constant):
+        value = tree.value
+    elif isinstance(tree, ast.Name):
+        value = scope[tree.id]
+    elif isinstance(tree, ast.BinOp):
         left, right = compute(tree.left, scope), compute(tree.right, scope)
-        value = (
-            power(left, right) if isinstance(tree.op, ast.Pow)
-            else aligned(OPERATIONS[type(tree.op)], left, right)
+        function = (
+            power if isinstance(tree.op, ast.Pow)
+            else OPERATIONS[type(tree.op)]
         )
+        value = aligned(function, left, right)
     elif isinstance(tree, ast.UnaryOp):
         inner = compute(tree.operand, scope)
         value = -inner if isinstance(tree.op, ast.USub) else inner
     elif isinstance(tree, ast.Compare):
         left = compute(tree.left, scope)
         right = compute(tree.comparators[0], scope)
-        found = COMPARISONS[type(tree.ops[0])](left, right)
+        if not isinstance(tree.ops[0], ast.Eq):
+            check_order(left, right)
+        found = aligned(COMPARISONS[type(tree.ops[0])], left, right)
         # 掛け算や平均にそのまま使えるように 0 と 1 にする
         value = (
             found.to(torch.get_default_dtype())
@@ -188,6 +354,13 @@ def apply_node(tree: ast.AST, scope: Scope) -> Any:
         )
     elif isinstance(tree, ast.Subscript):
         value = compute(tree.value, scope)[index_value(tree.slice, scope)]
+    elif tree.func.id == "at":
+        # 座標の値を替えて, 中の式の全体を計算し直す
+        places = {item.arg: compute(item.value, scope)
+                  for item in tree.keywords}
+        value = compute(tree.args[0], scope.moved(places))
+    elif tree.func.id == "eye":
+        value = identity(compute(tree.args[0], scope), scope.device())
     else:
         inputs = [compute(item, scope) for item in tree.args]
         options = {item.arg: constant_number(item.value)
@@ -214,6 +387,26 @@ def aligned(function: Callable, left: Any, right: Any) -> Any:
     ----------
     value: Any
         計算した値
+    """
+    if function is not operator.matmul:
+        check_spread(left, right)
+    value = function(left, right)
+
+    return value
+
+
+def check_spread(*values: Any) -> None:
+    """
+    位置ごとに計算する値の形が, 広げても件どうしを混ぜないことを確かめる関数
+
+    Parameters
+    ----------
+    values: Any
+        一緒に計算する値
+
+    Returns
+    ----------
+    None
 
     Raises
     ----------
@@ -221,18 +414,87 @@ def aligned(function: Callable, left: Any, right: Any) -> Any:
         (件数, 1) と (件数,) のように, 軸の数の違う値が掛け合わさって
         広がる場合 (エラーにならずに, 別の件どうしを計算してしまうため)
     """
-    value = function(left, right)
-    both = isinstance(left, torch.Tensor) and isinstance(right, torch.Tensor)
-    if both and function is not operator.matmul and (
-        0 < min(left.ndim, right.ndim) != max(left.ndim, right.ndim)
-        and value.numel() > max(left.numel(), right.numel())
-    ):
-        shapes = [" × ".join(map(str, item.shape)) for item in (left, right)]
+    tensors = [value for value in values
+               if isinstance(value, torch.Tensor) and value.ndim]
+    for left, right in combinations(tensors, 2):
+        if left.ndim == right.ndim:
+            continue
+        spread = torch.broadcast_shapes(left.shape, right.shape)
+        if math.prod(spread) > max(left.numel(), right.numel()):
+            raise FormulaError(
+                "計算する 2 つの値の形が合いません "
+                f"({shape_text(left)} と {shape_text(right)})。"
+            )
+
+
+def check_order(*values: Any) -> None:
+    """
+    大小を比べる値に, 複素数が無いことを確かめる関数
+
+    Parameters
+    ----------
+    values: Any
+        比べる値
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    FormulaError
+        複素数がある場合
+    """
+    if any(tensor_of(value).is_complex() for value in values):
         raise FormulaError(
-            f"計算する 2 つの値の形が合いません ({shapes[0]} と {shapes[1]})。"
+            "複素数の大小は比べられません。abs( ) などで実数にしてください。"
         )
 
-    return value
+
+def together(*values: Any) -> list[torch.Tensor]:
+    """
+    位置ごとに計算する値を, 同じデバイスと型の tensor にそろえる関数
+
+    Parameters
+    ----------
+    values: Any
+        数か tensor
+
+    Returns
+    ----------
+    tensors: list[torch.Tensor]
+        そろえた値. 数は, 並べた tensor のデバイスと型に合わせる
+    """
+    check_spread(*values)
+    given = [tensor_of(value) for value in values
+             if isinstance(value, (torch.Tensor, complex))]
+    dtypes = [item.dtype for item in given] or [torch.get_default_dtype()]
+    dtype = reduce(torch.promote_types, dtypes)
+    device = next((item.device for item in given
+                   if item.device.type != "cpu"), None)
+    tensors = [torch.as_tensor(value, dtype=dtype, device=device)
+               for value in values]
+
+    return tensors
+
+
+def shape_text(value: torch.Tensor) -> str:
+    """
+    形を画面に出す文にする関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        値
+
+    Returns
+    ----------
+    text: str
+        例: 3 × 2
+    """
+    text = " × ".join(map(str, value.shape)) or "1 つの数"
+
+    return text
 
 
 def shapes_text(tree: ast.AST, scope: Scope) -> str:
@@ -249,17 +511,20 @@ def shapes_text(tree: ast.AST, scope: Scope) -> str:
     Returns
     ----------
     text: str
-        例: (x の形は 3 × 2)
+        例: (x の形は 3 × 2). モデルの出力を計算できなかったときは, モデルに
+        渡した座標と変数の形
     """
-    found = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name):
-            value = scope.values.get(node.id, (scope.derived or {}).get(
-                node.id
-            ))
-            if isinstance(value, torch.Tensor):
-                found[node.id] = " × ".join(map(str, value.shape)) or "1 つの数"
-    text = "、".join(f"{name} の形は {shape}" for name, shape in found.items())
+    names = [scope.written.get(node.id, node.id) for node in ast.walk(tree)
+             if isinstance(node, ast.Name)]
+    if scope.derived is None and set(names) & set(scope.outputs):
+        names += [name for name, value in scope.values.items()
+                  if isinstance(value, torch.Tensor) and value.requires_grad]
+    values = {**(scope.derived or {}), **scope.values}
+    text = "、".join(
+        f"{name} の形は {shape_text(values[name])}"
+        for name in dict.fromkeys(names)
+        if isinstance(values.get(name), torch.Tensor)
+    )
 
     return f" ({text})" if text else ""
 
@@ -381,7 +646,7 @@ def derivative(value: Any, *places: torch.Tensor) -> torch.Tensor:
     Parameters
     ----------
     value: Any
-        微分する値
+        微分する値. 1 つの数か, 1 件に 1 つの値
     places: torch.Tensor
         微分する座標. 2 つ以上なら, 前から順に微分
 
@@ -393,10 +658,16 @@ def derivative(value: Any, *places: torch.Tensor) -> torch.Tensor:
     Raises
     ----------
     FormulaError
-        微分できない値で微分する場合
+        微分できない値で微分する場合と, 1 件に 2 つ以上の値を微分する場合
+        (列ごとの微分が足されて, 別の値になるため), 勾配を計算しない状態の
+        場合 (微分が全て 0 になるため)
     """
+    if not torch.is_grad_enabled():
+        raise FormulaError(
+            "勾配を計算しない状態 (torch.no_grad など) では d を計算できません。"
+        )
     slope = tensor_of(value)
-    for place in places:
+    for index, place in enumerate(places):
         if not isinstance(place, torch.Tensor) or not place.requires_grad:
             raise FormulaError(
                 "d の 2 つ目からは、微分できる座標か変数の名前を書いてください。"
@@ -404,6 +675,17 @@ def derivative(value: Any, *places: torch.Tensor) -> torch.Tensor:
         if place.is_complex():
             raise FormulaError(
                 "複素数の変数では微分できません。実部と虚部に分けてください。"
+            )
+        count = len(place) if place.ndim else 1
+        if slope.numel() != 1 and (
+            slope.numel() != count or len(slope) != count
+        ):
+            raise FormulaError(
+                "d で微分できるのは、1 つの数か、1 件に 1 つの値だけです "
+                f"(微分する値の形は {shape_text(slope)}、座標の形は "
+                f"{shape_text(place)})。"
+                + ("d(d(u, p)[:, 0:1], p)" if index else "d(u[:, 0:1], x)")
+                + " のように、列を 1 つ選んでから微分してください。"
             )
         # 複素数の値は, 実部と虚部を別々に微分
         slope = (
@@ -485,9 +767,33 @@ def norm(value: Any, dim: Any = None) -> torch.Tensor:
     length: torch.Tensor
         長さ
     """
-    length = torch.sqrt(reduced(torch.sum, squared(value), dim) + TINY)
+    length = root(reduced(torch.sum, squared(value), dim))
 
     return length
+
+
+def root(value: torch.Tensor) -> torch.Tensor:
+    """
+    0 の所の勾配を 0 にした平方根を計算する関数
+
+    小さい値を足して勾配を有限にすると, nm を m で書いたような小さい距離が
+    足した値に埋もれるので, 0 の所だけを分ける
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        0 以上の値
+
+    Returns
+    ----------
+    result: torch.Tensor
+        平方根
+    """
+    positive = value > 0
+    inside = torch.where(positive, value, torch.ones_like(value))
+    result = torch.where(positive, inside.sqrt(), torch.zeros_like(value))
+
+    return result
 
 
 def squared(value: Any) -> torch.Tensor:
@@ -536,6 +842,7 @@ def extreme(
     result: torch.Tensor
         最大か最小
     """
+    check_order(*values)
     if len(values) == 1:
         result = reduced(whole_function, values[0], dim)
         return result
@@ -543,10 +850,7 @@ def extreme(
         raise FormulaError(
             "max と min に値を 2 つ以上並べるときは、dim を書けません。"
         )
-    result = tensor_of(values[0])
-    for value in values[1:]:
-        other = tensor_of(value).to(result.device)
-        result = pair_function(result, other.to(result.dtype))
+    result = reduce(pair_function, together(*values))
 
     return result
 
@@ -735,7 +1039,8 @@ def choose(condition: Any, yes: Any, no: Any) -> torch.Tensor:
     result: torch.Tensor
         選んだ値
     """
-    result = torch.where(tensor_of(condition) != 0, yes, no)
+    flags, chosen, other = together(condition, yes, no)
+    result = torch.where(flags != 0, chosen, other)
 
     return result
 
@@ -775,7 +1080,7 @@ def distances(first: Any, second: Any = None) -> torch.Tensor:
         gap = first[left] - first[right]
     else:
         gap = first[:, None] - second[None]
-    result = torch.sqrt(squared(gap).sum(-1) + TINY)
+    result = root(squared(gap).sum(-1))
 
     return result
 
@@ -825,9 +1130,9 @@ def same_shape(first: Any, second: Any) -> tuple:
     """
     pair = tensor_of(first), tensor_of(second)
     if pair[1].ndim and pair[0].ndim and pair[0].shape != pair[1].shape:
-        shapes = [" × ".join(map(str, item.shape)) for item in pair]
         raise FormulaError(
-            f"比べる 2 つの値の形が違います ({shapes[0]} と {shapes[1]})。"
+            "比べる 2 つの値の形が違います "
+            f"({shape_text(pair[0])} と {shape_text(pair[1])})。"
         )
 
     return pair
@@ -919,7 +1224,7 @@ def binary_cross_entropy(logits: Any, target: Any) -> torch.Tensor:
     loss: torch.Tensor
         平均の loss
     """
-    left, right = same_shape(logits, target)
+    left, right = together(*same_shape(logits, target))
     loss = nn.BCEWithLogitsLoss()(left, right.expand_as(left))
 
     return loss
@@ -970,7 +1275,9 @@ def gaussian_divergence(mean: Any, log_variance: Any) -> torch.Tensor:
     return loss
 
 
-def contrast(first: Any, second: Any, scale: Any = None) -> torch.Tensor:
+def contrast(
+    first: Any, second: Any, temperature: Any = None
+) -> torch.Tensor:
     """
     InfoNCE を計算する関数
 
@@ -980,7 +1287,7 @@ def contrast(first: Any, second: Any, scale: Any = None) -> torch.Tensor:
         表現 (件数, 次元)
     second: Any
         同じ件の, もう 1 つの表現
-    scale: Any = None
+    temperature: Any = None
         温度 (None なら 0.1)
 
     Returns
@@ -989,18 +1296,18 @@ def contrast(first: Any, second: Any, scale: Any = None) -> torch.Tensor:
         両側から見た loss の平均
     """
     left, right = same_shape(first, second)
-    left = left / norm_along(left)
-    right = right / norm_along(right)
-    table = left @ right.T / float(0.1 if scale is None else scale)
+    table = directions(left) @ directions(right).T / (
+        0.1 if temperature is None else temperature
+    )
     index = torch.arange(len(table), device=table.device)
     loss = (cross_entropy(table, index) + cross_entropy(table.T, index)) / 2
 
     return loss
 
 
-def norm_along(value: torch.Tensor) -> torch.Tensor:
+def directions(value: torch.Tensor) -> torch.Tensor:
     """
-    最後の軸の長さを, 軸を残して返す関数
+    最後の軸の長さを 1 にした値を返す関数
 
     Parameters
     ----------
@@ -1009,17 +1316,18 @@ def norm_along(value: torch.Tensor) -> torch.Tensor:
 
     Returns
     ----------
-    length: torch.Tensor
-        長さ
+    result: torch.Tensor
+        向きだけの値 (長さが 0 の所は 0 のまま)
     """
-    length = torch.sqrt(squared(value).sum(-1, keepdim=True) + TINY)
+    length = root(squared(value).sum(-1, keepdim=True))
+    result = value / torch.where(length > 0, length, torch.ones_like(length))
 
-    return length
+    return result
 
 
 def cosine(first: Any, second: Any) -> torch.Tensor:
     """
-    最後の軸のコサイン類似度を計算する関数
+    最後の軸のコサイン類似度を計算する関数 (複素数なら複素数の値)
 
     Parameters
     ----------
@@ -1034,7 +1342,7 @@ def cosine(first: Any, second: Any) -> torch.Tensor:
         コサイン類似度
     """
     left, right = same_shape(first, second)
-    result = (left / norm_along(left) * right / norm_along(right)).sum(-1)
+    result = (directions(left) * directions(right).conj()).sum(-1)
 
     return result
 
@@ -1057,7 +1365,7 @@ def joined(function: Callable, first: Any, second: Any) -> torch.Tensor:
     result: torch.Tensor
         複素数
     """
-    left, right = torch.broadcast_tensors(tensor_of(first), tensor_of(second))
+    left, right = torch.broadcast_tensors(*together(first, second))
     result = function(left, right)
 
     return result
@@ -1082,7 +1390,7 @@ def stopped(value: Any) -> torch.Tensor:
     return result
 
 
-def identity(size: Any) -> torch.Tensor:
+def identity(size: Any, device: Optional[torch.device] = None) -> torch.Tensor:
     """
     単位行列を返す関数
 
@@ -1090,19 +1398,32 @@ def identity(size: Any) -> torch.Tensor:
     ----------
     size: Any
         行と列の数
+    device: Optional[torch.device] = None
+        作るデバイス (None なら CPU)
 
     Returns
     ----------
     result: torch.Tensor
         単位行列
+
+    Raises
+    ----------
+    FormulaError
+        行の数が 1 から MAX_EYE までの整数でない場合
     """
-    result = torch.eye(int(size))
+    if isinstance(size, torch.Tensor) or not (
+        1 <= size <= MAX_EYE and int(size) == size
+    ):
+        raise FormulaError(
+            f"eye の括弧の中には、1 から {MAX_EYE} までの整数を書いてください。"
+        )
+    result = torch.eye(int(size), device=device)
 
     return result
 
 
 # 関数の名前から, 計算する関数 (名前は formula_syntax.py の FUNCTIONS と同じ.
-# 値を替えて計算し直す at だけは compute の中で扱う)
+# Scope を使う at と eye は apply_node の中で扱う)
 COMPUTERS = {
     "d": derivative,
     "mean": partial(reduced, torch.mean), "sum": partial(reduced, torch.sum),
@@ -1119,7 +1440,7 @@ COMPUTERS = {
     "sin": partial(on_tensor, torch.sin),
     "cos": partial(on_tensor, torch.cos),
     "tan": partial(on_tensor, torch.tan),
-    "atan2": lambda up, side: torch.atan2(tensor_of(up), tensor_of(side)),
+    "atan2": lambda up, side: torch.atan2(*together(up, side)),
     "sinh": partial(on_tensor, torch.sinh),
     "cosh": partial(on_tensor, torch.cosh),
     "tanh": partial(on_tensor, torch.tanh),
@@ -1147,7 +1468,7 @@ COMPUTERS = {
     "transpose": lambda value: value.transpose(-1, -2),
     "trace": lambda value: value.diagonal(dim1=-2, dim2=-1).sum(-1),
     "det": torch.linalg.det, "logdet": torch.logdet,
-    "inv": torch.linalg.inv, "eye": identity,
+    "inv": torch.linalg.inv,
     "dist": distances, "chamfer": chamfer,
     "mse": partial(gap_loss, squared), "mae": partial(gap_loss, torch.abs),
     "huber": partial(gap_loss, huber),
@@ -1162,6 +1483,11 @@ class Formula:
         # 書いた式と, 読んだ構文木を保存
         self.text = text
         self.tree = parse_formula(text)
+
+        # 重みを掛けた条件なら, 重みを分けて保存
+        self.weight = weighted_condition(self.tree)
+        if self.weight is not None:
+            self.tree = self.tree.right
 
         # 満たす式なら, 比べる記号を保存 (小さくする式なら None)
         self.relation = relation_of(self.tree)
@@ -1179,6 +1505,7 @@ class Formula:
         ----------
         value: torch.Tensor
             小さくする式と測る式の値. 満たす式なら, 破った量の 2 乗の平均
+            (式に書いた重みを掛ける)
 
         Raises
         ----------
@@ -1187,13 +1514,17 @@ class Formula:
         """
         if self.relation is not None:
             value = squared(self.broken(scope)).mean()
-            return value
-        value = tensor_of(compute(self.tree, scope))
+            return value if self.weight is None else self.weight * value
+        try:
+            value = tensor_of(compute(self.tree, scope))
+        except FormulaError:
+            raise
+        except FAILURES as error:
+            raise failure(self.text, self.tree, scope, error) from error
         if value.numel() != 1:
-            shape = " × ".join(map(str, value.shape))
             raise FormulaError(
-                f"「{self.text}」の値が 1 つの数になりません (形は {shape})。"
-                "mean( ) か sum( ) で囲んでください。"
+                f"「{self.text}」の値が 1 つの数になりません (形は "
+                f"{shape_text(value)})。mean( ) か sum( ) で囲んでください。"
             )
         if value.is_complex():
             raise FormulaError(
@@ -1222,11 +1553,10 @@ class Formula:
         right = compute(self.tree.comparators[0], scope)
         try:
             gap = tensor_of(aligned(operator.sub, left, right))
-        except RuntimeError as error:
-            raise FormulaError(
-                f"「{self.text}」の左と右の形が合いません"
-                f"{shapes_text(self.tree, scope)}。"
-            ) from error
+        except FormulaError:
+            raise
+        except FAILURES as error:
+            raise failure(self.text, self.tree, scope, error) from error
         if self.relation == "==":
             amount = gap
         elif gap.is_complex():

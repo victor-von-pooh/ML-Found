@@ -3,13 +3,22 @@
 # その場で確かめるため). 計算は formula.py. 式は構文木で読み, Python の
 # コードとしては実行しない (書いた式から任意の処理を動かせないように)
 import ast
+import keyword
 import re
+import unicodedata
 from typing import Iterable, Optional
 
 # 式の長さと, 構文木の大きさと深さの上限 (計算が終わらない式を断るため)
 MAX_LENGTH = 2000
 MAX_NODES = 800
 MAX_DEPTH = 40
+
+# 重ねた微分と at の回数の上限 (微分は 1 回重ねるごとに, 計算の時間とメモリが
+# 数倍になるため)
+MAX_NESTED = 6
+
+# 書ける数の大きさの上限 (小数にできない大きさの整数を断るため)
+MAX_NUMBER = 1e300
 
 # いつでも使える数の名前
 CONSTANTS = ("pi",)
@@ -35,7 +44,8 @@ FUNCTIONS = {
           "label": "微分。d(u, x) は u を x で微分した値、d(u, x, x) は 2 回"
                    "微分した値"},
     "at": {"args": (1, 1), "options": None,
-           "label": "決めた場所での値。at(u, t=0) は t を 0 にした u"},
+           "label": "決めた場所での値。at(u, t=0) は t を 0 にした u、"
+                    "at(u, x=a, t=b) は a と b に並べた点での u"},
     # まとめる
     "mean": {"args": (1, 1), "options": ("dim",), "label": "平均"},
     "sum": {"args": (1, 1), "options": ("dim",), "label": "合計"},
@@ -115,7 +125,7 @@ FUNCTIONS = {
              "label": "点どうしの距離。dist(p) は全ての 2 点の組、dist(p, q) "
                       "は p と q の全ての組"},
     "chamfer": {"args": (2, 2), "options": (),
-                "label": "点の集まりどうしの近さ (Chamfer distance)"},
+                "label": "点の集まりどうしの距離 (Chamfer distance)"},
     # よく使う loss
     "mse": {"args": (2, 2), "options": (),
             "label": "差の 2 乗の平均 (複素数なら差の大きさ)"},
@@ -129,10 +139,11 @@ FUNCTIONS = {
     "kl": {"args": (2, 2), "options": (),
            "label": "KL divergence。kl(手本の logits, モデルの logits)"},
     "gauss_kl": {"args": (2, 2), "options": (),
-                 "label": "平均と log 分散の正規分布と、標準正規分布の KL "
-                          "divergence"},
-    "nce": {"args": (2, 2), "options": ("scale",),
-            "label": "InfoNCE。同じ番号の行どうしを近づけ、他を遠ざける"},
+                 "label": "KL divergence の要素ごとの平均。gauss_kl(平均, 分散の "
+                          "log) の正規分布を、標準正規分布と比べる"},
+    "nce": {"args": (2, 2), "options": ("temperature",),
+            "label": "InfoNCE。同じ番号の行どうしを近づけ、他を遠ざける。"
+                     "temperature は温度 (書かなければ 0.1)"},
     "cosine": {"args": (2, 2), "options": (),
                "label": "コサイン類似度"},
     # 学習の道具
@@ -142,8 +153,8 @@ FUNCTIONS = {
               "label": "同じ形の標準正規分布の乱数"},
 }
 
-# dim と同じく, 数だけを書く名前付きの引数
-NUMBER_OPTIONS = ("dim", "scale")
+# Python の決まった語のうち, 名前のつもりで書いたとはみなさないもの
+OPERATOR_WORDS = ("and", "or", "not", "if", "else", "for", "is")
 
 # 二項演算と単項演算の構文の種類
 OPERATORS = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.MatMult,
@@ -174,7 +185,8 @@ def clean_text(text: str) -> str:
     for old, new in REPLACEMENTS:
         cleaned = cleaned.replace(old, new)
 
-    # 満たす式の「=」は「==」と同じ意味 (at(u, t=0) の括弧の中は除く)
+    # 満たす式の「=」は「==」と同じ意味 (at(u, t=0) のような, 関数の括弧の
+    # 中は除く)
     cleaned = equal_signs(cleaned.strip())
 
     return cleaned
@@ -182,7 +194,10 @@ def clean_text(text: str) -> str:
 
 def equal_signs(text: str) -> str:
     """
-    括弧の外に 1 つだけ書いた「=」を「==」に替える関数
+    1 つだけ書いた「=」を「==」に替える関数
+
+    関数の括弧の中の「=」は, 引数の名前に付けるものなので替えない. 計算の順を
+    決める括弧の中 (10 * (a = b) など) は替える
 
     Parameters
     ----------
@@ -194,15 +209,44 @@ def equal_signs(text: str) -> str:
     replaced: str
         替えた式
     """
-    depth = 0
+    # 今いる括弧が, 計算の順を決める括弧かを積む
+    plain = [True]
     replaced = []
     for index, letter in enumerate(text):
-        depth += (letter in "([") - (letter in ")]")
+        if letter in "([":
+            before = text[:index].rstrip()[-1:]
+            plain.append(letter == "(" and not (
+                before.isalnum() or before in ("_", ")", "]")
+            ))
+        elif letter in ")]" and len(plain) > 1:
+            plain.pop()
         around = text[max(index - 1, 0):index] + text[index + 1:index + 2]
-        single = letter == "=" and not re.search("[=<>!]", around)
-        replaced.append("==" if single and depth == 0 else letter)
+        single = letter == "=" and not re.search("[=<>!:]", around)
+        replaced.append("==" if single and all(plain) else letter)
 
     return "".join(replaced)
+
+
+def normal_name(name: str) -> str:
+    """
+    名前を, 構文木に出てくる字の形にそろえる関数
+
+    式を読むと, 名前の中の「µ」(キーボードの記号) や全角の英字は, 見た目の同じ
+    別の字に変わる. 付けた名前と比べる前に, 同じ形にそろえる
+
+    Parameters
+    ----------
+    name: str
+        付けた名前
+
+    Returns
+    ----------
+    normal: str
+        そろえた名前
+    """
+    normal = unicodedata.normalize("NFKC", str(name))
+
+    return normal
 
 
 def parse_formula(text: str) -> ast.expr:
@@ -235,7 +279,12 @@ def parse_formula(text: str) -> ast.expr:
     try:
         tree = ast.parse(cleaned, mode="eval").body
     except (SyntaxError, ValueError, RecursionError, MemoryError):
+        words = re.findall(r"[^\W\d]\w*", cleaned)
+        reserved = [word for word in words if keyword.iskeyword(word)
+                    and word not in OPERATOR_WORDS]
         raise FormulaError(
+            f"{reserved[0]} は、式の中では名前に使えません。{reserved[0]}_ の"
+            "ように、別の名前に替えてください。" if reserved else
             f"式「{cleaned}」を読めません。括弧の数と、掛け算の * の書き忘れ"
             "を確認してください。"
         ) from None
@@ -248,6 +297,12 @@ def parse_formula(text: str) -> ast.expr:
             "式が複雑すぎます。いくつかの式に分けて書いてください。"
         )
     check_node(tree, True)
+    check_conditions(tree)
+    if nested_count(tree) > MAX_NESTED:
+        raise FormulaError(
+            f"微分と at を重ねすぎています。d の回数と at の数は、合わせて "
+            f"{MAX_NESTED} 回までにしてください。"
+        )
 
     return tree
 
@@ -277,6 +332,95 @@ def tree_depth(tree: ast.AST) -> int:
     return depth
 
 
+def nested_count(node: ast.AST) -> int:
+    """
+    重ねた微分の回数と at の数の合計の, 最大を数える関数
+
+    Parameters
+    ----------
+    node: ast.AST
+        数える節
+
+    Returns
+    ----------
+    count: int
+        合計. 例: at(d(d(u, x), x), x=0) は 3
+    """
+    count = max(
+        (nested_count(child) for child in ast.iter_child_nodes(node)),
+        default=0
+    )
+    if isinstance(node, ast.Call) and node.func.id == "d":
+        count += len(node.args) - 1
+    elif isinstance(node, ast.Call) and node.func.id == "at":
+        count += 1
+
+    return count
+
+
+def check_conditions(tree: ast.expr) -> None:
+    """
+    条件に掛けた数が, 分けて取り出せる重みだけであることを確かめる関数
+
+    関数で囲まずに計算に混ぜた条件は, 0 か 1 の値になる. 破った量が分からず,
+    勾配も無いので, 満たすように学習できない
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の構文木
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    FormulaError
+        条件に, 先頭の 1 つの正の数のほかの計算をしている場合
+    """
+    if isinstance(tree, ast.Compare) or weighted_condition(tree) is not None:
+        return
+    rest = [tree]
+    while rest:
+        node = rest.pop()
+        if isinstance(node, ast.Compare):
+            raise FormulaError(
+                f"条件「{ast.unparse(node)}」に、他の計算を混ぜています。条件は "
+                "1 行に 1 つずつ書いてください。重みは 10 * (a == b) のように、"
+                "先頭に正の数を 1 つだけ書きます。成り立つものを数えるときは "
+                "count( ) で囲んでください。"
+            )
+        if isinstance(node, ast.BinOp):
+            rest.extend([node.left, node.right])
+        elif isinstance(node, ast.UnaryOp):
+            rest.append(node.operand)
+
+
+def weighted_condition(tree: ast.expr) -> Optional[float]:
+    """
+    「10 * (a == b)」の形の式なら, 掛けた数を返す関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の構文木
+
+    Returns
+    ----------
+    weight: Optional[float]
+        先頭の正の数 (この形でなければ None)
+    """
+    weight = None
+    if isinstance(tree, ast.BinOp) and isinstance(tree.op, ast.Mult) and (
+        isinstance(tree.right, ast.Compare)
+    ):
+        number = constant_number(tree.left)
+        weight = float(number) if number is not None and number > 0 else None
+
+    return weight
+
+
 def check_node(node: ast.AST, top: bool = False) -> None:
     """
     構文木に使えない書き方が無いことを確かめる関数
@@ -301,6 +445,8 @@ def check_node(node: ast.AST, top: bool = False) -> None:
         # 真偽の値は int の仲間なので, 種類そのものを見る
         if type(node.value) not in (int, float, complex):
             raise unusable(node)
+        if abs(node.value) > MAX_NUMBER:
+            raise FormulaError("数が大きすぎます。1e300 までにしてください。")
         children = []
     elif isinstance(node, ast.Name):
         children = []
@@ -440,9 +586,15 @@ def check_call(node: ast.Call) -> None:
             f"{name} に {unknown[0]}= は書けません。使えるもの: {usable}。"
         )
     for item in node.keywords:
-        if item.arg in NUMBER_OPTIONS and constant_number(item.value) is None:
+        number = constant_number(item.value)
+        whole = isinstance(number, int) or (
+            number is not None and number.is_integer()
+        )
+        if item.arg == "dim" and not whole:
+            raise FormulaError(f"{name} の dim= には整数を書いてください。")
+        if item.arg == "temperature" and (number is None or number <= 0):
             raise FormulaError(
-                f"{name} の {item.arg}= には数を書いてください。"
+                f"{name} の temperature= には正の数を書いてください。"
             )
 
 
@@ -533,7 +685,7 @@ def formula_names(tree: ast.expr) -> list[str]:
     ----------
     names: list[str]
         重なりの無い名前 (関数といつでも使える数の名前は除く. at で値を
-        決める座標は含む)
+        決める座標は含む). 字の形は normal_name でそろえたもの
     """
     called = {id(node.func) for node in ast.walk(tree)
               if isinstance(node, ast.Call)}
@@ -561,7 +713,7 @@ def formula_error(
     names: Iterable[str]
         使える変数の名前
     coordinates: Iterable[str] = ()
-        使える名前のうち, 微分と at で使える座標の名前
+        使える名前のうち, 微分と at で使える名前 (座標と, 求める変数)
 
     Returns
     ----------
@@ -574,32 +726,33 @@ def formula_error(
         return str(error)
 
     # 無い名前
-    known = list(dict.fromkeys(names))
+    known = {normal_name(name): name for name in names}
     for name in formula_names(tree):
         if name not in known:
             near = near_names(name, known)
-            listed = "、".join(near or known) or "ありません"
+            listed = "、".join(
+                [known[item] for item in near] or known.values()
+            ) or "ありません"
             label = "近い名前" if near else "使える名前"
             return f"{name} という名前がありません。{label}: {listed}。"
 
-    # 微分する座標と, 場所を決める座標
-    places = list(coordinates)
+    # 微分する名前と, 場所を決める名前
+    places = {normal_name(name): name for name in coordinates}
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or node.func.id not in ("d", "at"):
             continue
         if node.func.id == "d":
-            wrong = [item for item in node.args[1:]
+            texts = [ast.unparse(item) for item in node.args[1:]
                      if not isinstance(item, ast.Name)
-                     or item.id not in known]
-            texts = [ast.unparse(item) for item in wrong]
+                     or item.id not in places]
         else:
             texts = [item.arg for item in node.keywords
                      if item.arg not in places]
         if texts:
-            usable = places if node.func.id == "at" else known
+            usable = "、".join(places.values()) or "ありません"
             return (
-                f"{node.func.id} で使えるのは座標の名前だけです ({texts[0]} "
-                f"は使えません)。使える名前: {'、'.join(usable) or 'ありません'}。"
+                f"{node.func.id} で使えるのは、座標と求める変数の名前だけです "
+                f"({texts[0]} は使えません)。使える名前: {usable}。"
             )
 
     return None

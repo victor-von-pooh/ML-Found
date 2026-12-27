@@ -45,7 +45,8 @@ SEVERAL = ("max と min に値を 2 つ以上並べるときは、dim と keepdi
 
 # 連立方程式を解けるとみなす, 条件数と渡した値の丸めの誤差の積の上限. これを
 # 超えると, 丸めの誤差だけで答えが 1 割近くずれる. 行の足りない X から作った
-# transpose(X) @ X は, 逆行列が無いはずなのに計算でき, 積はこれを超える
+# transpose(X) @ X には逆行列が無いが, 丸めの誤差で計算できてしまうことがある.
+# その場合も積はこれを超える
 SOLVABLE = 3
 
 # 最小 2 乗法を解けるとみなす, transpose(X) @ X の条件数の上限. X の条件数の
@@ -2571,7 +2572,8 @@ def solution(
     if left.ndim < 2 or left.shape[-1] != left.shape[-2]:
         raise ShapeError(
             "solve(A, b) の A には、行と列の数が同じ表を渡してください。違うと"
-            "きは、lstsq(A, b) で A @ x と b の差が最小の x を求められます。"
+            "きは、lstsq(A, b) で A @ x と b の差の 2 乗の合計が最小の x を求"
+            "められます。"
         )
     columns, single = columns_of("solve(A, b) の A と b", left, right)
     limit = SOLVABLE / torch.finfo(
@@ -2579,8 +2581,8 @@ def solution(
     ).eps
     result = solved(
         *widened(left, columns), limit,
-        "この行列は、ほとんど解けない形です{}。ある行をほかの行の"
-        "組み合わせで作れるときは、丸めの誤差だけで答えが大きく変わります。"
+        "この行列では、答えが正しく決まりません{}。ある行をほかの行の組み合わ"
+        "せで作れるか、それに近いと、こうなります。"
         f"A + 0.01 * eye({left.shape[-1]}) のように、対角に小さい数を足してく"
         "ださい。A が transpose(X) @ X の形なら、lstsq(X, y, 0.01) と書けま"
         "す。", skips
@@ -2637,18 +2639,18 @@ def least_squares(
         not all_hold(weights >= 0)
     ):
         raise ShapeError(
-            "lstsq の 3 つ目には、0 以上の数を 1 つか、X の列ごとに 1 つずつ "
-            f"({count} 個) 書いてください。"
+            "lstsq の 3 つ目には、0 以上の数を 1 つか、X の列の数 "
+            f"({count} 個) だけ書いてください。"
         )
     left, columns, weights = widened(left, columns, weights)
     result = solved(
         left.mH @ left + torch.diag_embed(
             weights.expand(*weights.shape[:-1], count)
         ), left.mH @ columns, FITTABLE,
-        "X のある列がほかの列の組み合わせで作れるか、行の数が列の数より少ない"
-        "ので、w が 1 つに決まりません{}。lstsq(X, y, 0.01) のよう"
-        "に 3 つ目に正の数を書くか、書いた数を大きくすると、w が大きくなりすぎ"
-        "ずに 1 つに決まります。", skips
+        "w が 1 つに決まりません{}。X のある列がほかの列の組み合わせで作れると"
+        "きや、行の数が列の数より少ないときに、こうなります。lstsq(X, y, 0.01)"
+        " のように 3 つ目に正の数を書くと、w が大きくなりすぎずに 1 つに決まり"
+        "ます。すでに書いているときは、その数を大きくしてください。", skips
     )
     result = narrowed(result, tensor_of(table), right)
     result = result.squeeze(-1) if single else result
@@ -2838,10 +2840,11 @@ def size_text(size: torch.Tensor) -> str:
 @torch.no_grad()
 def condition_numbers(matrix: torch.Tensor) -> torch.Tensor:
     """
-    行列の要素の丸めの誤差が, 解の誤差で何倍になるかの目安を返す関数
+    行列の要素の丸めの誤差が, 解の誤差に何倍になって現れるかの目安を返す関数
 
-    普通の条件数は, 単位の違う行や列があるだけで大きくなる. 解けるかには関わ
-    らないので, 行と列の大きさに依らない形 (|A の逆行列| @ |A|) で計算する
+    普通の条件数は, 単位の違う行や列があるだけで大きくなる. こうした違いは解け
+    るかに関わらないので, 行と列の大きさに依らない形 (|A の逆行列| @ |A|) で計
+    算する
 
     Parameters
     ----------

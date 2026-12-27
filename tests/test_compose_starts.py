@@ -543,8 +543,8 @@ def test_unsolvable_start_does_not_stop_others(
     tmp_path: Path, start: object, count: int
 ) -> None:
     """
-    p が 1 以上だと解けない方程式でも, 解けない組と, 比べる相手の解けない解だけ
-    を避けて, 最も小さい値に届くことを確かめる関数
+    p が 1 以上だと解けない方程式でも, 方程式が解けない組と, 比べる相手の候補だ
+    けを避けて, 最も小さい値に届くことを確かめる関数
 
     Parameters
     ----------

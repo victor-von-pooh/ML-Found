@@ -73,8 +73,8 @@ class Scope:
         self.generator = generator
         self.device = device_of(values.values()) if device is None else device
 
-        # 解けない方程式の答えを, エラーにせず NaN にするかを保存 (いくつもの解
-        # を試す所では, 解けない解だけを避ける)
+        # 解けない方程式の答えを, エラーにせず NaN にするかを保存 (いくつもの候
+        # 補を試す所では, 方程式が解けない候補だけを避ける)
         self.skips = skips
 
         # 渡した値 (座標, 変数, データ, 決まっている値) を保存
@@ -146,9 +146,9 @@ class Scope:
                 return math.pi
             if name == PROGRESS:
                 raise FormulaError(
-                    f"{name} (学習の進み具合) は、学習の前に 1 回だけ計算する"
-                    "式では使えません。途中の量か、小さくする式の中で使ってくだ"
-                    "さい。"
+                    f"{name} (学習の進み具合) は、決まっている値や始めの値のよ"
+                    "うに、学習の前に 1 回だけ計算する式では使えません。小さく"
+                    "する式、測る式、そこで使う途中の量で使ってください。"
                 )
             named = [item for item in self.values if item != PROGRESS]
             always = [f"{PROGRESS} (学習の進み具合)"] if (

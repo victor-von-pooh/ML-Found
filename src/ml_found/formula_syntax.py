@@ -61,7 +61,7 @@ FUNCTIONS = {
     "sum": {"args": (1, 1), "options": KEEPING,
             "label": "合計。sum(x, dim=1, keepdim=True) は、合計した軸を長さ "
                      "1 で残すので、x / sum(x, dim=1, keepdim=True) のように割"
-                     "れる"},
+                     "れる。ほかのまとめる関数も同じ"},
     "prod": {"args": (1, 1), "options": KEEPING, "label": "全ての積"},
     "max": {"args": (1, None), "options": KEEPING,
             "label": "最大。2 つ以上並べると、位置ごとに大きい方"},
@@ -198,13 +198,15 @@ FUNCTIONS = {
     "det": {"args": (1, 1), "options": (), "label": "行列式"},
     "logdet": {"args": (1, 1), "options": (), "label": "行列式の log"},
     "inv": {"args": (1, 1), "options": (),
-            "label": "逆行列。inv(A) @ b は solve(A, b) と書く方が正確"},
+            "label": "逆行列。inv(A) @ b を計算するなら、solve(A, b) の方が正"
+                     "確"},
     "solve": {"args": (2, 2), "options": (),
               "label": "連立方程式の解。solve(A, b) は A @ x = b になる x"},
     "lstsq": {"args": (2, 3), "options": (),
               "label": "最小 2 乗法の解。lstsq(X, y) は X @ w と y の差の 2 乗"
-                       "の合計が最小の w。lstsq(X, y, 0.01) は、0.01 × w の "
-                       "2 乗の合計を足して最小にする (リッジ回帰)"},
+                       "の合計が最小の w。lstsq(X, y, 0.01) は、差の 2 乗の合"
+                       "計に、w の 2 乗の合計の 0.01 倍を足した値が最小の w "
+                       "(リッジ回帰)"},
     "expm": {"args": (1, 1), "options": (), "label": "行列の指数関数"},
     "svd": {"args": (1, 1), "options": (),
             "label": "特異値分解。svd(A)[1] が特異値 (大きい順)、[0] と [2] "
@@ -833,7 +835,7 @@ def option_value(node: ast.AST) -> Union[float, bool, None]:
     Returns
     ----------
     value: Union[float, bool, None]
-        1 つの数か真偽 (それ以外の式なら None)
+        1 つの数か, True か False (それ以外の式なら None)
     """
     value = constant_number(node)
     if isinstance(node, ast.Constant) and isinstance(node.value, bool):

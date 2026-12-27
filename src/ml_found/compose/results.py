@@ -109,7 +109,7 @@ def save_results(
             if name in known:
                 row[f"{name}_known"] = known[name]
             # 向きの無い値 (使ったお金など) は, 読む側が良し悪しを決めない
-            # ように, 向きも残さない
+            # ように, 向きは残さない
             if item.get("better"):
                 better[name] = item["better"]
         save_evaluation(experiment, "measures", row, split, baseline=rival,

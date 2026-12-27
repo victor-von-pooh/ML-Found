@@ -582,7 +582,8 @@ def config_errors(
         errors.append(
             f"best に書いた「{best}」は、大きいほど良いか小さいほど良いかが決ま"
             f"っていません。「{best}」の better に、lower (小さいほど良い) か "
-            "higher (大きいほど良い) を書いてください。"
+            "higher (大きいほど良い) を書いてください。どちらが良いと決められな"
+            "い値なら、best を消すか、別の測る値を書いてください。"
         )
     if cfg is None:
         return errors

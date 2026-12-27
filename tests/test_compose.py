@@ -995,6 +995,8 @@ def test_final_measure_is_taken_once(tmp_path: Path) -> None:
     ({"best": "量"}, "best には"),
     ({**SADDLE, "best": "着いた所"},
      "「着いた所」の better に、lower (小さいほど良い) か higher"),
+    ({**SADDLE, "best": "着いた所"},
+     "best を消すか、別の測る値を書いてください。"),
 ])
 def test_mistakes_are_told_before_training(change: dict, part: str) -> None:
     """

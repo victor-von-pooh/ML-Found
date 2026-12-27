@@ -5,7 +5,7 @@ import math
 import operator
 import re
 from functools import partial, reduce
-from itertools import combinations
+from itertools import combinations, product
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional
 
 import torch
@@ -22,6 +22,19 @@ if TYPE_CHECKING:
 # 単位行列の行の数の上限 (書き間違いでメモリを使い切らないように)
 MAX_EYE = 4096
 
+# 大きさを書いて作る値と, 引く乱数の数の上限
+MAX_SIZE = 10 ** 8
+
+# 対称とみなす, 行列の一番大きい値に対するずれの割合 (float32 の丸めの分)
+SYMMETRY = 1e-4
+
+# 添字が整数でないときの文
+NOT_INDEX = ("[ ] の中には整数か、番号の並びを書いてください。小数は int( ) で"
+             "囲んで整数にします。")
+
+# 数えない位置の番号 (cross entropy と同じ)
+IGNORED = -100
+
 OPERATIONS = {
     ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
     ast.Div: operator.truediv, ast.Mod: operator.mod
@@ -37,6 +50,8 @@ FAILURES = (RuntimeError, LookupError, TypeError, ValueError, ArithmeticError,
 
 # PyTorch と Python のエラーの文に出てくる語と, 画面に出す文. 上から順に探す
 REASONS = (
+    ("tuple|only one element tensors",
+     "2 つ以上の値の組です。svd(A)[0] のように、番号で 1 つを選んでください。"),
     ("same device|two devices", "CPU と GPU の値が混ざっています。"),
     ("out of memory|can't allocate", "メモリが足りません。"),
     ("same dtype|expected .* dtype|non-complex|to be real|must be real|"
@@ -44,6 +59,7 @@ REASONS = (
      "値の種類 (実数、複素数、整数) が、この計算に合いません。"),
     ("Dimension out of range|Dimension specified as",
      "dim= に書いた番号の軸がありません。"),
+    ("cannot convert float", "値に無限大か NaN があります。"),
     ("[Rr]esult too large|result out of range|exponentiation|unpacking|"
      "[Oo]verflow|too large|too big", "数が大きすぎます。"),
     ("^Target .* out of bounds",
@@ -51,6 +67,7 @@ REASONS = (
     ("out of bounds|out of range|too many indices",
      "[ ] の中の番号に当たる値がありません。"),
     ("slice step", "[ ] の中の範囲の書き方が合いません。"),
+    ("failed to converge", "NaN か無限大があるか、分解できない行列です。"),
     ("singular", "逆行列の無い行列です。"),
     ("must match|mismatch|cannot be multiplied|same shape|broadcast|"
      "expanded size|same size|to have size|to match|square matri|dimension",
@@ -195,8 +212,6 @@ def apply_node(tree: ast.AST, scope: "Scope") -> Any:
         places = {item.arg: compute(item.value, scope)
                   for item in tree.keywords}
         value = compute(tree.args[0], scope.moved(places))
-    elif tree.func.id == "eye":
-        value = identity(compute(tree.args[0], scope), scope.device)
     else:
         name = tree.func.id
         inputs = [compute(item, scope) for item in tree.args]
@@ -205,7 +220,8 @@ def apply_node(tree: ast.AST, scope: "Scope") -> Any:
         value = (
             scope.called(name, inputs) if name in scope.book.models
             else scope.draw(name, inputs) if name in DRAWS
-            else COMPUTERS[name](*inputs, **options)
+            else MAKERS[name](*inputs, **options, device=scope.device)
+            if name in MAKERS else COMPUTERS[name](*inputs, **options)
         )
 
     return value
@@ -440,16 +456,68 @@ def whole(value: Any) -> Any:
     """
     if isinstance(value, torch.Tensor):
         if value.is_floating_point() or value.is_complex():
-            raise FormulaError(
-                "[ ] の中には整数か、番号の並びを書いてください。"
-            )
+            raise FormulaError(NOT_INDEX)
         index = value
     elif isinstance(value, (int, float)) and float(value).is_integer():
         index = int(value)
     else:
-        raise FormulaError("[ ] の中には整数か、番号の並びを書いてください。")
+        raise FormulaError(NOT_INDEX)
 
     return index
+
+
+def has_whole(value: torch.Tensor) -> bool:
+    """
+    小数の型の値が, 全て整数かを返す関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        値
+
+    Returns
+    ----------
+    whole: bool
+        全て整数なら True (NaN か無限大があれば False)
+    """
+    whole = bool((value.isfinite() & (value == value.round())).all())
+
+    return whole
+
+
+def label_numbers(name: str, value: Any) -> torch.Tensor:
+    """
+    正しい番号を, 整数の tensor にする関数
+
+    データの列は小数の型で届くことがあるので, 値が整数なら受け付ける
+
+    Parameters
+    ----------
+    name: str
+        関数の名前 (エラーの文に使う)
+    value: Any
+        番号
+
+    Returns
+    ----------
+    numbers: torch.Tensor
+        整数の番号
+
+    Raises
+    ----------
+    FormulaError
+        整数でない値か, 欠損がある場合 (切り捨てると別の番号になるため)
+    """
+    if value.is_complex() or (
+        value.is_floating_point() and not has_whole(value)
+    ):
+        raise FormulaError(
+            f"{name} の番号に、整数でない値か欠損 (NaN) があります。0 から"
+            "始まる整数の番号を渡してください。"
+        )
+    numbers = value.long()
+
+    return numbers
 
 
 def power(left: Any, right: Any) -> Any:
@@ -471,6 +539,11 @@ def power(left: Any, right: Any) -> Any:
     # 数どうしは小数で計算 (9**9**9 のような整数は, 計算が終わらないため)
     if isinstance(left, int) and isinstance(right, int):
         value = float(left) ** right
+    elif is_whole(left) and is_whole(right) and bool(
+        (plain_tensor(right) < 0).any()
+    ):
+        # 整数のままだと, 2 ** -1 が 0 になるか, PyTorch に断られる
+        value = tensor_of(left) ** right
     else:
         value = left ** right
 
@@ -490,7 +563,14 @@ def tensor_of(value: Any) -> torch.Tensor:
     ----------
     tensor: torch.Tensor
         小数か複素数の tensor
+
+    Raises
+    ----------
+    TypeError
+        値の組の場合 (1 つの値の組は, tensor に変えられてしまうため)
     """
+    if isinstance(value, tuple):
+        raise TypeError("tuple cannot be used as one value")
     tensor = torch.as_tensor(value)
     if not (tensor.is_floating_point() or tensor.is_complex()):
         tensor = tensor.to(torch.get_default_dtype())
@@ -790,6 +870,49 @@ def along(
     return result
 
 
+def is_whole(value: Any) -> bool:
+    """
+    値が整数か (0 か 1 の真偽も含む) を返す関数
+
+    Parameters
+    ----------
+    value: Any
+        数か tensor
+
+    Returns
+    ----------
+    result: bool
+        整数か
+    """
+    result = isinstance(value, int) or isinstance(value, torch.Tensor) and (
+        not (value.is_floating_point() or value.is_complex())
+    )
+
+    return result
+
+
+def running_total(value: Any, dim: Any = None) -> torch.Tensor:
+    """
+    先頭からの累計を計算する関数
+
+    Parameters
+    ----------
+    value: Any
+        値
+    dim: Any = None
+        足していく軸 (None なら最後の軸)
+
+    Returns
+    ----------
+    result: torch.Tensor
+        累計. 整数なら, 番号に使えるように整数のまま
+    """
+    tensor = plain_tensor(value) if is_whole(value) else tensor_of(value)
+    result = torch.cumsum(tensor, -1 if dim is None else int(dim))
+
+    return result
+
+
 def sorted_values(value: torch.Tensor, dim: int) -> torch.Tensor:
     """
     小さい順に並べた値を返す関数
@@ -853,8 +976,18 @@ def roll(value: Any, count: Any, dim: Any = None) -> torch.Tensor:
     ----------
     result: torch.Tensor
         ずらした値
+
+    Raises
+    ----------
+    FormulaError
+        ずらす数が 1 つの整数でない場合
     """
-    result = torch.roll(value, int(count), int(-1 if dim is None else dim))
+    places = plain_tensor(count)
+    if places.numel() != 1 or places.is_complex() or not has_whole(places):
+        raise FormulaError(
+            "roll のずらす数には、1 つの整数を書いてください。例: roll(x, 1)。"
+        )
+    result = torch.roll(value, int(places), int(-1 if dim is None else dim))
 
     return result
 
@@ -899,15 +1032,21 @@ def choose(condition: Any, yes: Any, no: Any) -> torch.Tensor:
     Returns
     ----------
     result: torch.Tensor
-        選んだ値
+        選んだ値. 選ぶ値がどちらも整数なら, 番号に使えるように整数のまま
     """
     flags, chosen, other = together(condition, yes, no)
+    if is_whole(yes) and is_whole(no):
+        # together の小数を戻すと大きな整数が丸まるので, 元の値から作る
+        chosen, other = (torch.as_tensor(value, device=flags.device).long()
+                         for value in (yes, no))
     result = torch.where(flags != 0, chosen, other)
 
     return result
 
 
-def distances(first: Any, second: Any = None) -> torch.Tensor:
+def distances(
+    first: Any, second: Any = None, name: str = "dist"
+) -> torch.Tensor:
     """
     点どうしの距離を計算する関数
 
@@ -917,6 +1056,8 @@ def distances(first: Any, second: Any = None) -> torch.Tensor:
         点の集まり (点の数, 次元)
     second: Any = None
         もう 1 つの点の集まり (None なら first の中の 2 点の組)
+    name: str = "dist"
+        関数の名前 (エラーの文に使う)
 
     Returns
     ----------
@@ -927,20 +1068,23 @@ def distances(first: Any, second: Any = None) -> torch.Tensor:
     Raises
     ----------
     FormulaError
-        点の集まりの形でない場合
+        点の集まりの形でないか, 点の組が多すぎる場合
     """
     for points in (first, first if second is None else second):
         if not isinstance(points, torch.Tensor) or points.ndim != 2:
             raise FormulaError(
-                "dist には、行が点、列が座標の表 (点の数 × 次元) を渡してくだ"
-                "さい。"
+                f"{name} には、行が点、列が座標の表 (点の数 × 次元) を渡して"
+                "ください。"
             )
+    count = len(first)
     if second is None:
+        check_count(name, count * (count - 1) // 2)
         left, right = torch.triu_indices(
-            len(first), len(first), 1, device=first.device
+            count, count, 1, device=first.device
         )
         gap = first[left] - first[right]
     else:
+        check_count(name, count, len(second))
         gap = first[:, None] - second[None]
     result = root(squared(gap).sum(-1))
 
@@ -963,7 +1107,7 @@ def chamfer(first: Any, second: Any) -> torch.Tensor:
     result: torch.Tensor
         両側から見た, 一番近い点までの距離の 2 乗の平均の和
     """
-    table = distances(first, second) ** 2
+    table = distances(first, second, "chamfer") ** 2
     result = table.amin(1).mean() + table.amin(0).mean()
 
     return result
@@ -1059,8 +1203,13 @@ def cross_entropy(logits: Any, target: Any) -> torch.Tensor:
     ----------
     loss: torch.Tensor
         平均の loss
+
+    Raises
+    ----------
+    FormulaError
+        番号に整数でない値がある場合
     """
-    index = target.long()
+    index = label_numbers("ce", target)
     if index.ndim == logits.ndim and index.shape[-1] == 1:
         index = index[..., 0]
     loss = nn.CrossEntropyLoss()(
@@ -1092,7 +1241,9 @@ def binary_cross_entropy(logits: Any, target: Any) -> torch.Tensor:
     return loss
 
 
-def divergence(teacher: Any, logits: Any) -> torch.Tensor:
+def divergence(
+    teacher: Any, logits: Any, counted: Any = None
+) -> torch.Tensor:
     """
     手本の分布から見た KL divergence を計算する関数
 
@@ -1102,15 +1253,35 @@ def divergence(teacher: Any, logits: Any) -> torch.Tensor:
         手本の logits
     logits: Any
         モデルの logits
+    counted: Any = None
+        数える位置 (0 の位置は数えない). 形は, logits の最後の軸を除いたもの.
+        None なら全て数える
 
     Returns
     ----------
     loss: torch.Tensor
-        最後の軸で合計し, 残りで平均した KL divergence
+        最後の軸で合計し, 数える位置で平均した KL divergence (数える位置が
+        1 つも無ければ 0)
+
+    Raises
+    ----------
+    FormulaError
+        数える位置の形が合わない場合
     """
     left, right = same_shape(teacher, logits)
     wanted, given = left.log_softmax(-1), right.log_softmax(-1)
-    loss = (wanted.exp() * (wanted - given)).sum(-1).mean()
+    gaps = (wanted.exp() * (wanted - given)).sum(-1)
+    if counted is None:
+        loss = gaps.mean()
+        return loss
+    flags = plain_tensor(counted, gaps.device) != 0
+    if flags.shape != gaps.shape:
+        raise FormulaError(
+            f"kl の数える位置の形 ({shape_text(flags)}) が、logits の最後の軸"
+            f"を除いた形 ({shape_text(gaps)}) と合いません。"
+        )
+    chosen = gaps.where(flags, torch.zeros_like(gaps))
+    loss = chosen.sum() / flags.sum().clamp(min=1)
 
     return loss
 
@@ -1158,6 +1329,7 @@ def contrast(
         両側から見た loss の平均
     """
     left, right = same_shape(first, second)
+    check_count("nce", *left.shape[:1], *right.shape[:1])
     table = directions(left) @ directions(right).T / (
         0.1 if temperature is None else temperature
     )
@@ -1252,6 +1424,1020 @@ def stopped(value: Any) -> torch.Tensor:
     return result
 
 
+def size_of(name: str, value: Any) -> int:
+    """
+    大きさに使う正の整数を読む関数
+
+    Parameters
+    ----------
+    name: str
+        関数の名前 (エラーの文に使う)
+    value: Any
+        書いた値
+
+    Returns
+    ----------
+    size: int
+        1 以上の整数
+
+    Raises
+    ----------
+    FormulaError
+        1 以上の整数の数でない場合
+    """
+    plain = isinstance(value, (int, float)) and float(value).is_integer()
+    if not plain or value < 1:
+        raise FormulaError(f"{name} の大きさには、正の整数を書いてください。")
+    size = int(value)
+
+    return size
+
+
+def check_count(name: str, *sizes: int) -> None:
+    """
+    作る値の数が, 上限までであることを確かめる関数
+
+    件数のように今ある値で決まる大きさは, 書き間違いでは増えないので渡さない.
+    渡すと, 普通の学習が件数を増やしただけで止まる
+
+    Parameters
+    ----------
+    name: str
+        関数の名前 (エラーの文に使う)
+    sizes: int
+        軸ごとの大きさ
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    FormulaError
+        書き間違いなどで, メモリに入らない大きさになる場合
+    """
+    count = math.prod(sizes)
+    if count > MAX_SIZE:
+        raise FormulaError(
+            f"{name} で作る値が多すぎます ({count:,} 個)。{MAX_SIZE:,} 個まで"
+            "にしてください。"
+        )
+
+
+def plain_tensor(
+    value: Any, device: Optional[torch.device] = None
+) -> torch.Tensor:
+    """
+    整数は整数のまま, 数を tensor にする関数
+
+    Parameters
+    ----------
+    value: Any
+        数か tensor
+    device: Optional[torch.device] = None
+        数を置くデバイス (None なら CPU)
+
+    Returns
+    ----------
+    tensor: torch.Tensor
+        tensor (渡した tensor はそのまま)
+    """
+    tensor = value if isinstance(value, torch.Tensor) else (
+        torch.as_tensor(value, device=device)
+    )
+
+    return tensor
+
+
+def whole_numbers(name: str, value: Any) -> torch.Tensor:
+    """
+    番号の tensor であることを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        関数の名前 (エラーの文に使う)
+    value: Any
+        番号
+
+    Returns
+    ----------
+    numbers: torch.Tensor
+        整数の tensor
+
+    Raises
+    ----------
+    FormulaError
+        小数か複素数の場合
+    """
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    numbers = plain_tensor(value)
+    if numbers.is_floating_point() or numbers.is_complex():
+        raise FormulaError(
+            f"{name} の番号が整数ではありません。int( ) で囲んで整数にして"
+            "ください。"
+        )
+
+    return numbers
+
+
+def reshape(
+    value: Any, *sizes: Any, device: Optional[torch.device] = None
+) -> torch.Tensor:
+    """
+    値の順を変えずに, 形だけを変える関数
+
+    Parameters
+    ----------
+    value: Any
+        値
+    sizes: Any
+        新しい軸ごとの大きさ. 1 か所だけ -1 と書けて, 残りの数から決まる
+    device: Optional[torch.device] = None
+        値が数のときに置くデバイス
+
+    Returns
+    ----------
+    result: torch.Tensor
+        形を変えた値
+
+    Raises
+    ----------
+    FormulaError
+        大きさを読めないか, 値の数と合わない場合
+    """
+    tensor = plain_tensor(value, device)
+    open_places = [size for size in sizes
+                   if isinstance(size, (int, float)) and size == -1]
+    fixed = [size_of("reshape", size) for size in sizes
+             if not (isinstance(size, (int, float)) and size == -1)]
+    count = math.prod(fixed)
+    if len(open_places) > 1:
+        raise FormulaError("reshape の -1 は、1 か所だけに書いてください。")
+    if tensor.numel() % count or (
+        not open_places and count != tensor.numel()
+    ):
+        raise FormulaError(
+            f"reshape の大きさが、値の数と合いません (値の形は "
+            f"{shape_text(tensor)}、数は {tensor.numel()})。掛けて "
+            f"{tensor.numel()} になる大きさか、1 か所に -1 を書いてください。"
+        )
+    result = tensor.reshape([int(size) for size in sizes])
+
+    return result
+
+
+def alike(
+    values: tuple, device: Optional[torch.device] = None
+) -> list[torch.Tensor]:
+    """
+    並べる値の種類とデバイスをそろえる関数 (整数だけなら整数のまま)
+
+    Parameters
+    ----------
+    values: tuple
+        数か tensor
+    device: Optional[torch.device] = None
+        置くデバイス
+
+    Returns
+    ----------
+    tensors: list[torch.Tensor]
+        同じ種類の tensor. 数は, 並べた tensor の種類に合わせる
+    """
+    kinds = [value.dtype for value in values
+             if isinstance(value, torch.Tensor)]
+    kind = reduce(torch.promote_types, kinds) if kinds else None
+    for value in values:
+        if not isinstance(value, torch.Tensor):
+            kind = torch.as_tensor(value).dtype if kind is None else (
+                torch.result_type(torch.empty(1, dtype=kind), value)
+            )
+    tensors = [torch.as_tensor(value, dtype=kind, device=device)
+               for value in values]
+
+    return tensors
+
+
+def join(
+    *values: Any, dim: Any = None, device: Optional[torch.device] = None
+) -> torch.Tensor:
+    """
+    今ある軸に沿ってつなぐ関数
+
+    Parameters
+    ----------
+    values: Any
+        つなぐ値
+    dim: Any = None
+        つなぐ軸 (None なら先頭)
+    device: Optional[torch.device] = None
+        置くデバイス
+
+    Returns
+    ----------
+    result: torch.Tensor
+        つないだ値
+
+    Raises
+    ----------
+    FormulaError
+        つなぐ軸のほかの形がそろわない場合
+    """
+    tensors = alike(values, device)
+    axis = int(dim or 0)
+    first = tensors[0]
+    if any(not item.ndim or item.ndim != first.ndim for item in tensors):
+        raise FormulaError(
+            "cat でつなぐ値は、軸の数をそろえてください "
+            f"({'、'.join(map(shape_text, tensors))})。1 つの数と、新しい軸に"
+            "並べる値は stack に書きます。"
+        )
+    if -first.ndim <= axis < first.ndim and any(
+        without_axis(item, axis) != without_axis(first, axis)
+        for item in tensors
+    ):
+        raise FormulaError(
+            "cat でつなぐ値の形が、つなぐ軸のほかでそろいません "
+            f"({'、'.join(map(shape_text, tensors))})。"
+        )
+    result = torch.cat(tensors, dim=axis)
+
+    return result
+
+
+def without_axis(value: torch.Tensor, axis: int) -> list[int]:
+    """
+    1 つの軸を除いた形を返す関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        値
+    axis: int
+        除く軸
+
+    Returns
+    ----------
+    sizes: list[int]
+        残りの大きさ
+    """
+    sizes = list(value.shape)
+    sizes.pop(axis)
+
+    return sizes
+
+
+def pile(
+    *values: Any, dim: Any = None, device: Optional[torch.device] = None
+) -> torch.Tensor:
+    """
+    新しい軸を作って並べる関数
+
+    Parameters
+    ----------
+    values: Any
+        並べる値 (1 つの数も可)
+    dim: Any = None
+        新しい軸の場所 (None なら先頭)
+    device: Optional[torch.device] = None
+        置くデバイス
+
+    Returns
+    ----------
+    result: torch.Tensor
+        並べた値
+
+    Raises
+    ----------
+    FormulaError
+        形がそろわない場合
+    """
+    tensors = alike(values, device)
+    if any(item.shape != tensors[0].shape for item in tensors):
+        raise FormulaError(
+            "stack で並べる値の形がそろいません "
+            f"({'、'.join(map(shape_text, tensors))})。"
+        )
+    result = torch.stack(tensors, dim=int(dim or 0))
+
+    return result
+
+
+def zeros(
+    *sizes: Any, device: Optional[torch.device] = None
+) -> torch.Tensor:
+    """
+    0 の表を作る関数
+
+    Parameters
+    ----------
+    sizes: Any
+        軸ごとの大きさ
+    device: Optional[torch.device] = None
+        作るデバイス
+
+    Returns
+    ----------
+    result: torch.Tensor
+        小数の 0 の表
+    """
+    shape = [size_of("zeros", size) for size in sizes]
+    check_count("zeros", *shape)
+    result = torch.zeros(shape, device=device)
+
+    return result
+
+
+def counting(
+    size: Any, device: Optional[torch.device] = None
+) -> torch.Tensor:
+    """
+    0 から始まる整数の並びを作る関数
+
+    Parameters
+    ----------
+    size: Any
+        並べる数
+    device: Optional[torch.device] = None
+        作るデバイス
+
+    Returns
+    ----------
+    result: torch.Tensor
+        0 から size - 1 までの整数
+    """
+    count = size_of("arange", size)
+    check_count("arange", count)
+    result = torch.arange(count, device=device)
+
+    return result
+
+
+def evenly(
+    start: Any, end: Any, size: Any, device: Optional[torch.device] = None
+) -> torch.Tensor:
+    """
+    間隔の等しい並びを作る関数
+
+    Parameters
+    ----------
+    start: Any
+        始めの値 (求める値なら, 勾配も流れる)
+    end: Any
+        終わりの値
+    size: Any
+        点の数 (1 なら始めの値だけ)
+    device: Optional[torch.device] = None
+        作るデバイス
+
+    Returns
+    ----------
+    result: torch.Tensor
+        両端を含む並び
+
+    Raises
+    ----------
+    FormulaError
+        端が 1 つの実数でない場合
+    """
+    count = size_of("linspace", size)
+    check_count("linspace", count)
+    ends = [tensor_of(value) for value in (start, end)]
+    if any(item.numel() != 1 or item.is_complex() for item in ends):
+        raise FormulaError(
+            "linspace の始めと終わりには、実数を 1 つずつ書いてください。"
+        )
+    if isinstance(start, torch.Tensor) or isinstance(end, torch.Tensor):
+        # torch.linspace は端に勾配を流さないので, 割合から計算
+        low, high = (item.reshape(()).to(device) for item in ends)
+        share = torch.linspace(
+            0, 1, count, dtype=torch.result_type(low, high), device=device
+        )
+        result = low * (1 - share) + high * share
+    else:
+        result = torch.linspace(start, end, count, device=device)
+
+    return result
+
+
+def one_hot(
+    index: Any, size: Any, device: Optional[torch.device] = None
+) -> torch.Tensor:
+    """
+    番号の所だけ 1 の並びを作る関数
+
+    Parameters
+    ----------
+    index: Any
+        番号
+    size: Any
+        種類の数
+    device: Optional[torch.device] = None
+        番号が数のときに作るデバイス
+
+    Returns
+    ----------
+    result: torch.Tensor
+        最後に種類の軸を足した, 0 か 1 の小数 (モデルにそのまま渡せる)
+
+    Raises
+    ----------
+    FormulaError
+        番号が整数でないか, 種類の数の範囲に無い場合
+    """
+    count = size_of("one_hot", size)
+    numbers = whole_numbers("one_hot", index)
+    if not isinstance(index, torch.Tensor):
+        numbers = numbers.to(device)
+    check_count("one_hot", numbers.numel(), count)
+    check_numbers("one_hot", numbers, count)
+    places = torch.arange(count, device=numbers.device)
+    result = (numbers.unsqueeze(-1) == places).to(torch.get_default_dtype())
+
+    return result
+
+
+def check_numbers(name: str, numbers: torch.Tensor, count: int) -> None:
+    """
+    番号が, 0 から種類の数より小さい範囲にあることを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        関数の名前 (エラーの文に使う)
+    numbers: torch.Tensor
+        番号
+    count: int
+        種類の数
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    FormulaError
+        範囲に無い番号がある場合
+    """
+    if numbers.numel() and bool(((numbers < 0) | (numbers >= count)).any()):
+        raise FormulaError(
+            f"{name} の番号が、0 から {count - 1} の範囲にありません (渡した"
+            f"番号は {int(numbers.min())} から {int(numbers.max())})。"
+        )
+
+
+def put(value: Any, index: Any, new: Any) -> torch.Tensor:
+    """
+    先頭の軸の 1 か所を替えた値を返す関数
+
+    Parameters
+    ----------
+    value: Any
+        元の値 (変わらない)
+    index: Any
+        替える番号 (負の数は後ろから)
+    new: Any
+        入れる値. 1 つの数か, 替える所と同じ形
+
+    Returns
+    ----------
+    result: torch.Tensor
+        替えた値. 勾配は, 替えない所は元の値へ, 替えた所は入れた値へ流れる
+
+    Raises
+    ----------
+    FormulaError
+        番号が 1 つの整数でないか, 形が合わない場合
+    """
+    place = whole_numbers("put", index)
+    if place.numel() != 1:
+        raise FormulaError(
+            "put の番号には、1 つの整数を書いてください (渡した番号の形は "
+            f"{shape_text(place)})。"
+        )
+    if not isinstance(value, torch.Tensor) or not value.ndim:
+        raise FormulaError("put の 1 つ目には、軸のある値を書いてください。")
+    number = int(place)
+    if not -len(value) <= number < len(value):
+        raise FormulaError(
+            f"put の番号 {number} に当たる所がありません。0 から "
+            f"{len(value) - 1} までにしてください。"
+        )
+    base, filled = alike((value, new), value.device)
+    if filled.ndim and filled.shape != value.shape[1:]:
+        raise FormulaError(
+            f"put で入れる値の形 ({shape_text(filled)}) が、替える所の形 "
+            f"({shape_text(value[0])}) と合いません。"
+        )
+    spots = torch.arange(len(value), device=value.device)
+    chosen = (spots == number % len(value)).reshape(
+        -1, *[1] * (value.ndim - 1)
+    )
+    result = torch.where(chosen, filled, base)
+
+    return result
+
+
+def truncated(value: Any) -> Any:
+    """
+    小数点の下を切り捨てた整数を返す関数
+
+    Parameters
+    ----------
+    value: Any
+        値
+
+    Returns
+    ----------
+    result: Any
+        0 に近い方の整数 (数なら数のまま)
+
+    Raises
+    ----------
+    FormulaError
+        複素数か, 無限大か NaN がある場合
+    """
+    if not isinstance(value, torch.Tensor):
+        return int(value)
+    if value.is_complex():
+        raise FormulaError(
+            "int に複素数は書けません。real( ) などで実数にしてください。"
+        )
+    if value.is_floating_point() and not bool(value.isfinite().all()):
+        raise FormulaError("int に渡した値に、無限大か NaN があります。")
+    result = value.long()
+
+    return result
+
+
+def place_of_extreme(
+    function: Callable, value: Any, dim: Any = None
+) -> torch.Tensor:
+    """
+    最大か最小の値の番号を返す関数
+
+    Parameters
+    ----------
+    function: Callable
+        torch.argmax か torch.argmin
+    value: Any
+        値
+    dim: Any = None
+        比べる軸 (軸が 1 つの値なら省ける)
+
+    Returns
+    ----------
+    result: torch.Tensor
+        番号
+
+    Raises
+    ----------
+    FormulaError
+        軸が 2 つ以上の値で, 比べる軸を書いていない場合 (全体を 1 列に並べた
+        番号になり, 1 件ごとの番号と比べても, エラーにならずに外れるため)
+    """
+    check_order(value)
+    tensor = plain_tensor(value)
+    if dim is None and tensor.ndim > 1:
+        name = function.__name__
+        side, sample = (
+            ("大きい", "logits") if name == "argmax" else ("小さい", "x")
+        )
+        raise FormulaError(
+            f"{name} に渡した値には軸が {tensor.ndim} つあります (形は "
+            f"{shape_text(tensor)})。どの軸で最も{side}番号を取るかを dim で"
+            f"書いてください。例: {name}({sample}, dim=-1)。"
+        )
+    result = function(tensor, dim=None if dim is None else int(dim))
+
+    return result
+
+
+def order_of(value: Any, dim: Any = None) -> torch.Tensor:
+    """
+    小さい順に並べたときの番号を返す関数
+
+    Parameters
+    ----------
+    value: Any
+        値
+    dim: Any = None
+        並べる軸 (None なら最後の軸)
+
+    Returns
+    ----------
+    result: torch.Tensor
+        番号 (同じ値は, 前にある方が先)
+    """
+    check_order(value)
+    result = torch.argsort(
+        plain_tensor(value), dim=-1 if dim is None else int(dim), stable=True
+    )
+
+    return result
+
+
+def log_probability(logits: Any, labels: Any) -> torch.Tensor:
+    """
+    番号の列の log 確率を, 1 件ごとに合計する関数
+
+    logits と番号の位置はずらさない. 次の単語を当てるモデルなら, 渡す前に
+    logits の終わりと番号の始めを 1 つずつ除く
+
+    Parameters
+    ----------
+    logits: Any
+        最後の軸がクラスか語彙の値. 例: (件数, 長さ, 語彙の数)
+    labels: Any
+        番号. -100 の位置は数えない
+
+    Returns
+    ----------
+    result: torch.Tensor
+        先頭の軸 (件) ごとの合計
+
+    Raises
+    ----------
+    FormulaError
+        番号の形か範囲が合わないか, 整数でない値がある場合
+    """
+    index = label_numbers("logp", labels)
+    if index.ndim == logits.ndim and index.shape[-1] == 1:
+        index = index[..., 0]
+    if not index.ndim or index.shape != logits.shape[:-1]:
+        raise FormulaError(
+            f"logp の番号の形 ({shape_text(index)}) が、logits の最後の軸を"
+            f"除いた形 ({shape_text(logits[..., 0])}) と合いません。"
+        )
+    counted = index != IGNORED
+    index = index.where(counted, torch.zeros_like(index))
+    check_numbers("logp", index, logits.shape[-1])
+    found = tensor_of(logits).log_softmax(-1).gather(
+        -1, index.unsqueeze(-1)
+    )[..., 0]
+    found = found.where(counted, torch.zeros_like(found))
+    result = found.reshape(len(found), -1).sum(1)
+
+    return result
+
+
+def outer_product(first: Any, second: Any) -> torch.Tensor:
+    """
+    3 次元の外積を計算する関数
+
+    Parameters
+    ----------
+    first: Any
+        最後の軸が 3 つの成分の値
+    second: Any
+        もう 1 つの値
+
+    Returns
+    ----------
+    result: torch.Tensor
+        外積
+
+    Raises
+    ----------
+    FormulaError
+        最後の軸の大きさが 3 でない場合
+    """
+    pair = together(first, second)
+    if any(not item.ndim or item.shape[-1] != 3 for item in pair):
+        raise FormulaError(
+            "cross には、最後の軸が 3 つの成分の値を渡してください (渡した"
+            f"形は {'、'.join(map(shape_text, pair))})。"
+        )
+    result = torch.linalg.cross(*torch.broadcast_tensors(*pair), dim=-1)
+
+    return result
+
+
+def singular_parts(matrix: Any) -> tuple:
+    """
+    特異値分解を計算する関数
+
+    Parameters
+    ----------
+    matrix: Any
+        行列 (前に軸があれば, 行列ごと)
+
+    Returns
+    ----------
+    parts: tuple
+        左の特異ベクトル U, 特異値 s (大きい順), 右の特異ベクトル V. 元の
+        行列は U @ diag(s) @ (V の共役転置)
+    """
+    left, sizes, right = torch.linalg.svd(
+        tensor_of(matrix), full_matrices=False
+    )
+    parts = left, sizes, right.mH
+
+    return parts
+
+
+def eigen_parts(matrix: Any) -> tuple:
+    """
+    対称な行列 (複素数ならエルミート行列) の固有値を計算する関数
+
+    Parameters
+    ----------
+    matrix: Any
+        行列 (前に軸があれば, 行列ごと)
+
+    Returns
+    ----------
+    parts: tuple
+        固有値 (小さい順の実数) と, 列が固有ベクトルの行列
+
+    Raises
+    ----------
+    FormulaError
+        対称でない場合 (下の三角だけを使った, 別の行列の答えになるため)
+    """
+    tensor = tensor_of(matrix)
+    if tensor.ndim > 1 and tensor.shape[-1] == tensor.shape[-2] and (
+        tensor.numel()
+    ):
+        with torch.no_grad():
+            # 重ねて渡したほかの行列の大きさに左右されないように, 行列ごと
+            gap = (tensor - tensor.mH).abs().amax((-2, -1))
+            size = tensor.abs().amax((-2, -1))
+            uneven = bool((gap > SYMMETRY * size).any())
+        if uneven:
+            raise FormulaError(
+                "eigh には対称な行列 (複素数なら、共役転置と同じ行列) を渡して"
+                "ください。例: eigh((A + transpose(A)) / 2)。"
+            )
+    values, vectors = torch.linalg.eigh(tensor)
+    parts = values, vectors
+
+    return parts
+
+
+def contracted(subscripts: str, *values: Any) -> torch.Tensor:
+    """
+    軸に名前を付けて掛け, 残さない軸を合計する関数
+
+    Parameters
+    ----------
+    subscripts: str
+        値ごとの軸の名前と, 残す軸の名前. 例: ij,jk->ik
+    values: Any
+        値
+
+    Returns
+    ----------
+    result: torch.Tensor
+        計算した値
+
+    Raises
+    ----------
+    FormulaError
+        軸の数か, 同じ名前の軸の大きさが合わない場合
+    """
+    text = subscripts.replace(" ", "")
+    terms, kept = text.split("->")
+    tensors = alike(values, next(
+        (value.device for value in values if isinstance(value, torch.Tensor)),
+        None
+    ))
+    sizes: dict = {}
+    for term, item in zip(terms.split(","), tensors, strict=True):
+        if len(term) != item.ndim:
+            raise FormulaError(
+                f"einsum の {term} は軸が {len(term)} つの書き方ですが、渡した"
+                f"値の形は {shape_text(item)} です。"
+            )
+        for name, size in zip(term, item.shape, strict=True):
+            if sizes.setdefault(name, size) != size:
+                raise FormulaError(
+                    f"einsum の軸 {name} の大きさが合いません ({sizes[name]} "
+                    f"と {size})。"
+                )
+
+    # 左から 2 つずつ掛けていくので, 途中に残る軸の大きさも数える. 件数のよう
+    # に全ての値にある軸は, 掛けても増えないので数えない
+    waiting = terms.split(",")
+    shared = set(waiting[0]).intersection(*waiting)
+    names = set(waiting.pop(0))
+    while waiting:
+        names |= set(waiting.pop(0))
+        names &= set(kept).union(*waiting)
+        check_count("einsum", *(sizes[name] for name in names - shared))
+    result = torch.einsum(text, *tensors)
+
+    return result
+
+
+def convolution(
+    value: Any, weight: Any, stride: Any = None, pad: Any = None
+) -> torch.Tensor:
+    """
+    1 次元か 2 次元の畳み込みを計算する関数 (PyTorch と同じく, 重みは裏返さ
+    ない)
+
+    Parameters
+    ----------
+    value: Any
+        値. フィルタを掛けるときは最後の 1 つか 2 つの軸が場所で, 前の軸は
+        いくつでもよい. チャンネルを混ぜるときは (件数, チャンネル, 場所…)
+    weight: Any
+        (長さ) か (縦, 横) のフィルタか, (出すチャンネル, 入れるチャンネル,
+        場所…) の重み
+    stride: Any = None
+        動かす幅 (None なら 1)
+    pad: Any = None
+        両端に足す 0 の数 (None なら足さない)
+
+    Returns
+    ----------
+    result: torch.Tensor
+        畳み込んだ値
+
+    Raises
+    ----------
+    FormulaError
+        形が合わないか, 重みのほうが値より大きい場合
+    """
+    if not isinstance(value, torch.Tensor) or not (
+        isinstance(weight, torch.Tensor)
+    ):
+        raise FormulaError("conv の x と w には、軸のある値を渡してください。")
+    # 整数は小数にしてから, 種類をそろえる
+    signal, kernel = alike((tensor_of(value), tensor_of(weight)), value.device)
+    mixes = kernel.ndim > 2
+    axes = kernel.ndim - 2 * mixes
+    shapes = f"(x の形は {shape_text(value)}、w の形は {shape_text(weight)})"
+    fits = kernel.ndim in (1, 2, 3, 4) and (
+        signal.ndim == kernel.ndim and signal.shape[1] == kernel.shape[1]
+        if mixes else signal.ndim >= axes
+    )
+    if not fits:
+        raise FormulaError(
+            f"conv の x と w の形が合いません {shapes}。w が 長さ なら x の"
+            "最後の軸に、縦 × 横 なら最後の 2 つの軸に掛けます。w が 出す数 × "
+            "入れる数 × 長さ (か 縦 × 横) なら、x は 件数 × 入れる数 × 長さ "
+            "(か 縦 × 横) にしてください。"
+        )
+    step, margin = int(stride or 1), int(pad or 0)
+    places = [size + 2 * margin for size in signal.shape[-axes:]]
+    if any(size > room for size, room in zip(
+        kernel.shape[-axes:], places, strict=True
+    )):
+        raise FormulaError(
+            f"conv の w が x より大きいので、置ける場所がありません {shapes}。"
+            "pad= で端に 0 を足すか、w を小さくしてください。"
+        )
+
+    # 端に足した後の値と, 出す値の数を確認. 件数は今ある値で決まり, 書き間違い
+    # では増えないので, 1 件あたりで数える
+    lead = signal.shape[:-axes]
+    spots = [(room - size) // step + 1 for size, room in zip(
+        kernel.shape[-axes:], places, strict=True
+    )]
+    check_count("conv", *lead[1:], *places)
+    check_count("conv", *(kernel.shape[:1] if mixes else lead[1:]), *spots)
+
+    # フィルタは, 前の軸を件にまとめて掛け, 終わりに戻す
+    if not mixes:
+        signal = signal.reshape(math.prod(lead), 1, *signal.shape[-axes:])
+        kernel = kernel[None, None]
+    function = torch.conv1d if axes == 1 else torch.conv2d
+    result = function(signal, kernel, stride=step, padding=margin)
+    if not mixes:
+        result = result.reshape(*lead, *result.shape[2:])
+
+    return result
+
+
+def short_transform(value: Any, size: Any, step: Any) -> torch.Tensor:
+    """
+    短い区間ごとのフーリエ変換 (STFT) を計算する関数
+
+    両端は折り返して足し, 時刻 k の区間の真ん中が k * step になる
+
+    Parameters
+    ----------
+    value: Any
+        最後の軸が時刻の値
+    size: Any
+        1 つの区間の長さ (Hann window を掛ける)
+    step: Any
+        ずらす数
+
+    Returns
+    ----------
+    result: torch.Tensor
+        (前の軸, 周波数, 時刻) の複素数. 周波数の数は size // 2 + 1 (複素数の
+        値なら, 負の周波数もあるので size)
+
+    Raises
+    ----------
+    FormulaError
+        区間の長さが, 並びの長さの 2 倍以上の場合
+    """
+    window, hop = size_of("stft", size), size_of("stft", step)
+    tensor = tensor_of(value)
+    if not tensor.ndim or window // 2 >= tensor.shape[-1]:
+        raise FormulaError(
+            f"stft の区間の長さ {window} が、並びに対して長すぎます (値の形は "
+            f"{shape_text(tensor)})。最後の軸の大きさの 2 倍より短くしてくだ"
+            "さい。"
+        )
+    lead = tensor.shape[:-1]
+    count = tensor.shape[-1] // hop + 1
+    check_count("stft", *lead[1:], window, count)
+    shape = torch.hann_window(window, device=tensor.device,
+                              dtype=tensor.real.dtype)
+    result = torch.stft(
+        tensor.reshape(math.prod(lead), -1), window, hop, window=shape,
+        onesided=not tensor.is_complex(), return_complex=True
+    )
+    result = result.reshape(*lead, *result.shape[1:])
+
+    return result
+
+
+def resample(value: Any, places: Any) -> torch.Tensor:
+    """
+    決めた場所の値を, 隣の値の間を直線でつないで取り出す関数
+
+    格子の上の値と場所のどちらにも, 何回でも勾配が流れる (torch の
+    grid_sampler は 2 回微分できない)
+
+    Parameters
+    ----------
+    value: Any
+        格子の上の値. 前の軸 (件やチャンネル) はいくつでもよい
+    places: Any
+        取り出す場所. 最後の軸の大きさ (1 から 3) が格子の軸の数で, 値は
+        x[縦, 横] と同じ順の番号 (小数も可). 端の外は端の値になる. 値に前の
+        軸があるときは, 場所にも同じ軸を付ける (大きさ 1 なら全てに同じ場所)
+
+    Returns
+    ----------
+    result: torch.Tensor
+        前の軸と, 場所の残りの軸を並べた値
+
+    Raises
+    ----------
+    FormulaError
+        場所の形が合わないか, 複素数の場合
+    """
+    if not isinstance(value, torch.Tensor) or not (
+        isinstance(places, torch.Tensor)
+    ) or not places.ndim:
+        raise FormulaError(
+            "resample の x と p には、軸のある値を渡してください。"
+        )
+    grid, spots = tensor_of(value), tensor_of(places)
+    check_order(spots)
+    axes = spots.shape[-1]
+    lead = grid.shape[:-axes]
+    fits = axes <= min(3, grid.ndim) and spots.ndim > len(lead) and all(
+        given in (1, wanted) for given, wanted in zip(spots.shape, lead)
+    )
+    if not fits:
+        raise FormulaError(
+            f"resample の x と p の形が合いません (x の形は "
+            f"{shape_text(value)}、p の形は {shape_text(places)})。p の最後の"
+            "軸には、x の最後の軸の番号を軸の数だけ並べ (1 つから 3 つ)、x の"
+            "前の軸は p にも付けてください (全てに同じ場所なら大きさを 1)。"
+        )
+    rest = spots.shape[len(lead):-1]
+    spots = spots.expand(*lead, *spots.shape[len(lead):])
+    count, inner = math.prod(lead), grid.shape[-axes:]
+    check_count("resample", *lead[1:], *rest)
+    flat = grid.reshape(count, -1)
+    spots = spots.reshape(count, -1, axes)
+
+    # 軸ごとの, 手前の格子の番号と, そこから進んだ割合 (NaN の場所は NaN)
+    lows, shares = [], []
+    for axis, size in enumerate(inner):
+        place = spots[..., axis].clamp(0, size - 1)
+        low = place.detach().nan_to_num().floor().clamp(max=max(size - 2, 0))
+        lows.append(low.long())
+        shares.append(place - low)
+
+    # 囲む格子の全ての角の値に, 近さを掛けた和
+    result = 0
+    for corner in product((0, 1), repeat=axes):
+        number, weight = 0, 1
+        for axis, size in enumerate(inner):
+            step = (lows[axis] + corner[axis]).clamp(max=size - 1)
+            number = number * size + step
+            weight = weight * (
+                shares[axis] if corner[axis] else 1 - shares[axis]
+            )
+        result = result + flat.gather(1, number) * weight
+    result = result.reshape(*lead, *rest)
+
+    return result
+
+
 def identity(size: Any, device: Optional[torch.device] = None) -> torch.Tensor:
     """
     単位行列を返す関数
@@ -1284,8 +2470,14 @@ def identity(size: Any, device: Optional[torch.device] = None) -> torch.Tensor:
     return result
 
 
+# 数だけからも新しい値を作るので, 置くデバイスを受け取る関数
+MAKERS = {
+    "eye": identity, "zeros": zeros, "arange": counting, "linspace": evenly,
+    "one_hot": one_hot, "reshape": reshape, "cat": join, "stack": pile
+}
+
 # 関数の名前から, 計算する関数 (名前は formula_syntax.py の FUNCTIONS と同じ.
-# Scope を使う at と eye は apply_node の中で扱う)
+# Scope を使う at は apply_node の中で, 乱数は Scope で扱う)
 COMPUTERS = {
     "d": derivative,
     "mean": partial(reduced, torch.mean), "sum": partial(reduced, torch.sum),
@@ -1310,8 +2502,10 @@ COMPUTERS = {
     "relu": partial(on_tensor, torch.relu),
     "softplus": partial(on_tensor, nn.Softplus()),
     "softmax": partial(along, torch.softmax, -1),
+    "log_softmax": partial(along, torch.log_softmax, -1),
+    "cdf": partial(on_tensor, torch.special.ndtr),
     "sign": partial(on_tensor, torch.sign),
-    "round": partial(on_tensor, torch.round),
+    "round": partial(on_tensor, torch.round), "int": truncated,
     "clip": clip, "where": choose,
     "real": partial(on_tensor, torch.real),
     "imag": partial(on_tensor, torch.imag),
@@ -1319,22 +2513,31 @@ COMPUTERS = {
     "angle": partial(on_tensor, torch.angle),
     "complex": partial(joined, torch.complex),
     "polar": partial(joined, torch.polar),
+    "put": put, "argsort": order_of,
+    "argmax": partial(place_of_extreme, torch.argmax),
+    "argmin": partial(place_of_extreme, torch.argmin),
     "roll": roll,
     "diff": partial(along, lambda value, dim: torch.diff(value, dim=dim), -1),
-    "cumsum": partial(along, torch.cumsum, -1),
+    "cumsum": running_total,
     "sort": partial(along, sorted_values, -1),
     "fft": partial(along, partial(transform, torch.fft.fft), -1),
     "ifft": partial(along, partial(transform, torch.fft.ifft), -1),
     "fft2": partial(on_tensor, partial(torch.fft.fft2, norm="ortho")),
     "ifft2": partial(on_tensor, partial(torch.fft.ifft2, norm="ortho")),
+    "stft": short_transform, "conv": convolution, "resample": resample,
     "transpose": lambda value: value.transpose(-1, -2),
     "trace": lambda value: value.diagonal(dim1=-2, dim2=-1).sum(-1),
-    "det": torch.linalg.det, "logdet": torch.logdet,
-    "inv": torch.linalg.inv,
+    "det": partial(on_tensor, torch.linalg.det),
+    "logdet": partial(on_tensor, torch.logdet),
+    "inv": partial(on_tensor, torch.linalg.inv),
+    "expm": partial(on_tensor, torch.linalg.matrix_exp),
+    "svd": singular_parts, "eigh": eigen_parts, "cross": outer_product,
+    "einsum": contracted,
     "dist": distances, "chamfer": chamfer,
     "mse": partial(gap_loss, squared), "mae": partial(gap_loss, torch.abs),
     "huber": partial(gap_loss, huber),
     "ce": cross_entropy, "bce": binary_cross_entropy, "kl": divergence,
+    "logp": log_probability,
     "gauss_kl": gaussian_divergence, "nce": contrast, "cosine": cosine,
     "stop": stopped
 }

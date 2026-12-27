@@ -9,7 +9,7 @@ from torch import nn, optim
 
 from ml_found.compose.book import Book
 from ml_found.compose.scope import Scope
-from ml_found.formula import COMPUTERS, Formula, compute
+from ml_found.formula import COMPUTERS, MAKERS, Formula, compute
 from ml_found.formula_syntax import (
     DRAWS, FUNCTIONS, FormulaError, clean_text, formula_error, formula_names,
     parse_formula, relation_of, split_weight
@@ -369,7 +369,8 @@ def test_every_function_is_listed_and_computed() -> None:
     None
     """
     # 乱数の関数は, 学習の乱数を持つ Scope が計算する
-    assert set(COMPUTERS) | {"at", "eye"} | set(DRAWS) == set(FUNCTIONS)
+    groups = [*COMPUTERS, *MAKERS, *DRAWS, "at"]
+    assert sorted(groups) == sorted(FUNCTIONS)
     a, b = torch.rand(3, 3) + 0.1, torch.rand(3, 3) + 0.1
     c = torch.complex(a, b)
     samples = {
@@ -447,7 +448,7 @@ def test_random_functions() -> None:
     None
     """
     texts = {"normal(500, 2)": (500, 2), "uniform(500, 2)": (500, 2),
-             "randint(4, 500)": (500,), "noise(a)": (3, 4)}
+             "randint(4, 500)": (500,), "noise(a)": (3, 4), "pick(a)": (3,)}
     assert {text.split("(")[0] for text in texts} == set(DRAWS)
     for text, shape in texts.items():
         found = [
@@ -464,10 +465,16 @@ def test_random_functions() -> None:
             assert set(found[0].tolist()) == {0, 1, 2, 3}
 
     # 並べる数は正の整数だけ
-    for text in ("normal(0, 2)", "uniform(1.5)", "randint(-1, 3)",
-                 "normal(100000, 100000)"):
+    for text in ("normal(0, 2)", "uniform(1.5)", "randint(-1, 3)"):
         with pytest.raises(FormulaError, match="正の整数"):
             compute(parse_formula(text), Scope({}))
+
+    # 数の多すぎる乱数は断る. randint の値の上限は, 引く数に数えない
+    for text in ("normal(100000, 100000)", "randint(2, 1000000000)"):
+        with pytest.raises(FormulaError, match="多すぎます"):
+            compute(parse_formula(text), Scope({}))
+    found = compute(parse_formula("randint(1000000000, 256)"), Scope({}))
+    assert found.shape == (256,) and found.max() > 10 ** 8
 
 
 def curve(values: dict) -> dict:

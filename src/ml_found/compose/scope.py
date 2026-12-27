@@ -8,11 +8,10 @@ import torch
 from torch import nn
 
 from ml_found.compose.book import STEP, Book, Loop
-from ml_found.formula import compute, shape_text, tensor_of
+from ml_found.formula import (
+    check_count, check_order, compute, shape_text, tensor_of
+)
 from ml_found.formula_syntax import FormulaError, normal_name
-
-# 1 回に引く乱数の数の上限
-DRAW_LIMIT = 10 ** 8
 
 
 class Outputs(tuple):
@@ -291,9 +290,10 @@ class Scope:
         Parameters
         ----------
         name: str
-            normal, uniform, randint, noise のどれか
+            normal, uniform, randint, noise, pick のどれか
         inputs: list
-            noise なら形をまねる値, ほかは並べる数 (randint は始めに上限)
+            noise なら形をまねる値, pick なら logits, ほかは並べる数 (randint
+            は始めに上限)
 
         Returns
         ----------
@@ -303,8 +303,11 @@ class Scope:
         Raises
         ----------
         FormulaError
-            並べる数が正の整数でないか, 多すぎる場合
+            並べる数が正の整数でないか, 多すぎる場合と, pick の logits から
+            確率を計算できない場合
         """
+        if name == "pick":
+            return self.picked(tensor_of(inputs[0]))
         if name == "noise":
             like = tensor_of(inputs[0])
             value = torch.randn(like.shape, generator=self.generator,
@@ -315,11 +318,13 @@ class Scope:
                 float(item).is_integer() and item > 0
             ) else None for item in inputs
         ]
-        if None in sizes or math.prod(sizes) > DRAW_LIMIT:
+        if None in sizes:
             raise FormulaError(
                 f"{name} の括弧の中には、正の整数を書いてください。例: "
                 f"{name}(256, 2)。"
             )
+        # randint の 1 つ目は値の上限なので, 作る数に数えない
+        check_count(name, *sizes[name == "randint":])
         if name == "randint":
             value = torch.randint(sizes[0], sizes[1:] or [1],
                                   generator=self.generator)
@@ -328,6 +333,43 @@ class Scope:
         else:
             value = torch.rand(sizes, generator=self.generator)
         value = value.to(self.device)
+
+        return value
+
+    def picked(self, logits: torch.Tensor) -> torch.Tensor:
+        """
+        最後の軸の確率に従って, 番号を 1 つずつ引く関数
+
+        Parameters
+        ----------
+        logits: torch.Tensor
+            softmax に通す前の値 (確率の log でもよい)
+
+        Returns
+        ----------
+        value: torch.Tensor
+            引いた番号 (最後の軸を除いた形の整数. 勾配は流れない)
+
+        Raises
+        ----------
+        FormulaError
+            軸が無いか, 複素数か, NaN か無限大がある場合
+        """
+        check_order(logits)
+        if not logits.ndim:
+            raise FormulaError(
+                "pick には、最後の軸が選ぶ番号の値を渡してください。"
+            )
+        chances = logits.detach().cpu().double().softmax(-1)
+        if not bool(chances.isfinite().all()):
+            raise FormulaError(
+                "pick に渡した値に NaN か無限大があり、確率を計算できません。"
+            )
+        value = torch.multinomial(
+            chances.reshape(-1, chances.shape[-1]), 1,
+            generator=self.generator
+        )
+        value = value.reshape(logits.shape[:-1]).to(logits.device)
 
         return value
 

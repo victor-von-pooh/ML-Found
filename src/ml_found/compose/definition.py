@@ -18,7 +18,7 @@ from ml_found.compose.checks import (
 )
 from ml_found.compose.constants import constants_of, settled, starts_of
 from ml_found.compose.parts import (
-    Batch, Batches, Joint, Mixed, Points, Team, Unknowns
+    Batch, Batches, Joint, Mixed, Points, Team, Unknowns, shape_of
 )
 from ml_found.compose.plan import (
     Plan, double_numbers, doubled, is_rounded, sample_errors, search_errors,
@@ -1260,8 +1260,8 @@ class Single:
         # 決まっている値と, 求める値の代わりに使う同じ形の値を保存
         held = {
             name: torch.ones(
-                [int(size) for size in item.get("shape")
-                 or [item.get("order") or 1]],
+                [*(item.get("shape") or []), item["order"]]
+                if item.get("order") else shape_of(item),
                 dtype=torch.complex64 if item.get("complex") else None
             ) for name, item in (
                 (name, item or {}) for name, item

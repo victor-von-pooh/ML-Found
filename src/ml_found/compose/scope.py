@@ -28,6 +28,21 @@ class RowError(FormulaError):
         self.reason = reason
 
 
+class ShapeChange(RowError):
+    def __init__(self, name: str, before: torch.Tensor, following: Mapping):
+        # 形が変わった状態の行と, 前と後の形をエラーの文に入れる
+        super(ShapeChange, self).__init__(
+            f"「{name}」の次の値",
+            "進める前と後で形が変わります "
+            f"({shape_text(before)} から {shape_text(following[name])})。"
+        )
+
+        # 始めの値を広げて進め直せるように, 状態の名前と, 進めた後の全ての状
+        # 態の形を保存
+        self.name = name
+        self.shapes = {key: value.shape for key, value in following.items()}
+
+
 class Outputs(tuple):
     # モデルの 2 つ以上の出力 (番号でも, モデルが付けた名前でも選べる)
     names: tuple
@@ -601,14 +616,67 @@ class Scope:
         Raises
         ----------
         RowError
-            計算できないか, 状態の形が途中で変わる場合
+            計算できないか, 状態の形が変わり続ける場合
         """
         # 数だけの式の値は CPU にできるので, 計算する機器に統一
-        current = {
+        starts = {
             name: tensor_of(
                 row_value(f"「{name}」の始めの値", tree, self)
             ).to(self.device) for name, tree in loop.starts.items()
         }
+
+        # 1 つの数で始めた状態の形は, 一緒に進む状態を通して 2 回目から後にも
+        # 変わる. 変わったら, 始めの値をその形に広げて初めから進める. 形は 1
+        # 回進めるごとに隣の状態に伝わるので, 状態の数だけやり直しても決まら
+        # なければ, 進むたびに形が変わる式とみなす
+        current, first = starts, None
+        for retry in range(len(starts) + 1):
+            try:
+                history = self.advanced(loop, current, retry == 0)
+                break
+            except ShapeChange as change:
+                first = change if first is None else first
+                if retry == len(starts) or starts[change.name].numel() != 1:
+                    raise first from None
+                current = {
+                    name: value if value.numel() != 1 else value.reshape(
+                        (1,) * len(change.shapes[name])
+                    ).expand(change.shapes[name])
+                    for name, value in starts.items()
+                }
+        stacked = {}
+        for name, values in history.items():
+            kind = values[-1].dtype
+            stacked[name] = self.marked(
+                name, torch.stack([value.to(kind) for value in values])
+            )
+
+        return stacked
+
+    def advanced(self, loop: Loop, current: dict, widens: bool) -> dict:
+        """
+        始めの値から, 状態を決めた回数だけ進める関数
+
+        Parameters
+        ----------
+        loop: Loop
+            繰り返し
+        current: dict
+            状態の名前から始めの値
+        widens: bool
+            1 つの数で始めた状態の形が 1 回目で変わったときに, 始めの値だけを
+            後から広げるか (広げなければ, 形が変わったとみなす)
+
+        Returns
+        ----------
+        history: dict
+            状態の名前から, 時刻ごとの値を並べた list
+
+        Raises
+        ----------
+        ShapeChange
+            状態の形が途中で変わる場合
+        """
         history = {name: [value] for name, value in current.items()}
         for index in range(loop.steps):
             inner = self.child({**current, STEP: index})
@@ -620,26 +688,16 @@ class Scope:
             for name, value in following.items():
                 before = history[name][-1]
                 # 1 つの数で始めた状態は, 1 回進めた後の形に広げる
-                if index == 0 and before.numel() == 1:
+                if widens and index == 0 and before.numel() == 1:
                     history[name][0] = before.reshape(
                         (1,) * value.ndim
                     ).expand_as(value)
                 elif value.shape != before.shape:
-                    raise RowError(
-                        f"「{name}」の次の値",
-                        "進める前と後で形が変わります "
-                        f"({shape_text(before)} から {shape_text(value)})。"
-                    )
+                    raise ShapeChange(name, before, following)
                 history[name].append(value)
             current = following
-        stacked = {}
-        for name, values in history.items():
-            kind = values[-1].dtype
-            stacked[name] = self.marked(
-                name, torch.stack([value.to(kind) for value in values])
-            )
 
-        return stacked
+        return history
 
 
 def row_value(row: str, tree: ast.AST, scope: Scope) -> Any:

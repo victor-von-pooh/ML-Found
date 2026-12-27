@@ -95,6 +95,8 @@ REASONS = (
      "[Oo]verflow|too large|too big", "数が大きすぎます。"),
     ("^Target .* out of bounds",
      "ce に渡した番号が、クラスの数の範囲にありません。"),
+    ("0-dim|tensor of dimension 0",
+     "1 つの数には番号が無いので、[ ] を消してください。"),
     ("out of bounds|out of range|too many indices",
      "[ ] の中の番号に当たる値がありません。番号は 0 から、並びの長さより 1 "
      "小さい数までです。"),

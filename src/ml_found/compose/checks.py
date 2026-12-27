@@ -249,7 +249,7 @@ def shape_errors(places: Mapping, unknowns: Mapping) -> list[str]:
         ):
             errors.append(
                 f"「{name}」の shape には、1 以上の整数を並べて書いてください "
-                f"({shape})。例: [3] か [8, 2]。"
+                f"({shape})。例: [3] か [8, 2]。1 つの数なら [] です。"
             )
 
     return errors

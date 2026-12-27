@@ -571,7 +571,7 @@ def finite_slope(slope: torch.Tensor) -> torch.Tensor:
     slope: torch.Tensor
         直した勾配
     """
-    fine = slope.isfinite().flatten(1).all(1)
+    fine = slope.isfinite().reshape(len(slope), -1).all(1)
     slope = torch.where(fine.reshape(-1, *[1] * (slope.ndim - 1)), slope,
                         torch.zeros_like(slope))
 
@@ -630,7 +630,8 @@ def clip_groups(
     """
     slopes = list(slopes)
     norms = torch.stack([
-        torch.linalg.vector_norm(slope.flatten(1), dim=1) for slope in slopes
+        torch.linalg.vector_norm(slope.reshape(len(slope), -1), dim=1)
+        for slope in slopes
     ]).norm(dim=0)
     if limit is not None:
         rate = (limit / (norms + 1e-6)).clamp(max=1.0)

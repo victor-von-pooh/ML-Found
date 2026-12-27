@@ -225,6 +225,50 @@ def test_data_uses(tmp_path: Path) -> None:
     )
 
 
+def test_progress_and_solve_uses(tmp_path: Path) -> None:
+    """
+    使う値を学習の進み具合が 1 のときの値で計算することと, 件ごとに解いた方程式
+    の答えが, 直接解いた値と同じになることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    tensors = {split: {"A": 3 * torch.eye(3) + 0.3 * torch.randn(count, 3, 3),
+                       "b": torch.randn(count, 3)}
+               for split, count in (("train", 12), ("test", 7))}
+    definition = {
+        "models": {"F": {}},
+        "values": {"解": "solve(A, F(b))",
+                   "混ぜた": "progress * 解 + (1 - progress) * b"},
+        "terms": {"誤差": {"formula": "mse(混ぜた, b)"}},
+        "uses": {"直に": {"formula": "progress * 解", "beside": ["混ぜた"]},
+                 "途中": {"formula": "at(混ぜた, progress=0.5)"},
+                 "ゆらした": {"formula": "0 * 解 + uniform_noise(b)"}}
+    }
+    composer, run_dir = learn(tmp_path, definition, {"F": nn.Linear(3, 3)},
+                              tensors=tensors, epochs=1, batch_size=5)
+    tables, b = tensors["test"]["A"], tensors["test"]["b"]
+    with torch.no_grad():
+        solved = torch.linalg.solve(
+            tables, composer.model.networks["F"](b)[:, :, None]
+        )[:, :, 0]
+    rows = table(run_dir, "use_1")[1]
+    np.testing.assert_allclose(rows[:, 1:4], solved.numpy(), atol=1e-5)
+    np.testing.assert_allclose(rows[:, 4:], solved.numpy(), atol=1e-5)
+    rows = table(run_dir, "use_2")[1]
+    np.testing.assert_allclose(rows[:, -3:], (0.5 * (solved + b)).numpy(),
+                               atol=1e-5)
+    rows = table(run_dir, "use_3")[1][:, -3:]
+    assert rows.min() >= 0 and rows.max() < 1 and len(np.unique(rows)) == 21
+
+
 def test_drawn_and_loop_uses(tmp_path: Path) -> None:
     """
     雑音から作る値と, 繰り返しで進む値の見本を確かめる関数
@@ -965,7 +1009,8 @@ def test_followed_model_in_uses() -> None:
      "beside の「max(image)」: 件ごとの値になりません"),
     # 書き間違い
     ({"formula": "G(E(imege))"},
-     "imege という名前がありません。使える名前: 件数、image、x、t、E、G。"),
+     "imege という名前がありません。使える名前: 件数、image、x、t、E、G、"
+     "progress (学習の進み具合)。"),
     ({"formula": "G(E(image)"}, "読めません"),
     ({"formula": "G(E(image))", "beside": "image"}, "[受け, 正解] のように"),
     ({"formula": "G(E(image))", "beside": ["正解"]},

@@ -1071,6 +1071,105 @@ def test_conditions_may_be_mixed_in_values() -> None:
     assert scope["kept"].item() == pytest.approx(2)
 
 
+# 式の中で重み w を学習する定義. fit は学習の誤差で, 繰り返しの中と, 学習した
+# 後の両方で使う
+INSIDE = {
+    "constants": {"x": "normal(6, 1)", "y": "sin(2 * x)", "xv": "normal(9, 1)",
+                  "s": "normal(1, 4)"},
+    "unknowns": {"v": {"shape": [4]}},
+    "values": {"z": "x @ w", "both": "stack(sin(z), tanh(z), dim=2)",
+               "out": "both[:, :, 1] @ v", "fit": "mean((out - y[:, 0])^2)",
+               "last": "x @ w[-1]", "late": "z[-1]", "louder": "out * rate"},
+    "loops": {
+        "学習": {"steps": 5, "state": {
+            "w": {"start": "s", "next": "w - 0.1 * d(fit, w)"},
+            "rate": {"start": "0.5", "next": "0.9 * rate"}
+        }},
+        "続き": {"steps": 2, "state": {
+            "q": {"start": "w[-1]", "next": "q + mean(w[0])"}
+        }},
+        "数える": {"steps": 2, "state": {
+            "total": {"start": "sum(w)", "next": "total + 1"}
+        }}
+    }
+}
+
+
+@pytest.mark.parametrize(("text", "plain"), [
+    # 1 歩分の値は, 繰り返しの中と同じ形のまま使う
+    ("at(out, x=xv, w=w[-1])", "tanh(xv @ w[-1]) @ v"),
+    ("at(fit, w=w[2])", "mean((tanh(x @ w[2]) @ v - y[:, 0])^2)"),
+    ("at(out, w=0.5)", "tanh(x @ (0.5 + 0 * s)) @ v"),
+    ("at(w - 0.1 * d(fit, w), w=w[3])", "w[4]"),
+    ("at(louder, w=w[-1], rate=rate[1])", "0.45 * tanh(x @ w[-1]) @ v"),
+    ("at(sum(w), w=w[-1])", "sum(w[-1])"),
+    # 別の繰り返しの歩を選んでも, w は 1 歩分の値になる
+    ("at(total[-1], w=w[-1])", "sum(w[-1]) + 2"),
+    # 全ての歩の値を渡すか, w の歩の番号を選ぶ式では, 全ての歩の値になる. 番号
+    # は, w から計算した値に付けていてもよい
+    ("at(z, w=2 * w)", "x @ (2 * w)"), ("at(last, w=2 * w)", "2 * last"),
+    ("at(last, w=s)", "x @ s"), ("at(q[-1], w=s)", "s + 2 * mean(s)"),
+    ("at(z[-1], w=s)", "x @ s"), ("at(late, w=s)", "x @ s"),
+    ("at((2 * w)[-1], w=s)", "2 * s"),
+    ("at(both[0, :, 1], w=s)", "tanh(x @ s)")
+])
+def test_states_are_replaced_by_one_step(text: str, plain: str) -> None:
+    """
+    繰り返しの状態を 1 歩分の値に替えた式が, その値で直に書いた式と同じ形, 値,
+    勾配になることを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        at を使う式
+    plain: str
+        直に書いた式
+
+    Returns
+    ----------
+    None
+    """
+    composition = Composition({**INSIDE, "terms": {
+        name: {"formula": f"sum(({formula})^2) + sum(v)"}
+        for name, formula in (("差", text), ("直に", plain))
+    }})
+    joint = joint_of(composition, None, 0)
+    torch.nn.init.normal_(joint.unknowns.scaled["v"],
+                          generator=torch.Generator().manual_seed(0))
+    scope, found = composition.scope(joint, {}), []
+    for name in ("差", "直に"):
+        value = composition.terms[name].formula.value(scope)
+        found += [value, torch.autograd.grad(
+            value, list(joint.parameters()), retain_graph=True,
+            materialize_grads=True
+        )[0]]
+    assert torch.allclose(found[0], found[2])
+    assert torch.allclose(found[1], found[3], atol=1e-6)
+    replaced, wanted = (compute(parse_formula(formula, mixed=True), scope)
+                        for formula in (text, plain))
+    assert replaced.shape == wanted.shape
+    assert torch.allclose(replaced, wanted, atol=1e-6)
+
+
+def test_wrong_steps_are_told() -> None:
+    """
+    繰り返しの状態を形の合わない値に替えたときに, 渡せる形を伝えることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    errors = definition_errors({**INSIDE, "terms": {
+        "差": {"formula": "mean(at(out, w=x)^2)"}
+    }})
+    assert len(errors) == 1 and "1 つの数か、1 × 4 の形の値" in errors[0]
+
+
 def test_definition_reads_without_torch() -> None:
     """
     式のたどり方を調べる部品が, PyTorch を読まずに使えることを確かめる関数

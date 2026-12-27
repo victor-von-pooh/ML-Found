@@ -290,8 +290,19 @@ class Reader:
         Raises
         ----------
         Coupled
-            全件が必要な値の場合と, 件とは別の点の並びを渡した場合
+            全件が必要な値の場合, 件とは別の点の並びを渡した場合と, 件に依る
+            式で繰り返しの状態を替える場合
         """
+        book = self.scope.book
+        needed = {found for name in formula_names(tree.args[0])
+                  for found in book.reach(name, self.held)}
+        # 状態を 1 歩分の値に替えると軸の数が変わり, 替える前の値では件の並ぶ
+        # 軸を調べられない
+        if needed & self.moving and any(
+            item.arg in book.owners and item.arg not in self.scope.values
+            for item in tree.keywords
+        ):
+            raise Coupled()
         side = self.side(tree.args[0])
         places = [item.value for item in tree.keywords]
         single = all(

@@ -55,7 +55,9 @@ FUNCTIONS = {
                    "微分した値"},
     "at": {"args": (1, 1), "options": None,
            "label": "決めた場所での値。at(u, t=0) は t を 0 にした u、"
-                    "at(u, x=a, t=b) は a と b に並べた点での u"},
+                    "at(u, x=a, t=b) は a と b に並べた点での u。繰り返しの状"
+                    "態には 1 歩分の値も渡せる。at(out, w=w[-1]) は最後の w で"
+                    "の out で、out の中の sum(w) は 1 歩分の合計になる"},
     # まとめる
     "mean": {"args": (1, 1), "options": KEEPING, "label": "平均"},
     "sum": {"args": (1, 1), "options": KEEPING,

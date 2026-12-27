@@ -10,7 +10,7 @@ import torch
 from torch import nn
 
 from ml_found.compose.checks import (
-    batch_size_of, config_errors, data_names
+    batch_size_of, config_errors, data_names, untouched
 )
 from ml_found.compose.definition import (
     Composition, Remake, joint_of, loaders_of, plain, zero_slopes
@@ -28,6 +28,12 @@ from ml_found.utils.batch import move_to_device
 if TYPE_CHECKING:
     from ml_found.experiment import Experiment
     from ml_found.training.history import History
+
+# 条件ごとの乗数を使う課題で, 学習の前に決める勾配のノルムの上限の下限
+GRADIENT_LIMIT = 1.0
+
+# 小さくする式の勾配の大きさを測るときに, 求める値を範囲の中で無作為に選ぶ回数
+LIMIT_DRAWS = 9
 
 
 class Composer(Trainer):
@@ -219,7 +225,7 @@ class Composer(Trainer):
         grad_norm: Optional[float]
             クリップ前の勾配のノルム (組を並べたときは, 一番良い組のもの)
         """
-        limit = self.trainer_cfg.grad_clip_norm
+        limit = self.max_grad_norm
         if self.starts is None or (
             limit is None and not self.trainer_cfg.log_grad_norm
         ):
@@ -560,6 +566,7 @@ def train_composition(
                     composition.steady_terms(data_names(tensors)))
     choose_best(composition, joint, experiment)
     composer = Composer(composition, joint, experiment)
+    limit_gradients(composer, loaders["train"], seed)
 
     # 比べる相手. 求める値だけの課題は, 更新と同じ回数だけ無作為に試した解.
     # ほかは学習する前のモデル
@@ -624,3 +631,96 @@ def choose_best(
         trainer.mode = "max" if item["better"] == "higher" else "min"
     elif composition.grouped and not trainer.early_stopping.use:
         trainer.select_best = False
+
+
+def limit_gradients(composer: Composer, loader: Any, seed: int) -> None:
+    """
+    条件ごとの乗数を使う課題で, 勾配のノルムに上限を付ける関数
+
+    条件を大きく破っている間の勾配は, 残りの式の勾配の何千倍にもなることがあ
+    る. Adam は勾配の大きさを長く覚えていて, その分だけ歩幅を小さくする. 上限
+    が無いと, 条件を満たした後に残りの式が小さくならないまま止まる. 小さくする
+    式の勾配まで抑えないように, 上限は, 小さくする式だけの勾配のノルムの中央値
+    より小さくしない
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を始める前の Composer. trainer.grad_clip_norm を書いた課題では,
+        書いた上限を使う
+    loader: Any
+        学習の値を順に返すもの (loaders_of で作ったもの)
+    seed: int
+        乱数の種
+
+    Returns
+    ----------
+    None
+    """
+    composition, joint = composer.composition, composer.model
+    if not len(joint.multipliers) or composer.max_grad_norm is not None:
+        return
+    # LBFGS は勾配の変わり方から曲がり具合を見積もるので, 上限を付けない
+    if composer.use_closure or not composer.use_gradients:
+        return
+
+    # 範囲の中で無作為に選んだ値での, 小さくする式だけの勾配のノルム. 始めの
+    # 値で測ると, たまたま一番小さい所から始めたときに 0 になる
+    generator, sizes = generator_of("limit", seed), []
+    batch = move_to_device(loader.samples()[0], composer.device)
+    for _ in range(LIMIT_DRAWS):
+        drawn = move_to_device(joint.unknowns.draw(generator),
+                               composer.device)
+        values = {name: value.requires_grad_()
+                  for name, value in drawn.items()}
+        sizes.append(cost_slope(composition, joint, batch, values))
+    sizes = sorted(size for size in sizes if math.isfinite(size))
+    middle = sizes[len(sizes) // 2] if sizes else 0.0
+    composer.max_grad_norm = max(GRADIENT_LIMIT, middle)
+    shown = float(f"{composer.max_grad_norm:.3g}")
+    composer.logger.info(
+        f"勾配のノルムの上限を {shown:,.10g} にしました。守る条件を大きく破っ"
+        "ている間の大きな勾配で、学習が進まなくなるのを防ぎます。変えるときは "
+        "trainer.grad_clip_norm を書いてください。"
+    )
+
+
+def cost_slope(
+    composition: Composition, joint: Joint, batch: Mapping, values: Mapping
+) -> float:
+    """
+    求める値を決めて, 小さくする式の合計の勾配のノルムを計算する関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値
+    batch: Mapping
+        学習の始めの回の値
+    values: Mapping
+        求める値の名前から, 範囲を -1 から 1 に直した値
+
+    Returns
+    ----------
+    size: float
+        勾配のノルム (小さくする式が無ければ 0)
+    """
+    # モデルの状態と, 学習で引く乱数は変えない
+    with untouched(joint):
+        scope = composition.scope(joint, batch,
+                                  composition.generator("train"), values)
+        cost = sum(term.weight * term.formula.value(scope)
+                   for term in composition.terms.values()
+                   if term.formula.relation is None)
+        if not torch.is_tensor(cost) or not cost.requires_grad:
+            return 0.0
+        slopes = torch.autograd.grad(
+            cost, [*values.values(), *joint.movable(joint.networks)],
+            allow_unused=True
+        )
+    size = math.sqrt(sum(float(slope.abs().square().sum())
+                         for slope in slopes if slope is not None))
+
+    return size

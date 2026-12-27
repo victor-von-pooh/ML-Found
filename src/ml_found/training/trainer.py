@@ -737,9 +737,11 @@ class Trainer:
             self.named or self.no_params
             or class_uses_gradients(type(self.optimizer))
         )
+        # 勾配のノルムの上限を保存. 課題を見てから決めるときは, config に書かず
+        # ここだけを変える (使う人が書いていない値を config.yaml に残さない)
+        self.max_grad_norm = self.trainer_cfg.grad_clip_norm
         if not self.use_gradients and (
-            self.trainer_cfg.grad_clip_norm is not None
-            or self.trainer_cfg.log_grad_norm
+            self.max_grad_norm is not None or self.trainer_cfg.log_grad_norm
         ):
             raise ValueError(
                 f"{type(self.optimizer).__name__} は勾配を使わないので、"
@@ -1348,7 +1350,7 @@ class Trainer:
             クリップ前の勾配のノルム, クリップも記録もしない設定の場合は None
         """
         # クリップも記録もしない場合は計算なし
-        max_norm = self.trainer_cfg.grad_clip_norm
+        max_norm = self.max_grad_norm
         if max_norm is None and not self.trainer_cfg.log_grad_norm:
             grad_norm = None
             return grad_norm

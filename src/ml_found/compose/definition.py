@@ -3,8 +3,8 @@
 # から引いた点を渡す)
 import ast
 import keyword
-from itertools import chain
-from typing import Any, Iterable, Mapping, Optional
+from itertools import chain, product
+from typing import Any, Callable, Iterable, Mapping, Optional
 
 import torch
 from torch import nn
@@ -24,13 +24,22 @@ from ml_found.compose.plan import (
     searched_batch, wants_search
 )
 from ml_found.compose.scope import RowError, Scope
+from ml_found.compose.sequences import (
+    MASK, columns_of, loose_errors, row_lengths, sequence_errors,
+    sequence_names, shape_errors
+)
 from ml_found.compose.slopes import Slopes
 from ml_found.compose.streams import generator_of
+from ml_found.compose.tuning import (
+    HALVES, add_lora, length_limit, lora_layers, lora_of, misplaced_mask,
+    quiet, restored, save_memory, tuning_errors
+)
 from ml_found.compose.whole import whole_errors
 from ml_found.formula import Formula, compute
 from ml_found.formula_syntax import (
     CONSTANTS, DRAWS, FUNCTIONS, FormulaError, formula_names, normal_name
 )
+from ml_found.utils.requirements import MissingRequirementError
 
 # compose に書かなかった項目の値. points は範囲から 1 回に引く点の数, steps は
 # データが無いときの 1 エポックの更新の回数, check_points は検証とテストの点
@@ -38,8 +47,8 @@ from ml_found.formula_syntax import (
 # て同時に解く組の数, best は最良の時点を選ぶ測る式の名前, search は勾配を使わ
 # ずに試しながら探す設定 (true か, budget と method)
 DEFAULTS = {
-    "places": {}, "unknowns": {}, "constants": {}, "models": {},
-    "values": {}, "loops": {}, "terms": {}, "measures": {},
+    "places": {}, "sequences": {}, "unknowns": {}, "constants": {},
+    "models": {}, "values": {}, "loops": {}, "terms": {}, "measures": {},
     "points": 512, "steps": 20, "check_points": 2000, "trials": 2000,
     "starts": 1, "best": None, "search": None
 }
@@ -48,9 +57,11 @@ DEFAULTS = {
 # 値 (使ったお金, 着いた位置など) は, 良し悪しを決めずに値だけを残す
 KEYS = {
     "places": (("low", "high"), ("size",)),
+    "sequences": ((), ("column", "prompt", "answer")),
     "unknowns": ((), ("shape", "low", "high", "log", "complex", "start",
                       "order", "choice", "binary", "integer")),
-    "models": ((), ("inputs", "outputs", "follows", "rate", "frozen")),
+    "models": ((), ("inputs", "outputs", "follows", "rate", "frozen", "lora",
+                    "checkpointing", "of")),
     "loops": (("steps", "state"), ()),
     "terms": (("formula",), ("weight", "moves")),
     "measures": (("formula",), ("better", "known", "final"))
@@ -69,6 +80,14 @@ CHECKS = ("valid", "test")
 # 勾配が 0 でないかを見る所の数
 FLAT_TRIALS = 8
 
+# 長さの違う列を渡す課題で, 定義を確かめるときに渡す件数. 大きな言語モデルを
+# CPU で計算することがあるので少なくする
+TRIAL_SEQUENCES = 2
+
+# 1 歩分の値を, 式の計算の前に作り替える関数. 渡すのは, 値, 名前ごとのモデル,
+# 乱数生成器 (検証とテストで毎回同じ値にするため. 学習では None)
+Remake = Callable[[dict, dict, Optional[torch.Generator]], Mapping]
+
 
 class Term:
     def __init__(self, settings: Mapping, models: Iterable[str]):
@@ -84,8 +103,12 @@ class Term:
 
 class Composition:
     def __init__(
-        self, definition: Mapping, given: Optional[Mapping] = None
+        self, definition: Mapping, given: Optional[Mapping] = None,
+        remake: Optional[Remake] = None
     ):
+        # 1 歩分の値を作り替える関数を保存
+        self.remake = remake
+
         # 書かなかった項目を補った定義を保存
         definition = normal_definition(definition)
         self.settings = {
@@ -295,14 +318,51 @@ class Composition:
         Returns
         ----------
         steady: list[str]
-            満たす式の名前
+            満たす式の名前 (値を作り替える関数があれば, 何が変わるか分からな
+            いので空)
         """
-        moving = {*self.places, *self.settings["models"], *data, *DRAWS}
+        if self.remake is not None:
+            return []
+        moving = {*self.places, *self.settings["models"], *data, *DRAWS,
+                  *sequence_names(self.settings["sequences"])}
         steady = [name for name, term in self.terms.items()
                   if term.formula.relation is not None
                   and not self.uses(term.formula) & moving]
 
         return steady
+
+    def prepared(
+        self, joint: Joint, values: Mapping[str, Any],
+        generator: Optional[torch.Generator] = None
+    ) -> dict:
+        """
+        1 歩分の値を, 渡された関数で作り替える関数
+
+        作り替える間は, 学習するモデルも評価の状態 (dropout を切るなど) に
+        し, 勾配を計算しない
+
+        Parameters
+        ----------
+        joint: Joint
+            学習するモデルと求める値
+        values: Mapping[str, Any]
+            引いた点とデータ
+        generator: Optional[torch.Generator] = None
+            乱数生成器 (None なら学習の乱数)
+
+        Returns
+        ----------
+        made: dict
+            式に渡す値 (関数が無ければ元の値)
+        """
+        if self.remake is None:
+            return dict(values)
+        with torch.no_grad(), quiet(joint):
+            made = normal_keys(
+                self.remake(dict(values), joint.callables, generator)
+            )
+
+        return made
 
     def scope(
         self, joint: Joint, values: Mapping[str, Any],
@@ -563,16 +623,24 @@ def normal_definition(definition: Mapping) -> dict:
         名前の字をそろえた定義
     """
     normal = dict(definition)
-    for part in ("places", "constants", "unknowns", "models", "values"):
+    for part in ("places", "sequences", "constants", "unknowns", "models",
+                 "values"):
         normal[part] = {normal_name(name): item for name, item in (
             definition.get(part) or {}
         ).items()}
+    normal["sequences"] = {
+        name: {key: value and normal_name(value)
+               for key, value in item.items()}
+        for name, item in normal["sequences"].items()
+    }
     normal["models"] = {
         name: {
-            key: [normal_name(item) for item in value]
+            key: {taken: normal_name(given) for taken, given in value.items()}
+            if key == "inputs" and isinstance(value, Mapping)
+            else [normal_name(item) for item in value]
             if key in ("inputs", "outputs") and value
-            else normal_name(value) if key == "follows" and value else value
-            for key, value in (item or {}).items()
+            else normal_name(value) if key in ("follows", "of") and value
+            else value for key, value in (item or {}).items()
         } for name, item in normal["models"].items()
     }
     normal["loops"] = {
@@ -625,7 +693,8 @@ def loaders_of(
     composition: Composition
         並べた行
     tensors: Optional[Mapping[str, Mapping]] = None
-        分割の名前 (train, valid, test) から, 名前を付けたデータ
+        分割の名前 (train, valid, test) から, 名前を付けたデータ (sequences
+        の行で使う列は, 長さの違う並びのリストでよい)
     batch_size: int = 64
         データを 1 回に渡す件数
 
@@ -644,8 +713,10 @@ def loaders_of(
     else:
         loaders = {}
         for split, values in tensors.items():
-            batches = Batches(normal_keys(values), batch_size,
-                              split == "train")
+            batches = Batches(
+                columns_of(settings["sequences"], normal_keys(values)),
+                batch_size, split == "train"
+            )
             loaders[split] = batches if not places else Mixed(batches, Points(
                 places, points if split == "train" else checks,
                 len(batches), split if split in CHECKS else None
@@ -696,15 +767,21 @@ def joint_of(
     networks: Optional[Mapping[str, nn.Module]]
         名前ごとのモデル
     seed: int
-        求める値の始めの値を引く種
+        求める値の始めの値と, 足す LoRA の始めの値を引く種
 
     Returns
     ----------
     joint: Joint
-        まとめたもの (始めの値の違う組を同時に解くときは, 求める値が Team.
-        1 組目は, 1 組だけを解くときと同じ始めの値)
+        まとめたもの (lora などを書いたモデルは, 渡したモデル自身を加工する.
+        始めの値の違う組を同時に解くときは, 求める値が Team. 1 組目は, 1 組だ
+        けを解くときと同じ始めの値)
+
+    Raises
+    ----------
+    FormulaError
+        モデルを加工できないか, 始めの値を求められない場合
     """
-    settings = composition.settings
+    settings, networks = composition.settings, normal_keys(networks)
     if composition.searched:
         unknowns = Plan(settings["unknowns"], seed)
     else:
@@ -715,7 +792,23 @@ def joint_of(
                             for index in range(int(settings["starts"])))
         ]
         unknowns = Team(members) if composition.several else members[0]
-    joint = Joint(normal_keys(networks), unknowns, settings["models"])
+    for name, item in settings["models"].items():
+        lora = lora_of(item)
+        if lora is not None:
+            add_lora(name, networks[name], lora, seed)
+        if (item or {}).get("checkpointing"):
+            save_memory(name, networks[name])
+        owner = (item or {}).get("of")
+        if owner is not None and not (
+            lora_of(settings["models"][owner])
+            or lora_layers(networks[owner])
+        ):
+            raise FormulaError(
+                f"モデル {name} は、LoRA を切った {owner} を呼びますが、"
+                f"{owner} に LoRA が付いていません。{owner} の行に lora: 8 の"
+                "ように書いてください。"
+            )
+    joint = Joint(networks, unknowns, settings["models"])
 
     return joint
 
@@ -723,7 +816,7 @@ def joint_of(
 def definition_errors(
     definition: Mapping, networks: Optional[Mapping[str, nn.Module]] = None,
     tensors: Optional[Mapping] = None, given: Optional[Mapping] = None,
-    cfg: Any = None
+    cfg: Any = None, remake: Optional[Remake] = None
 ) -> list[str]:
     """
     定義とモデルとデータの食い違いを, 学習の前に全て見つける関数
@@ -741,6 +834,8 @@ def definition_errors(
     cfg: Any = None
         load_project_config で読んだ config. 渡すと, 1 回の件数を学習とそろ
         え, optimizer と早期終了の設定も確認
+    remake: Optional[Remake] = None
+        1 歩分の値を, 式の計算の前に作り替える関数
 
     Returns
     ----------
@@ -755,22 +850,230 @@ def definition_errors(
         return errors
     definition = normal_definition(definition)
     networks = normal_keys(networks)
-    names = [*data_names(tensors), *normal_keys(given)]
+    errors = column_errors(definition, tensors)
+    if errors:
+        return errors
+    names = value_names(definition["sequences"], tensors, given)
     errors = setting_errors(definition, names) or syntax_errors(
         definition
     ) or model_errors(definition["models"], networks, definition["terms"])
     if errors:
         return errors
 
-    # 決まっている値と始めの値を求め, 学習の設定と一緒に使えるかを確認
+    # 決まっている値を求め, モデルを加工して計算した後は, 元のモデルに戻す
     try:
-        composition = Composition(definition, given)
+        composition = Composition(definition, given, remake)
         composition.known()
-        joint = joint_of(composition, networks, 0)
-    except FormulaError as error:
-        return [str(error)]
+        with restored(networks, definition["models"]):
+            errors = joint_errors(composition, networks, tensors, names, cfg)
+    except (FormulaError, MissingRequirementError) as error:
+        errors = [str(error)]
+
+    return errors
+
+
+def value_names(
+    sequences: Mapping[str, Mapping], tensors: Optional[Mapping],
+    given: Optional[Mapping]
+) -> list[str]:
+    """
+    渡したデータから式で使えるようになる名前を返す関数
+
+    Parameters
+    ----------
+    sequences: Mapping[str, Mapping]
+        config の compose の sequences
+    tensors: Optional[Mapping]
+        分割の名前から, 名前を付けたデータ
+    given: Optional[Mapping]
+        件に依らず毎回渡すデータ
+
+    Returns
+    ----------
+    names: list[str]
+        長さのそろったデータ, 長さの違う列の行, 毎回渡すデータの順
+    """
+    ready = {
+        split: {name: value for name, value in values.items()
+                if isinstance(value, torch.Tensor)}
+        for split, values in (tensors or {}).items()
+    }
+    names = [*data_names(ready), *sequence_names(sequences),
+             *normal_keys(given)]
+
+    return names
+
+
+def column_errors(
+    definition: Mapping, tensors: Optional[Mapping]
+) -> list[str]:
+    """
+    モデルの加工の行と, 長さの違う列の行の, 直す所を返す関数
+
+    Parameters
+    ----------
+    definition: Mapping
+        名前の字をそろえた定義
+    tensors: Optional[Mapping]
+        分割の名前から, 名前を付けたデータ
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    sequences = definition["sequences"]
+    errors = tuning_errors(definition["models"]) + shape_errors(sequences)
+    if sequences and not tensors:
+        errors.append(
+            "sequences に書いた列のデータが渡されていません。train と、valid か "
+            "test のデータに、その列を入れて渡してください。"
+        )
+    if errors:
+        return errors
+    columns = {split: normal_keys(values)
+               for split, values in (tensors or {}).items()}
+
+    # 1 つの分割にあれば, ほかの分割も同じ直しで済むことが多いので伝えない.
+    # 列の名前の書き間違いなら, 使われていない列は間違いを直せば無くなる
+    for split, values in columns.items():
+        errors = errors or sequence_errors(sequences, split, values)
+    errors = errors or loose_errors(sequences, columns.values())
+
+    return errors
+
+
+def model_calls(composition: Composition) -> dict[str, list[list]]:
+    """
+    式の中でモデルに渡す値の名前を集める関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+
+    Returns
+    ----------
+    calls: dict[str, list[list]]
+        モデルの名前から, 呼ぶ所ごとの渡す値の名前 (名前だけでない式は None).
+        括弧を付けずに使うモデルは, inputs に書いた名前
+    """
+    book = composition.book
+    calls = {name: [list(names)] if names else []
+             for name, names in book.models.items()}
+    trees = [
+        *(term.formula.tree for term in composition.terms.values()),
+        *(formula.tree for formula in composition.measures.values()),
+        *book.rows.values(),
+        *(tree for loop in book.loops.values()
+          for part in (loop.starts, loop.nexts) for tree in part.values())
+    ]
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and node.func.id in calls:
+                calls[node.func.id].append([
+                    item.id if isinstance(item, ast.Name) else None
+                    for item in node.args
+                ])
+
+    return calls
+
+
+def passing_errors(
+    composition: Composition, networks: Mapping[str, nn.Module],
+    tensors: Optional[Mapping]
+) -> list[str]:
+    """
+    長さの違う列を, モデルが受け取れるかを確かめる関数
+
+    長すぎる件が後ろにだけあると, 学習を始めてから止まる. 止まらずに, 学んで
+    いない位置の値で計算が進むモデルもある
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    networks: Mapping[str, nn.Module]
+        名前ごとのモデル
+    tensors: Optional[Mapping]
+        分割の名前から, 名前を付けたデータ
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    sequences, errors = composition.settings["sequences"], []
+    if not sequences:
+        return []
+    for name, calls in model_calls(composition).items():
+        item = composition.settings["models"][name] or {}
+        network = networks[item.get("of") or name]
+
+        # 引数の名前を書かずに並べて渡すと, 印が別の引数に入るモデル
+        second = None if composition.book.takes.get(name) or getattr(
+            network, "input_names", None
+        ) else misplaced_mask(network)
+        masked = next((call for call in calls if len(call) > 1 and (
+            call[0] in sequences and call[1] == call[0] + MASK
+        )), None)
+        if second is not None and masked is not None:
+            errors.append(
+                f"モデル {name} が 2 つ目に受け取るのは {second} なので、"
+                f"{masked[1]} を並べて渡せません。models の {name} の行に "
+                f"inputs: {{input_ids: {masked[0]}, attention_mask: "
+                f"{masked[1]}}} と書いてください。"
+            )
+
+        # 位置の数に上限があるモデルでは, 全ての分割の全ての件の長さを見る
+        limit = length_limit(network)
+        given = dict.fromkeys(part for call in calls for part in call
+                              if part in sequences)
+        for part, split in product(given if limit else (), tensors or {}):
+            lengths = row_lengths(sequences[part], normal_keys(tensors[split]))
+            long = [index for index, length in enumerate(lengths)
+                    if length > limit]
+            if long:
+                errors.append(
+                    f"{split} の {part} の {len(long)} 件は、モデル {name} に渡"
+                    f"す長さが上限の {limit} を超えます (例: 0 から数えて "
+                    f"{long[0]} 件目の長さは {lengths[long[0]]})。短くするか、"
+                    "除いてください。"
+                )
+
+    return errors
+
+
+def joint_errors(
+    composition: Composition, networks: Mapping[str, nn.Module],
+    tensors: Optional[Mapping], names: Iterable[str], cfg: Any
+) -> list[str]:
+    """
+    学習の設定と一緒に使えるかを確かめ, 全ての式を 1 回計算する関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    networks: Mapping[str, nn.Module]
+        名前ごとのモデル (lora などを書いたモデルは加工する)
+    tensors: Optional[Mapping]
+        分割の名前から, 名前を付けたデータ
+    names: Iterable[str]
+        渡したデータから式で使える名前
+    cfg: Any
+        config (無ければ None)
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    joint = joint_of(composition, networks, 0)
     errors = zero_slopes(composition, data_names(tensors))[0] or (
-        weight_errors(composition) + config_errors(composition, tensors, cfg)
+        passing_errors(composition, normal_keys(networks), tensors)
+        + weight_errors(composition) + half_errors(joint)
+        + config_errors(composition, tensors, cfg)
     )
     if not errors and composition.several and joint.unknowns.same():
         errors.append(
@@ -784,10 +1087,76 @@ def definition_errors(
         errors = searched_errors(composition, joint, tensors)
         return errors
 
-    # 学習と同じ件数の値で, 全ての式を計算
-    loaders = loaders_of(composition, tensors, batch_size_of(cfg))
+    # 学習と同じ件数の値で計算 (長さの違う列は, 件数を減らす)
+    loaders = loaders_of(
+        composition, tensors, TRIAL_SEQUENCES
+        if composition.settings["sequences"] else batch_size_of(cfg)
+    )
     with untouched(joint):
-        errors = trial_errors(composition, joint, loaders)
+        errors = made_errors(composition, joint, loaders, names) or (
+            trial_errors(composition, joint, loaders)
+        )
+
+    return errors
+
+
+def half_errors(joint: Joint) -> list[str]:
+    """
+    学習する重みが半精度のモデルを伝える関数
+
+    Parameters
+    ----------
+    joint: Joint
+        学習するモデルと求める値
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    errors = [
+        f"モデル {name} の学習する重みが半精度 ({param.dtype}) です。小さな更新"
+        "が丸めで消えるので、float32 で読み込むか、models の行に lora を書いて"
+        "ください。"
+        for name, network in joint.networks.items()
+        for param in [next((item for item in network.parameters()
+                            if item.requires_grad and item.dtype in HALVES),
+                           None)] if param is not None
+    ]
+
+    return errors
+
+
+def made_errors(
+    composition: Composition, joint: Joint, loaders: Mapping,
+    names: Iterable[str]
+) -> list[str]:
+    """
+    値を作り替える関数が足した名前が, ほかの行の名前と重なっていないかを確か
+    める関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値
+    loaders: Mapping
+        分割の名前から, 値を順に返すもの
+    names: Iterable[str]
+        渡したデータから式で使える名前
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    if composition.remake is None:
+        return []
+    batch = loaders["train"].samples()[0]
+    made = composition.prepared(joint, batch, generator_of("trial"))
+    added = [name for name in made if name not in batch]
+    errors = setting_errors(composition.settings, [*names, *added])
 
     return errors
 
@@ -853,9 +1222,7 @@ def zero_slopes(
     notes: list[str]
         0 として進める所を伝える文 (無ければ空)
     """
-    book = composition.book
-    slopes = Slopes(book, composition.places, composition.settings["unknowns"],
-                    data, Single(composition))
+    book, unknowns = composition.book, composition.settings["unknowns"]
     aims = [
         *((name, term.formula.tree)
           for name, term in composition.terms.items()),
@@ -868,6 +1235,13 @@ def zero_slopes(
           for part in (loop.starts, loop.nexts)
           for name, tree in part.items())
     ]
+
+    # 長さの違う列と, 値を作り替える関数が足した値も, データの列として調べる
+    known = {*composition.fixed, *composition.places, *unknowns}
+    used = {name for _, tree in [*aims, *rows] for name in formula_names(tree)}
+    data = {*data, *(name for name in used - known if name not in book)}
+    slopes = Slopes(book, composition.places, unknowns, data,
+                    Single(composition))
     errors, notes = slopes.check(aims, rows)
 
     return errors, notes
@@ -935,7 +1309,12 @@ def trial_errors(
                                 key=lambda pair: pair[0] != "train"):
         joint.train(split == "train")
         measured = split in CHECKS and split not in parted
-        for batch in loader.samples():
+
+        # 長さの違う列は, 件数ではなく長さが毎回違うので, 始めの回だけを見る
+        samples = loader.samples()[:1 if (
+            composition.settings["sequences"]
+        ) else None]
+        for batch in samples:
             missing = missing_errors(first, batch, used, split)
             if missing:
                 errors += missing
@@ -1083,7 +1462,9 @@ def batch_errors(
     formulas = {name: term.formula for name, term in composition.terms.items()}
     tried = {**formulas, **(composition.measures if measured else {})}
     with torch.set_grad_enabled(learned or composition.sloped):
-        scope = composition.scope(joint, batch, generator_of("trial"))
+        generator = generator_of("trial")
+        made = composition.prepared(joint, batch, generator)
+        scope = composition.scope(joint, made, generator)
         for name, formula in tried.items():
             try:
                 value = formula.value(scope)
@@ -1103,7 +1484,7 @@ def batch_errors(
             elif learned and name in formulas:
                 found = moved_names(composition, joint, name, value)
                 moved |= found
-                errors += flat_errors(composition, joint, name, batch) or (
+                errors += flat_errors(composition, joint, name, made) or (
                     still_errors(composition, name, found)
                 )
     if learned and not errors:
@@ -1136,10 +1517,9 @@ def moved_names(
     """
     names = composition.terms[name].moves
     if names is None:
-        names = [*composition.settings["models"],
+        names = [*learned_models(composition.settings["models"]),
                  *composition.settings["unknowns"]]
     owners = [(target, param) for target in names
-              if target not in joint.fixed
               for param in joint.movable([target])]
     if not owners or not value.requires_grad:
         return set()
@@ -1174,7 +1554,8 @@ def still_errors(
     errors = []
     if not moved:
         learned = composition.terms[name].moves or [
-            *composition.settings["models"], *composition.settings["unknowns"]
+            *learned_models(composition.settings["models"]),
+            *composition.settings["unknowns"]
         ]
         errors.append(
             f"「{name}」の式の値は、学ぶもの ({'、'.join(learned)}) を動かして"
@@ -1182,6 +1563,27 @@ def still_errors(
         )
 
     return errors
+
+
+def learned_models(models: Mapping[str, Optional[Mapping]]) -> list[str]:
+    """
+    学習するモデルの名前を集める関数
+
+    Parameters
+    ----------
+    models: Mapping[str, Optional[Mapping]]
+        config の compose の models
+
+    Returns
+    ----------
+    names: list[str]
+        固定するもの, 追いかけるもの, 調整の前の状態で呼ぶものを除いた名前
+    """
+    names = [name for name, item in models.items()
+             if not any((item or {}).get(key)
+                        for key in ("frozen", "follows", "of"))]
+
+    return names
 
 
 def idle_errors(
@@ -1208,9 +1610,8 @@ def idle_errors(
     """
     models = composition.settings["models"]
     names = [
-        *(name for name, item in models.items()
-          if name not in joint.fixed and not (item or {}).get("follows")
-          and joint.movable([name])), *composition.settings["unknowns"]
+        *(name for name in learned_models(models) if joint.movable([name])),
+        *composition.settings["unknowns"]
     ]
     advice = "moves を書いた式では、moves にも名前を足してください。" if (
         composition.grouped
@@ -1243,13 +1644,16 @@ def unused_errors(
     errors: list[str]
         直す所の文 (無ければ空)
     """
+    if composition.remake is not None:
+        # 値を作り替える関数の中で使っているかは, 式からは分からない
+        return []
     models = {name: item or {} for name, item
               in composition.settings["models"].items()}
     leaders = {item.get("follows") for item in models.values()}
     errors = [
         f"モデル「{name}」は、どの式にも出てきません。式の中で使うか、使わ"
         "ないなら消してください。" for name, item in models.items()
-        if (item.get("frozen") or item.get("follows"))
+        if name not in learned_models(models)
         and name not in used and name not in leaders
     ]
 

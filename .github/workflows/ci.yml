@@ -52,6 +52,7 @@ jobs:
           cache-dependency-path: pyproject.toml
       # CUDA の無い軽い PyTorch を先に入れてから, パッケージとテストの依存を入れる
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      # 強化学習の CartPole のテストのため, 追加の依存 rl も入れる
-      - run: pip install -e ".[dev,examples,rl]"
+      # 強化学習の CartPole と, 既製のモデルに付ける LoRA のテストのため, 追加の
+      # 依存 rl と peft も入れる
+      - run: pip install -e ".[dev,examples,rl,peft]"
       - run: pytest -q

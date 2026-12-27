@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 NUMBERS = {"places": ("low", "high"), "unknowns": ("low", "high"),
            "models": ("rate",), "terms": ("weight",)}
 LISTS = {"models": ("inputs", "outputs"), "terms": ("moves",)}
-FLAGS = {"unknowns": ("log", "complex"), "models": ("frozen",),
+FLAGS = {"unknowns": ("log", "complex"),
+         "models": ("frozen", "checkpointing"),
          "measures": ("final",)}
 
 # 学習の記録で使っているので, 式には付けられない名前
@@ -151,7 +152,10 @@ def value_errors(definition: Mapping) -> list[str]:
             errors += [
                 f"「{name}」の {key} には、名前を並べて書いてください "
                 f"({item[key]})。例: [x, t]。" for key in LISTS.get(part, ())
-                if item.get(key) is not None and not named_list(item[key])
+                if item.get(key) is not None and not named_list(
+                    list(item[key].values()) if key == "inputs"
+                    and isinstance(item[key], Mapping) else item[key]
+                )
             ]
             errors += [
                 f"「{name}」の {key} には、true か false を書いてください "
@@ -302,9 +306,10 @@ def model_errors(
     errors: list[str]
         直す所の文 (無ければ空)
     """
-    errors = [f"モデル {name} が渡されていません。" for name in models
-              if name not in networks]
     models = {name: item or {} for name, item in models.items()}
+    errors = [f"モデル {name} が渡されていません。"
+              for name, item in models.items()
+              if name not in networks and item.get("of") is None]
     for name, item in models.items():
         leader, rate = item.get("follows"), number_of(item.get("rate", 0.01))
         if leader is None:
@@ -335,11 +340,11 @@ def model_errors(
     for name, item in terms.items():
         for target in item.get("moves") or []:
             row = models.get(target, {})
-            if row.get("frozen") or row.get("follows"):
+            if row.get("frozen") or row.get("follows") or row.get("of"):
                 errors.append(
                     f"「{name}」で動かすもの {target} は、固定したモデルか、"
-                    "ほかのモデルを追いかけるモデルなので、式では動かせません。"
-                    "moves から消してください。"
+                    "ほかのモデルを追いかけるモデルか、調整の前のモデルなので、"
+                    "式では動かせません。moves から消してください。"
                 )
 
     return errors

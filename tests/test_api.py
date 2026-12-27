@@ -12,7 +12,7 @@ import ml_found
     [
         "ml_found", "ml_found.config", "ml_found.experiment",
         "ml_found.training", "ml_found.utils", "ml_found.utils.plotting",
-        "ml_found.rl",
+        "ml_found.rl", "ml_found.search", "ml_found.search.runner",
         "ml_found.training.trainer", "ml_found.experiment.setup"
     ]
 )

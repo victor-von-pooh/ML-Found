@@ -13,6 +13,7 @@ if TYPE_CHECKING:
         save_evaluation, save_sample, start_experiment, task_from_dataset,
         unregister_rng, write_experiment_name, write_task
     )
+    from ml_found.search import Search, random_best, run_search
     from ml_found.training import (
         FrechetInceptionDistance, History, PinballLoss, Trainer,
         average_precision, frechet_distance, ndcg_at_k, order_cost,
@@ -45,6 +46,9 @@ SOURCES = {
     "unregister_rng": "ml_found.experiment",
     "write_experiment_name": "ml_found.experiment",
     "write_task": "ml_found.experiment",
+    "Search": "ml_found.search",
+    "random_best": "ml_found.search",
+    "run_search": "ml_found.search",
     "FrechetInceptionDistance": "ml_found.training",
     "History": "ml_found.training",
     "PinballLoss": "ml_found.training",
@@ -76,6 +80,7 @@ except metadata.PackageNotFoundError:
 __all__ = [
     "Experiment", "FrechetInceptionDistance", "History",
     "MissingRequirementError", "PinballLoss", "Trainer", "average_precision",
+    "Search", "random_best", "run_search",
     "describe_origin", "describe_requirements", "environment_packages",
     "frechet_distance", "load_config", "load_evaluations",
     "load_project_config", "load_samples", "load_task", "ndcg_at_k",

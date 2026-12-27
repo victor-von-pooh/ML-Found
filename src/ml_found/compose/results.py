@@ -10,8 +10,8 @@ import torch
 from ml_found.compose.book import STEP
 from ml_found.compose.definition import Composition
 from ml_found.compose.parts import Unknowns
+from ml_found.compose.plan import kind_of
 from ml_found.compose.scope import Outputs
-from ml_found.compose.streams import generator_of
 from ml_found.experiment.results import (
     NAME_PATTERN, save_evaluation, save_sample
 )
@@ -29,9 +29,30 @@ FIELD_COLUMNS = 4
 PATH_COLUMNS = 6
 
 
+def noted(text: str, note: str) -> str:
+    """
+    評価の説明に, 結果の読み方の文を足す関数
+
+    Parameters
+    ----------
+    text: str
+        説明
+    note: str
+        足す文 (無ければ空)
+
+    Returns
+    ----------
+    joined: str
+        1 つにした説明
+    """
+    joined = f"{text}。{note}" if note else text
+
+    return joined
+
+
 def save_results(
     composer: "Composer", batch: dict, split: str, after: dict, before: dict,
-    rival: str
+    rival: str, note: str = ""
 ) -> None:
     """
     式の値, 満たす式を破った量, 求めた値を実験に書く関数
@@ -50,13 +71,16 @@ def save_results(
         比べる相手の値
     rival: str
         比べる相手の名前
+    note: str = ""
+        説明に足す, 結果の読み方の文
 
     Returns
     ----------
     None
     """
     composition, experiment = composer.composition, composer.experiment
-    epoch = composer.checkpoint.best_epoch
+    # 最良の時点を選ばない課題では, 最後のエポック
+    epoch = composer.checkpoint.best_epoch or len(composer.history.records)
 
     # 式ごとの値
     rows = [
@@ -69,8 +93,9 @@ def save_results(
     ]
     save_evaluation(
         experiment, "terms", rows, split, baseline=rival, epoch=epoch,
-        description="式ごとの値。満たす式は、破った量の 2 乗の平均と、最も"
-                    "大きく破った量 (worst)", better={"value": "lower"}
+        description=noted("式ごとの値。満たす式は、破った量の 2 乗の平均と、"
+                          "最も大きく破った量 (worst)", note),
+        better={"value": "lower"}
     )
 
     # 測る式の値と, 既知の値
@@ -83,12 +108,12 @@ def save_results(
                 row[f"{name}_known"] = known[name]
             better[name] = item.get("better", "lower")
         save_evaluation(experiment, "measures", row, split, baseline=rival,
-                        epoch=epoch, description="確認に使う値",
+                        epoch=epoch, description=noted("確認に使う値", note),
                         better=better)
 
     # 求めた値と, 学んだモデルの出力の図
     if composition.settings["unknowns"]:
-        save_solution(composer.model.unknowns, experiment, split)
+        save_solution(composer.model.unknowns, experiment, split, note)
     save_fields(composition, composer, split)
     save_paths(composition, composer, batch, split)
     for row in rows:
@@ -99,7 +124,7 @@ def save_results(
 
 
 def save_solution(
-    unknowns: Unknowns, experiment: "Experiment", split: str
+    unknowns: Unknowns, experiment: "Experiment", split: str, note: str = ""
 ) -> None:
     """
     求めた変数の値を, 実験の solution.json と評価の表に書く関数
@@ -112,6 +137,8 @@ def save_solution(
         実験
     split: str
         評価の表に書く分割の名前
+    note: str = ""
+        説明に足す, 結果の読み方の文
 
     Returns
     ----------
@@ -120,6 +147,9 @@ def save_solution(
     solution, columns = {}, {}
     for name, value in unknowns.actual().items():
         value = value.detach().cpu()
+        # 整数と, するかしないかは, 式では小数で計算するので整数に直す
+        if kind_of(unknowns.settings[name]) in ("integer", "binary"):
+            value = value.long()
         parts = (
             {f"{name}_real": value.real, f"{name}_imag": value.imag}
             if value.is_complex() else {name: value}
@@ -150,8 +180,8 @@ def save_solution(
     ]
     save_evaluation(
         experiment, "solution", rows, split,
-        description=f"求めた変数の値 ({SOLUTION_ROWS} 行まで。全ての値は "
-                    "solution.json)"
+        description=noted(f"求めた変数の値 ({SOLUTION_ROWS} 行まで。全ての値"
+                          "は solution.json)", note)
     )
 
 
@@ -370,7 +400,7 @@ def save_paths(
         return
     scope = composition.scope(
         composer.model, move_to_device(batch, composer.device),
-        generator_of("path")
+        composition.generator(split)
     )
     for name, label in file_labels(composition.book.owners).items():
         with torch.set_grad_enabled(composition.sloped):

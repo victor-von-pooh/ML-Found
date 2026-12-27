@@ -648,6 +648,10 @@ class Trainer:
         # (勾配で学習しないので, Optimizer と Scheduler を作らない)
         self.no_params = next(iter(self.model.parameters()), None) is None
 
+        # 学習のフェーズを飛ばすかどうかを保存 (パラメータが無くても, 継承した
+        # クラスが自分でモデルを変える場合は飛ばさない)
+        self.skips_training = self.no_params and not self.trains_by_itself()
+
         # Optimizer と Scheduler の作成 (名前付きの複数の Optimizer は別に作成)
         self.named = (
             uses_named_optimizers(experiment.cfg) and not self.no_params
@@ -833,9 +837,10 @@ class Trainer:
             "ません (config の optimizer, scheduler, optimizers は使いません)"
         )
 
-        # 毎エポック同じ検証になるので, エポック数が 1 でない場合は警告
+        # 学習しない場合は, 毎エポック同じ検証になるので, エポック数が 1 で
+        # なければ警告
         epochs = self.trainer_cfg.epochs
-        if epochs != 1:
+        if self.skips_training and epochs != 1:
             message = (
                 f"パラメータが無いモデルは学習しないので、trainer.epochs "
                 f"({epochs}) の毎エポックで同じ検証をします。"
@@ -843,6 +848,26 @@ class Trainer:
             )
             self.logger.warning(message)
             warnings.warn(message, stacklevel=4)
+
+    def trains_by_itself(self) -> bool:
+        """
+        パラメータが無いモデルでも, 学習のフェーズを回すかを返す関数
+
+        勾配を使わずに良い値を探す学習のように, step の中で自分でモデルの
+        バッファを変えるクラスは, True を返すように上書きする
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        trains: bool
+            回す場合は True (上書きしなければ, 検証だけを行う False)
+        """
+        trains = False
+
+        return trains
 
     def build_single_parts(
         self, optimizer: Optional[optim.Optimizer],
@@ -1593,8 +1618,9 @@ class Trainer:
         # 途中で学習する設定に変えた重みがあれば, 変わる前に複製
         self.shared_weights.release_trainable()
 
-        # 自分で更新する設定の場合は, 逆伝播と更新を行わずに回数のカウントだけ
-        if self.trainer_cfg.manual_optimization:
+        # 自分で更新する設定と, パラメータが無いモデルの場合は, 逆伝播と更新を
+        # 行わずに回数のカウントだけ
+        if self.trainer_cfg.manual_optimization or self.no_params:
             self.last_grad_norm = None
 
         # 勾配を使わない Optimizer は, loss だけを求める関数を渡して更新
@@ -4327,7 +4353,7 @@ class Trainer:
         )
 
         # パラメータを持たないモデルは学習しないので, 検証用のデータが必要
-        if self.no_params and valid_loader is None:
+        if self.skips_training and valid_loader is None:
             raise ValueError(
                 "パラメータが無いモデルは学習のフェーズを回さないので、"
                 "fit に検証用のデータ (valid_loader) を渡してください。"
@@ -4338,7 +4364,7 @@ class Trainer:
         prefixes = ["valid/"] + (
             ["train_eval/"] if self.trainer_cfg.eval_train else []
         )
-        if self.no_params and not monitor.startswith(tuple(prefixes)):
+        if self.skips_training and not monitor.startswith(tuple(prefixes)):
             raise ValueError(
                 f"パラメータが無いモデルは学習のフェーズを回さず、監視する"
                 f"指標 {monitor} を記録しません。trainer.monitor には "
@@ -4438,15 +4464,15 @@ class Trainer:
                 lrs = self.current_lrs()
 
                 # 学習し, 判定するエポックでは評価し直しと検証
-                # (判定しないエポックは学習だけ. パラメータを持たないモデルは
-                # 学習なし)
+                # (判定しないエポックは学習だけ. パラメータを持たないモデルは,
+                # 自分で学習するクラスのほかは学習なし)
                 # エポックの途中で止める要求があれば, このエポックを捨てて終了
                 judged = self.is_judged_epoch(epoch)
                 record = {"epoch": epoch}
                 self.epoch_extra = {}
                 self.epoch_start_step = self.global_step
                 try:
-                    if not self.no_params:
+                    if not self.skips_training:
                         record.update(
                             self.run_epoch(train_loader, train=True)
                         )

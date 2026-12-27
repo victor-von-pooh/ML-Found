@@ -65,7 +65,8 @@ REASONS = (
     ("^Target .* out of bounds",
      "ce に渡した番号が、クラスの数の範囲にありません。"),
     ("out of bounds|out of range|too many indices",
-     "[ ] の中の番号に当たる値がありません。"),
+     "[ ] の中の番号に当たる値がありません。番号は 0 から、並びの数より 1 小さい"
+     "数までです。"),
     ("slice step", "[ ] の中の範囲の書き方が合いません。"),
     ("failed to converge", "NaN か無限大があるか、分解できない行列です。"),
     ("singular", "逆行列の無い行列です。"),
@@ -472,6 +473,12 @@ def index_value(index: ast.AST, scope: "Scope") -> Any:
         ends = (index.lower, index.upper, index.step)
         value = slice(*(None if end is None else whole(compute(end, scope))
                         for end in ends))
+    elif isinstance(index, ast.Compare):
+        # 条件は 0 か 1 の値なので, 番号として使うと 0 番と 1 番を選んでしまう
+        raise FormulaError(
+            f"[ ] の中の条件「{ast.unparse(index)}」では、成り立つ所を選べ"
+            "ません。where(条件, a, b) か、条件を掛けた合計を使ってください。"
+        )
     else:
         value = whole(compute(index, scope))
 
@@ -498,15 +505,46 @@ def whole(value: Any) -> Any:
         整数でない場合
     """
     if isinstance(value, torch.Tensor):
-        if value.is_floating_point() or value.is_complex():
+        # clip や where を通した番号と, データの列は小数の型になるので, 値が
+        # 整数なら使う
+        index = value if is_whole(value) else numbers_of(value)
+        if index is None:
             raise FormulaError(NOT_INDEX)
-        index = value
     elif isinstance(value, (int, float)) and float(value).is_integer():
         index = int(value)
     else:
         raise FormulaError(NOT_INDEX)
 
     return index
+
+
+def all_hold(flags: torch.Tensor) -> bool:
+    """
+    条件が全ての所で成り立つかを返す関数
+
+    Parameters
+    ----------
+    flags: torch.Tensor
+        成り立つ所が True の tensor
+
+    Returns
+    ----------
+    found: bool
+        全て成り立てば True (torch.vmap の中では, まとめた全ての組を見る)
+    """
+    try:
+        found = bool(flags.all())
+    except RuntimeError:
+        # torch.vmap の中では値を見て分けられない. 値が 1 つの表から, 成り立た
+        # ない所だけ 1 番を引き, 番号が無いエラーになるかで見分ける
+        table = torch.zeros(1, device=flags.device)
+        try:
+            table[(~flags).long()]
+            found = True
+        except IndexError:
+            found = False
+
+    return found
 
 
 def has_whole(value: torch.Tensor) -> bool:
@@ -523,9 +561,31 @@ def has_whole(value: torch.Tensor) -> bool:
     whole: bool
         全て整数なら True (NaN か無限大があれば False)
     """
-    whole = bool((value.isfinite() & (value == value.round())).all())
+    whole = all_hold(value.isfinite() & (value == value.round()))
 
     return whole
+
+
+def numbers_of(value: torch.Tensor) -> Optional[torch.Tensor]:
+    """
+    小数の型の整数を, 番号に使う整数の型にする関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        値
+
+    Returns
+    ----------
+    numbers: Optional[torch.Tensor]
+        番号. 整数でない値か, 複素数があれば None
+    """
+    whole = not value.is_complex() and (
+        not value.is_floating_point() or has_whole(value)
+    )
+    numbers = value.long() if whole else None
+
+    return numbers
 
 
 def label_numbers(name: str, value: Any) -> torch.Tensor:
@@ -551,14 +611,12 @@ def label_numbers(name: str, value: Any) -> torch.Tensor:
     FormulaError
         整数でない値か, 欠損がある場合 (切り捨てると別の番号になるため)
     """
-    if value.is_complex() or (
-        value.is_floating_point() and not has_whole(value)
-    ):
+    numbers = numbers_of(value)
+    if numbers is None:
         raise FormulaError(
             f"{name} の番号に、整数でない値か欠損 (NaN) があります。0 から"
             "始まる整数の番号を渡してください。"
         )
-    numbers = value.long()
 
     return numbers
 
@@ -582,8 +640,8 @@ def power(left: Any, right: Any) -> Any:
     # 数どうしは小数で計算 (9**9**9 のような整数は, 計算が終わらないため)
     if isinstance(left, int) and isinstance(right, int):
         value = float(left) ** right
-    elif is_whole(left) and is_whole(right) and bool(
-        (plain_tensor(right) < 0).any()
+    elif is_whole(left) and is_whole(right) and not all_hold(
+        plain_tensor(right) >= 0
     ):
         # 整数のままだと, 2 ** -1 が 0 になるか, PyTorch に断られる
         value = tensor_of(left) ** right
@@ -1925,11 +1983,36 @@ def check_numbers(name: str, numbers: torch.Tensor, count: int) -> None:
     FormulaError
         範囲に無い番号がある場合
     """
-    if numbers.numel() and bool(((numbers < 0) | (numbers >= count)).any()):
-        raise FormulaError(
-            f"{name} の番号が、0 から {count - 1} の範囲にありません (渡した"
-            f"番号は {int(numbers.min())} から {int(numbers.max())})。"
-        )
+    if not numbers.numel() or all_hold((numbers >= 0) & (numbers < count)):
+        return
+    given = shown(" (渡した番号は {} から {})", numbers.min(), numbers.max())
+    raise FormulaError(
+        f"{name} の番号が、0 から {count - 1} の範囲にありません{given}。"
+    )
+
+
+def shown(text: str, *numbers: torch.Tensor) -> str:
+    """
+    エラーの文に, 渡された番号を入れる関数
+
+    Parameters
+    ----------
+    text: str
+        番号を入れる所を {} にした文
+    numbers: torch.Tensor
+        番号
+
+    Returns
+    ----------
+    filled: str
+        番号を入れた文 (torch.vmap の中では値を読めないので空)
+    """
+    try:
+        filled = text.format(*(int(number) for number in numbers))
+    except RuntimeError:
+        filled = ""
+
+    return filled
 
 
 def put(value: Any, index: Any, new: Any) -> torch.Tensor:
@@ -1963,11 +2046,11 @@ def put(value: Any, index: Any, new: Any) -> torch.Tensor:
         )
     if not isinstance(value, torch.Tensor) or not value.ndim:
         raise FormulaError("put の 1 つ目には、軸のある値を書いてください。")
-    number = int(place)
-    if not -len(value) <= number < len(value):
+    place, count = place.reshape(()).to(value.device), len(value)
+    if not all_hold((place >= -count) & (place < count)):
         raise FormulaError(
-            f"put の番号 {number} に当たる所がありません。0 から "
-            f"{len(value) - 1} までにしてください。"
+            f"put の番号{shown(' {} ', place)}に当たる所がありません。0 から "
+            f"{count - 1} までにしてください。"
         )
     base, filled = alike((value, new), value.device)
     if filled.ndim and filled.shape != value.shape[1:]:
@@ -1975,8 +2058,8 @@ def put(value: Any, index: Any, new: Any) -> torch.Tensor:
             f"put で入れる値の形 ({shape_text(filled)}) が、替える所の形 "
             f"({shape_text(value[0])}) と合いません。"
         )
-    spots = torch.arange(len(value), device=value.device)
-    chosen = (spots == number % len(value)).reshape(
+    spots = torch.arange(count, device=value.device)
+    chosen = (spots == place % count).reshape(
         -1, *[1] * (value.ndim - 1)
     )
     result = torch.where(chosen, filled, base)
@@ -2009,7 +2092,7 @@ def truncated(value: Any) -> Any:
         raise FormulaError(
             "int に複素数は書けません。real( ) などで実数にしてください。"
         )
-    if value.is_floating_point() and not bool(value.isfinite().all()):
+    if value.is_floating_point() and not all_hold(value.isfinite()):
         raise FormulaError("int に渡した値に、無限大か NaN があります。")
     result = value.long()
 
@@ -2209,7 +2292,7 @@ def eigen_parts(matrix: Any) -> tuple:
             # 重ねて渡したほかの行列の大きさに左右されないように, 行列ごと
             gap = (tensor - tensor.mH).abs().amax((-2, -1))
             size = tensor.abs().amax((-2, -1))
-            uneven = bool((gap > SYMMETRY * size).any())
+            uneven = not all_hold(~(gap > SYMMETRY * size))
         if uneven:
             raise FormulaError(
                 "eigh には対称な行列 (複素数なら、共役転置と同じ行列) を渡して"

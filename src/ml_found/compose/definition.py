@@ -3,6 +3,7 @@
 # から引いた点を渡す)
 import ast
 import keyword
+from itertools import chain
 from typing import Any, Iterable, Mapping, Optional
 
 import torch
@@ -10,13 +11,17 @@ from torch import nn
 
 from ml_found.compose.book import STEP, Book
 from ml_found.compose.checks import (
-    RESERVED, batch_size_of, config_errors, data_names, model_errors,
-    part_errors, place_name, range_errors, tensor_errors, untouched,
-    value_errors
+    RESERVED, batch_size_of, config_errors, count_texts, data_names,
+    model_errors, part_errors, place_name, range_errors, tensor_errors,
+    untouched, value_errors
 )
 from ml_found.compose.constants import constants_of, settled, starts_of
 from ml_found.compose.parts import (
     Batches, Joint, Mixed, Points, Unknowns
+)
+from ml_found.compose.plan import (
+    Plan, double_numbers, doubled, is_rounded, sample_errors, search_errors,
+    searched_batch, wants_search
 )
 from ml_found.compose.scope import RowError, Scope
 from ml_found.compose.slopes import slope_errors
@@ -29,18 +34,20 @@ from ml_found.formula_syntax import (
 # compose に書かなかった項目の値. points は範囲から 1 回に引く点の数, steps は
 # データが無いときの 1 エポックの更新の回数, check_points は検証とテストの点
 # の数, trials は比べる相手を無作為に試す回数の上限, best は最良の時点を選ぶ
-# 測る式の名前
+# 測る式の名前, search は勾配を使わずに試しながら探す設定 (true か, budget と
+# method)
 DEFAULTS = {
     "places": {}, "unknowns": {}, "constants": {}, "models": {},
     "values": {}, "loops": {}, "terms": {}, "measures": {},
     "points": 512, "steps": 20, "check_points": 2000, "trials": 2000,
-    "best": None
+    "best": None, "search": None
 }
 
 # それぞれの行に必ず書く項目と, 書いてもよい項目
 KEYS = {
     "places": (("low", "high"), ("size",)),
-    "unknowns": ((), ("shape", "low", "high", "log", "complex", "start")),
+    "unknowns": ((), ("shape", "low", "high", "log", "complex", "start",
+                      "order", "choice", "binary", "integer")),
     "models": ((), ("inputs", "outputs", "follows", "rate", "frozen")),
     "loops": (("steps", "state"), ()),
     "terms": (("formula",), ("weight", "moves")),
@@ -52,6 +59,9 @@ COUNTS = ("points", "steps", "check_points", "trials")
 
 # 実験の種を変えても, 毎回同じ点と乱数で比べる分割
 CHECKS = ("valid", "test")
+
+# 勾配が 0 でないかを見る所の数
+FLAT_TRIALS = 8
 
 
 class Term:
@@ -76,6 +86,8 @@ class Composition:
             name: definition.get(name) or default
             for name, default in DEFAULTS.items()
         }
+        # search は, 中身が空でも探すと書いた印なので, そのまま残す
+        self.settings["search"] = definition.get("search")
         models = self.settings["models"]
         self.places = {name: place_of(item)
                        for name, item in self.settings["places"].items()}
@@ -98,8 +110,42 @@ class Composition:
         )
 
         # 決まっている値と, 件に依らず毎回渡すデータを保存
-        self.fixed = constants_of(self.settings["constants"],
-                                  normal_keys(given))
+        given = normal_keys(given)
+        with double_numbers(self.searched):
+            self.fixed = constants_of(
+                self.settings["constants"],
+                doubled(given) if self.searched else given
+            )
+
+        # 試しながら探す課題では, 単精度に丸めたデータと, それから計算した値の
+        # 名前を保存 (条件の判定で, 丸めの分だけ幅を広げるため)
+        rounded = {name for name, value in given.items()
+                   if self.searched and is_rounded(value)}
+        texts = Book(rows={
+            name: item for name, item in self.settings["constants"].items()
+            if isinstance(item, str)
+        })
+        self.rounded = frozenset(rounded | {
+            name for name in texts.rows if texts.reach(name) & rounded
+        })
+
+    @property
+    def searched(self) -> bool:
+        """
+        勾配を使わずに, 試しながら探す課題かを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        searched: bool
+            search を書いたか, 連続の値でない求める値があれば True
+        """
+        searched = wants_search(self.settings)
+
+        return searched
 
     @property
     def grouped(self) -> bool:
@@ -248,8 +294,8 @@ class Composition:
         generator: Optional[torch.Generator] = None
             式の中の乱数の生成器 (None なら学習の乱数)
         unknowns: Optional[Mapping[str, torch.Tensor]] = None
-            求める値の代わりに使う, 範囲を -1 から 1 に直した値 (None なら
-            joint が持つ値)
+            求める値の代わりに使う, 範囲を -1 から 1 に直した値 (試しながら
+            探す課題では, 探す部品が渡す値. None なら joint が持つ値)
 
         Returns
         ----------
@@ -257,7 +303,9 @@ class Composition:
             式に渡す Scope
         """
         held = joint.unknowns.actual(unknowns)
-        sample = next(joint.parameters(), None)
+        if self.searched:
+            values, held = doubled(values), doubled(held)
+        sample = next(chain(joint.parameters(), joint.buffers()), None)
         scope = Scope(
             {**self.fixed, **values, **held},
             self.book, joint.callables, generator,
@@ -265,6 +313,28 @@ class Composition:
         )
 
         return scope
+
+    def generator(self, split: str) -> torch.Generator:
+        """
+        毎回同じ乱数を引く生成器を作る関数
+
+        Parameters
+        ----------
+        split: str
+            分割の名前
+
+        Returns
+        ----------
+        generator: torch.Generator
+            乱数生成器. 試しながら探す課題では, どの分割でも同じ乱数にする
+            (地図や需要を乱数で作った課題で, 探した課題とは別の課題で測らない
+            ように)
+        """
+        generator = generator_of(
+            "search" if self.searched else f"check {split}"
+        )
+
+        return generator
 
     def losses(
         self, scope: Scope, multipliers: Optional[Mapping] = None
@@ -551,6 +621,34 @@ def loaders_of(
     return loaders
 
 
+def whole_loaders(
+    composition: Composition, tensors: Optional[Mapping[str, Mapping]]
+) -> dict:
+    """
+    データを件に分けずに, 分割ごとに 1 回で渡すものを作る関数
+
+    試しながら探す課題で使う. 合計の条件 (重さの合計など) を, 一部の件だけで
+    測らないようにするため
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    tensors: Optional[Mapping[str, Mapping]]
+        分割の名前から, 名前を付けたデータ
+
+    Returns
+    ----------
+    loaders: dict
+        分割の名前から, 値を順に返すもの
+    """
+    rows = [len(value) for values in (tensors or {}).values()
+            for value in values.values()]
+    loaders = loaders_of(composition, tensors, max([1, *rows]))
+
+    return loaders
+
+
 def joint_of(
     composition: Composition, networks: Optional[Mapping[str, nn.Module]],
     seed: int
@@ -573,11 +671,12 @@ def joint_of(
         まとめたもの
     """
     settings = composition.settings
-    starts = starts_of(settings["unknowns"], composition.fixed, seed)
-    joint = Joint(
-        normal_keys(networks), Unknowns(settings["unknowns"], seed, starts),
-        settings["models"]
-    )
+    if composition.searched:
+        unknowns = Plan(settings["unknowns"], seed)
+    else:
+        starts = starts_of(settings["unknowns"], composition.fixed, seed)
+        unknowns = Unknowns(settings["unknowns"], seed, starts)
+    joint = Joint(normal_keys(networks), unknowns, settings["models"])
 
     return joint
 
@@ -635,6 +734,9 @@ def definition_errors(
         composition, tensors, cfg
     )
     if errors:
+        return errors
+    if composition.searched:
+        errors = searched_errors(composition, joint, tensors)
         return errors
 
     # 学習と同じ件数の値で, 全ての式を計算
@@ -702,19 +804,93 @@ def trial_errors(
                                 key=lambda pair: pair[0] != "train"):
         joint.train(split == "train")
         for batch in loader.samples():
-            missing = [name for name in first
-                       if name in used and name not in batch]
+            missing = missing_errors(first, batch, used, split)
             if missing:
-                errors.append(
-                    f"{place_name(split)}のデータに {'、'.join(missing)} が"
-                    "ありません。学習のデータと同じ名前で渡してください。"
-                )
+                errors += missing
                 break
             if batch_shape(batch) in seen:
                 continue
             seen.add(batch_shape(batch))
             errors += batch_errors(composition, joint, batch, split, False)
     errors += unused_errors(composition, used)
+
+    return errors
+
+
+def missing_errors(
+    first: Mapping, batch: Mapping, used: Iterable[str], split: str
+) -> list[str]:
+    """
+    式が使うデータが, 学習のほかの分割に無いときの文を返す関数
+
+    Parameters
+    ----------
+    first: Mapping
+        学習の始めの回の, 引いた点とデータ
+    batch: Mapping
+        ほかの分割の, 引いた点とデータ
+    used: Iterable[str]
+        全ての式が使う名前
+    split: str
+        分割の名前
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    missing = [name for name in first if name in used and name not in batch]
+    errors = [
+        f"{place_name(split)}のデータに {'、'.join(missing)} がありません。"
+        "学習のデータと同じ名前で渡してください。"
+    ] if missing else []
+
+    return errors
+
+
+def searched_errors(
+    composition: Composition, joint: Joint, tensors: Optional[Mapping]
+) -> list[str]:
+    """
+    試しながら探す課題で, 計算できない式と, 決めようのない求める値を返す関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        求める値
+    tensors: Optional[Mapping]
+        分割の名前から, 名前を付けたデータ
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    terms = [term.formula for term in composition.terms.values()]
+    used = frozenset().union(*map(
+        composition.uses, [*terms, *composition.measures.values()]
+    ))
+    errors = idle_errors(composition, joint, frozenset().union(
+        *map(composition.names_in, terms)
+    ))
+    with double_numbers():
+        first = searched_batch(composition, tensors)
+        loaders = whole_loaders(composition, tensors)
+        errors += sample_errors(composition, joint, first)
+        if errors:
+            return errors
+
+        # 検証とテストの件数でも計算できるか
+        seen = {batch_shape(first)}
+        for split in [name for name in CHECKS if name in loaders]:
+            batch = loaders[split].samples()[0]
+            found = missing_errors(first, batch, used, split)
+            if not found and batch_shape(batch) not in seen:
+                seen.add(batch_shape(batch))
+                found = sample_errors(composition, joint, batch, split)
+            errors += found
 
     return errors
 
@@ -766,16 +942,7 @@ def batch_errors(
         直す所の文 (無ければ空)
     """
     errors, moved, rows = [], set(), set()
-    count = len(next(iter(batch.values()))) if batch else 1
-    place = f" ({place_name(split)}の {count:,} 件)" if split else ""
-    advice = (
-        "学習の始めの回では計算できるので、件数に依る書き方をしていないかを"
-        "確認してください。normal(64, 1) のように件数を書く代わりに noise(x) "
-        "と書くと、x と同じ件数になります。"
-    ) if split else ""
-    if split and composition.places:
-        advice += ("範囲から引く点の数は、学習が points、検証とテストが "
-                   "check_points です。")
+    place, advice = count_texts(batch, split, bool(composition.places))
     formulas = {name: term.formula for name, term in composition.terms.items()}
     with torch.set_grad_enabled(learned or composition.sloped):
         scope = composition.scope(joint, batch, generator_of("trial"))
@@ -802,7 +969,9 @@ def batch_errors(
             elif learned and name in formulas:
                 found = moved_names(composition, joint, name, value)
                 moved |= found
-                errors += still_errors(composition, name, found)
+                errors += flat_errors(composition, joint, name, batch) or (
+                    still_errors(composition, name, found)
+                )
     if learned and not errors:
         errors = idle_errors(composition, joint, moved)
 
@@ -951,6 +1120,88 @@ def unused_errors(
     ]
 
     return errors
+
+
+def flat_errors(
+    composition: Composition, joint: Joint, name: str,
+    batch: Mapping[str, Any]
+) -> list[str]:
+    """
+    値は変わるのに, 勾配がどこでも 0 の式を伝える関数
+
+    個数や四捨五入の式がこれに当たる. 勾配で学習しても動かないので, 試しながら
+    探す書き方を案内する. 満たす式の左右の差には, 無作為な重みを掛けてから
+    合計する (平均を引いた差のように, 足すと必ず 0 になる式があるため)
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        求める値
+    name: str
+        式の名前
+    batch: Mapping[str, Any]
+        引いた点とデータ
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    if not composition.searchable:
+        return []
+
+    # 無作為に選んだ所の値と勾配
+    formula, found = composition.terms[name].formula, set()
+    for seed in range(FLAT_TRIALS):
+        generator = generator_of("flat", seed)
+        values = {key: value.requires_grad_() for key, value
+                  in joint.unknowns.draw(generator).items()}
+        scope = composition.scope(
+            joint, batch, generator_of("trial"), values
+        )
+        # 満たす式は, 守れている所では破った量が 0 のままなので, 左右の差を見る
+        value = formula.value(scope) if formula.relation is None else (
+            weighted_sum(formula.gap(scope))
+        )
+        value = value.real + value.imag if value.is_complex() else value
+        slopes = torch.autograd.grad(
+            value, list(values.values()), allow_unused=True
+        ) if value.requires_grad else []
+        if any(slope is not None and bool(slope.abs().sum() != 0)
+               for slope in slopes):
+            return []
+        found.add(float(value.detach()))
+    if len(found) == 1:
+        return []
+    errors = [
+        f"「{name}」の式は、個数や四捨五入のように値がとびとびに変わるので、"
+        "勾配で少しずつ小さくすることができません。compose に search: true を"
+        "書くと、値を試しながら探せます。"
+    ]
+
+    return errors
+
+
+def weighted_sum(gap: torch.Tensor) -> torch.Tensor:
+    """
+    要素ごとに決まった無作為な重みを掛けて, 合計する関数
+
+    Parameters
+    ----------
+    gap: torch.Tensor
+        満たす式の左右の差
+
+    Returns
+    ----------
+    total: torch.Tensor
+        1 つの値
+    """
+    weights = torch.randn(gap.shape, generator=generator_of("flat weights"))
+    total = (gap * weights.to(gap.device)).sum()
+
+    return total
 
 
 def syntax_errors(definition: Mapping) -> list[str]:
@@ -1173,6 +1424,10 @@ def setting_errors(
             )
 
     errors.extend(range_errors(parts["unknowns"]))
+
+    # 試しながら探す課題の書き方 (先に見つけた間違いを直してから確認)
+    if not errors:
+        errors.extend(search_errors(definition))
 
     # 記録の名前に使えない式の名前
     seen = [*RESERVED]

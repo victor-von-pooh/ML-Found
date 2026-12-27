@@ -63,7 +63,9 @@ class Composer(Trainer):
         None
         """
         super(Composer, self).on_epoch_start(phase)
-        self.generator = None if phase == "train" else check_generator(phase)
+        self.generator = None if phase == "train" else (
+            self.composition.generator(phase)
+        )
 
     def step(self, batch: Any, phase: str) -> dict:
         """
@@ -218,25 +220,6 @@ def grouped_loss(
     return loss
 
 
-def check_generator(split: str) -> torch.Generator:
-    """
-    検証とテストで毎回同じ乱数を引く生成器を作る関数
-
-    Parameters
-    ----------
-    split: str
-        分割の名前
-
-    Returns
-    ----------
-    generator: torch.Generator
-        乱数生成器
-    """
-    generator = generator_of(f"check {split}")
-
-    return generator
-
-
 def batch_count(batch: Mapping) -> int:
     """
     1 回に渡した件数を返す関数
@@ -286,7 +269,7 @@ def totals_of(
         破った量の最大)
     """
     sums, count, breaches = {}, 0, {}
-    generator = check_generator(split)
+    generator = composition.generator(split)
     joint.eval()
     for batch in loader:
         batch = move_to_device(batch, device)
@@ -347,7 +330,7 @@ def best_trial(
     for _ in range(count):
         values = move_to_device(unknowns.draw(generator), device)
         found = composition.losses(composition.scope(
-            joint, batch, check_generator(split), values
+            joint, batch, composition.generator(split), values
         ))
         broken, cost = 0.0, 0.0
         for name, term in composition.terms.items():
@@ -377,6 +360,9 @@ def train_composition(
     """
     config の compose に並べた式で学習し, 結果を実験に残す関数
 
+    順番や整数を求める課題と, search を書いた課題では, 勾配の学習の代わりに
+    値を試しながら探す (実験に残すものの形は同じ)
+
     Parameters
     ----------
     cfg: Any
@@ -405,6 +391,13 @@ def train_composition(
     errors = config_errors(composition, tensors, cfg)
     if errors:
         raise ValueError("\n".join(errors))
+
+    # 順番や整数を求める課題と search を書いた課題は, 勾配を使わずに探す
+    if composition.searched:
+        from ml_found.compose.searcher import search_composition
+
+        composer = search_composition(composition, experiment, tensors)
+        return composer
     joint = joint_of(composition, networks, seed)
     loaders = loaders_of(composition, tensors, batch_size_of(cfg))
     add_multipliers(composition, joint,

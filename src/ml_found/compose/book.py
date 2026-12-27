@@ -7,6 +7,9 @@ from ml_found.formula_syntax import (
     DRAWS, FormulaError, formula_names, parse_formula
 )
 
+# 途中の量が自分自身に戻るときに, 文に添える直し方
+LOOP_ADVICE = "前の値を使って進めたいときは、繰り返しとして書いてください。"
+
 # 繰り返しの中で使う, 今の回数 (0 から) の名前
 STEP = "step"
 
@@ -34,7 +37,7 @@ class Book:
         self, models: Optional[Mapping[str, Optional[Mapping]]] = None,
         rows: Optional[Mapping[str, str]] = None,
         loops: Optional[Mapping[str, Mapping]] = None,
-        trees: Iterable[ast.expr] = ()
+        trees: Iterable[ast.expr] = (), advice: str = LOOP_ADVICE
     ):
         # モデルを括弧なしで書いたときに渡す名前と, 名前を付けて渡すときの
         # モデルの引数の名前を保存 (別の行のモデルを呼ぶ行は, 書かなければ
@@ -62,6 +65,9 @@ class Book:
                       for name, item in (loops or {}).items()}
         self.owners = {state: loop for loop in self.loops.values()
                        for state in loop.starts}
+
+        # 自分自身に戻る式の直し方 (1 歩前の値の残し方が, 使う側で違うため)
+        self.advice = advice
 
         # d で微分する名前 (値を作るときに, 微分できるようにする) と, 乱数を
         # 引く式があるかを保存
@@ -131,8 +137,8 @@ class Book:
         key = (name if loop is None else loop, held)
         if key in path:
             raise FormulaError(
-                f"{name} の式をたどると、{name} 自身に戻ります。前の値を使って"
-                "進めたいときは、繰り返しとして書いてください。"
+                f"{name} の式をたどると、{name} 自身に戻ります。"
+                f"{self.advice}"
             )
         path = (*path, key)
 

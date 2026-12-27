@@ -4,7 +4,8 @@ from ml_found.rl.bundle import (
     POLICY_FORMAT_VERSION, GuardedPolicy, apply_guards, export_policy,
     file_sha256, load_policy, make_guards, read_policy_spec, space_to_dict
 )
-from ml_found.rl.env import make_env
+from ml_found.rl.env import make_env, make_formula_env
+from ml_found.rl.environment import environment_errors, environment_sizes
 from ml_found.rl.evaluate import evaluate_policy
 from ml_found.rl.off_policy import estimate_policy_value
 from ml_found.rl.reinforce import ReinforceStep
@@ -19,8 +20,9 @@ __all__ = [
     "POLICY_FORMAT_VERSION",
     "TRAJECTORY_FORMAT_VERSION", "ActorCriticStep", "EvaluationLoader",
     "ExperienceBuffer", "Exploration", "GuardedPolicy", "ReinforceStep",
-    "RolloutLoader", "Trajectory", "apply_guards", "estimate_policy_value",
-    "evaluate_policy", "export_policy", "file_sha256", "load_policy",
-    "make_env", "make_guards", "read_policy_spec", "save_trajectory",
+    "RolloutLoader", "Trajectory", "apply_guards", "environment_errors",
+    "environment_sizes", "estimate_policy_value", "evaluate_policy",
+    "export_policy", "file_sha256", "load_policy", "make_env",
+    "make_formula_env", "make_guards", "read_policy_spec", "save_trajectory",
     "space_to_dict"
 ]

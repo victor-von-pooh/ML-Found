@@ -1,8 +1,9 @@
 # 学習の結果を実験に残す部分. 式ごとの値, 満たす式を破った量, 求めた値, 学んだ
 # モデルの出力の図を書く
+from collections import Counter
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
 import torch
 
@@ -11,7 +12,9 @@ from ml_found.compose.definition import Composition
 from ml_found.compose.parts import Unknowns
 from ml_found.compose.scope import Outputs
 from ml_found.compose.streams import generator_of
-from ml_found.experiment.results import save_evaluation, save_sample
+from ml_found.experiment.results import (
+    NAME_PATTERN, save_evaluation, save_sample
+)
 from ml_found.utils.batch import move_to_device
 
 if TYPE_CHECKING:
@@ -152,6 +155,37 @@ def save_solution(
     )
 
 
+def file_labels(names: Iterable[str]) -> dict[str, str]:
+    """
+    モデルと状態の名前を, 結果のファイルの名前に使える字にする関数
+
+    ファイルの名前は英数字と記号だけで, 日本語などの名前は使えない. 大文字と
+    小文字だけが違う名前は, Mac と Windows では同じファイルになる. 元の名前
+    は, 評価と見本の説明に書く
+
+    Parameters
+    ----------
+    names: Iterable[str]
+        config に書いた順の名前
+
+    Returns
+    ----------
+    labels: dict[str, str]
+        名前から, ファイルの名前に使う字. 英数字だけで, 小文字にそろえても
+        重ならない名前はそのまま, ほかは 1 から数えた順番 (名前は数字で始まら
+        ないので, 重ならない)
+    """
+    names = list(names)
+    counts = Counter(name.lower() for name in names)
+    labels = {
+        name: name if NAME_PATTERN.fullmatch(name)
+        and counts[name.lower()] == 1 else str(index)
+        for index, name in enumerate(names, 1)
+    }
+
+    return labels
+
+
 def save_fields(
     composition: Composition, composer: "Composer", split: str
 ) -> None:
@@ -176,6 +210,7 @@ def save_fields(
     """
     places = {name: item for name, item in composition.places.items()
               if item["size"] == 1}
+    labels = file_labels(composition.book.models)
     for name, inputs in composition.book.models.items():
         if not inputs or any(item not in places for item in inputs):
             continue
@@ -195,8 +230,8 @@ def save_fields(
             value = scope[name]
         columns = field_columns(named_outputs(composition, name, value))
         for index, (title, column) in enumerate(columns):
-            save_field(composer.experiment, f"field_{name}_{index}", split,
-                       list(inputs), axes, column, title)
+            save_field(composer.experiment, f"field_{labels[name]}_{index}",
+                       split, list(inputs), axes, column, title)
 
 
 def named_outputs(
@@ -337,7 +372,7 @@ def save_paths(
         composer.model, move_to_device(batch, composer.device),
         generator_of("path")
     )
-    for name in composition.book.owners:
+    for name, label in file_labels(composition.book.owners).items():
         with torch.set_grad_enabled(composition.sloped):
             value = scope[name].detach().cpu()
         if value.is_complex():
@@ -348,7 +383,7 @@ def save_paths(
             for index, part in enumerate(table.unbind(1))
         }
         save_evaluation(
-            composer.experiment, f"path_{name}",
+            composer.experiment, f"path_{label}",
             {STEP: list(range(len(table))), **columns}, split, kind="curve",
             x=STEP, description=f"繰り返しの {name} の値 (始めの "
                                 f"{table.shape[1]} 列)"

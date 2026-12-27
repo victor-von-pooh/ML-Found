@@ -603,6 +603,23 @@ def config_errors(
             "満たす前に止まることがあるので、trainer.early_stopping.use を "
             "false にしてください。"
         )
+    # 試しながら探す課題では, 学習の設定を使わず, 進み具合もいつも 1
+    staged = [] if composition.searched else composition.staged
+    listed = "、".join(staged)
+    if staged and not pressed and cfg.trainer.early_stopping.use:
+        errors.append(
+            f"progress で変わる式 ({listed}) がある課題では、早期終了を使えま"
+            "せん。検証では progress が 1 の式で計算するので、始めのうちは値が"
+            "良くならず、途中で止まってしまいます。trainer.early_stopping.use "
+            "を false にしてください。"
+        )
+    if staged and cfg.optimizer.name == "LBFGS":
+        errors.append(
+            f"progress で変わる式 ({listed}) がある課題では、optimizer に "
+            "LBFGS を使えません。LBFGS は、前の歩との勾配の差から次に動かす向"
+            "きを決めるので、途中で式が変わると正しく動きません。Adam などにし"
+            "てください。"
+        )
     if composition.grouped and cfg.optimizer.name == "LBFGS":
         errors.append(
             "moves を書いた課題では、optimizer に LBFGS を使えません。LBFGS は"

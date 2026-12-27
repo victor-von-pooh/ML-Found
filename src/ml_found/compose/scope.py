@@ -10,7 +10,7 @@ from typing import Any, Iterable, Mapping, Optional, Sequence
 import torch
 from torch import nn
 
-from ml_found.compose.book import STEP, Book, Loop
+from ml_found.compose.book import PROGRESS, STEP, Book, Loop
 from ml_found.compose.tuning import HALVES
 from ml_found.formula import (
     ShapeError, check_count, check_order, compute, shape_text, tensor_of
@@ -62,7 +62,8 @@ class Scope:
         networks: Optional[Mapping[str, nn.Module]] = None,
         generator: Optional[torch.Generator] = None,
         device: Optional[torch.device] = None,
-        parent: Optional["Scope"] = None, changed: Iterable[str] = ()
+        parent: Optional["Scope"] = None, changed: Iterable[str] = (),
+        skips: bool = False
     ):
         # 途中の量などの定義と, 名前ごとのモデルを保存
         self.book = Book() if book is None else book
@@ -71,6 +72,10 @@ class Scope:
         # 乱数生成器 (None なら学習の乱数) と, 作る値を置くデバイスを保存
         self.generator = generator
         self.device = device_of(values.values()) if device is None else device
+
+        # 解けない方程式の答えを, エラーにせず NaN にするかを保存 (いくつもの候
+        # 補を試す所では, 方程式が解けない候補だけを避ける)
+        self.skips = skips
 
         # 渡した値 (座標, 変数, データ, 決まっている値) を保存
         # (名前の字は, 式を読んだときと同じ形にそろえる)
@@ -139,9 +144,19 @@ class Scope:
         if name not in self.book:
             if name == "pi":
                 return math.pi
+            if name == PROGRESS:
+                raise FormulaError(
+                    f"{name} (学習の進み具合) は、決まっている値や始めの値のよ"
+                    "うに、学習の前に 1 回だけ計算する式では使えません。小さく"
+                    "する式、測る式、そこで使う途中の量で使ってください。"
+                )
+            named = [item for item in self.values if item != PROGRESS]
+            always = [f"{PROGRESS} (学習の進み具合)"] if (
+                PROGRESS in self.values
+            ) else []
             known = "、".join([
-                *self.values, *self.book.models, *self.book.outputs,
-                *self.book.rows, *self.book.owners
+                *named, *self.book.models, *self.book.outputs,
+                *self.book.rows, *self.book.owners, *always
             ])
             raise FormulaError(
                 f"{name} という名前がありません。使える名前: {known}。"
@@ -380,10 +395,10 @@ class Scope:
         Parameters
         ----------
         name: str
-            normal, uniform, randint, noise, pick のどれか
+            normal, uniform, randint, noise, uniform_noise, pick のどれか
         inputs: list
-            noise なら形をまねる値, pick なら logits, ほかは並べる数 (randint
-            は始めに上限)
+            noise と uniform_noise なら形をまねる値, pick なら logits, ほかは
+            並べる数 (randint は始めに上限)
 
         Returns
         ----------
@@ -398,10 +413,15 @@ class Scope:
         """
         if name == "pick":
             return self.picked(tensor_of(inputs[0]))
-        if name == "noise":
+        if name in ("noise", "uniform_noise"):
             like = tensor_of(inputs[0])
-            value = torch.randn(like.shape, generator=self.generator,
-                                dtype=like.dtype).to(like.device)
+            function = torch.randn if name == "noise" else torch.rand
+            value = function(like.shape, generator=self.generator,
+                             dtype=like.dtype)
+            # log を取っても無限大にならないように, 0 だけを除外
+            if name == "uniform_noise" and not value.is_complex():
+                value = value.clamp(min=torch.finfo(value.dtype).tiny)
+            value = value.to(like.device)
             return value
         sizes = [
             int(item) if isinstance(item, (int, float)) and (
@@ -409,9 +429,13 @@ class Scope:
             ) else None for item in inputs
         ]
         if None in sizes:
+            alike = {"normal": "noise", "uniform": "uniform_noise"}.get(name)
             raise FormulaError(
                 f"{name} の括弧の中には、正の整数を書いてください。例: "
-                f"{name}(256, 2)。"
+                f"{name}(256, 2)。" + (
+                    f"ほかの値と同じ形にするときは、{alike}(x) と書きます。"
+                    if alike else ""
+                )
             )
         # randint の 1 つ目は値の上限なので, 作る数に数えない
         check_count(name, *sizes[name == "randint":])
@@ -555,7 +579,7 @@ class Scope:
         """
         scope = Scope(
             {**self.values, **changed}, self.book, self.networks,
-            self.generator, self.device, self, changed
+            self.generator, self.device, self, changed, self.skips
         )
 
         return scope

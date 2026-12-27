@@ -381,6 +381,32 @@ CASES: list[tuple[str, str, Callable]] = [
     ("eigh(her)[0]", "her", torch.linalg.eigvalsh),
     ("abs(eigh(her)[1])", "her",
      lambda h: torch.linalg.eigh(h).eigenvectors.abs()),
+    ("solve(m, transpose(a))", "m a", lambda m, a: m.inverse() @ a.T),
+    ("solve(m, v)", "m v", lambda m, v: m.inverse() @ v),
+    ("transpose(solve(m, transpose(a)))", "m a",
+     lambda m, a: torch.stack([m.inverse() @ row for row in a])),
+    ("solve(zm, v)", "zm v",
+     lambda m, v: m.inverse() @ v.to(torch.cdouble)),
+    ("solve(W[:, 0], a)", "W a",
+     lambda w, a: (w[:, 0].inverse() @ a[:, :, None])[:, :, 0]),
+    ("solve(W[:, 0], sym)", "W sym", lambda w, s: w[:, 0].inverse() @ s),
+    ("lstsq(a, b[:, 0])", "a b",
+     lambda a, b: (a.T @ a).inverse() @ a.T @ b[:, 0]),
+    ("lstsq(a, b, 0.5)", "a b", lambda a, b: (
+        a.T @ a + 0.5 * torch.eye(3)
+    ).inverse() @ a.T @ b),
+    ("lstsq(a, b, exp(v))", "a b v", lambda a, b, v: (
+        a.T @ a + v.exp().diag()
+    ).inverse() @ a.T @ b),
+    ("lstsq(za, zb, one ** 2)", "za zb one", lambda a, b, one: (
+        a.mH @ a + one ** 2 * torch.eye(3)
+    ).inverse() @ a.mH @ b),
+    ("lstsq(q, w[0], 0.1)", "q w", lambda q, w: torch.stack([
+        (x.T @ x + 0.1 * torch.eye(20)).inverse() @ x.T @ w[0] for x in q
+    ])),
+    ("lstsq(a, b, exp(stack(a[:, 0:1], b[:, 0:1])))", "a b", lambda a, b: (
+        a.T @ a + torch.stack([a, b])[:, :, :1, None].exp() * torch.eye(3)
+    ).inverse() @ a.T @ b),
     ("expm(m)", "m", torch.linalg.matrix_exp),
     ("expm(1j * her)", "her", lambda h: torch.linalg.matrix_exp(1j * h)),
     ("einsum('ij,kj->ik', a, b)", "a b", lambda a, b: a @ b.T),
@@ -491,6 +517,20 @@ MISTAKES = [
     ("roll(a, 1.5)", "1 つの整数"), ("roll(a, i)", "1 つの整数"),
     ("conv(v, m)", "縦 × 横 なら最後の 2 つの軸"),
     ("chamfer(v, a)", "chamfer には"),
+    ("solve(a, b)", r"行と列の数が同じ表.*lstsq\(A, b\)"),
+    ("solve(m, a)", r"行の数をそろえてください .3 行と 4 行.*行ごとに解くとき"
+                    r"は、transpose\(solve\(A, transpose\(b\)\)\)"),
+    ("lstsq(transpose(a), b)", r"transpose\(lstsq\(X, transpose\(y\)\)\)"),
+    ("solve(m, one)", "3 行と 1 行.。$"), ("lstsq(v, v)", "列が係数の表"),
+    ("lstsq(a, v)", "4 行と 3 行"), ("lstsq(a, b, -1)", "0 以上の数"),
+    ("lstsq(a, b, stack(1, 2))", r"\(3 個\)"),
+    ("lstsq(a, b, za)", "0 以上の数"),
+    ("solve(a @ transpose(a), b)", r"条件数は [0-9]e\+.*0.01 \* eye\(4\)"),
+    ("solve(zeros(3, 3), v)", "条件数は無限大"),
+    ("lstsq(transpose(a), v)", r"1 つに決まりません.*lstsq\(X, y, 0.01\)"),
+    ("max(a, b, dim=1, keepdim=True)", "dim と keepdim を書けません"),
+    ("mean(a, dim=2, keepdim=True)", "dim= に書いた番号の軸"),
+    ("uniform(a)", r"uniform_noise\(x\)"), ("normal(a)", r"、noise\(x\)"),
 ]
 
 # 1,000 個を超える値を作る式と, 超えない式 (作る値の数え方のテストに使う)
@@ -646,7 +686,7 @@ def test_every_new_function_is_compared() -> None:
         "reshape", "cat", "stack", "zeros", "arange", "linspace", "one_hot",
         "put", "int", "argmin", "argmax", "argsort", "log_softmax", "logp",
         "cdf", "cross", "svd", "eigh", "expm", "einsum", "conv", "stft",
-        "resample", "kl", "sum_at", "min_at", "max_at"
+        "resample", "kl", "sum_at", "min_at", "max_at", "solve", "lstsq"
     ]
     compared = " ".join(case[0] for case in CASES)
     for name in names:
@@ -770,6 +810,11 @@ def test_whole_labels_of_data_are_accepted() -> None:
     ("conv(a, m, stride=0)", "1 以上の整数"), ("conv(a, m, pad=-1)", "0 以上"),
     ("conv(a, m, pad=0.5)", "0 以上の整数"), ("cat(a, b, dim=i)", "整数を"),
     ("pick(a, 3)", "1 つにして"), ("reshape(a)", "2 つ以上"),
+    ("sum(a, keepdim=1)", "True か False"), ("sum(True)", "使えません"),
+    ("sum(a, keepdim=true)", "True か False"), ("sum(a, dim=True)", "整数を"),
+    ("softmax(a, keepdim=True)", "keepdim= は書けません"),
+    ("at(a, keepdim=True)", "「True」の書き方は使えません"),
+    ("mean(a, axis=1)", "使えるもの: dim、keepdim"),
 ])
 def test_mistakes_are_told_before_computing(text: str, part: str) -> None:
     """
@@ -901,6 +946,75 @@ def test_resample_is_differentiable_twice() -> None:
     )
 
 
+@pytest.mark.parametrize("axes", [1, 2, 3])
+def test_resample_takes_single_place(axes: int) -> None:
+    """
+    1 点だけを取り出した値と勾配が, 並べて取り出した中の 1 点と同じになること
+    を確かめる関数
+
+    Parameters
+    ----------
+    axes: int
+        格子の軸の数
+
+    Returns
+    ----------
+    None
+    """
+    generator = torch.Generator().manual_seed(0)
+    grid = torch.randn((4,) * axes, generator=generator, dtype=torch.float64)
+    places = 3 * torch.rand(2, axes, generator=generator, dtype=torch.float64)
+    slopes = []
+    for text in ("resample(x, p[0])", "resample(x, p)[0]"):
+        values = {"x": grid.clone().requires_grad_(),
+                  "p": places.clone().requires_grad_()}
+        found = value_at(text, values)
+        assert found.shape == ()
+        slopes.append([found, *torch.autograd.grad(found, values.values())])
+    for single, listed in zip(*slopes):
+        assert torch.allclose(single, listed)
+
+
+@pytest.mark.parametrize("text, shapes", [
+    ("resample(x, y)", [(4, 5), (4, 1)]),
+    ("resample(x, y)", [(4, 5, 5), (4, 1, 2)]),
+    ("conv(x, y[0])", [(4, 1), (4, 1)]),
+    ("conv(x, y[:1])", [(4, 1, 6), (4, 1, 3)]),
+    ("conv(x, y[:1])", [(4, 1, 1, 6), (4, 1, 1, 3)]),
+    ("stft(x, 4, 4)", [(4, 4)]), ("fft2(x)", [(4, 1, 5)]),
+    ("solve(x, y)", [(4, 1, 1), (4, 1)]),
+    ("lstsq(x, y)", [(4, 5, 1), (4, 5)]),
+    ("svd(x)[1]", [(4, 1, 3)]), ("eigh(x)[0]", [(4, 1, 1)]),
+    ("einsum('bij,bj->bi', x, y)", [(4, 1, 3), (4, 3)])
+])
+def test_axis_of_length_one_is_kept(text: str, shapes: list) -> None:
+    """
+    1 件, 1 点, 1 チャンネルでも, まとめて計算した中の 1 件と同じ形と値になる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        式
+    shapes: list
+        x と y の形 (先頭の軸が件数)
+
+    Returns
+    ----------
+    None
+    """
+    generator = torch.Generator().manual_seed(0)
+    values = {
+        name: torch.randn(shape, generator=generator, dtype=torch.float64)
+        for name, shape in zip("xy", shapes)
+    }
+    whole = value_at(text, values)
+    single = value_at(text, {name: value[:1]
+                             for name, value in values.items()})
+    assert single.shape == whole[:1].shape
+    assert torch.allclose(single, whole[:1])
+
+
 def test_unknown_place_is_not_a_number() -> None:
     """
     NaN の場所の値は, 別の場所の値にせず NaN のままにすることを確かめる関数
@@ -936,3 +1050,226 @@ def test_made_values_follow_the_device() -> None:
                  "stack(0, 1, 2)", "reshape(1, 1, 1)", "stack(a, a)",
                  "cat(a, a)", "conv(a, a)", "stft(a, 2, 1)", "svd(a)[1]"):
         assert value_at(text, values).device.type == "meta", text
+
+
+@pytest.mark.parametrize("name", [
+    "mean", "sum", "prod", "var", "std", "max", "min", "norm", "logsumexp",
+    "count", "argmax", "argmin"
+])
+def test_kept_axis_is_same_as_reshape(name: str) -> None:
+    """
+    keepdim=True を付けた式が, まとめた軸を reshape で戻した式と同じ値と勾配に
+    なることを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        軸をまとめる関数
+
+    Returns
+    ----------
+    None
+    """
+    assert "keepdim" in FUNCTIONS[name]["options"]
+    inside = "L > 0" if name == "count" else "L"
+    for dim, shape in ((0, "1, 5, 7"), (1, "2, 1, 7"), (-1, "2, 5, 1"),
+                       (-2, "2, 1, 7")):
+        values = samples()
+        kept = value_at(f"{name}({inside}, dim={dim}, keepdim=True)", values)
+        bare = value_at(f"{name}({inside}, dim={dim}, keepdim=False)", values)
+        wanted = value_at(f"reshape({name}({inside}, dim={dim}), {shape})",
+                          values)
+        assert torch.equal(kept, wanted) and kept.dtype == wanted.dtype
+        assert bare.shape == (kept.shape[:dim] + kept.shape[dim:][1:])
+        if kept.requires_grad:
+            slopes = [torch.autograd.grad((value ** 2).sum(), values["L"])[0]
+                      for value in (kept, wanted)]
+            assert torch.equal(*slopes)
+
+    # 軸を書かなければ全体をまとめ, 軸の数だけを保つ
+    flat = "reshape(L, -1)" if name.startswith("arg") else "L"
+    kept = value_at(f"{name}({flat.replace('L', inside)}, keepdim=True)",
+                    samples())
+    assert set(kept.shape) == {1}
+    assert kept.ndim == (1 if name.startswith("arg") else 3)
+    if name == "sum":
+        assert value_at("sum(one, dim=0, keepdim=True)", samples()).ndim == 0
+
+
+def test_rows_are_divided_by_their_length() -> None:
+    """
+    向きを長さ 1 にする式を, 普通の書き方のまま書けることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    values = samples()
+    found = value_at("a / norm(a, dim=1, keepdim=True)", values)
+    assert torch.allclose(found.norm(dim=1), torch.ones(4).double())
+    share = value_at("a^2 / sum(a^2, dim=-1, keepdim=True)", values)
+    assert torch.allclose(share.sum(1), torch.ones(4).double())
+
+
+def test_units_do_not_stop_equations() -> None:
+    """
+    単位の違う行や列があるだけの方程式は解き, 1 つに決まらない方程式だけを断る
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    values = {name: samples()[name].detach().float() for name in "amv"}
+    values["low"] = torch.tensor([1e-6, 1, 1e4])
+    for text in ("solve(low * m, v)", "solve(reshape(low, 3, 1) * m, v)",
+                 "lstsq(low * a, a[:, 0])"):
+        assert value_at(text, values).isfinite().all(), text
+    for text in ("solve(reshape(low, 1, 3) * reshape(v, 3, 1), v)",
+                 "lstsq(a[:, 0:1] * reshape(low, 1, 3), v[0] * a)"):
+        with pytest.raises(FormulaError, match="条件数"):
+            value_at(text, values)
+    # 前の軸で並べた行列は, 1 つでも解けなければ断る
+    with pytest.raises(FormulaError, match="条件数"):
+        value_at("solve(stack(m, 0 * m), v)", values)
+    # 欠損の値は, 行列の形のせいにしない
+    assert value_at("solve(m / (0 * m), v)", values).isnan().all()
+
+
+def test_only_the_rounding_of_tables_stops_equations() -> None:
+    """
+    解けるかを, 右の値の精度に依らず, 左の表の精度で決めることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 2 つの行が, 単精度の最後の 1 桁だけ違う表. どの環境でも同じ値になるよう
+    # に, 丸めの誤差が出る計算をせずに作る
+    table = torch.tensor([[1, 1], [1, 1 + torch.finfo(torch.float32).eps]])
+    for kind in (torch.float32, torch.float64):
+        with pytest.raises(FormulaError, match="条件数"):
+            value_at("solve(K, y)", {"K": table, "y": torch.ones(2).to(kind)})
+
+    # 式に書いた数は単精度だが, 倍精度の表なら条件数が大きくても正しく解ける
+    stiff = torch.tensor([[1, 1], [1, 1 + 1e-9]], dtype=torch.float64)
+    found = value_at("solve(K, 0.5 * eye(2))", {"K": stiff})
+    assert torch.allclose(stiff @ found, 0.5 * torch.eye(2).double(),
+                          atol=1e-6)
+
+
+@pytest.mark.parametrize(("name", "left", "right"), [
+    ("solve", "A", "b"), ("lstsq", "X", "y")
+])
+def test_lists_and_shared_tables_are_not_mixed_up(
+    name: str, left: str, right: str
+) -> None:
+    """
+    件数が行の数と同じときも, 件ごとの並びと共通の表を取り違えないことを確かめ
+    る関数
+
+    件数が違うときだけ正しい式を, 気付かずに使い続けないようにするため
+
+    Parameters
+    ----------
+    name: str
+        方程式を解く関数
+    left: str
+        エラーの文での表の名前
+    right: str
+        エラーの文での右の値の名前
+
+    Returns
+    ----------
+    None
+    """
+    generator = torch.Generator().manual_seed(0)
+    plain, shared = f"{name}({left}, {right})", torch.eye(3).double()
+    for count in (3, 2, 4):
+        tables = 4 * shared + torch.randn(count, 3, 3, generator=generator,
+                                          dtype=torch.double)
+        rows = torch.randn(count, 3, generator=generator, dtype=torch.double)
+        wanted = [(rows, (tables.inverse() @ rows[..., None])[..., 0]),
+                  (shared, tables.inverse())]
+        if count == 3:
+            with pytest.raises(FormulaError, match="とも読めます") as caught:
+                value_at(plain, {left: tables, right: shared})
+            message = str(caught.value)
+            texts = [message.split(part)[1].split(end)[0] for part, end in (
+                ("並びなら ", "、どの"), ("使う表なら ", " と書いて")
+            )]
+        for text, (target, answer) in zip(texts, wanted):
+            values = {left: tables, right: target}
+            found = value_at(text, values)
+            assert found.shape == answer.shape, text
+            assert torch.allclose(found, answer), text
+            if count != 3:
+                assert torch.allclose(value_at(plain, values), answer)
+
+    # 前の軸が 2 つあり, 件ごとの並びとしか読めない形
+    groups = (4 * shared).expand(2, 3, 3, 3)
+    found = value_at(plain, {left: groups, right: torch.ones(2, 3, 3)})
+    assert torch.allclose(found, torch.full((2, 3, 3), 0.25).double())
+
+
+@pytest.mark.parametrize(("text", "exact", "right"), [
+    ("solve(A, y)", "solve(A, y)", True), ("inv(A) @ y", "solve(A, y)", False),
+    ("lstsq(X, y, 0.000001)", "lstsq(X, y, 0.000001)", True),
+    ("inv(transpose(X) @ X + 0.000001 * eye(12)) @ transpose(X) @ y",
+     "lstsq(X, y, 0.000001)", False)
+])
+def test_slopes_through_equations_are_right_in_float32(
+    text: str, exact: str, right: bool
+) -> None:
+    """
+    解きにくい方程式でも, 単精度の値と勾配が倍精度の値と合うことを確かめる
+    関数 (逆行列で書いた式では合わない)
+
+    Parameters
+    ----------
+    text: str
+        単精度の値で計算する式
+    exact: str
+        倍精度の値で計算する式
+    right: bool
+        合うか
+
+    Returns
+    ----------
+    None
+    """
+    # 列どうしがよく似ていて, 係数を決めにくい表と, 近い点のカーネルの行列
+    generator = torch.Generator().manual_seed(0)
+    table = torch.randn(12, 12, generator=generator) @ torch.logspace(
+        0, -3, 12
+    ).diag() @ torch.randn(12, 12, generator=generator)
+    points = torch.linspace(0, 1, 12)
+    kernel = torch.exp(-2 * (points - points[:, None]) ** 2)
+    target = torch.randn(12, 1, generator=generator)
+    given = {"X": table, "A": kernel + 1e-4 * torch.eye(12), "y": target}
+
+    found = []
+    for formula, kind in ((text, torch.float32), (exact, torch.float64)):
+        values = {name: value.to(kind).requires_grad_()
+                  for name, value in given.items()}
+        answer = value_at(formula, values)
+        slopes = torch.autograd.grad(
+            answer.sin().sum(), [values["A" if "A" in text else "X"],
+                                 values["y"]]
+        )
+        found.append([answer.detach(), *slopes])
+    gaps = [float((single - double).norm() / double.norm())
+            for single, double in zip(*found)]
+    assert max(gaps) < 5e-3 if right else max(gaps) > 0.05, gaps

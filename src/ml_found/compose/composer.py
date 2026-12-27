@@ -13,7 +13,7 @@ from ml_found.compose.checks import (
     batch_size_of, config_errors, data_names, untouched
 )
 from ml_found.compose.definition import (
-    Composition, Remake, joint_of, loaders_of, plain, zero_slopes
+    STAGES, Composition, Remake, joint_of, loaders_of, plain, zero_slopes
 )
 from ml_found.compose.parts import (
     Joint, Multiplier, Unknowns, batch_count
@@ -22,12 +22,12 @@ from ml_found.compose.results import save_results, save_starts
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
 from ml_found.compose.whole import Gauge, gauge_of
+from ml_found.training.history import History
 from ml_found.training.trainer import Trainer
 from ml_found.utils.batch import move_to_device
 
 if TYPE_CHECKING:
     from ml_found.experiment import Experiment
-    from ml_found.training.history import History
 
 # 条件ごとの乗数を使う課題で, 学習の前に決める勾配のノルムの上限の下限
 GRADIENT_LIMIT = 1.0
@@ -81,11 +81,35 @@ class Composer(Trainer):
                     "ずつ計算します。かかる時間は組の数に比例します。"
                 )
 
+        # 1 エポックの更新の回数 (学習を始めるときに数える)
+        self.per_epoch = 0
+
+    @property
+    def progress(self) -> float:
+        """
+        学習の進み具合を返す関数
+
+        更新の回数だけから決めるので, 途中から再開しても同じ値になる
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        progress: float
+            最初の更新で 0, 最後の更新を終えると 1
+        """
+        total = self.end_epoch * self.per_epoch
+        progress = min(self.global_step / total, 1.0) if total else 0.0
+
+        return progress
+
     def fit(
         self, train_loader: Iterable, valid_loader: Optional[Iterable] = None
-    ) -> "History":
+    ) -> History:
         """
-        データを分けて渡す回数を保存してから, 学習する関数
+        データを分けて渡す回数と, 更新の回数を保存してから, 学習する関数
 
         Parameters
         ----------
@@ -104,6 +128,7 @@ class Composer(Trainer):
             in (("train_eval", train_loader), ("valid", valid_loader))
             if loader is not None
         }
+        self.per_epoch = self.updates_per_epoch(len(train_loader))
         history = super(Composer, self).fit(train_loader, valid_loader)
 
         return history
@@ -155,11 +180,14 @@ class Composer(Trainer):
         with torch.set_grad_enabled(
             phase == "train" or self.composition.sloped
         ):
+            progress = self.progress if phase == "train" else 1.0
             made = self.composition.prepared(joint, batch, self.generator)
             if self.starts is not None and phase == "train":
-                loss, losses, shares = self.starts.losses(joint, made)
+                loss, losses, shares = self.starts.losses(joint, made,
+                                                          progress)
             else:
-                scope = self.composition.scope(joint, made, self.generator)
+                scope = self.composition.scope(joint, made, self.generator,
+                                               progress=progress)
                 multipliers = joint.pressures if phase == "train" else None
                 losses = self.composition.losses(scope, multipliers)
                 loss = losses.pop("loss")
@@ -300,11 +328,12 @@ class Composer(Trainer):
             return
         with torch.set_grad_enabled(self.composition.sloped):
             if self.starts is None:
-                scope = self.composition.scope(self.model, {})
+                scope = self.composition.scope(self.model, {},
+                                               progress=self.progress)
                 gaps = {name: self.composition.terms[name].formula.gap(scope)
                         for name in due}
             else:
-                gaps = self.starts.gaps(self.model, due)
+                gaps = self.starts.gaps(self.model, due, self.progress)
         for name, gap in gaps.items():
             due[name].update(gap.detach())
 
@@ -314,6 +343,8 @@ def add_multipliers(
 ) -> None:
     """
     満たす式ごとに, 0 から始める乗数を用意する関数
+
+    学習の進み具合で条件の数が変わる式は, 条件ごとに乗数を持てないので除く
 
     Parameters
     ----------
@@ -328,14 +359,19 @@ def add_multipliers(
     ----------
     None
     """
-    scope = composition.scope(joint, {})
+    scopes = [composition.scope(joint, {}, progress=stage)
+              for stage in STAGES]
     groups = composition.settings["starts"] if composition.several else None
+    staged = composition.staged
     for name in names:
         term = composition.terms[name]
+        gaps = [term.formula.gap(scope).detach()
+                for scope in (scopes if name in staged else scopes[-1:])]
+        if len({gap.shape for gap in gaps}) > 1:
+            continue
         joint.conditions.append(name)
         joint.multipliers.append(Multiplier(
-            term.formula.gap(scope).detach(), term.formula.relation,
-            term.weight, groups
+            gaps[0], term.formula.relation, term.weight, groups
         ))
 
 
@@ -672,18 +708,23 @@ def limit_gradients(composer: Composer, loader: Any, seed: int) -> None:
         return
 
     # 範囲の中で無作為に選んだ値での, 小さくする式だけの勾配のノルム. 始めの
-    # 値で測ると, たまたま一番小さい所から始めたときに 0 になる
-    generator, sizes = generator_of("limit", seed), []
+    # 値で測ると, たまたま一番小さい所から始めたときに 0 になる. 学習の進み
+    # 具合で変わる式は, どの段階の勾配も抑えないように, 一番大きい段階を使う
+    generator, middles = generator_of("limit", seed), [GRADIENT_LIMIT]
     batch = move_to_device(loader.samples()[0], composer.device)
-    for _ in range(LIMIT_DRAWS):
-        drawn = move_to_device(joint.unknowns.draw(generator),
-                               composer.device)
-        values = {name: value.requires_grad_()
-                  for name, value in drawn.items()}
-        sizes.append(cost_slope(composition, joint, batch, values))
-    sizes = sorted(size for size in sizes if math.isfinite(size))
-    middle = sizes[len(sizes) // 2] if sizes else 0.0
-    composer.max_grad_norm = max(GRADIENT_LIMIT, middle)
+    moving = any(composition.terms[name].formula.relation is None
+                 for name in composition.staged)
+    for stage in STAGES if moving else (1.0,):
+        sizes = []
+        for _ in range(LIMIT_DRAWS):
+            drawn = move_to_device(joint.unknowns.draw(generator),
+                                   composer.device)
+            values = {name: value.requires_grad_()
+                      for name, value in drawn.items()}
+            sizes.append(cost_slope(composition, joint, batch, values, stage))
+        sizes = sorted(size for size in sizes if math.isfinite(size))
+        middles.append(sizes[len(sizes) // 2] if sizes else 0.0)
+    composer.max_grad_norm = max(middles)
     shown = float(f"{composer.max_grad_norm:.3g}")
     composer.logger.info(
         f"勾配のノルムの上限を {shown:,.10g} にしました。守る条件を大きく破っ"
@@ -693,7 +734,8 @@ def limit_gradients(composer: Composer, loader: Any, seed: int) -> None:
 
 
 def cost_slope(
-    composition: Composition, joint: Joint, batch: Mapping, values: Mapping
+    composition: Composition, joint: Joint, batch: Mapping, values: Mapping,
+    progress: float = 1.0
 ) -> float:
     """
     求める値を決めて, 小さくする式の合計の勾配のノルムを計算する関数
@@ -708,6 +750,8 @@ def cost_slope(
         学習の始めの回の値
     values: Mapping
         求める値の名前から, 範囲を -1 から 1 に直した値
+    progress: float = 1.0
+        学習の進み具合
 
     Returns
     ----------
@@ -717,7 +761,8 @@ def cost_slope(
     # モデルの状態と, 学習で引く乱数は変えない
     with untouched(joint):
         scope = composition.scope(joint, batch,
-                                  composition.generator("train"), values)
+                                  composition.generator("train"), values,
+                                  progress)
         cost = sum(term.weight * term.formula.value(scope)
                    for term in composition.terms.values()
                    if term.formula.relation is None)

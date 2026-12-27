@@ -9,7 +9,7 @@ from ml_found.compose.book import STEP, Loop
 from ml_found.compose.scope import Scope
 from ml_found.formula import compute, tensor_of
 from ml_found.formula_syntax import (
-    FormulaError, constant_number, formula_names
+    FormulaError, constant_number, formula_names, option_value
 )
 
 # 件に依らない値, 全件が必要な値, 1 回に渡した中での位置を指す番号の印. 1 件
@@ -22,10 +22,11 @@ EACH = (
     "abs", "sqrt", "exp", "log", "sin", "cos", "tan", "atan2", "sinh", "cosh",
     "tanh", "sigmoid", "relu", "softplus", "cdf", "sign", "round", "int",
     "clip", "where", "real", "imag", "conj", "angle", "complex", "polar",
-    "stop", "noise"
+    "stop", "noise", "uniform_noise"
 )
 
-# 1 つの軸をまとめて無くす関数 (軸を書かなければ全ての値をまとめる)
+# 1 つの軸をまとめて無くす関数 (軸を書かなければ全ての値をまとめる.
+# keepdim=True と書いた軸は, 長さ 1 で残る)
 REDUCERS = ("mean", "sum", "prod", "max", "min", "var", "std", "norm",
             "logsumexp", "count", "argmax", "argmin")
 
@@ -628,10 +629,13 @@ class Reader:
             return WHOLE
 
         # 件の軸に沿って計算すれば全件が必要. 前の軸を無くすと番号が動く
+        # (keepdim=True なら, 軸が残るので動かない)
+        kept = any(item.arg == "keepdim" and option_value(item.value)
+                   for item in tree.keywords)
         axis = (-1 if dim is None else dim) % ndim
         if axis == side:
             return WHOLE
-        side -= int(name in REDUCERS and axis < side)
+        side -= int(name in REDUCERS and not kept and axis < side)
 
         return side
 

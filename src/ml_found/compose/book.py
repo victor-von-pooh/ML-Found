@@ -10,6 +10,9 @@ from ml_found.formula_syntax import (
 # 繰り返しの中で使う, 今の回数 (0 から) の名前
 STEP = "step"
 
+# 学習の進み具合の名前. 学習の間に 0 から 1 に進み, 検証とテストでは 1
+PROGRESS = "progress"
+
 
 class Loop:
     def __init__(self, name: str, settings: Mapping, models: Iterable[str]):

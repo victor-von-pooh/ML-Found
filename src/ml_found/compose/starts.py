@@ -83,7 +83,7 @@ class Starts:
         return results
 
     def losses(
-        self, joint: Joint, batch: Mapping
+        self, joint: Joint, batch: Mapping, progress: float = 1.0
     ) -> tuple[torch.Tensor, dict, dict]:
         """
         全ての組を同時に小さくする loss と, 記録に使う値を計算する関数
@@ -96,6 +96,8 @@ class Starts:
             学習する求める値
         batch: Mapping
             引いた点
+        progress: float = 1.0
+            学習の進み具合
 
         Returns
         ----------
@@ -110,8 +112,10 @@ class Starts:
         """
         scaled = {name: fenced(value)
                   for name, value in joint.unknowns.scaled.items()}
-        found = self.each(partial(self.loss_of, joint, batch, None), scaled,
-                          *pressure_states(joint))
+        found = self.each(
+            partial(self.loss_of, joint, batch, None, progress=progress),
+            scaled, *pressure_states(joint)
+        )
         fine = found["loss"].detach().isfinite()
         if not fine.any():
             raise FormulaError(lost_text(len(fine)))
@@ -134,7 +138,7 @@ class Starts:
     def loss_of(
         self, joint: Joint, batch: Mapping,
         generator: Optional[torch.Generator], scaled: Mapping,
-        pulls: Mapping, strengths: Mapping
+        pulls: Mapping, strengths: Mapping, progress: float = 1.0
     ) -> dict:
         """
         1 組分の, 小さくする値を計算する関数
@@ -153,6 +157,8 @@ class Starts:
             満たす式の名前から, 組の乗数
         strengths: Mapping
             満たす式の名前から, 組の強さ
+        progress: float = 1.0
+            学習の進み具合
 
         Returns
         ----------
@@ -160,7 +166,8 @@ class Starts:
             loss (合計) と式ごとの値. 動かすものを式ごとに決めた課題では,
             share/ と式の名前から, 合計に足す値も入れる
         """
-        scope = self.composition.scope(joint, batch, generator, scaled)
+        scope = self.composition.scope(joint, batch, generator, scaled,
+                                       progress)
         multipliers = {
             name: partial(functional_call, multiplier,
                           {"value": pulls[name], "strength": strengths[name]})
@@ -174,7 +181,9 @@ class Starts:
 
         return found
 
-    def gaps(self, joint: Joint, names: Iterable[str]) -> dict:
+    def gaps(
+        self, joint: Joint, names: Iterable[str], progress: float = 1.0
+    ) -> dict:
         """
         満たす式の左と右の差を, 組ごとに計算する関数
 
@@ -184,6 +193,8 @@ class Starts:
             学習する求める値
         names: Iterable[str]
             満たす式の名前
+        progress: float = 1.0
+            学習の進み具合
 
         Returns
         ----------
@@ -206,7 +217,7 @@ class Starts:
             gaps: dict
                 名前から差
             """
-            scope = self.composition.scope(joint, {}, None, scaled)
+            scope = self.composition.scope(joint, {}, None, scaled, progress)
             gaps = {name: self.composition.terms[name].formula.gap(scope)
                     for name in names}
 

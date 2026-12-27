@@ -179,6 +179,34 @@ def test_balance_is_kept_with_small_errors(
         assert low < share_of(formula, {name: moved}, known) < high
 
 
+@pytest.mark.parametrize(("kept", "plain"), [
+    ("sum(q, dim=1, keepdim=True) = 4", "sum(q, dim=1) = 4"),
+    ("q / sum(q, dim=1, keepdim=True) <= 0.5",
+     "q / reshape(sum(q, dim=1), 3, 1) <= 0.5"),
+    ("mean(q, dim=0, keepdim=True) - 1 = 0", "mean(q, dim=0) - 1 = 0"),
+    ("sum(q - 1, keepdim=True) = 0", "sum(q - 1) = 0")
+])
+def test_kept_axes_have_the_same_share(kept: str, plain: str) -> None:
+    """
+    まとめた軸を長さ 1 で残す条件でも, 残さない条件と同じ割合になることを確か
+    める関数
+
+    Parameters
+    ----------
+    kept: str
+        軸を残す条件
+    plain: str
+        軸を残さない, 同じ意味の条件
+
+    Returns
+    ----------
+    None
+    """
+    share = share_of(kept, {"q": FLOW})
+    assert share > 0
+    assert share == pytest.approx(share_of(plain, {"q": FLOW}))
+
+
 def test_shared_values_are_sized_once() -> None:
     """
     前の量を 2 回ずつ使う途中の量が続いても, 計算が増え続けないことを確かめる

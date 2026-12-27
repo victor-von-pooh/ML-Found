@@ -4,7 +4,7 @@ from typing import Any, Mapping, Optional
 import torch
 
 from ml_found.compose.book import Book
-from ml_found.compose.scope import Scope
+from ml_found.compose.scope import RowError, Scope
 from ml_found.compose.streams import generator_of
 from ml_found.formula import compute, shape_text, tensor_of
 from ml_found.formula_syntax import FormulaError, parse_formula
@@ -46,6 +46,8 @@ def constants_of(
     for name in texts:
         try:
             value = scope[name]
+        except RowError:
+            raise
         except FormulaError as error:
             raise FormulaError(f"「{name}」の式: {error}") from error
         values[name] = value.detach() if isinstance(value, torch.Tensor) else (

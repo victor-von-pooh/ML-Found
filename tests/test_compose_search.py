@@ -628,6 +628,46 @@ def test_uncomputable_choices_are_avoided(tmp_path: Path) -> None:
     assert len(errors) == 1 and "どれでも有限の数になりません" in errors[0]
 
 
+def test_unsolvable_choices_are_avoided(tmp_path: Path) -> None:
+    """
+    3 か所を選んで測り, 3 つの係数を一番正確に求める課題で, 同じ場所を重ねて
+    方程式が解けない組だけを避け, 総当たりの最良に届くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    table = torch.randn(9, 3, generator=torch.Generator().manual_seed(3))
+    definition = {
+        "constants": {"X": table.tolist()},
+        "unknowns": {"r": {"integer": True, "low": 0, "high": 8,
+                           "shape": [3]}},
+        "terms": {"係数の分散": {
+            "formula": "trace(solve(transpose(X[r]) @ X[r], eye(3)))"
+        }}
+    }
+    best = min(
+        float(torch.linalg.inv(rows.T @ rows).trace()) for rows in (
+            table[list(places)].double()
+            for places in itertools.combinations(range(9), 3)
+        )
+    )
+    searcher, run_dir = learn(tmp_path, definition, epochs=2)
+    assert searcher.size == GROUP_SIZE
+    row = evaluation(run_dir, "terms")["rows"][0]
+    assert row["value"] == pytest.approx(best, rel=1e-4)
+
+    # どの組でも解けなければ, 始める前に伝える
+    definition["unknowns"]["r"]["shape"] = [2]
+    errors = definition_errors(definition)
+    assert len(errors) == 1 and "答えが 1 つに決まらない所" in errors[0]
+
+
 def test_unused_settings_are_told(tmp_path: Path) -> None:
     """
     早く終える設定などを書いた config でも最後まで探し, 使わないことを伝える
@@ -1126,7 +1166,10 @@ def test_mistake_in_shared_row_is_told_once() -> None:
     "table[where(x[0] > 0.5, n, 0)]", "one_hot(order, 5) @ table",
     "put(x, order[0], 2)", "2 ** (order - 2)",
     "logp(stack(x, table), order[:2])", "ce(stack(x, table), label)",
-    "eigh(x[0] * eye(3))[0]"
+    "eigh(x[0] * eye(3))[0]", "solve(x[0] * eye(5) + eye(5), table)",
+    "lstsq(stack(x, table, dim=1), order, x[1])",
+    "lstsq(reshape(x, 5, 1), order)",
+    "x / sum(x, dim=0, keepdim=True)", "x * uniform_noise(x) * progress"
 ])
 def test_numbers_are_computed_in_groups(tmp_path: Path, formula: str) -> None:
     """

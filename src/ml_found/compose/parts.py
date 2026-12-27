@@ -17,6 +17,10 @@ STRENGTH_LIMIT = 1000
 # 直すと, 求める値が追いつく前に強さだけが上がり, 条件を破ったまま止まる
 SETTLE_STEPS = 20
 
+# 破った量がこれより小さければ満たしたとみなし, 強さを上げない. 今までに破った
+# 量の最大が 1 より小さい条件では, その最大に対する割合とする
+MET = 1e-3
+
 
 class Unknowns(nn.Module):
     def __init__(
@@ -255,13 +259,15 @@ class Multiplier(nn.Module):
         self.limit = weight * STRENGTH_LIMIT
 
         # 条件ごとの乗数 (0 から始める), 強さ, 前に直したときの破った量の
-        # 最大, 直してからの更新の回数を定義 (再開できるように一緒に保存する).
-        # 始めの値の違う組を同時に解くときは, 組ごとに 1 つ目の軸に並べる
+        # 最大, 学習を通した破った量の最大, 直してからの更新の回数を定義 (再
+        # 開できるように一緒に保存する). 始めの値の違う組を同時に解くときは,
+        # 組ごとに 1 つ目の軸に並べる
         rows = [] if groups is None else [groups]
         sizes = rows + [1] * gap.ndim if rows else []
         self.register_buffer("value", gap.new_zeros([*rows, *gap.shape]))
         self.register_buffer("strength", torch.full(sizes, 2.0 * weight))
         self.register_buffer("last", torch.full(sizes, math.inf))
+        self.register_buffer("most", torch.zeros(sizes))
         self.register_buffer("waited", torch.tensor(0))
 
     def forward(self, gap: torch.Tensor) -> torch.Tensor:
@@ -334,12 +340,16 @@ class Multiplier(nn.Module):
             torch.relu(raised)
         ))
 
-        # 破った量の最大があまり減っていない組は, 強くする
+        # 破った量の最大があまり減っていない組は, 強くする. 満たした後の破った
+        # 量は丸め誤差で増減するだけなので, 比べない (比べると強さが上限まで
+        # 上がり, 残りの式が小さくならない)
         worst = broken.reshape(self.last.numel(), -1).amax(1).reshape(
             self.last.shape
         )
+        self.most.copy_(torch.fmax(self.most, worst))
+        met = worst <= MET * self.most.clamp(max=1)
         slow = (worst > 0.8 * self.last) & (self.strength < self.limit)
-        self.strength.mul_(torch.where(slow, 1.5, 1.0))
+        self.strength.mul_(torch.where(slow & ~met, 1.5, 1.0))
         self.last.copy_(worst)
         self.waited.zero_()
 

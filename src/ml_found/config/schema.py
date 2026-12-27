@@ -136,7 +136,8 @@ class TrainerConfig:
     monitor_tiebreak: Optional[str] = None
     monitor_tiebreak_mode: str = "min"
 
-    # 勾配のノルムの上限, null の場合はクリッピングなし
+    # 勾配のノルムの上限, null の場合はクリッピングなし (compose で条件ごとの
+    # 乗数を使う課題では, 小さくする式の勾配に合わせて決める)
     grad_clip_norm: Optional[float] = None
 
     # クリップ前の勾配のノルムを train/grad_norm として記録するかどうか

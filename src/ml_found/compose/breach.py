@@ -26,9 +26,10 @@ from typing import TYPE_CHECKING, Any, Mapping, Optional
 import torch
 
 from ml_found.formula import (
-    COMPUTERS, Formula, compute, index_value, matrix_product, tensor_of
+    COMPUTERS, Formula, compute, index_value, matrix_product, tensor_of,
+    with_axis
 )
-from ml_found.formula_syntax import DRAWS, constant_number
+from ml_found.formula_syntax import DRAWS, option_value
 
 if TYPE_CHECKING:
     from ml_found.compose.scope import Scope
@@ -240,9 +241,12 @@ class Sizer:
             ):
                 value = torch.broadcast_to(self.size(item, wide), value.shape)
             inputs.append(value)
-        options = {item.arg: constant_number(item.value)
+        options = {item.arg: option_value(item.value)
                    for item in tree.keywords}
+        keepdim = options.pop("keepdim", False)
         size = tensor_of(COMPUTERS[tree.func.id](*inputs, **options))
+        if keepdim:
+            size = with_axis(size, inputs, options.get("dim"))
 
         return size
 

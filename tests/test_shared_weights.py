@@ -132,6 +132,46 @@ def jump(model: nn.Module, batch: int) -> None:
         model.backbone[0].weight.data.fill_(3.0)
 
 
+def reset(model: nn.Module, batch: int) -> None:
+    """
+    エポック 3 の途中で, 骨格を学習する設定に変えるのと同時に, 重みを入れ直す
+    関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習するモデル
+    batch: int
+        バッチの番号 (1 エポックは 4 バッチ)
+
+    Returns
+    ----------
+    None
+    """
+    unfreeze(model, batch)
+    jump(model, batch)
+
+
+def reset_before(model: nn.Module, batch: int) -> None:
+    """
+    エポック 3 の途中で, 凍結したままの重みを入れ直し, 次のバッチから骨格も
+    学習する関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習するモデル
+    batch: int
+        バッチの番号 (1 エポックは 4 バッチ)
+
+    Returns
+    ----------
+    None
+    """
+    jump(model, batch)
+    unfreeze(model, batch - 1)
+
+
 def run(
     root: Path, text: str, change: Optional[Callable] = None,
     fits: int = 1
@@ -246,7 +286,9 @@ def copy_all(monkeypatch: pytest.MonkeyPatch) -> Callable[[bool], None]:
 
 @pytest.mark.parametrize("fits", [1, 2])
 @pytest.mark.parametrize("ema", [False, True])
-@pytest.mark.parametrize("change", [None, unfreeze, follow, jump])
+@pytest.mark.parametrize("change", [
+    None, unfreeze, follow, jump, reset, reset_before
+])
 def test_same_as_copying_all(
     tmp_path: Path, copy_all: Callable, change: Optional[Callable],
     ema: bool, fits: int
@@ -467,7 +509,7 @@ def test_rewritten_weight_without_best_file(tmp_path: Path) -> None:
     assert (trainer.model.backbone[0].weight == 3.0).all()
 
 
-@pytest.mark.parametrize("change", [None, unfreeze, follow])
+@pytest.mark.parametrize("change", [None, unfreeze, follow, reset])
 def test_interrupt_in_first_epoch(
     tmp_path: Path, change: Optional[Callable]
 ) -> None:
@@ -517,7 +559,7 @@ def test_interrupt_in_first_epoch(
     assert not torch.equal(start["head.weight"], model.head.weight)
 
     # 学習する設定に変えた重みは戻り, 自分で書き換えた重みだけは戻せない
-    if change is follow:
+    if change in (follow, reset):
         with pytest.warns(UserWarning, match="backbone.0.weight は戻せない"):
             trainer.discard_epoch(1)
         assert trainer.partial_weights

@@ -231,10 +231,16 @@ class SharedWeights:
         if not names:
             return
 
-        # まだ更新していないので, 今の値が持っていたときの値と同じ
+        # まだ更新していないので, 今の値を持っていたときの値として複製.
+        # 学習する前に step などで書き換えた重みは, 違う値になっているので
+        # 複製せずに残し, changed で気付けるようにする
         for slot, shared in self.shared.items():
-            keys = [key for key, (name, _) in shared.items() if name in names]
-            self.replace(slot, {key: self.held[slot][key] for key in keys})
+            self.replace(slot, {
+                key: self.held[slot][key]
+                for key, (name, record) in shared.items()
+                if name in names
+                and weight_record(self.held[slot][key]) == record
+            })
         for name in names:
             del self.parameters[name]
 

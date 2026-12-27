@@ -25,9 +25,9 @@ from ml_found.training.ema import (
     build_ema_model, ema_state_dict, reset_ema_model
 )
 from ml_found.training.finetune import (
-    TRAINED_WEIGHTS_FILE, autocast_context, complete_weights,
+    SAME_RANGE, TRAINED_WEIGHTS_FILE, autocast_context, complete_weights,
     frozen_parameters, frozen_records, listed, load_init_weights, omit_keys,
-    scale_difference, trained_weights
+    range_difference, trained_weights
 )
 from ml_found.training.history import (
     History, LrSteps, MetricTracker, to_float
@@ -2511,13 +2511,14 @@ class Trainer:
                 f"今回: {'持たない' if self.no_params else '持つ'})。"
             )
 
-        # 行動を広げる幅が違うと, 同じ重みでも行動の大きさが変わり, 続きの学習に
-        # ならないので制限
-        difference = scale_difference(self.model, state["model"])
+        # 行動を広げる範囲が違うと, 同じ重みでも行動が変わり, 続きの学習になら
+        # ないので制限
+        difference = range_difference(self.model, state["model"])
         if difference is not None:
             raise ValueError(
-                f"再開元と今のモデルでは、行動の大きさが違います ({difference})。"
-                "再開元と同じ行動の範囲で作ったモデルを使ってください。"
+                "再開元と今のモデルでは、行動を広げる範囲が違います "
+                f"({difference})。{SAME_RANGE}で再開するか、始めから学習して"
+                "ください。"
             )
 
         # モデル, Optimizer, Scheduler, 記録の復元

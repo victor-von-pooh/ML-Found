@@ -21,10 +21,17 @@ MAX_LISTED_KEYS = 10
 TRAINED_WEIGHTS_FILE = "trained_weights.pt"
 TRAINED_WEIGHTS_VERSION = 1
 
-# 連続の行動の方策が, 標準偏差に掛ける幅 (行動の範囲の半分) を持つバッファと,
-# 対数の標準偏差の名前
+# 連続の行動の方策が, 平均を行動の範囲に広げる幅 (範囲の半分. 標準偏差にも
+# 掛ける) と範囲の真ん中を持つバッファと, 対数の標準偏差の名前
 ACTION_SCALE = "action_scale"
+ACTION_CENTER = "action_center"
 LOG_STD = "log_std"
+
+# 行動を広げる範囲が違うときに, 使うモデルの説明
+SAME_RANGE = (
+    f"{ACTION_SCALE} と {ACTION_CENTER} が学習したときと同じモデル (学習したと"
+    "きに無ければ、どちらも持たないモデル)"
+)
 
 
 def autocast_context(
@@ -214,12 +221,66 @@ def listed(keys: list[str]) -> str:
     return text
 
 
-def scale_difference(model: nn.Module, weights: dict) -> Optional[str]:
+def last_name(key: str) -> str:
     """
-    連続の行動の方策の重みを読むときに, 行動を広げる幅の違いを調べる関数
+    重みのファイルの名前から, 最後の「.」の後を返す関数
 
-    幅は重みでないので, 違うモデルの重みも名前と形がそろって読めるが, 同じ
-    観測で選ぶ行動の大きさが変わる
+    Parameters
+    ----------
+    key: str
+        state_dict の名前 (方策の頭が中のモデルにあると, actor.action_scale
+        のように前に名前が付く)
+
+    Returns
+    ----------
+    name: str
+        最後の「.」の後
+    """
+    name = key.rsplit(".", 1)[-1]
+
+    return name
+
+
+def action_range_keys(model: nn.Module) -> Optional[tuple[str, str]]:
+    """
+    行動を広げる幅と真ん中の, 重みのファイルでの名前を返す関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        方策のモデル
+
+    Returns
+    ----------
+    keys: Optional[tuple[str, str]]
+        action_scale と, 同じ所にある action_center の名前. モデルから
+        action_scale を読めないか, 名前の付いたバッファでなければ None
+    """
+    scale = getattr(model, ACTION_SCALE, None)
+    if scale is None:
+        return None
+
+    # model.action_scale そのもののバッファを先に探す (ほかの出力を広げる幅も
+    # 同じ名前を持つことがあるため)
+    found = {key: value for key, value in model.named_buffers()
+             if last_name(key) == ACTION_SCALE}
+    exact = [key for key, value in found.items() if value is scale]
+    if not found:
+        return None
+    key = (exact or list(found))[0]
+    keys = (key, key[:-len(ACTION_SCALE)] + ACTION_CENTER)
+
+    return keys
+
+
+def range_difference(model: nn.Module, weights: dict) -> Optional[str]:
+    """
+    連続の行動の方策の重みを読むときに, 行動を広げる範囲の違いを調べる関数
+
+    範囲は学習する重みでないので, 範囲の違うモデルの重みも名前と形がそろって
+    読めるが, 同じ観測で選ぶ行動が変わる. 重みに action_scale も log_std も
+    無いときは, 行動を広げずに学習した方策か, 方策でないモデルの一部かを見分け
+    られないので調べない
 
     Parameters
     ----------
@@ -231,31 +292,42 @@ def scale_difference(model: nn.Module, weights: dict) -> Optional[str]:
     Returns
     ----------
     difference: Optional[str]
-        重みを学習したときと今の幅を並べた文. 同じか, どちらかが連続の行動の
-        方策でなければ None
+        重みを学習したときと今の幅と真ん中を並べた文. 同じか, 調べられなけれ
+        ば None
     """
     # 連続の行動の方策は, 対数の標準偏差を持つ
     state = model.state_dict()
-    if LOG_STD not in state or LOG_STD not in weights:
+    if LOG_STD not in map(last_name, state):
         return None
-    then, now = weights.get(ACTION_SCALE), state.get(ACTION_SCALE)
-    if then is None and now is None:
-        return None
-    if then is not None and now is not None and torch.equal(
-        then.cpu(), now.cpu()
+    keys = action_range_keys(model)
+    if keys is None:
+        # 今のモデルに無い名前の幅は, 重みを学習したときの行動の幅
+        keys = next((
+            (key, key[:-len(ACTION_SCALE)] + ACTION_CENTER) for key in weights
+            if last_name(key) == ACTION_SCALE and key not in state
+        ), None)
+    if keys is None or keys[0] not in weights and (
+        LOG_STD not in map(last_name, weights)
     ):
+        return None
+
+    # 学習したときと今の幅と真ん中. 数の細かさ (float32 か float64) の違いは
+    # 比べない
+    then, now = (
+        [part[key].detach().cpu().float().reshape(-1)
+         for key in keys if key in part] for part in (weights, state)
+    )
+    if len(then) == len(now) and all(map(torch.equal, then, now)):
         return None
 
     # 幅が無いのは, 行動を広げずに学習した方策
     texts = [
-        "なし" if scale is None else listed(
-            [f"{value:g}" for value in scale.reshape(-1).tolist()]
-        ) for scale in (then, now)
+        "、".join(
+            f"{name} {listed([f'{value:g}' for value in values.tolist()])}"
+            for name, values in zip((ACTION_SCALE, ACTION_CENTER), part)
+        ) or f"{ACTION_SCALE} なし" for part in (then, now)
     ]
-    difference = (
-        f"行動を広げる幅 action_scale は、学習したとき: {texts[0]}、"
-        f"今のモデル: {texts[1]}"
-    )
+    difference = f"学習したとき: {texts[0]}。今のモデル: {texts[1]}"
 
     return difference
 
@@ -347,19 +419,22 @@ def load_init_weights(
         if logger is not None:
             logger.warning(message)
 
-    # 連続の行動の方策は, 行動を広げる幅が違うと, 元の方策と違う大きさの行動
-    # から始まるので警告. 幅は今のモデルのものを使用
-    difference = scale_difference(model, selected)
+    # 連続の行動の方策は, 行動を広げる範囲が違うと, 元の方策と違う行動から始ま
+    # るので警告. 範囲は今のモデルのものを使用
+    difference = range_difference(model, selected)
     if difference is not None:
         message = (
             f"trainer.init_weights.path ({init_cfg.path!r}) の方策と今のモデル"
-            f"では、行動の大きさが違います ({difference})。元の方策の続きから"
-            "学習する場合は、同じ行動の範囲で作ったモデルを使ってください。"
+            f"では、行動を広げる範囲が違います ({difference})。重みは読み込み、"
+            "範囲は今のモデルのものを使うので、元の方策とは違う行動から始まりま"
+            f"す。元の方策の続きから学習する場合は、{SAME_RANGE}を使ってくださ"
+            "い。"
         )
         warnings.warn(message, stacklevel=3)
         if logger is not None:
             logger.warning(message)
-        loaded = [key for key in loaded if key != ACTION_SCALE]
+        loaded = [key for key in loaded
+                  if last_name(key) not in (ACTION_SCALE, ACTION_CENTER)]
 
     # 選んだ重みだけを読み込み, 結果を記録
     model.load_state_dict(

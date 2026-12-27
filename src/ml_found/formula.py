@@ -536,10 +536,12 @@ def all_hold(flags: torch.Tensor) -> bool:
         found = bool(flags.all())
     except RuntimeError:
         # torch.vmap の中では値を見て分けられない. 値が 1 つの表から, 成り立た
-        # ない所だけ 1 番を引き, 番号が無いエラーになるかで見分ける
-        table = torch.zeros(1, device=flags.device)
+        # ない所だけ 1 番を引き, 番号が無いエラーになるかで見分ける. GPU では
+        # エラーが後から届くので, CPU で引く. PyTorch 2.2 は, 並びでない番号を
+        # まとめて引けないので, 並びに直す
+        table = torch.zeros(1)
         try:
-            table[(~flags).long()]
+            table[(~flags).long().reshape(-1).cpu()]
             found = True
         except IndexError:
             found = False
@@ -2764,6 +2766,28 @@ class Formula:
         gap = -gap if self.relation == ">=" else gap
 
         return gap
+
+    def sizes(self, scope: "Scope") -> tuple[torch.Tensor, torch.Tensor]:
+        """
+        満たす式の左と右の値の大きさを, 要素ごとに返す関数
+
+        Parameters
+        ----------
+        scope: Scope
+            名前から値を引くもの
+
+        Returns
+        ----------
+        sizes: tuple[torch.Tensor, torch.Tensor]
+            左と右の絶対値 (gap と同じ形に広げる)
+        """
+        left, right = (
+            tensor_of(compute(side, scope)).detach().abs()
+            for side in (self.tree.left, self.tree.comparators[0])
+        )
+        sizes = left + torch.zeros_like(right), torch.zeros_like(left) + right
+
+        return sizes
 
     def broken(self, scope: "Scope") -> torch.Tensor:
         """

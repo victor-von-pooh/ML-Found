@@ -15,7 +15,8 @@ from ml_found.compose.definition import (
     Composition, joint_of, loaders_of, plain
 )
 from ml_found.compose.parts import Joint, Multiplier, Unknowns
-from ml_found.compose.results import save_results
+from ml_found.compose.results import save_results, save_starts
+from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
 from ml_found.compose.whole import Gauge, gauge_of
 from ml_found.training.trainer import Trainer
@@ -55,6 +56,19 @@ class Composer(Trainer):
         # フェーズごとの, データを分けて渡す回数 (分からなければ, 分けて渡すと
         # みなす)
         self.rounds: dict = {}
+
+        # 始めの値の違う組を同時に解く部分を用意 (1 組だけなら None)
+        self.starts: Optional[Starts] = None
+        if composition.several:
+            self.check_batch = move_to_device(
+                loaders_of(composition)["valid"].samples()[0], self.device
+            )
+            self.starts = Starts(composition, self.model, self.check_batch)
+            if not self.starts.together:
+                self.logger.info(
+                    "まとめて計算できない式があるので、始めの値の違う組を 1 組"
+                    "ずつ計算します。かかる時間は組の数に比例します。"
+                )
 
     def fit(
         self, train_loader: Iterable, valid_loader: Optional[Iterable] = None
@@ -125,13 +139,21 @@ class Composer(Trainer):
         """
         # 式の中に微分があれば, 検証でも勾配を計算できるようにする
         joint = self.model if phase == "train" else self.eval_model()
+        if self.starts is not None and phase == "valid":
+            self.choose_start(joint)
         with torch.set_grad_enabled(
             phase == "train" or self.composition.sloped
         ):
-            scope = self.composition.scope(joint, batch, self.generator)
-            multipliers = joint.pressures if phase == "train" else None
-            losses = self.composition.losses(scope, multipliers)
-            loss = losses.pop("loss")
+            if self.starts is not None and phase == "train":
+                loss, losses, shares = self.starts.losses(joint, batch)
+            else:
+                scope = self.composition.scope(joint, batch, self.generator)
+                multipliers = joint.pressures if phase == "train" else None
+                losses = self.composition.losses(scope, multipliers)
+                loss = losses.pop("loss")
+                shares = self.composition.shares(
+                    scope, losses, multipliers
+                ) if phase == "train" and self.composition.grouped else {}
             if phase != "train":
                 loss = loss.detach()
                 if self.gauge is None:
@@ -141,7 +163,6 @@ class Composer(Trainer):
                 else:
                     self.gauge.add(batch, scope)
             elif self.composition.grouped:
-                shares = self.composition.shares(scope, losses, multipliers)
                 loss = grouped_loss(self.composition, joint, shares, loss)
         outputs = {
             "loss": loss,
@@ -150,6 +171,59 @@ class Composer(Trainer):
         }
 
         return outputs
+
+    def choose_start(self, joint: Joint) -> dict:
+        """
+        検証の値で, 始めの値の違う組の中から一番良い組を選ぶ関数
+
+        Parameters
+        ----------
+        joint: Joint
+            測る求める値 (EMA を使うときは EMA の値)
+
+        Returns
+        ----------
+        found: dict
+            組ごとの値 (Starts.judge と同じ形)
+        """
+        found = self.starts.judge(joint, self.check_batch,
+                                  self.composition.generator("valid"))
+        for unknowns in (joint.unknowns, self.model.unknowns):
+            unknowns.leader.fill_(found["leader"])
+
+        return found
+
+    def clip_gradients(
+        self, params: Optional[list[nn.Parameter]] = None
+    ) -> Optional[float]:
+        """
+        勾配のノルムを求め, 上限があればクリップする関数
+
+        始めの値の違う組を同時に解くときは, 組ごとにクリップする
+
+        Parameters
+        ----------
+        params: Optional[list[nn.Parameter]] = None
+            対象のパラメータ, None の場合は Optimizer が更新する全てのもの
+
+        Returns
+        ----------
+        grad_norm: Optional[float]
+            クリップ前の勾配のノルム (組を並べたときは, 一番良い組のもの)
+        """
+        limit = self.trainer_cfg.grad_clip_norm
+        if self.starts is None or (
+            limit is None and not self.trainer_cfg.log_grad_norm
+        ):
+            grad_norm = super(Composer, self).clip_gradients(params)
+        else:
+            norms = clip_groups([
+                param.grad for param in params or self.model.movable()
+                if param.grad is not None
+            ], limit)
+            grad_norm = float(norms[int(self.model.unknowns.leader)])
+
+        return grad_norm
 
     def on_epoch_end(self, phase: str) -> dict:
         """
@@ -211,9 +285,12 @@ class Composer(Trainer):
         if not due:
             return
         with torch.set_grad_enabled(self.composition.sloped):
-            scope = self.composition.scope(self.model, {})
-            gaps = {name: self.composition.terms[name].formula.gap(scope)
-                    for name in due}
+            if self.starts is None:
+                scope = self.composition.scope(self.model, {})
+                gaps = {name: self.composition.terms[name].formula.gap(scope)
+                        for name in due}
+            else:
+                gaps = self.starts.gaps(self.model, due)
         for name, gap in gaps.items():
             due[name].update(gap.detach())
 
@@ -238,12 +315,13 @@ def add_multipliers(
     None
     """
     scope = composition.scope(joint, {})
+    groups = composition.settings["starts"] if composition.several else None
     for name in names:
         term = composition.terms[name]
         joint.conditions.append(name)
         joint.multipliers.append(Multiplier(
             term.formula.gap(scope).detach(), term.formula.relation,
-            term.weight
+            term.weight, groups
         ))
 
 
@@ -487,7 +565,8 @@ def train_composition(
     split = "test" if "test" in loaders else "valid"
     if composition.searchable and not tensors:
         count = min(int(composition.settings["trials"]),
-                    int(cfg.trainer.epochs) * len(loaders["train"]))
+                    int(cfg.trainer.epochs) * len(loaders["train"])
+                    * int(composition.settings["starts"]))
         rival = f"無作為に {count:,} 回試した中で最も良い解"
         before = best_trial(composition, loaders[split], split, count, seed,
                             composer.device)
@@ -497,6 +576,8 @@ def train_composition(
                            composer.device)
 
     composer.fit(loaders["train"], loaders.get("valid"))
+    if composer.starts is not None:
+        save_starts(composer, composer.choose_start(composer.model))
     after = totals_of(composition, composer.model, loaders[split], split,
                       composer.device)
     save_results(composer, next(iter(loaders[split])), split, after, before,

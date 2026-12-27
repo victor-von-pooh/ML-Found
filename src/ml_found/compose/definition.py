@@ -11,13 +11,13 @@ from torch import nn
 
 from ml_found.compose.book import STEP, Book
 from ml_found.compose.checks import (
-    RESERVED, batch_size_of, config_errors, count_texts, data_names,
-    model_errors, part_errors, place_name, range_errors, tensor_errors,
-    unfinished_text, untouched, value_errors
+    MAX_STARTS, RESERVED, batch_size_of, config_errors, count_texts,
+    data_names, model_errors, part_errors, place_name, range_errors,
+    tensor_errors, unfinished_text, untouched, value_errors
 )
 from ml_found.compose.constants import constants_of, settled, starts_of
 from ml_found.compose.parts import (
-    Batches, Joint, Mixed, Points, Unknowns
+    Batches, Joint, Mixed, Points, Team, Unknowns
 )
 from ml_found.compose.plan import (
     Plan, double_numbers, doubled, is_rounded, sample_errors, search_errors,
@@ -34,14 +34,14 @@ from ml_found.formula_syntax import (
 
 # compose に書かなかった項目の値. points は範囲から 1 回に引く点の数, steps は
 # データが無いときの 1 エポックの更新の回数, check_points は検証とテストの点
-# の数, trials は比べる相手を無作為に試す回数の上限, best は最良の時点を選ぶ
-# 測る式の名前, search は勾配を使わずに試しながら探す設定 (true か, budget と
-# method)
+# の数, trials は比べる相手を無作為に試す回数の上限, starts は始めの値を変え
+# て同時に解く組の数, best は最良の時点を選ぶ測る式の名前, search は勾配を使わ
+# ずに試しながら探す設定 (true か, budget と method)
 DEFAULTS = {
     "places": {}, "unknowns": {}, "constants": {}, "models": {},
     "values": {}, "loops": {}, "terms": {}, "measures": {},
     "points": 512, "steps": 20, "check_points": 2000, "trials": 2000,
-    "best": None, "search": None
+    "starts": 1, "best": None, "search": None
 }
 
 # それぞれの行に必ず書く項目と, 書いてもよい項目
@@ -56,7 +56,11 @@ KEYS = {
 }
 
 # 1 以上の整数を書く項目
-COUNTS = ("points", "steps", "check_points", "trials")
+COUNTS = ("points", "steps", "check_points", "trials", "starts")
+
+# 始めの値を変えた 2 組目からの種を, 組ごとに離す数. 実験の種を 1 ずつ変えて
+# 比べても, 別の実験の組と同じ始めの値にならないように大きくする
+SEED_STEP = 1_000_003
 
 # 実験の種を変えても, 毎回同じ点と乱数で比べる分割
 CHECKS = ("valid", "test")
@@ -168,6 +172,24 @@ class Composition:
         grouped = any(term.moves is not None for term in self.terms.values())
 
         return grouped
+
+    @property
+    def several(self) -> bool:
+        """
+        始めの値の違う組を同時に解くかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        several: bool
+            2 組以上なら True
+        """
+        several = int(self.settings["starts"]) > 1
+
+        return several
 
     @property
     def sloped(self) -> bool:
@@ -678,14 +700,20 @@ def joint_of(
     Returns
     ----------
     joint: Joint
-        まとめたもの
+        まとめたもの (始めの値の違う組を同時に解くときは, 求める値が Team.
+        1 組目は, 1 組だけを解くときと同じ始めの値)
     """
     settings = composition.settings
     if composition.searched:
         unknowns = Plan(settings["unknowns"], seed)
     else:
-        starts = starts_of(settings["unknowns"], composition.fixed, seed)
-        unknowns = Unknowns(settings["unknowns"], seed, starts)
+        members = [
+            Unknowns(settings["unknowns"], each, starts_of(
+                settings["unknowns"], composition.fixed, each
+            )) for each in (seed + SEED_STEP * index
+                            for index in range(int(settings["starts"])))
+        ]
+        unknowns = Team(members) if composition.several else members[0]
     joint = Joint(normal_keys(networks), unknowns, settings["models"])
 
     return joint
@@ -743,6 +771,12 @@ def definition_errors(
     errors = weight_errors(composition) + config_errors(
         composition, tensors, cfg
     )
+    if not errors and composition.several and joint.unknowns.same():
+        errors.append(
+            "求める値の全てに決まった始めの値 (start) を書いたので、starts で"
+            "組を増やしても同じ答えになります。組ごとに変える求める値の start "
+            "を消すか、uniform(3) のような乱数を足した式にしてください。"
+        )
     if errors:
         return errors
     if composition.searched:
@@ -1297,6 +1331,9 @@ def row_errors(definition: Mapping) -> list[str]:
         if count is not None and (type(count) is not int or count < 1):
             errors.append(f"{name} には、1 以上の整数を書いてください "
                           f"({count})。")
+        elif name == "starts" and count is not None and count > MAX_STARTS:
+            errors.append(f"starts は {MAX_STARTS:,} までにしてください "
+                          f"({count:,})。")
     rows = []
     for part, (needed, optional) in KEYS.items():
         rows += [(name, {} if item is None and part == "models" else item,

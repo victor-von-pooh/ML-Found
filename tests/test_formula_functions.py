@@ -480,6 +480,78 @@ def test_value_and_slope(text: str, names: str, wanted: Callable) -> None:
         assert exact.abs().sum() > 0
 
 
+@pytest.mark.parametrize("text", [
+    *dict.fromkeys(case[0] for case in CASES), "a ** 2", "abs(a) ** b",
+    "2 ** where(a > 0, 1, -1)", "max(a, dim=1)", "std(a)", "sort(a)",
+    "fft(a)", "roll(a, 1)", "dist(a)", "chamfer(a, b)", "det(m)",
+    "logdet(m @ transpose(m))", "nce(a, b)", "ce(a, i % 3)",
+    "ce(a, argmax(b, dim=1))", "one_hot(argmax(a, dim=1), 3)",
+    "a[argmax(a, dim=1)]", "a * normal(4, 3)", "a * noise(a)",
+    "a[randint(4, 2)]", "at(a, a=b)"
+])
+def test_groups_are_computed_together(text: str) -> None:
+    """
+    値の違う 3 組を torch.vmap でまとめて計算しても, 値と勾配が 1 組ずつの
+    計算と同じことを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        式
+
+    Returns
+    ----------
+    None
+    """
+    shared = {name: value for name, value in samples().items()
+              if not value.requires_grad}
+    moving = {
+        name: torch.stack([value.detach() * rate for rate in (1, 0.8, 1.3)])
+        for name, value in samples().items() if value.requires_grad
+    }
+
+    def total_of(values: dict) -> torch.Tensor:
+        """
+        式の値に, 要素ごとに違う重みを掛けて合計する関数
+
+        Parameters
+        ----------
+        values: dict
+            1 組分の値
+
+        Returns
+        ----------
+        total: torch.Tensor
+            合計
+        """
+        value = torch.as_tensor(value_at(text, {**shared, **values}))
+        weight = torch.linspace(1, 2, value.numel(), dtype=torch.double)
+        total = (value.reshape(-1) * weight).sum()
+        total = total.real + 2 * total.imag if total.is_complex() else total
+
+        return total
+
+    results = []
+    for together in (True, False):
+        leaves = {name: value.clone().requires_grad_()
+                  for name, value in moving.items()}
+        totals = torch.vmap(total_of, randomness="same")(
+            leaves
+        ) if together else torch.stack([
+            total_of({name: value[index] for name, value in leaves.items()})
+            for index in range(3)
+        ])
+        slopes = torch.autograd.grad(
+            totals.sum(), list(leaves.values()), allow_unused=True
+        ) if totals.requires_grad else ()
+        results.append([totals, *(
+            torch.zeros_like(leaf) if slope is None else slope
+            for leaf, slope in zip(leaves.values(), slopes)
+        )])
+    for one, other in zip(*results):
+        assert torch.allclose(one, other, atol=1e-8)
+
+
 def test_every_new_function_is_compared() -> None:
     """
     画面に出す表の, 形から信号までの全ての関数を, 上の一覧で比べていることを

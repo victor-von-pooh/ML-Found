@@ -224,7 +224,8 @@ def learn(
     folder: Path, definition: dict, networks: Optional[dict] = None,
     given: Optional[dict] = None, tensors: Optional[dict] = None,
     epochs: int = 40, rate: float = 5e-3, settle: bool = False,
-    device: str = "cpu", optimizer: str = "Adam", **trainer: object
+    device: str = "cpu", optimizer: str = "Adam", seed: int = 42,
+    **trainer: object
 ) -> tuple[Composer, Path]:
     """
     定義を config に書いて学習する関数
@@ -251,6 +252,8 @@ def learn(
         学習に使う機器
     optimizer: str = "Adam"
         optimizer の名前
+    seed: int = 42
+        実験の種
     trainer: object
         config の trainer に足す項目
 
@@ -262,7 +265,7 @@ def learn(
     for part in ("default", "experiment"):
         (folder / "configs" / part).mkdir(parents=True, exist_ok=True)
     config = {
-        "experiment": {"name": "compose", "device": device},
+        "experiment": {"name": "compose", "device": device, "seed": seed},
         "optimizer": {"name": optimizer, "params": {"lr": rate}},
         "trainer": {"epochs": epochs, "progress_bar": False, **trainer},
         "compose": definition

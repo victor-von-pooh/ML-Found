@@ -347,9 +347,9 @@ def test_two_groups_cut_most_links(tmp_path: Path) -> None:
     ({}, None),
     ({"dst": torch.tensor([1, 2, 3])},
      r"sum_at の番号が、0 から 2 の範囲にありません (範囲の外は 1 個で、"
-     r"始めは 3、番号の並びの [2] にあります)"),
+     r"始めは 3、番号の並びの位置 [2] (0 から数える) にあります)"),
     ({"src": torch.tensor([0, 1, 7])},
-     "[ ] の中の番号に当たる値がありません (番号 7、並びの数 3)。"),
+     "[ ] の中の番号に当たる値がありません (番号 7、選ぶ並びの長さ 3)。"),
 ])
 def test_wrong_numbers_are_told_before_training(
     change: dict, part: Optional[str]
@@ -498,4 +498,4 @@ def test_one_network_in_splits_is_told() -> None:
         "terms": {"差": {"formula": "mean((sum_at(a * x[src], dst, x) - x)^2)"}}
     }, None, {"train": one, "valid": one})
     assert "x は 5 件、src は 3 件" in errors[0]
-    assert "毎回渡すデータにしてください" in errors[0]
+    assert "毎回渡すデータ (given) にしてください" in errors[0]

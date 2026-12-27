@@ -327,7 +327,7 @@ ROW, FLAT = torch.arange(4.0)[:, None], torch.arange(4.0)
     ("count(a > 0)", {"a": torch.ones(2, dtype=torch.cfloat)}, "大小"),
     ("sum(a[b])", {"a": torch.ones(2), "b": torch.ones(2) / 2}, "整数か"),
     ("sum(a[9])", {"a": FLAT},
-     r"番号に当たる値がありません \(番号 9、並びの数 4\)"),
+     r"番号に当たる値がありません \(番号 9、選ぶ並びの長さ 4\)"),
     ("sum(a, dim=3)", {"a": FLAT}, "dim= に書いた番号の軸"),
     ("mean(d(a, b))", {"a": FLAT, "b": FLAT}, "微分できる座標か変数"),
     ("ce(a, 1)", {"a": torch.ones(4, 3)}, "1 つの数では計算できません"),

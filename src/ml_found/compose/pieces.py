@@ -551,7 +551,7 @@ class Reader:
 
     def keeps_place(self, tree: ast.expr) -> bool:
         """
-        番号から計算した値も, 行ごとの, 同じ回の中の位置を指すかを返す関数
+        番号から計算した値も, 行ごとに同じ回の中の位置を指すかを返す関数
 
         Parameters
         ----------

@@ -35,8 +35,8 @@ SYMMETRY = 1e-4
 NOT_INDEX = ("[ ] の中には整数か、番号の並びを書いてください。小数は int( ) で"
              "囲んで整数にします。")
 
-# 番号ごとのまとめで, 範囲にあることを確かめた番号の並びと, その個数. 繰り返し
-# の中で同じ並びを何度も確かめると, GPU の計算を毎回待つことになる
+# 番号ごとのまとめで確認した番号の並びと, そのときの番号の数. 繰り返しの中で
+# 同じ並びを何度も確かめると, GPU の計算を毎回待つことになる
 CHECKED: MutableMapping = WeakTensorKeyDictionary()
 
 # 数えない位置の番号 (cross entropy と同じ)
@@ -77,8 +77,8 @@ REASONS = (
     ("^Target .* out of bounds",
      "ce に渡した番号が、クラスの数の範囲にありません。"),
     ("out of bounds|out of range|too many indices",
-     "[ ] の中の番号に当たる値がありません。番号は 0 から、並びの数より 1 小さい"
-     "数までです。"),
+     "[ ] の中の番号に当たる値がありません。番号は 0 から、並びの長さより 1 "
+     "小さい数までです。"),
     ("slice step", "[ ] の中の範囲の書き方が合いません。"),
     ("failed to converge", "NaN か無限大があるか、分解できない行列です。"),
     ("singular", "逆行列の無い行列です。"),
@@ -180,9 +180,11 @@ def reason_text(error: Exception) -> str:
     detail = str(error).splitlines()[0] if str(error) else ""
     outside = OUTSIDE.search(detail)
     if outside:
-        text = (f"[ ] の中の番号に当たる値がありません (番号 {outside[1]}、並び"
-                f"の数 {outside[2]})。番号は 0 から、並びの数より 1 小さい数まで"
-                "です。")
+        length = int(outside[2])
+        advice = (f"番号は 0 から {length - 1} までにしてください。" if length
+                  else "選ぶ並びに値が 1 つもありません。")
+        text = (f"[ ] の中の番号に当たる値がありません (番号 {outside[1]}、"
+                f"選ぶ並びの長さ {length})。{advice}")
         return text
     for words, text in REASONS:
         if re.search(words, detail):
@@ -2037,7 +2039,8 @@ def outside_text(numbers: torch.Tensor, outside: torch.Tensor) -> str:
         amount, number = int(outside.sum()), int(numbers[tuple(first)])
     except RuntimeError:
         return ""
-    place = f"、番号の並びの {first} にあります" if first else ""
+    place = (f"、番号の並びの位置 {first} (0 から数える) にあります"
+             if first else "")
     text = f" (範囲の外は {amount:,} 個で、始めは {number}{place})"
 
     return text
@@ -2073,8 +2076,8 @@ def grouped(
     """
     番号が同じ値を, 合計か最小か最大にまとめる関数
 
-    x[番号] は x の値を番号ごとに取り出す. この関数は逆の向きで, 番号と同じ
-    並びの値を, 番号の順の並びに戻す
+    x[番号] は x の値を番号ごとに取り出す. この関数は逆の向きで, 番号 1 つに
+    つき 1 つある値を, 番号 0, 1, 2 の順の並びにまとめる
 
     Parameters
     ----------
@@ -2117,14 +2120,20 @@ def grouped(
         values, dim = values.expand(numbers.shape), None
     axis = 0 if dim is None else int(dim)
     if not -values.ndim <= axis < values.ndim:
-        raise FormulaError(f"{name} の dim= に書いた番号の軸がありません。")
+        raise FormulaError(
+            f"{name} の dim={axis} の軸は値にありません (値の形は "
+            f"{shape_text(values)})。"
+        )
     axis %= values.ndim
     if values.shape[axis:axis + numbers.ndim] != numbers.shape:
         place = f" {axis} 番目 (0 から数える) の" if axis else "先頭の"
+        movable = dim is None and values.ndim > numbers.ndim
+        advice = ("番号の軸が先頭でなければ、dim= で指定してください。"
+                  if movable else "")
         raise FormulaError(
             f"{name} の値の形 ({shape_text(values)}) が、番号の形 "
             f"({shape_text(numbers)}) と合いません。値の{place}軸に、番号と"
-            "同じ数だけ並べてください。"
+            f"同じ数だけ並べてください。{advice}"
         )
 
     # 番号の軸が 2 つ以上なら, 1 つの並びに直す
@@ -2177,9 +2186,14 @@ def slot_count(name: str, count: Any) -> tuple[int, str]:
             f"番号の数は、3 つ目に書いた並びの長さ ({len(count)}) です。"
         )
         return found
-    size = size_of(
-        name, count.item() if isinstance(count, torch.Tensor) else count
-    )
+    plain = count.item() if isinstance(count, torch.Tensor) else count
+    try:
+        size = size_of(name, plain)
+    except FormulaError:
+        raise FormulaError(
+            f"{name} の 3 つ目 (番号の数) には、正の整数か、長さを合わせる"
+            "並び (頂点ごとの値など) を書いてください。"
+        ) from None
     check_count(name, size)
     found = size, ""
 

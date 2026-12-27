@@ -400,8 +400,8 @@ def tensor_errors(tensors: Optional[Mapping[str, Mapping]]) -> list[str]:
             errors.append(
                 f"{place_name(split)}のデータの件数がそろっていません "
                 f"({listed})。1 枚のグラフの頂点と辺のように、分けずに毎回全て"
-                "使う値は、分割のデータから外して、毎回渡すデータにしてくだ"
-                "さい。"
+                "使う値は、分割のデータから外して、毎回渡すデータ (given) に"
+                "してください。"
             )
 
     return errors

@@ -108,7 +108,10 @@ def save_results(
             row[f"{name}_baseline"] = before["values"][name]
             if name in known:
                 row[f"{name}_known"] = known[name]
-            better[name] = item.get("better", "lower")
+            # 向きの無い値 (使ったお金など) は, 読む側が良し悪しを決めない
+            # ように, 向きも残さない
+            if item.get("better"):
+                better[name] = item["better"]
         save_evaluation(experiment, "measures", row, split, baseline=rival,
                         epoch=epoch, description=noted("確認に使う値", note),
                         better=better)

@@ -40,7 +40,8 @@ HEAT = {
     },
     "measures": {"相対誤差": {
         "formula": "norm(u - exp(-D * pi^2 * t) * sin(pi * x))"
-                   " / norm(exp(-D * pi^2 * t) * sin(pi * x))", "known": 0
+                   " / norm(exp(-D * pi^2 * t) * sin(pi * x))", "known": 0,
+        "better": "lower"
     }}
 }
 
@@ -80,7 +81,9 @@ SADDLE = {
         "小さく": {"formula": "sum(gap)", "moves": ["x"]},
         "大きく": {"formula": "-sum(gap)", "moves": ["y"]}
     },
-    "measures": {"ずれ": {"formula": "norm(x - 1) + norm(y + 0.5)"}}
+    "measures": {"ずれ": {"formula": "norm(x - 1) + norm(y + 0.5)",
+                         "better": "lower"},
+                "着いた所": {"formula": "sum(x)"}}
 }
 
 # 合計が 1 になるように分ける割り当て. 答えは [0, 0.7, 0.3, 0] で, 値は 1.358
@@ -461,6 +464,11 @@ def test_saddle_and_moves(tmp_path: Path) -> None:
     assert evaluation(run_dir, "measures")["rows"][0]["ずれ"] < 0.02
     assert not composer.trainer_cfg.select_best
 
+    # 向きを書かない測る式は, 値だけを残す
+    found = evaluation(run_dir, "measures")
+    assert found["rows"][0]["着いた所"] == pytest.approx(1, abs=0.02)
+    assert found["better"] == {"ずれ": "lower", "ずれ_baseline": "lower"}
+
     # 最良の時点を選ぶ測る式を書くと, その値で選ぶ
     composer, _ = learn(tmp_path / "best", {**SADDLE, "best": "ずれ"},
                         epochs=2)
@@ -507,7 +515,7 @@ def test_generator_and_critic(tmp_path: Path) -> None:
             "生成": {"formula": "mean(softplus(-C(fake)))", "moves": ["G"]}
         },
         "measures": {"半径のずれ": {
-            "formula": "mean(abs(norm(fake, dim=1) - 1))"
+            "formula": "mean(abs(norm(fake, dim=1) - 1))", "better": "lower"
         }}, "best": "半径のずれ"
     }
     _, run_dir = learn(tmp_path, definition, {"G": Net(2, 2), "C": Net(2, 1)},
@@ -985,6 +993,8 @@ def test_final_measure_is_taken_once(tmp_path: Path) -> None:
     ({"measures": {"量": {"formula": "mean(p)", "known": "p"}}},
      "「量」の既知の値: p という名前がありません"),
     ({"best": "量"}, "best には"),
+    ({**SADDLE, "best": "着いた所"},
+     "「着いた所」の better に、lower (小さいほど良い) か higher"),
 ])
 def test_mistakes_are_told_before_training(change: dict, part: str) -> None:
     """

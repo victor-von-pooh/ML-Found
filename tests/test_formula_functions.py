@@ -406,6 +406,28 @@ MISTAKES = [
     ("resample(g, p1)", "2 × 8 × 9.*3 × 7 × 1"),
     ("resample(g, p2[0])", "2 × 8 × 9.*7 × 2"),
     ("resample(g, 1)", "軸のある値"), ("resample(g, zg)", "合いません|複素数"),
+    ("eigh(stack(1000000 * sym, m))", "対称な行列"),
+    ("logp(L, y + 0.5)", "logp の番号に、整数でない値"),
+    ("logp(L, 0 / (0 * y))", "logp の番号に、整数でない値か欠損"),
+    ("ce(a, i / 2)", "ce の番号に、整数でない値"),
+    ("ce(a, za)", "ce の番号に、整数でない値"),
+    ("roll(a, 1.5)", "1 つの整数"), ("roll(a, i)", "1 つの整数"),
+    ("conv(v, m)", "縦 × 横 なら最後の 2 つの軸"),
+    ("chamfer(v, a)", "chamfer には"),
+]
+
+# 1,000 個を超える値を作る式と, 超えない式 (作る値の数え方のテストに使う)
+SIZES = [
+    ("conv", "conv(zeros(1, 1, 3), zeros({}, 1, 1), pad=12)", 40, 30),
+    ("conv", "conv(zeros(1, 1, 3, 1), zeros({}, 1, 1, 1), pad=3)", 20, 15),
+    ("dist", "dist(zeros({}, 1))", 46, 45),
+    ("dist", "dist(zeros({}, 1), zeros(20, 1))", 51, 50),
+    ("chamfer", "chamfer(zeros({}, 1), zeros(20, 1))", 51, 50),
+    ("nce", "nce(zeros({0}, 2), zeros({0}, 2))", 32, 31),
+    ("cat", "cat(zeros({}), zeros(400))", 601, 600),
+    ("stack", "stack(zeros({0}), zeros({0}))", 501, 500),
+    ("einsum", "einsum('ab,cd,ac,bd->', zeros({0}, {0}), zeros({0}, {0}), "
+               "zeros({0}, {0}), zeros({0}, {0}))", 6, 5),
 ]
 
 
@@ -504,6 +526,57 @@ def test_mistakes_are_told(text: str, part: str) -> None:
         value_at(text, samples())
     assert str(error.value).endswith("。")
     assert "エラーの文" not in str(error.value)
+
+
+@pytest.mark.parametrize(("name", "text", "over", "within"), SIZES)
+def test_made_values_are_counted(
+    name: str, text: str, over: int, within: int,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    渡した値より大きい値を作る関数が, 作る数を上限と比べることを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        関数の名前
+    text: str
+        大きさを入れる式
+    over: int
+        上限を超える大きさ
+    within: int
+        上限までに収まる大きさ
+    monkeypatch: pytest.MonkeyPatch
+        上限を小さくするのに使う
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setattr("ml_found.formula.MAX_SIZE", 1000)
+    with pytest.raises(FormulaError, match=f"^{name} で作る値が多すぎます"):
+        value_at(text.format(over), samples())
+    assert value_at(text.format(within), samples()) is not None
+
+
+def test_whole_labels_of_data_are_accepted() -> None:
+    """
+    小数の型で届いた整数の番号を, 整数の番号と同じに扱うことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    values = samples()
+    for text in ("logp(L, {})", "ce(L, {})"):
+        found = value_at(text.format("1.0 * y"), values)
+        assert torch.equal(found, value_at(text.format("y"), values))
+    assert torch.equal(value_at("roll(a, 4 / 2)", values),
+                       value_at("roll(a, 2)", values))
 
 
 @pytest.mark.parametrize(("text", "part"), [

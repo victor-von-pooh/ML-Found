@@ -466,6 +466,60 @@ def whole(value: Any) -> Any:
     return index
 
 
+def has_whole(value: torch.Tensor) -> bool:
+    """
+    小数の型の値が, 全て整数かを返す関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        値
+
+    Returns
+    ----------
+    whole: bool
+        全て整数なら True (NaN か無限大があれば False)
+    """
+    whole = bool((value.isfinite() & (value == value.round())).all())
+
+    return whole
+
+
+def label_numbers(name: str, value: Any) -> torch.Tensor:
+    """
+    正しい番号を, 整数の tensor にする関数
+
+    データの列は小数の型で届くことがあるので, 値が整数なら受け付ける
+
+    Parameters
+    ----------
+    name: str
+        関数の名前 (エラーの文に使う)
+    value: Any
+        番号
+
+    Returns
+    ----------
+    numbers: torch.Tensor
+        整数の番号
+
+    Raises
+    ----------
+    FormulaError
+        整数でない値か, 欠損がある場合 (切り捨てると別の番号になるため)
+    """
+    if value.is_complex() or (
+        value.is_floating_point() and not has_whole(value)
+    ):
+        raise FormulaError(
+            f"{name} の番号に、整数でない値か欠損 (NaN) があります。0 から"
+            "始まる整数の番号を渡してください。"
+        )
+    numbers = value.long()
+
+    return numbers
+
+
 def power(left: Any, right: Any) -> Any:
     """
     べき乗を計算する関数
@@ -922,8 +976,18 @@ def roll(value: Any, count: Any, dim: Any = None) -> torch.Tensor:
     ----------
     result: torch.Tensor
         ずらした値
+
+    Raises
+    ----------
+    FormulaError
+        ずらす数が 1 つの整数でない場合
     """
-    result = torch.roll(value, int(count), int(-1 if dim is None else dim))
+    places = plain_tensor(count)
+    if places.numel() != 1 or places.is_complex() or not has_whole(places):
+        raise FormulaError(
+            "roll のずらす数には、1 つの整数を書いてください。例: roll(x, 1)。"
+        )
+    result = torch.roll(value, int(places), int(-1 if dim is None else dim))
 
     return result
 
@@ -980,7 +1044,9 @@ def choose(condition: Any, yes: Any, no: Any) -> torch.Tensor:
     return result
 
 
-def distances(first: Any, second: Any = None) -> torch.Tensor:
+def distances(
+    first: Any, second: Any = None, name: str = "dist"
+) -> torch.Tensor:
     """
     点どうしの距離を計算する関数
 
@@ -990,6 +1056,8 @@ def distances(first: Any, second: Any = None) -> torch.Tensor:
         点の集まり (点の数, 次元)
     second: Any = None
         もう 1 つの点の集まり (None なら first の中の 2 点の組)
+    name: str = "dist"
+        関数の名前 (エラーの文に使う)
 
     Returns
     ----------
@@ -1000,20 +1068,23 @@ def distances(first: Any, second: Any = None) -> torch.Tensor:
     Raises
     ----------
     FormulaError
-        点の集まりの形でない場合
+        点の集まりの形でないか, 点の組が多すぎる場合
     """
     for points in (first, first if second is None else second):
         if not isinstance(points, torch.Tensor) or points.ndim != 2:
             raise FormulaError(
-                "dist には、行が点、列が座標の表 (点の数 × 次元) を渡してくだ"
-                "さい。"
+                f"{name} には、行が点、列が座標の表 (点の数 × 次元) を渡して"
+                "ください。"
             )
+    count = len(first)
     if second is None:
+        check_count(name, count * (count - 1) // 2)
         left, right = torch.triu_indices(
-            len(first), len(first), 1, device=first.device
+            count, count, 1, device=first.device
         )
         gap = first[left] - first[right]
     else:
+        check_count(name, count, len(second))
         gap = first[:, None] - second[None]
     result = root(squared(gap).sum(-1))
 
@@ -1036,7 +1107,7 @@ def chamfer(first: Any, second: Any) -> torch.Tensor:
     result: torch.Tensor
         両側から見た, 一番近い点までの距離の 2 乗の平均の和
     """
-    table = distances(first, second) ** 2
+    table = distances(first, second, "chamfer") ** 2
     result = table.amin(1).mean() + table.amin(0).mean()
 
     return result
@@ -1132,8 +1203,13 @@ def cross_entropy(logits: Any, target: Any) -> torch.Tensor:
     ----------
     loss: torch.Tensor
         平均の loss
+
+    Raises
+    ----------
+    FormulaError
+        番号に整数でない値がある場合
     """
-    index = target.long()
+    index = label_numbers("ce", target)
     if index.ndim == logits.ndim and index.shape[-1] == 1:
         index = index[..., 0]
     loss = nn.CrossEntropyLoss()(
@@ -1253,6 +1329,7 @@ def contrast(
         両側から見た loss の平均
     """
     left, right = same_shape(first, second)
+    check_count("nce", *left.shape[:1], *right.shape[:1])
     table = directions(left) @ directions(right).T / (
         0.1 if temperature is None else temperature
     )
@@ -1582,6 +1659,7 @@ def join(
             "cat でつなぐ値の形が、つなぐ軸のほかでそろいません "
             f"({'、'.join(map(shape_text, tensors))})。"
         )
+    check_count("cat", sum(item.numel() for item in tensors))
     result = torch.cat(tensors, dim=axis)
 
     return result
@@ -1640,6 +1718,7 @@ def pile(
             "stack で並べる値の形がそろいません "
             f"({'、'.join(map(shape_text, tensors))})。"
         )
+    check_count("stack", sum(item.numel() for item in tensors))
     result = torch.stack(tensors, dim=int(dim or 0))
 
     return result
@@ -1981,9 +2060,9 @@ def log_probability(logits: Any, labels: Any) -> torch.Tensor:
     Raises
     ----------
     FormulaError
-        番号の形か範囲が合わない場合
+        番号の形か範囲が合わないか, 整数でない値がある場合
     """
-    index = labels.long()
+    index = label_numbers("logp", labels)
     if index.ndim == logits.ndim and index.shape[-1] == 1:
         index = index[..., 0]
     if not index.ndim or index.shape != logits.shape[:-1]:
@@ -2082,8 +2161,10 @@ def eigen_parts(matrix: Any) -> tuple:
         tensor.numel()
     ):
         with torch.no_grad():
-            gap = (tensor - tensor.mH).abs().max()
-            uneven = bool(gap > SYMMETRY * tensor.abs().max())
+            # 重ねて渡したほかの行列の大きさに左右されないように, 行列ごと
+            gap = (tensor - tensor.mH).abs().amax((-2, -1))
+            size = tensor.abs().amax((-2, -1))
+            uneven = bool((gap > SYMMETRY * size).any())
         if uneven:
             raise FormulaError(
                 "eigh には対称な行列 (複素数なら、共役転置と同じ行列) を渡して"
@@ -2135,7 +2216,14 @@ def contracted(subscripts: str, *values: Any) -> torch.Tensor:
                     f"einsum の軸 {name} の大きさが合いません ({sizes[name]} "
                     f"と {size})。"
                 )
-    check_count("einsum", *(sizes[name] for name in kept))
+
+    # 左から 2 つずつ掛けていくので, 途中に残る軸の大きさも数える
+    waiting = terms.split(",")
+    names = set(waiting.pop(0))
+    while waiting:
+        names |= set(waiting.pop(0))
+        names &= set(kept).union(*waiting)
+        check_count("einsum", *(sizes[name] for name in names))
     result = torch.einsum(text, *tensors)
 
     return result
@@ -2186,10 +2274,10 @@ def convolution(
     )
     if not fits:
         raise FormulaError(
-            f"conv の x と w の形が合いません {shapes}。w が 長さ か 縦 × 横 "
-            "なら、x の最後の軸に掛けます。w が 出す数 × 入れる数 × 長さ (か "
-            "縦 × 横) なら、x は 件数 × 入れる数 × 長さ (か 縦 × 横) にして"
-            "ください。"
+            f"conv の x と w の形が合いません {shapes}。w が 長さ なら x の"
+            "最後の軸に、縦 × 横 なら最後の 2 つの軸に掛けます。w が 出す数 × "
+            "入れる数 × 長さ (か 縦 × 横) なら、x は 件数 × 入れる数 × 長さ "
+            "(か 縦 × 横) にしてください。"
         )
     step, margin = int(stride or 1), int(pad or 0)
     places = [size + 2 * margin for size in signal.shape[-axes:]]
@@ -2201,9 +2289,18 @@ def convolution(
             "pad= で端に 0 を足すか、w を小さくしてください。"
         )
 
-    # フィルタは, 前の軸を件にまとめて掛け, 終わりに戻す
+    # 端に足した後の値と, 出す値の数を確認 (チャンネルを混ぜるときは, 出す
+    # チャンネルの数だけ増える)
     lead = signal.shape[:-axes]
+    spots = [(room - size) // step + 1 for size, room in zip(
+        kernel.shape[-axes:], places, strict=True
+    )]
     check_count("conv", *lead, *places)
+    check_count("conv", *(
+        (len(signal), len(kernel)) if mixes else lead
+    ), *spots)
+
+    # フィルタは, 前の軸を件にまとめて掛け, 終わりに戻す
     if not mixes:
         signal = signal.reshape(math.prod(lead), 1, *signal.shape[-axes:])
         kernel = kernel[None, None]

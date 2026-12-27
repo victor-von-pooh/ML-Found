@@ -23,6 +23,10 @@ FLAGS = {"unknowns": ("log", "complex"), "models": ("frozen",),
 # 学習の記録で使っているので, 式には付けられない名前
 RESERVED = ("loss", "batch_size", "extra")
 
+# 同時に解く組の数の上限と, 組ごとに分けて動かせない Optimizer
+MAX_STARTS = 1000
+JOINED = ("LBFGS", "Adafactor", "Muon")
+
 # 分割の名前と, 文の中での呼び方
 SPLITS = {"train": "学習", "valid": "検証", "test": "テスト"}
 
@@ -561,7 +565,7 @@ def config_errors(
         直す所の文 (無ければ空)
     """
     # 試しながら探す課題では, 探す側が最も良い解を持ち続け, 早期終了も外す
-    errors = []
+    errors = start_errors(composition, tensors, cfg)
     pressed = [] if composition.searched else composition.steady_terms(
         data_names(tensors)
     )
@@ -589,6 +593,57 @@ def config_errors(
     if not whole(batch_size_of(cfg)):
         errors.append(f"data.batch_size には、1 以上の整数を書いてください "
                       f"({shown(batch_size_of(cfg))})。")
+
+    return errors
+
+
+def start_errors(
+    composition: "Composition", tensors: Optional[Mapping], cfg: Any
+) -> list[str]:
+    """
+    始めの値の違う組を同時に解けない課題と, その学習の設定を伝える関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    tensors: Optional[Mapping]
+        分割の名前から, 名前を付けたデータ
+    cfg: Any
+        config (無ければ None)
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    if not composition.several:
+        return []
+    if composition.settings["models"] or tensors:
+        return [
+            "starts は、求める値だけで決まる課題で使えます。モデルやデータの"
+            "ある課題では starts を消し、実験の種 (experiment.seed) を変えて"
+            "学習し直して比べてください。"
+        ]
+    errors = []
+    if composition.grouped and composition.steady_terms():
+        errors.append(
+            "moves と満たす式の両方がある課題では、starts を使えません。どの組"
+            "が良いかを 1 つの値で比べられないためです。starts を消してくだ"
+            "さい。"
+        )
+    elif composition.grouped and composition.settings["best"] is None:
+        errors.append(
+            "moves を書いた課題で starts を使うときは、一番良い組を選ぶ測る式の"
+            "名前を best に書いてください。式ごとに動かすものが違うと、合計では"
+            "良さを比べられません。"
+        )
+    if cfg is not None and cfg.optimizer.name in JOINED:
+        errors.append(
+            f"starts を書いた課題では、optimizer に {cfg.optimizer.name} を"
+            "使えません。組ごとに分けて動かせない方法だからです。Adam などに"
+            "してください。"
+        )
 
     return errors
 

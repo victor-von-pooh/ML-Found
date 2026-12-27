@@ -1,0 +1,592 @@
+# 始めの値の違う組を同時に解く starts のテスト
+import math
+from pathlib import Path
+
+import pytest
+from test_compose import (
+    CART, LAYOUT, SADDLE, SHARING, Net, evaluation, learn, needs_mps, solution
+)
+import torch
+
+from ml_found.compose import Composition, definition_errors
+from ml_found.compose.definition import joint_of
+from ml_found.compose.parts import Multiplier, Team
+from ml_found.compose.starts import Starts, clip_groups
+from ml_found.compose.streams import generator_of
+from ml_found.formula_syntax import FormulaError
+
+# ガラスの反射を消す膜の, 屈折率と厚さ. 答えは屈折率 sqrt(1.5), 厚さ
+# 0.55 / (4 * sqrt(1.5)) で反射は 0. 始めの値が悪いと, 膜が無いのと同じになる
+# 谷 (反射 0.04) に止まる
+FILM = {
+    "constants": {"glass": 1.5, "length": 0.55},
+    "unknowns": {"n": {"low": 1, "high": 3}, "h": {"low": 0.02, "high": 0.2}},
+    "values": {
+        "turn": "2 * pi * n * h / length",
+        "Y": "(glass * cos(turn) + 1j * n * sin(turn))"
+             " / (cos(turn) + 1j * glass / n * sin(turn))"
+    },
+    "terms": {"反射": {"formula": "sum(abs((1 - Y) / (1 + Y))^2)"}},
+    "steps": 40
+}
+
+# 一辺 1 の正方形に同じ大きさの円を 10 個詰めて, 半径を最大にする配置.
+# 知られている最大の半径は 0.148204
+CIRCLES = {
+    "unknowns": {"p": {"shape": [10, 2], "low": 0, "high": 1},
+                 "r": {"low": 0.01, "high": 0.5}},
+    "terms": {
+        "大きさ": {"formula": "-sum(r)"},
+        "重ならない": {"formula": "dist(p) >= 2 * r"},
+        "左と下": {"formula": "p >= r"}, "右と上": {"formula": "p <= 1 - r"}
+    },
+    "measures": {"半径": {"formula": "sum(r)", "better": "higher"}},
+    "steps": 50
+}
+
+
+def starts_of_layout(count: int) -> tuple[Composition, Team, Starts]:
+    """
+    配置の課題の, 組を並べた求める値と, 組を同時に解く部分を作る関数
+
+    Parameters
+    ----------
+    count: int
+        組の数
+
+    Returns
+    ----------
+    parts: tuple[Composition, Team, Starts]
+        並べた行, 求める値, 組を同時に解く部分
+    """
+    composition = Composition({**LAYOUT, "starts": count})
+    joint = joint_of(composition, None, 0)
+
+    return composition, joint, Starts(composition, joint, {})
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_design_is_found_with_any_seed(tmp_path: Path, seed: int) -> None:
+    """
+    1 組だけでは種によって外れる課題が, 16 組なら種を変えても解けることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    seed: int
+        実験の種
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, {**FILM, "starts": 16}, epochs=30,
+                              rate=2e-2, settle=True, seed=seed)
+    found = solution(run_dir)
+    assert composer.starts.together
+    assert found["n"][0] == pytest.approx(math.sqrt(1.5), abs=2e-3)
+    assert found["h"][0] == pytest.approx(0.55 / 4 / math.sqrt(1.5), abs=2e-4)
+
+    # どの組が選ばれ, ほかの組がどこに止まったかが分かる
+    rows = evaluation(run_dir, "starts")["rows"]
+    totals = [row["total"] for row in rows]
+    chosen = [row for row in rows if row["chosen"]]
+    assert len(rows) == 16 and len(chosen) == 1
+    assert chosen[0]["total"] == min(totals) < 1e-6
+    assert max(totals) == pytest.approx(0.04, abs=1e-3)
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_circles_are_packed_with_any_seed(tmp_path: Path, seed: int) -> None:
+    """
+    条件のある課題で, 守った組の中から値の最も良い組を選び, 条件を破った量を
+    小さくてもそのまま結果に出すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    seed: int
+        実験の種
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, {**CIRCLES, "starts": 16}, epochs=40,
+                              rate=2e-2, settle=True, seed=seed)
+    row = evaluation(run_dir, "measures")["rows"][0]
+    assert row["半径"] == pytest.approx(0.148204, abs=1e-4)
+
+    rows = evaluation(run_dir, "starts")["rows"]
+    chosen = next(row for row in rows if row["chosen"])
+    assert chosen["半径"] == row["半径"]
+    assert min(row["半径"] for row in rows) < 0.148
+
+    # 破った量は, 守ったとみなす量より小さくても 0 に丸めない
+    terms = evaluation(run_dir, "terms")["rows"]
+    worst = max(row["worst"] for row in terms if row["worst"] is not None)
+    gaps = composer.starts.gaps(composer.model, ["重ならない"])["重ならない"]
+    assert chosen["worst"] == worst < 1e-4
+    assert gaps[int(composer.model.unknowns.leader)].max() <= worst
+
+
+def test_first_start_is_same_as_alone(tmp_path: Path) -> None:
+    """
+    1 組目が, starts を書かないときと同じ始めの値から同じように進むことと,
+    1 組なら何も変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    alone, run_dir = learn(tmp_path / "alone", SHARING, epochs=10, rate=2e-2)
+    one, _ = learn(tmp_path / "one", {**SHARING, "starts": 1}, epochs=10,
+                   rate=2e-2)
+    team, _ = learn(tmp_path / "team", {**SHARING, "starts": 3}, epochs=10,
+                    rate=2e-2)
+    wanted = alone.model.state_dict()
+    assert one.starts is None and alone.starts is None
+    assert not (run_dir / "evaluations/starts.json").exists()
+    for name, value in one.model.state_dict().items():
+        assert torch.equal(value, wanted[name]), name
+    for name, value in wanted.items():
+        found = team.model.state_dict()[name]
+        found = found if name.endswith("waited") else found[0]
+        assert torch.allclose(found.reshape(value.shape), value,
+                              atol=1e-5), name
+
+
+def test_formulas_that_cannot_be_grouped(tmp_path: Path) -> None:
+    """
+    式の中に微分があってまとめて計算できない課題を, 1 組ずつ計算して解ける
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"x": [0, 1]}, "points": 32, "check_points": 32, "steps": 5,
+        "unknowns": {"c": {"shape": [3], "low": -10, "high": 10}},
+        "values": {"u": "c[0] + c[1] * x + c[2] * x^2"},
+        "terms": {
+            "方程式": {"formula": "d(u, x, x) = 6"},
+            "左端": {"formula": "c[0] = 0"},
+            "右端": {"formula": "sum(c) = 0"}
+        },
+        "starts": 3
+    }
+    composer, run_dir = learn(tmp_path, definition, epochs=80, rate=5e-2,
+                              settle=True)
+    assert not composer.starts.together
+    assert solution(run_dir)["c"] == pytest.approx([0, -3, 3], abs=2e-2)
+
+
+def test_broken_start_does_not_stop_others(tmp_path: Path) -> None:
+    """
+    計算できなくなった組があっても, 残りの組の学習が続き, その組を選ばない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # x が -2.5 より小さい所では log が計算できない. 種が 0 なら, 1 組目は計算
+    # でき, 4 組目は計算できない
+    definition = {
+        "unknowns": {"x": {"low": -4, "high": 4}},
+        "terms": {"値": {"formula": "sum((log(2.5 + x) - 1)^2)"}}, "starts": 12
+    }
+    composer, run_dir = learn(tmp_path, definition, epochs=20, rate=5e-2,
+                              seed=0)
+    totals = [row["total"] for row in evaluation(run_dir, "starts")["rows"]]
+    lost = [index for index, total in enumerate(totals) if total is None]
+    values = composer.model.unknowns.scaled["x"]
+    assert lost == [3]
+    assert values.isfinite().all()
+    assert solution(run_dir)["x"][0] == pytest.approx(math.e - 2.5, abs=1e-2)
+
+
+def test_kept_condition_does_not_hide_lost_value(tmp_path: Path) -> None:
+    """
+    条件を守っていても値を計算できない組は選ばず, 条件を少しだけ破った組を選ぶ
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # y が 0.1 より小さい組は log が計算できず, 始めの値のまま残る. 種が 9 な
+    # ら, その中に x の条件を守っている組がある
+    definition = {
+        "unknowns": {"x": {"low": 0, "high": 1}, "y": {"low": 0, "high": 2}},
+        "terms": {"値": {"formula": "sum((x - 0.3)^2 + log(y - 0.1)^2)"},
+                  "下": {"formula": "x >= 0.6"}},
+        "starts": 16
+    }
+    _, run_dir = learn(tmp_path, definition, epochs=20, rate=2e-2,
+                       settle=True, seed=9)
+    totals = [row["total"] for row in evaluation(run_dir, "starts")["rows"]]
+    found = solution(run_dir)
+    assert None in totals
+    assert found["x"][0] == pytest.approx(0.6, abs=1e-2)
+    assert found["y"][0] == pytest.approx(1.1, abs=1e-2)
+
+    # 守った 2 組の値が NaN で, 残りの 2 組が条件を少し破っているとき
+    composition = Composition({**definition, "starts": 4})
+    joint = joint_of(composition, None, 0)
+    starts = Starts(composition, joint, {})
+    places = {"x": [0.9, 0.59, 0.7, 0.58], "y": [0.05, 1.1, 0, 1.1]}
+    with torch.no_grad():
+        for name, middle in (("x", 0.5), ("y", 1.0)):
+            joint.unknowns.scaled[name].copy_(
+                torch.tensor(places[name])[:, None] / middle - 1
+            )
+    assert starts.judge(joint, {}, generator_of("test"))["leader"] == 1
+
+
+def test_all_lost_starts_are_told() -> None:
+    """
+    全ての組で値を計算できないときに, データではなく式と範囲を確認するように
+    伝えて止まることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    composition = Composition({
+        "unknowns": {"x": {"low": 0, "high": 1}},
+        "terms": {"値": {"formula": "sum(log(x - 2))"}}, "starts": 3
+    })
+    joint = joint_of(composition, None, 0)
+    starts = Starts(composition, joint, {})
+    for compute in (lambda: starts.losses(joint, {}),
+                    lambda: starts.judge(joint, {}, generator_of("test"))):
+        with pytest.raises(FormulaError, match="3 組の全てで.*low と high"):
+            compute()
+
+
+def test_competing_terms_need_best(tmp_path: Path) -> None:
+    """
+    動かすものを式ごとに分けた課題では, best の測る式で組を選ぶことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    _, run_dir = learn(tmp_path, {**SADDLE, "starts": 4, "best": "ずれ"},
+                       epochs=40, rate=2e-2)
+    rows = evaluation(run_dir, "starts")["rows"]
+    chosen = next(row for row in rows if row["chosen"])
+    assert chosen["ずれ"] == min(row["ずれ"] for row in rows)
+    assert solution(run_dir)["x"][0] == pytest.approx(1, abs=2e-2)
+    assert solution(run_dir)["y"][0] == pytest.approx(-0.5, abs=2e-2)
+
+
+def test_resume_keeps_every_start(tmp_path: Path) -> None:
+    """
+    途中から再開しても, 全ての組の値と乗数が, 通しで学習した場合と同じに
+    なることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {**LAYOUT, "steps": 7, "starts": 4}
+    whole, _ = learn(tmp_path / "whole", definition, epochs=6, rate=2e-2)
+    _, run_dir = learn(tmp_path / "half", definition, epochs=4, rate=2e-2)
+    again, _ = learn(tmp_path / "again", definition, epochs=6, rate=2e-2,
+                     resume_from=str(run_dir / "last.pt"))
+    state, wanted = again.model.state_dict(), whole.model.state_dict()
+    assert wanted["multipliers.0.value"].shape == (4, 28)
+    assert "unknowns.leader" in wanted
+    for name, value in wanted.items():
+        assert torch.equal(state[name], value), name
+
+
+@pytest.mark.parametrize("device", [
+    "cpu", pytest.param("mps", marks=needs_mps)
+])
+def test_starts_with_ema_and_clipping(tmp_path: Path, device: str) -> None:
+    """
+    EMA と勾配のクリップを使っても, 組ごとに分けて学習できることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    device: str
+        学習に使う機器
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(
+        tmp_path, {**CART, "starts": 3, "steps": 5}, epochs=4, rate=2e-2,
+        device=device, ema={"decay": 0.9}, grad_clip_norm=1.0,
+        log_grad_norm=True
+    )
+    leaders = [int(model.unknowns.leader)
+               for model in (composer.model, composer.eval_model())]
+    rows = evaluation(run_dir, "starts")["rows"]
+    assert leaders[0] == [row["chosen"] for row in rows].index(True)
+    assert "grad_norm" in (run_dir / "history.csv").read_text()
+
+
+def test_each_start_is_clipped_alone() -> None:
+    """
+    勾配の大きい組が, 残りの組の歩幅を縮めないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    slopes = [torch.tensor([[30.0], [0.3]]), torch.tensor([[40.0], [0.4]])]
+    norms = clip_groups(slopes, 1.0)
+    assert norms.tolist() == pytest.approx([50.0, 0.5])
+    assert slopes[0].flatten().tolist() == pytest.approx([0.6, 0.3])
+    assert slopes[1].flatten().tolist() == pytest.approx([0.8, 0.4])
+
+
+def test_multipliers_are_updated_for_each_start() -> None:
+    """
+    満たす式の乗数と強さを組ごとに直し, 計算できない組の乗数は変えないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    together = Multiplier(torch.zeros(2), "<=", 1.0, groups=3)
+    alone = [Multiplier(torch.zeros(2), "<=", 1.0) for _ in range(2)]
+    # 1 組目は破った量が減らず, 2 組目は減る
+    for gaps in ([[0.5, -1.0], [0.4, 0.2], [0.1, 0.1]],
+                 [[0.5, -1.0], [0.1, 0.0], [math.nan, 0.1]]):
+        together.update(torch.tensor(gaps))
+        for multiplier, gap in zip(alone, gaps):
+            multiplier.update(torch.tensor(gap))
+    assert together.strength.flatten().tolist() == [3.0, 2.0, 2.0]
+    for index, multiplier in enumerate(alone):
+        assert torch.equal(together.value[index], multiplier.value)
+        assert float(together.strength[index]) == float(multiplier.strength)
+    assert together.value[2].isfinite().all()
+
+
+def test_small_limits_are_kept_beside_large_ones() -> None:
+    """
+    守ったとみなす量を要素ごとの大きさで決め, 大きい上限と並んだ小さい上限の
+    違反を見逃さないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    composition = Composition({
+        "constants": {"上限": [0.5, 1000000]},
+        "unknowns": {"a": {"low": 0, "high": 1},
+                     "b": {"low": 0, "high": 2000000}},
+        "terms": {"値": {"formula": "-sum(a) - sum(b)"},
+                  "上限まで": {"formula": "cat(a, b) <= 上限"},
+                  "同じ": {"formula": "a - 0.5 = 0"}},
+        "starts": 3
+    })
+    joint = joint_of(composition, None, 0)
+    starts = Starts(composition, joint, {})
+
+    # 片側が 0 の式の大きさは, 学習の前の値から決める
+    scales = starts.scales["同じ"]
+    gaps = starts.gaps(joint, ["同じ"])["同じ"].abs()
+    assert float(scales) == float(gaps.detach().median())
+
+    # 小さい上限を 1% 破る組, 両方をほぼ守る組, 大きい上限を 1% 破る組
+    starts.scales["同じ"] = torch.full_like(scales, 1000)
+    small = torch.tensor([[0.505], [0.50004], [0.5]])
+    large = torch.tensor([[1000000.0], [1000090.0], [1010000.0]])
+    with torch.no_grad():
+        joint.unknowns.scaled["a"].copy_(2 * small - 1)
+        joint.unknowns.scaled["b"].copy_(large / 1e6 - 1)
+    found = starts.judge(joint, {}, generator_of("test"))
+    assert found["leader"] == 1
+    assert [value == 0 for value in found["broken"]] == [False, True, False]
+    assert found["worst"][1] == pytest.approx(90, abs=1)
+
+
+def test_every_start_draws_same_numbers() -> None:
+    """
+    式の中の乱数が, まとめて計算しても 1 組ずつ計算しても, 全ての組で同じ値に
+    なることを確かめる関数 (引いた値の運で組を選ばないように)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    _, joint, starts = starts_of_layout(3)
+    scaled = {"p": joint.unknowns.scaled["p"].detach()}
+    drawn = []
+    for together in (True, False):
+        starts.together = together
+        generator = generator_of("test")
+        found = starts.each(
+            lambda item, source=generator: {
+                "値": 0 * item["p"].sum() + torch.rand(2, generator=source)
+            }, scaled, generator=generator
+        )["値"]
+        assert torch.equal(found[0], found[1])
+        assert torch.equal(found[0], found[2])
+        drawn.append(found)
+    assert torch.equal(*drawn)
+
+
+@pytest.mark.parametrize(("change", "part"), [
+    ({"starts": 0}, "starts には、1 以上の整数"),
+    ({"starts": 2.5}, "starts には、1 以上の整数"),
+    ({"starts": 1001}, "1,000 までにしてください (1,001)"),
+    ({"unknowns": {"p": {"shape": [8, 2], "start": "zeros(8, 2)"}}},
+     "同じ答えになります"),
+    ({"unknowns": {"p": {"shape": [8, 2]}, "q": {}}, "terms": {
+        "近さ": {"formula": "mean(dist(p))", "moves": ["p"]},
+        "逆": {"formula": "-mean(q * dist(p))", "moves": ["q"]}
+    }}, "best に書いてください"),
+    ({"terms": {
+        "近さ": {"formula": "mean(dist(p))", "moves": ["p"]},
+        "間隔": {"formula": "dist(p) >= 1"}
+    }}, "moves と満たす式の両方がある課題"),
+    ({"search": True}, "starts は、試しながら探す課題では使えません")
+])
+def test_mistakes_of_starts_are_told(change: dict, part: str) -> None:
+    """
+    組を同時に解けない書き方を, 直し方が分かる文で断ることを確かめる関数
+
+    Parameters
+    ----------
+    change: dict
+        配置の課題から変える項目
+    part: str
+        文に入るはずの言葉
+
+    Returns
+    ----------
+    None
+    """
+    errors = definition_errors({**LAYOUT, "starts": 4, **change})
+    assert len(errors) == 1 and part in errors[0], errors
+
+
+def test_random_start_formula_differs_between_starts() -> None:
+    """
+    始めの値を書いた求める値は全ての組で守り, 乱数を足した式なら組ごとに
+    変えることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    definition = {**LAYOUT, "starts": 3, "unknowns": {
+        "p": {"shape": [8, 2], "start": "0.1 * normal(8, 2)"},
+        "q": {"shape": [2], "start": "zeros(2) + 1"}
+    }, "terms": {"近さ": {"formula": "mean(dist(p)) + sum((q - 2)^2)"}}}
+    assert definition_errors(definition) == []
+    unknowns = joint_of(Composition(definition), None, 0).unknowns
+    assert not torch.equal(unknowns.scaled["p"][0], unknowns.scaled["p"][1])
+    assert unknowns.scaled["q"].tolist() == [[1, 1]] * 3
+
+
+def test_models_and_data_are_refused() -> None:
+    """
+    モデルのある課題とデータのある課題では, 代わりの方法を伝えて断ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    modeled = {"places": {"x": [0, 1]}, "models": {"u": {"inputs": ["x"]}},
+               "terms": {"値": {"formula": "u = x"}}, "starts": 4}
+    fitted = {"unknowns": {"a": {}}, "terms": {"値": {"formula": "a * x = y"}},
+              "starts": 4}
+    tensors = {split: {"x": torch.rand(8, 1), "y": torch.rand(8, 1)}
+               for split in ("train", "valid")}
+    for errors in (definition_errors(modeled, {"u": Net(1, 1)}),
+                   definition_errors(fitted, tensors=tensors)):
+        assert len(errors) == 1 and "experiment.seed" in errors[0], errors
+
+
+def test_joined_optimizer_is_refused(tmp_path: Path) -> None:
+    """
+    組ごとに分けて動かせない optimizer を断ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    with pytest.raises(AssertionError, match="optimizer に LBFGS を使えません"):
+        learn(tmp_path, {**LAYOUT, "starts": 4}, optimizer="LBFGS")

@@ -5,6 +5,7 @@ from functools import partial
 from typing import Any, Callable, Optional
 
 import pytest
+from test_compose import needs_mps
 import torch
 from torch import nn, optim
 
@@ -821,3 +822,40 @@ def test_numbers_are_checked_in_groups(
     ):
         with pytest.raises(FormulaError, match=message):
             function(given)
+
+
+@needs_mps
+@pytest.mark.parametrize(("text", "good", "wrong", "message"), [
+    ("sum(one_hot(n, 5))", [0, 4], [5, 0], "0 から 4 の範囲にありません"),
+    ("sum(put(t, n[0], 1))", [-5, 0], [5, 0], "当たる所がありません"),
+    ("sum(int(n))", [0.5, 4.0], [math.inf, 0.0], "無限大か NaN"),
+    ("sum(t[n])", [0.0, 4.0], [1.5, 0.0], "整数か、番号の並び")
+])
+def test_numbers_are_checked_in_groups_on_gpu(
+    text: str, good: list, wrong: list, message: str
+) -> None:
+    """
+    GPU の上で torch.vmap を使っても, 使えない番号を同じ文で断ることを確かめる
+    関数 (GPU の番号のエラーは後から届くので, 見落としやすい)
+
+    Parameters
+    ----------
+    text: str
+        番号を使う式
+    good: list
+        使える番号
+    wrong: list
+        使えない番号
+    message: str
+        使えないときの文
+
+    Returns
+    ----------
+    None
+    """
+    table = torch.tensor([4, 2, 7, 1, 5], device="mps")
+    grouped = torch.vmap(partial(numbered, text, table))
+    values = grouped(torch.tensor([good, good], device="mps"))
+    assert values.isfinite().all()
+    with pytest.raises(FormulaError, match=message):
+        grouped(torch.tensor([good, wrong], device="mps"))

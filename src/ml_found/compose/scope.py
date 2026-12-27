@@ -483,8 +483,8 @@ class Scope:
             old = self[name]
             if isinstance(old, torch.Tensor):
                 value = placed(name, value, old)
-                if not value.requires_grad:
-                    value.requires_grad_(old.requires_grad)
+                if old.requires_grad and not value.requires_grad:
+                    value.requires_grad_()
             changed[name] = value
 
         # ほかの値から計算した場所を渡したときは, 動かす値を全てつなぎ直す.

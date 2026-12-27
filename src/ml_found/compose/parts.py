@@ -1,7 +1,7 @@
 # 学習で動くもの (モデルと求める値) と, 1 歩ごとに用意する値 (範囲から引いた
 # 点と, データの件)
 import math
-from typing import Iterable, Iterator, Mapping, Optional
+from typing import Iterable, Iterator, Mapping, Optional, Sequence
 
 import torch
 from torch import nn
@@ -176,12 +176,75 @@ class Unknowns(nn.Module):
                 parts.clamp_(**limits)
 
 
+class Team(Unknowns):
+    # 始めの値だけが違う組を, 1 つ目の軸に並べて持つ求める値. 値を聞かれた
+    # ときは一番良い組の値を返すので, 測る所と書き出す所は 1 組のときと同じに
+    # 書ける
+    def __init__(self, members: Sequence[Unknowns]):
+        # 親クラスのコンストラクタを呼び出す
+        super(Team, self).__init__({})
+
+        # 求める値ごとの設定を保存し, 組の値を並べて変数にする
+        self.settings = members[0].settings
+        self.scaled = nn.ParameterDict({
+            name: nn.Parameter(torch.stack([
+                member.scaled[name].detach() for member in members
+            ])) for name in self.settings
+        })
+
+        # 一番良い組の番号を定義 (再開できるように一緒に保存する)
+        self.register_buffer("leader", torch.tensor(0))
+
+    def actual(self, scaled: Optional[Mapping] = None) -> dict:
+        """
+        範囲を -1 から 1 に直した値を, 元の範囲の値に戻す関数
+
+        Parameters
+        ----------
+        scaled: Optional[Mapping] = None
+            1 組分の直した値 (None なら一番良い組の値)
+
+        Returns
+        ----------
+        values: dict
+            名前から, 式で使う値
+        """
+        if scaled is None:
+            leader = int(self.leader)
+            scaled = {name: value[leader]
+                      for name, value in self.scaled.items()}
+        values = super(Team, self).actual(scaled)
+
+        return values
+
+    def same(self) -> bool:
+        """
+        全ての組が同じ値かを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        same: bool
+            同じなら True (何組を解いても同じ答えになる)
+        """
+        same = all(bool((value == value[:1]).all())
+                   for value in self.scaled.values())
+
+        return same
+
+
 class Multiplier(nn.Module):
     # 満たす式を, 条件ごとの乗数を使って小さくする値にする部分 (拡張
     # ラグランジュ法). 破った量の 2 乗だけでは, 重みが小さいと条件を破った
     # まま止まり, 大きいと残りの式が小さくならない. 乗数を足すと, 重みを
     # 大きくしなくても条件を満たす解に近づく
-    def __init__(self, gap: torch.Tensor, relation: str, weight: float):
+    def __init__(
+        self, gap: torch.Tensor, relation: str, weight: float,
+        groups: Optional[int] = None
+    ):
         # 親クラスのコンストラクタを呼び出す
         super(Multiplier, self).__init__()
 
@@ -190,10 +253,13 @@ class Multiplier(nn.Module):
         self.limit = weight * STRENGTH_LIMIT
 
         # 条件ごとの乗数 (0 から始める), 強さ, 前に直したときの破った量の
-        # 最大, 直してからの更新の回数を定義 (再開できるように一緒に保存する)
-        self.register_buffer("value", torch.zeros_like(gap))
-        self.register_buffer("strength", torch.tensor(2.0 * weight))
-        self.register_buffer("last", torch.tensor(math.inf))
+        # 最大, 直してからの更新の回数を定義 (再開できるように一緒に保存する).
+        # 始めの値の違う組を同時に解くときは, 組ごとに 1 つ目の軸に並べる
+        rows = [] if groups is None else [groups]
+        sizes = rows + [1] * gap.ndim if rows else []
+        self.register_buffer("value", gap.new_zeros([*rows, *gap.shape]))
+        self.register_buffer("strength", torch.full(sizes, 2.0 * weight))
+        self.register_buffer("last", torch.full(sizes, math.inf))
         self.register_buffer("waited", torch.tensor(0))
 
     def forward(self, gap: torch.Tensor) -> torch.Tensor:
@@ -251,22 +317,27 @@ class Multiplier(nn.Module):
         Parameters
         ----------
         gap: torch.Tensor
-            左と右の差
+            左と右の差 (組を並べたときは, 1 つ目の軸が組)
 
         Returns
         ----------
         None
         """
-        raised = self.value + self.strength * gap
+        # 計算できない差は使わない (組を並べたとき, その組の乗数まで計算できなく
+        # なり, 元に戻れないため)
+        raised = torch.where(gap.isfinite(), self.value + self.strength * gap,
+                             self.value)
         broken = gap.abs() if self.relation == "==" else torch.relu(gap)
         self.value.copy_(raised if self.relation == "==" else (
             torch.relu(raised)
         ))
 
-        # 破った量があまり減っていなければ, 強くする
-        worst = broken.max()
-        if worst > 0.8 * self.last and self.strength < self.limit:
-            self.strength.mul_(1.5)
+        # 破った量の最大があまり減っていない組は, 強くする
+        worst = broken.reshape(self.last.numel(), -1).amax(1).reshape(
+            self.last.shape
+        )
+        slow = (worst > 0.8 * self.last) & (self.strength < self.limit)
+        self.strength.mul_(torch.where(slow, 1.5, 1.0))
         self.last.copy_(worst)
         self.waited.zero_()
 

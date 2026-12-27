@@ -2,7 +2,9 @@
 # モデルの出力の図を書く
 from collections import Counter
 import json
+import math
 from pathlib import Path
+from statistics import median
 from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
 import torch
@@ -121,6 +123,64 @@ def save_results(
             f"{row['name']}: {row['value']:.6g} (比べる相手 "
             f"{row['value_baseline']:.6g}: {rival})"
         )
+
+
+def save_starts(composer: "Composer", found: Mapping[str, Any]) -> None:
+    """
+    始めの値の違う組ごとの値を, 評価の表に書く関数
+
+    どの組も同じ答えに届いたか, ばらついたかを見られるようにする
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    found: Mapping[str, Any]
+        組ごとの値 (Composer.choose_start の結果)
+
+    Returns
+    ----------
+    None
+    """
+    leader, count = found["leader"], len(found["total"])
+    columns = {
+        "start": range(count),
+        "chosen": [index == leader for index in range(count)],
+        "total": found["total"], "worst": found["worst"]
+    }
+    # 測る式の名前が表の列と同じなら, 見分けられるように言葉を足す
+    for name in composer.composition.measures:
+        values = found.get(f"measure/{name}")
+        if values is not None:
+            columns[f"{name} (測る式)" if name in columns else name] = values
+    rows = [{name: values[index] for name, values in columns.items()}
+            for index in range(count)]
+    save_evaluation(
+        composer.experiment, "starts", rows, "valid",
+        epoch=composer.checkpoint.best_epoch,
+        description="始めの値の違う組ごとの値。chosen が結果に使った組、total "
+                    "が小さくする式の合計、worst が満たす式を最も大きく破った"
+                    "量",
+        better={"total": "lower", "worst": "lower"}
+    )
+
+    # 組ごとの答えがそろったかを, 学習のログにも書く
+    terms = [term.formula.relation for term
+             in composer.composition.terms.values()]
+    best = composer.composition.settings["best"]
+    text = f"始めの値の違う {count:,} 組から、{leader} 番の組を選びました。"
+    kept = [index for index in range(count) if found["broken"][index] == 0]
+    if any(terms):
+        text += f"満たす式を守った組は {len(kept):,} 組です。"
+    goals = [found["goal"][index] for index in kept
+             if math.isfinite(found["goal"][index])]
+    if goals and (best is not None or None in terms):
+        text += (
+            f"{'小さくする式の合計' if best is None else f'「{best}」の値'}は、"
+            f"{min(goals):.6g} から {max(goals):.6g} (中央値 "
+            f"{median(goals):.6g}) です。"
+        )
+    composer.logger.info(text)
 
 
 def save_solution(

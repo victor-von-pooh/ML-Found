@@ -405,6 +405,11 @@ def search_errors(definition: Mapping) -> list[str]:
             "best は、試しながら探す課題では使えません。いつも、探した中で最も"
             "良い解を使うので、消してください。"
         )
+    if definition.get("starts") not in (None, 1):
+        errors.append(
+            "starts は、試しながら探す課題では使えません。探す間に、いつも多く"
+            "の解を比べているので、消してください。"
+        )
     for name, item in (definition.get("terms") or {}).items():
         if item.get("moves") is not None:
             errors.append(

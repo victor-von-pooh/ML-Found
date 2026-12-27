@@ -1,6 +1,7 @@
 # config の environment に並べた式 (状態, 行動, 観測, 報酬, 終わり) の読み取りと,
 # 計算をしなくても分かる書き間違いの確認. 計算は dynamics.py
 import ast
+import math
 from typing import Any, Iterable, Mapping
 
 from omegaconf import OmegaConf
@@ -387,11 +388,16 @@ def action_errors(actions: Mapping[str, Any]) -> list[str]:
                 )
             continue
         ends = (item["low"], item["high"])
-        if any(isinstance(end, bool) or not isinstance(end, (int, float))
-               for end in ends) or not (
-                   float("-inf") < ends[0] < ends[1] < float("inf")):
+        counted = all(type(end) in (int, float) and math.isfinite(end)
+                      for end in ends)
+        if not counted:
             errors.append(
-                f"行動「{name}」の範囲は、下限を上限より小さい数にしてください "
+                f"行動「{name}」の low と high には、有限の数を、引用符を付けず"
+                f"に書いてください ({ends[0]!r} と {ends[1]!r})。"
+            )
+        elif ends[0] >= ends[1]:
+            errors.append(
+                f"行動「{name}」の範囲は、low を high より小さくしてください "
                 f"({ends[0]} と {ends[1]})。"
             )
         shape = item.get("shape")
@@ -550,7 +556,8 @@ def timing_errors(rules: Rules) -> list[str]:
     if used:
         errors.append(
             f"観測の式では、行動 {used[0]} を使えません。前の行動を見せるときは"
-            f"、始めの値が 0、次の値が {used[0]} の状態を足してください。"
+            f"、状態を 1 つ足し、その start を 0、next を {used[0]} にして、観測"
+            "にはその状態を書いてください。"
         )
     stepped = names_reached(
         rules, [*rules.nexts.values(), *rules.outcomes.values()]
@@ -558,16 +565,18 @@ def timing_errors(rules: Rules) -> list[str]:
     for name in sorted(shown & stepped & rules.drawn):
         errors.append(
             f"「{name}」は乱数なので、観測に使うと、その歩で起きたこととは別の値"
-            f"になります。観測で見せるときは、次の値が {name} の状態を足して、"
-            "その状態を使ってください。"
+            "になります。観測で見せるときは、状態を 1 つ足し、その start を 0 "
+            f"など、next を {name} にして、観測にはその状態を書いてください。"
         )
 
     # 進む前の値を使えるのは, 状態と, 状態から決まる量だけ
     for name, source in rules.previous.items():
         if source in rules.book and rules.moving(source):
             errors.append(
-                f"{name} は使えません。{source} は行動か乱数で決まるので、1 つ"
-                f"前の値を使うときは、次の値が {source} の状態を足してください。"
+                f"{name} は使えません。{source} は行動か乱数で決まるので、1 歩"
+                "前の値を使うときは、状態を 1 つ足してその next を "
+                f"{source} にし、その状態の名前に {PREVIOUS} を付けて書いてく"
+                "ださい。"
             )
 
     return errors

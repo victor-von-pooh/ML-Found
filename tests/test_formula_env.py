@@ -937,7 +937,12 @@ def test_wrong_calls_stop() -> None:
     ({"steps": 0}, "steps には、1 以上の整数"),
     ({"steps": 2.5}, "steps には、1 以上の整数"),
     ({"state": {"angle": {"start": "0"}}}, "next"),
-    ({"action": {"force": {"low": 2, "high": -2}}}, "下限を上限より小さい"),
+    ({"action": {"force": {"low": 2, "high": -2}}},
+     "low を high より小さくしてください (2 と -2)"),
+    ({"action": {"force": {"low": -2, "high": float("inf")}}},
+     "有限の数を、引用符を付けずに書いてください (-2 と inf)"),
+    ({"action": {"force": {"low": "-2", "high": 2}}},
+     "有限の数を、引用符を付けずに書いてください ('-2' と 2)"),
     ({"action": {"force": {"choice": 1}}}, "2 以上の整数"),
     ({"action": {"force": {"choice": 3, "low": 0}}}, "choice (通りの数) だけ"),
     ({"action": {"force": {"choice": 3}, "b": {"choice": 2}}},
@@ -968,9 +973,9 @@ def test_wrong_calls_stop() -> None:
 
     # どの行動でも 1 歩目で終わる条件
     ({"success": "speed > -9"},
-     "全てのエピソードが 1 歩目で終わりました (うまくいった終わり)。"),
+     "どれも 1 歩目で「うまくいった終わり」の条件が成り立ちました。"),
     ({"success": "force > 0", "failure": "force <= 0"},
-     "(うまくいった終わりと失敗の終わり)。"),
+     "1 歩目で「うまくいった終わり」か「失敗の終わり」の条件が"),
     ({"action": {"force": {"choice": 40}}, "failure": "speed < 9"},
      "行動を替えながら 40 回試しました"),
 
@@ -1026,6 +1031,44 @@ def test_list_of_repeated_values_is_told(change: dict) -> None:
     errors = environment_errors({**SPRING, **change})
     assert len(errors) == 1
     assert "最後の値は place[-1] と書いてください。" in errors[0]
+
+
+@pytest.mark.parametrize(("change", "part", "added", "fixed"), [
+    ({"observation": ["stock", "order"]},
+     "その start を 0、next を order にして、観測にはその状態を書いて",
+     {"start": "0", "next": "order"}, {"observation": ["stock", "seen"]}),
+    ({"observation": ["stock", "demand"]},
+     "next を demand にして、観測にはその状態を書いて",
+     {"start": "0", "next": "demand"}, {"observation": ["stock", "seen"]}),
+    ({"reward": "sold - prev_sold"},
+     "next を sold にし、その状態の名前に prev_ を付けて書いて",
+     {"start": "0", "next": "sold"}, {"reward": "sold - prev_seen"})
+])
+def test_told_ways_to_fix_work(
+    change: dict, part: str, added: dict, fixed: dict
+) -> None:
+    """
+    状態を足す直し方のとおりに書くと, エラーが無くなることを確かめる関数
+
+    Parameters
+    ----------
+    change: dict
+        STOCK から変える項目 (書き間違い)
+    part: str
+        文に含む直し方
+    added: dict
+        直し方のとおりに足す状態
+    fixed: dict
+        足した状態を使って直した項目
+
+    Returns
+    ----------
+    None
+    """
+    errors = environment_errors({**STOCK, **change})
+    assert len(errors) == 1 and part in errors[0], errors
+    state = {**STOCK["state"], "seen": added}
+    assert environment_errors({**STOCK, "state": state, **fixed}) == []
 
 
 @pytest.mark.parametrize("change", [

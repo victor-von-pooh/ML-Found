@@ -208,12 +208,12 @@ def ending_errors(dynamics: Dynamics) -> list[str]:
     ends = {OUTCOMES[name]: found[name] != 0 for name in ENDINGS
             if name in found}
     ended = sum(ends.values(), torch.zeros(count)) != 0
+    met = "か".join(f"「{name}」" for name, flags in ends.items()
+                    if flags.any())
     errors = [] if not bool(ended.all()) else [
-        f"行動を替えながら {count} 回試しましたが、全てのエピソードが 1 歩目で"
-        "終わりました ("
-        f"{'と'.join(name for name, flags in ends.items() if flags.any())})。"
-        "終わりの条件が、始めから成り立っていないかを確認してください。1 歩で"
-        "終わる課題なら、steps を 1 にしてください。"
+        f"行動を替えながら {count} 回試しましたが、どれも 1 歩目で{met}の条件"
+        "が成り立ちました。始めから成り立っていないかを確認してください。1 歩"
+        "で終わる課題なら、steps を 1 にしてください。"
     ]
 
     return errors

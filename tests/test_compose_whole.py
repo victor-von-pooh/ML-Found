@@ -1,0 +1,612 @@
+from pathlib import Path
+from typing import Optional
+
+from omegaconf import OmegaConf
+import pytest
+import torch
+from torch import nn
+
+from ml_found.compose import Composition, definition_errors, whole
+from ml_found.compose.composer import totals_of
+from ml_found.compose.definition import joint_of, loaders_of
+from ml_found.compose.streams import generator_of
+import ml_found.formula
+from ml_found.formula_syntax import FormulaError
+from test_compose import evaluation, learn
+
+# テストに使うデータの件数と, 測る式の値を比べるときの行
+ROWS = 67
+DEFINITION = {
+    "places": {"p": [0, 1]}, "check_points": 40,
+    "unknowns": {"a": {"start": 0.5}},
+    "constants": {"mix": [[1, 2, 0], [0, 1, 0.5], [1, 0, 1]],
+                  "table": [[1, 2], [3, 4], [5, 6]],
+                  "grid": [[0], [0.5], [1]]},
+    "models": {"u": {}, "logits": {}, "curve": {"inputs": ["x"]},
+               "both": {"inputs": ["x"], "outputs": ["head", "tail"]},
+               "after": {"inputs": ["centered"]}},
+    "values": {
+        "gap": "u(x) - y", "centered": "x - mean(x, dim=0)",
+        "relation": "mean((y - mean(y)) * (curve - mean(curve)))",
+        "share": "gap / max(abs(gap))", "slope": "d(curve, x)",
+        "way": "normal(3, 8)", "shaken": "z + noise(z)",
+        "twice": "2 * p", "thrice": "3 * p", "cubic": "twice^2 * thrice"
+    },
+    "loops": {
+        "進む": {"steps": 3, "state": {
+            "s": {"start": "x", "next": "s + 0.1 * u(s) + a * y"},
+            "total": {"start": "0", "next": "total + s"}
+        }},
+        "混ざる": {"steps": 2, "state": {
+            "near": {"start": "y", "next": "near - 0.5 * mean(near, dim=0)"}
+        }}
+    },
+    "terms": {"差": {"formula": "mean(gap^2)"}}
+}
+
+# 1 回に渡す件数を変えても, 値が変わらない式
+FORMULAS = [
+    # 平均, 合計, 最大, 最小
+    "mean(gap^2)", "sum(gap^2)", "max(abs(gap))", "min(curve)",
+    "count(y > 0)", "sum(where(y > 0, y, 0)) / count(y > 0)", "mse(u(x), y)",
+    "bce(u(x), y > 0)", "ce(logits(z), kind)", "ce(logits(z), partly)",
+    "gauss_kl(x, y)", "kl(logits(z), 2 * logits(z))", "abs(mean(wave))",
+    # 全件の値の並び, ばらつき, 関係
+    "sqrt(mean(gap^2))", "relation / (std(y) * std(curve))", "std(gap)",
+    "mean(sort(gap, dim=0)[10:20])", "norm(y)", "mean(share)",
+    "sum(mean(z, dim=0)^2)", "chamfer(z, z @ mix)", "sum(dist(z))",
+    "nce(z, z @ mix)", "max(cumsum(y, dim=0))", "sum(diff(y, dim=0)^2)",
+    "std(max(x, y))", "max(sum(x), sum(y))", "std(roll(y, 1, dim=0))",
+    # 軸と形
+    "max(sum(z^2, dim=1))", "std(softmax(logits(z), dim=-1)[:, 0])",
+    "max(softmax(logits(z), dim=0))", "std(cosine(z, z @ mix))",
+    "std(transpose(tables) @ tables)", "std(trace(tables))",
+    "std(tables[:, 0, :] + z)", "std(table[kind])", "std(table[kind, 1])",
+    "std(tables[:, kind])", "std(mix[1, kind])", "std(z[0, kind])",
+    "std(mix[kind[0]])", "mean(y[argsort(-x[:, 0])[:9]])",
+    "mean((z - (transpose(one_hot(kind, 3)) @ z)[kind])^2)",
+    "sum(z[3])", "std(line)", "sum(line * line)", "std(x * a)",
+    # モデル, 微分, 場所, 繰り返し
+    "std(head) + max(tail)", "sum(after)", "std(slope)",
+    "max(abs(d(slope, x)))", "std(at(curve, x=x + 1))",
+    "sum(at(curve, x=0.5))", "sum(at(curve, x=grid)^2)", "std(s[-1])",
+    "max(s)", "std(s - x)", "std(total[-1] / 3)", "sum(near[-1])", "a * 2",
+    # 範囲から引いた点
+    "sum(p^2)", "max(u(p)) - max(u(x))", "mean(dist(p))", "std(d(u(p), p))",
+    "sum(at(curve, x=p))", "mean(at(d(cubic, twice), thrice=twice))",
+    # 等号と不等号
+    "mean(y) = 0.2", "y <= u(x)"
+]
+
+# 2 枚のグラフの頂点の値と, 辺の両端の頂点の番号
+GRAPHS = [
+    {"h": torch.tensor([[1.0], [2.0], [4.0]]),
+     "head": torch.tensor([0, 1]), "tail": torch.tensor([1, 2])},
+    {"h": torch.tensor([[7.0], [0.0]]), "head": torch.tensor([0, 1, 0]),
+     "tail": torch.tensor([1, 0, 0])}
+]
+
+
+class Net(nn.Module):
+    def __init__(self, inputs: int, outputs: int, parts: int = 1):
+        # 親クラスのコンストラクタを呼び出す
+        super(Net, self).__init__()
+
+        # 出力を分ける数を保存
+        self.parts = parts
+
+        # 層の定義
+        self.layers = nn.Sequential(
+            nn.Linear(inputs, 16), nn.Tanh(), nn.Linear(16, outputs)
+        )
+
+    def forward(self, x: torch.Tensor) -> object:
+        """
+        出力を計算する関数
+
+        Parameters
+        ----------
+        x: torch.Tensor
+            入力
+
+        Returns
+        ----------
+        outputs: object
+            出力か, 1 列ずつに分けた出力の組
+        """
+        outputs = self.layers(x)
+        if self.parts > 1:
+            outputs = outputs.chunk(self.parts, -1)
+
+        return outputs
+
+
+def networks_of() -> dict:
+    """
+    テストに使うモデルを作る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    networks: dict
+        名前からモデル
+    """
+    torch.manual_seed(0)
+    networks = {"u": Net(1, 1), "logits": Net(3, 3), "curve": Net(1, 1),
+                "both": Net(1, 2, 2), "after": Net(1, 1)}
+
+    return networks
+
+
+def tensors_of(rows: int = ROWS) -> dict:
+    """
+    テストに使うデータを作る関数
+
+    Parameters
+    ----------
+    rows: int = ROWS
+        件数
+
+    Returns
+    ----------
+    tensors: dict
+        名前から値
+    """
+    torch.manual_seed(1)
+    kind = torch.randint(0, 3, (rows,))
+    # 始めの 20 件は, 正解の番号が無い
+    partly = torch.where(torch.arange(rows) < 20, -100, kind)
+    tensors = {
+        "x": torch.randn(rows, 1), "y": torch.randn(rows, 1) + 0.3,
+        "z": torch.randn(rows, 3), "line": torch.randn(rows), "kind": kind,
+        "partly": partly, "tables": torch.randn(rows, 3, 3),
+        "wave": torch.complex(torch.randn(rows, 2), torch.randn(rows, 2))
+    }
+
+    return tensors
+
+
+def measured(
+    formulas: list, size: int, definition: Optional[dict] = None
+) -> list[float]:
+    """
+    1 回に渡す件数を決めて, 測る式の値を計算する関数
+
+    Parameters
+    ----------
+    formulas: list
+        測る式
+    size: int
+        1 回に渡す件数
+    definition: Optional[dict] = None
+        config の compose (None なら DEFINITION)
+
+    Returns
+    ----------
+    values: list[float]
+        測る式の値
+    """
+    composition = Composition({
+        **(definition or DEFINITION),
+        "measures": {str(index): {"formula": formula}
+                     for index, formula in enumerate(formulas)}
+    })
+    joint = joint_of(composition, networks_of(), 0)
+    tensors = {split: tensors_of() for split in ("train", "test")}
+    loader = loaders_of(composition, tensors, size)["test"]
+    found = totals_of(composition, joint, loader, "test",
+                      torch.device("cpu"))["values"]
+    values = [found[str(index)] for index in range(len(formulas))]
+
+    return values
+
+
+@pytest.mark.parametrize("size", [1, 16, 50])
+def test_measures_do_not_depend_on_batch_size(size: int) -> None:
+    """
+    測る式の値が, 全件を 1 回で渡したときの値と同じことを確かめる関数
+
+    Parameters
+    ----------
+    size: int
+        1 回に渡す件数
+
+    Returns
+    ----------
+    None
+    """
+    wanted, found = measured(FORMULAS, ROWS), measured(FORMULAS, size)
+    for formula, value, answer in zip(FORMULAS, found, wanted):
+        assert value == pytest.approx(answer, rel=1e-4, abs=1e-5), formula
+
+
+def gauged(
+    definition: dict, batches: list[dict], networks: Optional[dict] = None
+) -> whole.Gauge:
+    """
+    分けた値を順に渡した, 測る式を全件で計算するものを作る関数
+
+    Parameters
+    ----------
+    definition: dict
+        config の compose
+    batches: list[dict]
+        1 回ごとの値
+    networks: Optional[dict] = None
+        名前からモデル (None なら, 1 つの入力と出力を持つ u)
+
+    Returns
+    ----------
+    gauge: whole.Gauge
+        全ての回を渡したもの
+    """
+    composition = Composition({
+        "models": {"u": {}}, "terms": {"差": {"formula": "mean(u(h))"}},
+        **definition
+    })
+    joint = joint_of(composition, networks or {"u": Net(1, 1)}, 0)
+    gauge = whole.gauge_of(composition, joint, generator_of("test"),
+                           len(batches), True)
+    for batch in batches:
+        gauge.add(batch, composition.scope(joint, batch))
+
+    return gauge
+
+
+def test_whole_values_are_right() -> None:
+    """
+    合計, 最大, 相関が, データから直に計算した値と同じことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    values = tensors_of()
+    y, line = values["y"][:, 0], values["line"]
+    found = measured(["sum(y)", "max(abs(y))", (
+        "mean((y[:, 0] - mean(y)) * (line - mean(line)))"
+        " / (std(y) * std(line))"
+    )], 16)
+    share = (ROWS - 1) / ROWS
+    assert found == pytest.approx([
+        float(y.sum()), float(y.abs().max()),
+        float(torch.corrcoef(torch.stack([y, line]))[0, 1]) * share
+    ], rel=1e-4)
+
+
+def test_values_outside_loop_are_held_when_place_moves() -> None:
+    """
+    繰り返しの中の at に, 外で計算した途中の量を渡しても, その量だけの微分に
+    なることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    composition = Composition({
+        "places": {"p": [0, 1]},
+        "values": {"s": "2 * p", "t": "3 * p", "v": "s^2 * t"},
+        "loops": {"進む": {"steps": 1, "state": {
+            "g": {"start": "0 * s", "next": "at(d(v, s), t=s)"}
+        }}},
+        "terms": {"差": {"formula": "mean(g[-1] - 2 * s^2)"}}
+    })
+    joint = joint_of(composition, {}, 0)
+    scope = composition.scope(joint, {"p": torch.rand(9, 1)})
+    value = composition.losses(scope)["差"].detach()
+    assert float(value) == pytest.approx(0, abs=1e-6)
+
+
+def test_random_numbers_are_same_in_every_batch() -> None:
+    """
+    件に依らない乱数は, 分けて計算する部分でも, 全件が揃ってから計算する部分
+    でも同じ値になり, 測り直しても値が変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    formulas = ["mean(z @ way) - mean(mean(z, dim=0) @ way)",
+                "std(shaken - shaken)", "std(shaken)", "max(abs(way))"]
+    found = measured(formulas, 16)
+    assert found[:2] == pytest.approx([0, 0], abs=1e-6)
+    assert found == measured(formulas, 16)
+
+
+def test_losses_are_not_changed_by_measures() -> None:
+    """
+    点と乱数を使う小さくする式と満たす式は, 測る式を書いても, 1 回ごとに引い
+    た点と乱数で計算した値の平均のままであることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    definition = {**DEFINITION, "terms": {
+        "点": {"formula": "mean((u(p) - sin(6 * p))^2)"},
+        "乱数": {"formula": "mean((u(x) - way[0, 0])^2)"},
+        "条件": {"formula": "u(p) <= 0"}
+    }, "measures": {"最大": {"formula": "max(abs(u(p))) + max(way)"}}}
+    composition = Composition(definition)
+    joint = joint_of(composition, networks_of(), 0)
+    loader = loaders_of(composition, {"train": tensors_of(),
+                                      "test": tensors_of()}, 16)["test"]
+    found = totals_of(composition, joint, loader, "test",
+                      torch.device("cpu"))
+
+    # 1 回ごとに, 続きの乱数で計算した値
+    generator = composition.generator("test")
+    sums, worst = dict.fromkeys(("点", "乱数", "条件"), 0.0), 0.0
+    for batch in loader:
+        scope = composition.scope(joint, batch, generator)
+        losses = composition.losses(scope)
+        for name in sums:
+            share = len(batch["x"]) / ROWS
+            sums[name] += share * float(losses[name].detach())
+        worst = max(worst, float(composition.breaches(scope)["条件"]))
+    values = {name: found["values"][name] for name in sums}
+    assert values == pytest.approx(sums)
+    assert found["breaches"]["条件"] == pytest.approx(worst)
+
+
+def test_large_outputs_are_not_kept() -> None:
+    """
+    平均, 合計, 最大の式では, モデルの出力を全件分は持たないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    formulas = ["ce(logits(z), kind)", "max(logits(z))",
+                "mean(sum(logits(z)^2, dim=1))", "sum(s[-1])", "std(gap)"]
+    gauge = gauged({**DEFINITION, "measures": {
+        formula: {"formula": formula} for formula in formulas
+    }}, [{**tensors_of(8), "p": torch.rand(4, 1)}] * 2, networks_of())
+    sizes = {name: sum(value[0].numel() if isinstance(value, tuple)
+                       else value.numel() for value in values)
+             for name, values in gauge.kept.items()}
+    assert sizes.pop("gap") == 16
+    assert set(sizes.values()) == {2} and len(sizes) == 4
+
+
+def test_rows_of_graph_are_gathered_in_each_batch() -> None:
+    """
+    1 回に渡した中での番号で選ぶ式は, 1 回ごとに選ぶことを確かめる関数 (頂点
+    の番号は, 渡したグラフの中の番号なので)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    gauge = gauged({
+        "values": {"far": "h[head] - h[tail]"},
+        "loops": {"動く": {"steps": 2, "state": {
+            "g": {"start": "h", "next": "2 * g"}
+        }}},
+        "measures": {"最大": {"formula": "max(abs(far))"},
+                     "ばらつき": {"formula": "std(far)"},
+                     "後": {"formula": "std(g[-1, head])"},
+                     "中心から": {"formula": "std(h[head] - mean(h))"}}
+    }, GRAPHS)
+    found = {name: float(value) for name, value in gauge.values().items()}
+    assert found == pytest.approx({
+        "最大": 7, "ばらつき": float(torch.tensor([-1.0, -2, 7, -7, 0]).std()),
+        "後": float(torch.tensor([4.0, 8, 28, 0, 28]).std()),
+        "中心から": float(torch.tensor([1.0, 2, 7, 0, 7]).std())
+    })
+
+
+@pytest.mark.parametrize("formula", [
+    "std((h - mean(h, dim=0))[head])", "std(sort(h, dim=0)[head])",
+    "std(h[roll(head, 1)])", "std(centered[near])", "std(moved[-1])"
+])
+def test_batch_numbers_do_not_choose_from_whole(formula: str) -> None:
+    """
+    全件をつなげた値から, 1 回に渡した中での番号で件を選ぶ式は, 別の件の値を
+    黙って使わずに, 理由と直し方を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        測る式
+
+    Returns
+    ----------
+    None
+    """
+    with pytest.raises(FormulaError, match="「値」の式: .*件をデータの番号で"):
+        gauged({
+            "values": {"centered": "h - mean(h, dim=0)", "near": "head + 0"},
+            "loops": {"動く": {"steps": 2, "state": {"moved": {
+                "start": "h", "next": "moved - mean(moved) + h[head][0]"
+            }}}},
+            "measures": {"値": {"formula": formula}}
+        }, GRAPHS)
+
+
+def test_training_records_whole_values(tmp_path: Path) -> None:
+    """
+    学習の途中の検証と結果のどちらにも全件での値が残り, その値で最良の時点を
+    選べることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "models": {"u": {}}, "terms": {"差": {"formula": "mse(u(x), y)"}},
+        "measures": {"最大の誤差": {"formula": "max(abs(u(x) - y))"},
+                     "学習の後": {"formula": "sum(u(x))", "final": True}},
+        "best": "最大の誤差"
+    }
+    counts = {"train": 64, "valid": 100, "test": 150}
+    tensors = {split: {name: tensors_of(rows)[name] for name in ("x", "y")}
+               for split, rows in counts.items()}
+    composer, run_dir = learn(tmp_path, definition, {"u": Net(1, 1)},
+                              tensors=tensors, epochs=3)
+
+    # 選んだ時点の重みで, 全件を 1 度に計算した値と比べる
+    model = composer.model.eval().networks["u"]
+    with torch.no_grad():
+        worst = {
+            split: float((model(values["x"]) - values["y"]).abs().max())
+            for split, values in tensors.items()
+        }
+        summed = float(model(tensors["test"]["x"]).sum())
+    assert composer.checkpoint.best_value == pytest.approx(worst["valid"])
+    row = evaluation(run_dir, "measures")["rows"][0]
+    assert row["最大の誤差"] == pytest.approx(worst["test"])
+    assert row["学習の後"] == pytest.approx(summed, rel=1e-4)
+
+
+def test_measures_are_tried_with_whole_rows() -> None:
+    """
+    件数の少ない回だけでは計算できない測る式も, 全件で計算できれば学習の前に
+    断らず, 全件でも計算できない式は断ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 検証の最後の回は 1 件だけ
+    tensors = {split: {"x": torch.randn(rows, 20), "y": torch.randn(rows, 1)}
+               for split, rows in (("train", 64), ("valid", 65))}
+    config = OmegaConf.create({
+        "data": {"batch_size": 16}, "optimizer": {"name": "Adam"},
+        "trainer": {"early_stopping": {"use": False}}
+    })
+    for formula, part in (
+        ("std(y)", None), ("mean(sort(y, dim=0)[64])", None),
+        ("sum(where(y > 0, y, 0)) / count(y > 0)", None),
+        ("logdet(transpose(x) @ x)", None),
+        ("mean(sort(y, dim=0)[65])", "検証の全件で計算すると、「値」の式: "),
+        ("std(y) / 0", "有限の数になりません (検証の全件)"),
+        ("std(wrong)", "wrong という名前がありません。使える名前: x、y、u。")
+    ):
+        errors = definition_errors({
+            "models": {"u": {}}, "terms": {"差": {"formula": "mse(u(x), y)"}},
+            "measures": {"値": {"formula": formula}}
+        }, {"u": Net(20, 1)}, tensors, cfg=config)
+        assert errors == [] if part is None else part in errors[0], formula
+
+    # 検証は学習の 1 回分と同じ件数で, テストだけを分けて計算する場合
+    tensors["valid"] = {name: value[:16]
+                        for name, value in tensors["train"].items()}
+    tensors["test"] = tensors["train"]
+    errors = definition_errors({
+        "models": {"u": {}}, "terms": {"差": {"formula": "mse(u(x), y)"}},
+        "measures": {"値": {"formula": "mean(sort(y, dim=0)[20])"}}
+    }, {"u": Net(20, 1)}, tensors, cfg=config)
+    assert len(errors) == 1 and "検証の 16 件" in errors[0]
+
+
+def test_values_too_large_to_join_are_told(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    つなげる値が大きすぎるときに, 学習の前に理由と直し方を伝えることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        上限を小さくするもの
+
+    Returns
+    ----------
+    None
+    """
+    tensors = {split: tensors_of() for split in ("train", "valid")}
+    definition = {
+        "models": {"logits": {}},
+        "terms": {"差": {"formula": "ce(logits(z), kind)"}},
+        "measures": {"ばらつき": {"formula": "std(logits(z))"}}
+    }
+    config = OmegaConf.create({
+        "data": {"batch_size": 16}, "optimizer": {"name": "Adam"},
+        "trainer": {"early_stopping": {"use": False}}
+    })
+    networks = {"logits": Net(3, 3)}
+    assert definition_errors(definition, networks, tensors, cfg=config) == []
+    monkeypatch.setattr(ml_found.formula, "MAX_SIZE", ROWS * ROWS - 1)
+    for formula, part in (("mean(z @ transpose(z))", "@ で作る値が多すぎます"),
+                          ("mean(dist(z, z))", "dist で作る値が多すぎます")):
+        errors = definition_errors({
+            **definition, "measures": {"値": {"formula": formula}}
+        }, networks, tensors, cfg=config)
+        assert part in errors[0] and "件数を減らして" in errors[0]
+
+    # つなげる値は, 1 つずつではなく合計で比べる
+    definition["measures"]["中央"] = {"formula": "mean(sort(z, dim=0)[33])"}
+    assert definition_errors(definition, networks, tensors, cfg=config) == []
+    monkeypatch.setattr(whole, "SIZE_LIMIT", 5 * 16 * 3 * 4 * 1.5)
+    errors = definition_errors(definition, networks, tensors, cfg=config)
+    assert "検証の全件で計算すると、「中央」の式: " in errors[0]
+    assert "件数を減らして" in errors[0]
+
+
+def test_values_that_cannot_join_are_told() -> None:
+    """
+    長さが件ごとに違う値や値の組など, つなげられない値の直し方を伝え, 平均や
+    最大なら計算できることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rows = [{"h": torch.tensor([[1.0, 2.0]])},
+            {"h": torch.tensor([[3.0, 3.0, 3.0]])}]
+    for formula, wanted in (("max(h)", 3), ("sum(h)", 12)):
+        gauge = gauged({"terms": {"差": {"formula": "mean(h)"}},
+                        "measures": {"値": {"formula": formula}}}, rows)
+        assert float(gauge.values()["値"]) == wanted
+    gauge = gauged({"terms": {"差": {"formula": "mean(h)"}},
+                    "measures": {"値": {"formula": "std(h)"}}}, rows)
+    with pytest.raises(FormulaError, match="長さが件ごとに違う"):
+        gauge.values()
+    for formula in ("std(both)", "mean(both)", "both", "mean(both * 2)"):
+        with pytest.raises(FormulaError, match="「both」は 2 つ以上の値の組"):
+            gauged({**DEFINITION, "measures": {"値": {"formula": formula}}},
+                   [{**tensors_of(8), "p": torch.rand(4, 1)}] * 2,
+                   networks_of())

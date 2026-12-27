@@ -3405,3 +3405,28 @@ class Formula:
         amount = gap if self.relation == "==" else torch.relu(gap)
 
         return amount
+
+    def strain(self, scope: "Scope") -> torch.Tensor:
+        """
+        満たす式を破った量を, 左と右の大きさの合計で割って返す関数
+
+        値の単位を変えても同じ数になるので, 違う条件の破れを比べられる
+
+        Parameters
+        ----------
+        scope: Scope
+            名前から値を引くもの
+
+        Returns
+        ----------
+        strain: torch.Tensor
+            要素ごとの割合 (満たす所は 0, 最大は 1)
+        """
+        broken = self.broken(scope).abs()
+        whole = tensor_of(aligned(
+            operator.add, abs(tensor_of(compute(self.tree.left, scope))),
+            abs(tensor_of(compute(self.tree.comparators[0], scope)))
+        ))
+        strain = torch.where(broken > 0, broken / whole, 0.0)
+
+        return strain

@@ -10,7 +10,7 @@ import torch
 from torch import nn
 
 from ml_found.compose.checks import (
-    batch_size_of, config_errors, data_names, untouched
+    batch_size_of, config_errors, data_names
 )
 from ml_found.compose.definition import (
     STAGES, Composition, Remake, joint_of, loaders_of, pair_rows, plain,
@@ -21,6 +21,9 @@ from ml_found.compose.parts import (
     Joint, Multiplier, Unknowns, batch_count
 )
 from ml_found.compose.results import save_results, save_starts
+from ml_found.compose.scales import (
+    Scales, fit_sizes, scales_of, unsettled_names
+)
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
 from ml_found.compose.whole import Gauge, gauge_of
@@ -30,12 +33,6 @@ from ml_found.utils.batch import move_to_device
 
 if TYPE_CHECKING:
     from ml_found.experiment import Experiment
-
-# 条件ごとの乗数を使う課題で, 学習の前に決める勾配のノルムの上限の下限
-GRADIENT_LIMIT = 1.0
-
-# 小さくする式の勾配の大きさを測るときに, 求める値を範囲の中で無作為に選ぶ回数
-LIMIT_DRAWS = 9
 
 
 class Composer(Trainer):
@@ -67,6 +64,9 @@ class Composer(Trainer):
         # フェーズごとの, データを分けて渡す回数 (分からなければ, 分けて渡すと
         # みなす)
         self.rounds: dict = {}
+
+        # 勾配を割る大きさ. 記録する loss は変えない (limit_gradients が決める)
+        self.unit = 1.0
 
         # 始めの値の違う組を同時に解く部分を用意 (1 組だけなら None)
         self.starts: Optional[Starts] = None
@@ -206,6 +206,8 @@ class Composer(Trainer):
                     self.gauge.add(made, scope)
             elif self.composition.grouped:
                 loss = grouped_loss(self.composition, joint, shares, loss)
+            if phase == "train" and self.unit != 1:
+                loss = loss.detach() + (loss - loss.detach()) / self.unit
         outputs = {
             "loss": loss,
             **{name: value.detach() for name, value in losses.items()},
@@ -341,7 +343,7 @@ class Composer(Trainer):
 
 
 def add_multipliers(
-    composition: Composition, joint: Joint, names: Iterable[str]
+    composition: Composition, joint: Joint, scales: Scales
 ) -> None:
     """
     満たす式ごとに, 0 から始める乗数を用意する関数
@@ -354,8 +356,8 @@ def add_multipliers(
         並べた行
     joint: Joint
         学習するモデルと求める値
-    names: Iterable[str]
-        乗数を使う満たす式の名前
+    scales: Scales
+        測った大きさ. 乗数を使う満たす式ごとの散らばりを持つ
 
     Returns
     ----------
@@ -365,7 +367,7 @@ def add_multipliers(
               for stage in STAGES]
     groups = composition.settings["starts"] if composition.several else None
     staged = composition.staged
-    for name in names:
+    for name, spread in scales.gaps.items():
         term = composition.terms[name]
         gaps = [term.formula.gap(scope).detach()
                 for scope in (scopes if name in staged else scopes[-1:])]
@@ -373,7 +375,8 @@ def add_multipliers(
             continue
         joint.conditions.append(name)
         joint.multipliers.append(Multiplier(
-            gaps[0], term.formula.relation, term.weight, groups
+            gaps[0], term.formula.relation, term.weight, groups, spread,
+            scales.rests[name]
         ))
 
 
@@ -487,7 +490,7 @@ def totals_of(
 
 def best_trial(
     composition: Composition, loader: Iterable, split: str, count: int,
-    seed: int, device: torch.device
+    seed: int, device: torch.device, trained: Optional[Unknowns] = None
 ) -> dict:
     """
     範囲の中から無作為に引いた解のうち, 最も良いものの値を返す関数
@@ -509,6 +512,9 @@ def best_trial(
         乱数の種
     device: torch.device
         計算する機器
+    trained: Optional[Unknowns] = None
+        学習する求める値. 範囲の無い値を, 学習と同じ大きさで引く (None なら
+        1 の大きさ)
 
     Returns
     ----------
@@ -516,6 +522,9 @@ def best_trial(
         選んだ解の値 (totals_of と同じ形)
     """
     unknowns = Unknowns(composition.settings["unknowns"], seed)
+    if trained is not None:
+        unknowns.assign({name: trained.size_of(name)
+                         for name in unknowns.loose()})
     joint = Joint({}, unknowns).to(device)
     generator = generator_of("rival", seed)
     batch = composition.prepared(
@@ -619,11 +628,11 @@ def train_composition(
         notes = [*notes, note]
         experiment.logger.warning(note)
         warnings.warn(note, stacklevel=2)
-    add_multipliers(composition, joint,
-                    composition.steady_terms(data_names(tensors)))
+    scales = even_scales(composition, joint, loaders["train"].samples()[0],
+                         data_names(tensors), experiment)
     choose_best(composition, joint, experiment)
     composer = Composer(composition, joint, experiment)
-    limit_gradients(composer, loaders["train"], seed)
+    limit_gradients(composer, scales)
 
     # 比べる相手. 求める値だけの課題は, 更新と同じ回数だけ無作為に試した解.
     # ほかは学習する前のモデル
@@ -634,7 +643,7 @@ def train_composition(
                     * int(composition.settings["starts"]))
         rival = f"無作為に {count:,} 回試した中で最も良い解"
         before = best_trial(composition, loaders[split], split, count, seed,
-                            composer.device)
+                            composer.device, joint.unknowns)
     else:
         rival = "学習する前の状態"
         before = totals_of(composition, composer.model, loaders[split], split,
@@ -646,8 +655,9 @@ def train_composition(
         save_starts(composer, composer.choose_start(composer.model))
     after = totals_of(composition, composer.model, loaders[split], split,
                       composer.device)
+    unsettled = unsettled_note(composer, data_names(tensors), scales)
     save_results(composer, loaders[split], split, after, before,
-                 rival, "".join(notes))
+                 rival, "".join([*notes, unsettled]))
 
     return composer
 
@@ -691,103 +701,166 @@ def choose_best(
         trainer.select_best = False
 
 
-def limit_gradients(composer: Composer, loader: Any, seed: int) -> None:
+def even_scales(
+    composition: Composition, joint: Joint, batch: Mapping,
+    data: Iterable[str], experiment: "Experiment"
+) -> Optional[Scales]:
     """
-    条件ごとの乗数を使う課題で, 勾配のノルムに上限を付ける関数
-
-    条件を大きく破っている間の勾配は, 残りの式の勾配の何千倍にもなることがあ
-    る. Adam は勾配の大きさを長く覚えていて, その分だけ歩幅を小さくする. 上限
-    が無いと, 条件を満たした後に残りの式が小さくならないまま止まる. 小さくする
-    式の勾配まで抑えないように, 上限は, 小さくする式だけの勾配のノルムの中央値
-    より小さくしない
-
-    Parameters
-    ----------
-    composer: Composer
-        学習を始める前の Composer. trainer.grad_clip_norm を書いた課題では,
-        書いた上限を使う
-    loader: Any
-        学習の値を順に返すもの (loaders_of で作ったもの)
-    seed: int
-        乱数の種
-
-    Returns
-    ----------
-    None
-    """
-    composition, joint = composer.composition, composer.model
-    if not len(joint.multipliers) or composer.max_grad_norm is not None:
-        return
-    # LBFGS は勾配の変わり方から曲がり具合を見積もるので, 上限を付けない
-    if composer.use_closure or not composer.use_gradients:
-        return
-
-    # 範囲の中で無作為に選んだ値での, 小さくする式だけの勾配のノルム. 始めの
-    # 値で測ると, たまたま一番小さい所から始めたときに 0 になる. 学習の進み
-    # 具合で変わる式は, どの段階の勾配も抑えないように, 一番大きい段階を使う
-    generator, middles = generator_of("limit", seed), [GRADIENT_LIMIT]
-    batch = move_to_device(loader.samples()[0], composer.device)
-    moving = any(composition.terms[name].formula.relation is None
-                 for name in composition.staged)
-    for stage in STAGES if moving else (1.0,):
-        sizes = []
-        for _ in range(LIMIT_DRAWS):
-            drawn = move_to_device(joint.unknowns.draw(generator),
-                                   composer.device)
-            values = {name: value.requires_grad_()
-                      for name, value in drawn.items()}
-            sizes.append(cost_slope(composition, joint, batch, values, stage))
-        sizes = sorted(size for size in sizes if math.isfinite(size))
-        middles.append(sizes[len(sizes) // 2] if sizes else 0.0)
-    composer.max_grad_norm = max(middles)
-    shown = float(f"{composer.max_grad_norm:.3g}")
-    composer.logger.info(
-        f"勾配のノルムの上限を {shown:,.10g} にしました。守る条件を大きく破っ"
-        "ている間の大きな勾配で、学習が進まなくなるのを防ぎます。変えるときは "
-        "trainer.grad_clip_norm を書いてください。"
-    )
-
-
-def cost_slope(
-    composition: Composition, joint: Joint, batch: Mapping, values: Mapping,
-    progress: float = 1.0
-) -> float:
-    """
-    求める値を決めて, 小さくする式の合計の勾配のノルムを計算する関数
+    求める値と条件の大きさを測ってそろえ, 決めた大きさをログに残す関数
 
     Parameters
     ----------
     composition: Composition
         並べた行
     joint: Joint
-        学習するモデルと求める値
+        学習するモデルと求める値. 求める値の大きさと, 条件ごとの乗数を決める
     batch: Mapping
         学習の始めの回の値
-    values: Mapping
-        求める値の名前から, 範囲を -1 から 1 に直した値
-    progress: float = 1.0
-        学習の進み具合
+    data: Iterable[str]
+        渡したデータの名前
+    experiment: Experiment
+        実験
 
     Returns
     ----------
-    size: float
-        勾配のノルム (小さくする式が無ければ 0)
+    scales: Optional[Scales]
+        測った大きさ. 条件が無くモデルを使う課題 (式の値がモデルの重みで決ま
+        る) と, 値を作り替える関数のある課題では測らないので None
     """
-    # モデルの状態と, 学習で引く乱数は変えない
-    with untouched(joint):
-        scope = composition.scope(joint, batch,
-                                  composition.generator("train"), values,
-                                  progress)
-        cost = sum(term.weight * term.formula.value(scope)
-                   for term in composition.terms.values()
-                   if term.formula.relation is None)
-        if not torch.is_tensor(cost) or not cost.requires_grad:
-            return 0.0
-        slopes = torch.autograd.grad(
-            cost, [*values.values(), *joint.movable(joint.networks)],
-            allow_unused=True
+    names = composition.steady_terms(data)
+    seed = int(experiment.cfg.experiment.seed)
+    if composition.remake is not None or not names and (
+        composition.settings["models"] or not joint.unknowns.loose()
+    ):
+        return None
+    sizes = fit_sizes(composition, joint, names, batch, seed)
+    scales = scales_of(composition, joint, names, batch, seed)
+    add_multipliers(composition, joint, scales)
+    if any(size != 1 for size in sizes.values()):
+        experiment.logger.info(
+            "範囲の無い求める値を、次の大きさを 1 として動かします: "
+            f"{listed(sizes)}"
         )
-    size = math.sqrt(sum(float(slope.abs().square().sum())
-                         for slope in slopes if slope is not None))
+    if joint.conditions:
+        spreads = {name: scales.gaps[name] for name in joint.conditions}
+        experiment.logger.info(
+            "条件を守らせる強さを、次の値の散らばりに合わせて決めました: "
+            f"{listed({**spreads, '残りの式の合計': scales.rest})}"
+        )
 
-    return size
+    return scales
+
+
+def listed(sizes: Mapping[str, float]) -> str:
+    """
+    名前と大きさを, 1 行の文に並べる関数
+
+    Parameters
+    ----------
+    sizes: Mapping[str, float]
+        名前から大きさ
+
+    Returns
+    ----------
+    text: str
+        並べた文
+    """
+    text = "、".join(f"{name} {size_text(size)}"
+                    for name, size in sizes.items())
+
+    return text
+
+
+def size_text(size: float) -> str:
+    """
+    大きさを, 上から 3 桁の数で書く関数
+
+    Parameters
+    ----------
+    size: float
+        大きさ
+
+    Returns
+    ----------
+    text: str
+        3 桁ごとに区切った数 (1,000 や 0.00012)
+    """
+    text = f"{float(f'{size:.3g}'):,.10g}"
+
+    return text
+
+
+def limit_gradients(composer: Composer, scales: Optional[Scales]) -> None:
+    """
+    条件ごとの乗数を使う課題で, 勾配の大きさをそろえ, 上限を付ける関数
+
+    条件を大きく破っている間の勾配は, 残りの式の勾配の何千倍にもなることがあ
+    る. Adam は勾配の大きさを長く覚えていて, その分だけ歩幅を小さくする. 上限
+    が無いと, 条件を満たした後に残りの式が小さくならないまま止まる. 上限は, 残
+    りの式だけの勾配のノルムの中央値にする. 範囲の中で無作為に選んだ値で測る
+    (始めの値で測ると, たまたま一番小さい所から始めたときに 0 になる)
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を始める前の Composer. trainer.grad_clip_norm を書いた課題では,
+        書いた上限を使い, 勾配の大きさも変えない
+    scales: Optional[Scales]
+        測った大きさ
+
+    Returns
+    ----------
+    None
+    """
+    if not len(composer.model.multipliers) or (
+        composer.max_grad_norm is not None
+    ):
+        return
+    # LBFGS は勾配の変わり方から曲がり具合を見積もるので, 上限を付けない
+    if composer.use_closure or not composer.use_gradients:
+        return
+
+    # 小さい式では勾配が Adam の eps に埋もれるので, 残りの式の散らばりで割る
+    composer.unit = scales.rest
+    composer.max_grad_norm = scales.slope / scales.rest or 1.0
+    composer.logger.info(
+        f"勾配を残りの式の散らばり ({size_text(composer.unit)}) で割り、ノル"
+        f"ムの上限を {size_text(composer.max_grad_norm)} にしました。守る条件"
+        "を大きく破っている間の大きな勾配で、学習が進まなくなるのを防ぎます。"
+        "上限を自分で決めるときは trainer.grad_clip_norm を書いてください。"
+    )
+
+
+def unsettled_note(
+    composer: Composer, data: Iterable[str], scales: Optional[Scales]
+) -> str:
+    """
+    範囲の無い求める値が, 動いている途中で学習が終わったときの文を返す関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    data: Iterable[str]
+        渡したデータの名前
+    scales: Optional[Scales]
+        測った大きさ
+
+    Returns
+    ----------
+    note: str
+        結果の読み方の文 (無ければ空)
+    """
+    names = [] if scales is None else unsettled_names(composer, data,
+                                                      scales.rest)
+    if not names:
+        return ""
+    note = (
+        f"求める値の {'、'.join(names)} は、動いている途中で学習が終わったの"
+        "で、答えに届いていません。範囲を書かない値の大きさが互いに大きく違う"
+        "と、届かないことがあります。答えの入りそうな範囲を low と high に書い"
+        "てください。"
+    )
+    composer.logger.warning(note)
+
+    return note

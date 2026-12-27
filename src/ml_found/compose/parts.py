@@ -11,8 +11,19 @@ from ml_found.compose.streams import generator_of
 from ml_found.compose.tuning import WithoutLora
 from ml_found.utils.batch import move_to_device
 
-# 満たす式の強さを, 書いた重みの何倍まで上げるか
-STRENGTH_LIMIT = 1000
+# 満たす式の強さを, 始めの強さの何倍まで上げるか (守れない条件で, 強さが数の
+# 範囲を超えるのを防ぐ)
+STRENGTH_LIMIT = 1e6
+
+# 満たす式の始めの強さを, 散らばりから見積もった強さの何倍にするか. 足りなけれ
+# ば後から上がるが, 強過ぎると下がらず, 残りの式が小さくなる前に近くの値で止ま
+# る. 範囲の端で値が極端に大きい式では, 見積もりが何百倍も大きくなる
+GENTLE = 0.01
+
+# 強さを 1 回直すときに何倍にするか. 弱過ぎる間は大きく上げないと, 届く前に短い
+# 学習が終わり, 条件を破ったまま残る. その後も大きく上げると強くなり過ぎ, 残り
+# の式が小さくなるのが遅くなる
+RAISES = (3.0, 1.5)
 
 # 入れ物の値が, 1 回に渡した中での位置を指す番号かを調べるときに読む件数.
 # 画像のように, 選ぶたびにファイルを読む入れ物もあるので, 全件は読まない
@@ -26,9 +37,16 @@ CHUNK = 1024
 # 直すと, 求める値が追いつく前に強さだけが上がり, 条件を破ったまま止まる
 SETTLE_STEPS = 20
 
-# 破った量がこれより小さければ満たしたとみなし, 強さを上げない. 今までに破った
-# 量の最大が 1 より小さい条件では, その最大に対する割合とする
+# 破った量がこれより小さければ満たしたとみなし, 強さを上げない. 条件の値の散
+# らばりと, 今までに破った量の最大の, 小さい方に対する割合
 MET = 1e-3
+
+# 乗数を 1 回直したときの変化が, 今の乗数の MOVING 倍より大きい間は, 強さを上げ
+# ない. 強くしなくても条件に近づくため. ただし, 今までで一番大きく破ったときに
+# 押し戻す力 (散らばりより大きく破ったら, 散らばりの分の力) が乗数の FIRM 倍に
+# 届くまでは, 弱過ぎるとみなして上げる
+MOVING = 0.3
+FIRM = 10
 
 
 def shape_of(item: Mapping) -> list[int]:
@@ -63,6 +81,11 @@ class Unknowns(nn.Module):
         # 求める値ごとの形, 範囲, 複素数かどうかを保存
         self.settings = {name: dict(item) for name, item in settings.items()}
 
+        # 範囲の片側か両側が無い値の大きさ (1 として動かす量) と, 始めの値を
+        # 書いた名前を定義. 大きさは, 学習の前に fit_sizes が決め直す
+        self.register_buffer("sizes", torch.ones(len(self.settings)))
+        self.begun = frozenset(starts or ())
+
         # 始めの値 (書いていなければ, 範囲の中から引いた値) で始める変数を
         # 定義. 範囲を -1 から 1 に直した値で持つので, 範囲の大きさが違って
         # も同じ学習率で動かせる
@@ -88,12 +111,14 @@ class Unknowns(nn.Module):
         ----------
         scaled: dict
             名前から, 範囲を -1 から 1 に直した値 (範囲の片側か両側が無ければ
-            標準正規分布の値)
+            標準正規分布の値. 元の単位では, その大きさ倍になる)
         """
         scaled = {}
         for name, item in self.settings.items():
             shape = tuple(shape_of(item))
             low, high = item.get("low"), item.get("high")
+            if None in (low, high):
+                low, high = self.ends(name)
             parts = [
                 2 * torch.rand(shape, generator=generator) - 1
                 if None not in (low, high)
@@ -105,6 +130,124 @@ class Unknowns(nn.Module):
             )
 
         return scaled
+
+    def loose(self) -> list[str]:
+        """
+        範囲の片側か両側が無い求める値の名前を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        names: list[str]
+            名前 (書いた順)
+        """
+        names = [name for name, item in self.settings.items()
+                 if None in (item.get("low"), item.get("high"))]
+
+        return names
+
+    def size_of(self, name: str) -> float:
+        """
+        範囲の片側か両側が無い求める値の, 1 として動かす大きさを返す関数
+
+        Parameters
+        ----------
+        name: str
+            求める値の名前
+
+        Returns
+        ----------
+        size: float
+            元の単位での大きさ
+        """
+        size = float(self.sizes[list(self.settings).index(name)])
+
+        return size
+
+    def ends(self, name: str) -> tuple:
+        """
+        範囲の片側だけを書いた値の下限と上限を, 大きさで割って返す関数
+
+        Parameters
+        ----------
+        name: str
+            求める値の名前
+
+        Returns
+        ----------
+        ends: tuple
+            下限と上限 (書いていない側は None)
+        """
+        item, size = self.settings[name], self.size_of(name)
+        ends = tuple(None if item.get(key) is None else float(item[key]) / size
+                     for key in ("low", "high"))
+
+        return ends
+
+    def edge(self, name: str) -> complex:
+        """
+        範囲の片側か両側が無い値を引くときの, 起点を返す関数
+
+        Parameters
+        ----------
+        name: str
+            求める値の名前
+
+        Returns
+        ----------
+        edge: complex
+            大きさで割った下限か上限 (どちらも無ければ 0). 複素数の値では,
+            実部と虚部が同じ
+        """
+        edge = next((end for end in self.ends(name) if end is not None), 0.0)
+        if self.settings[name].get("complex"):
+            edge = complex(edge, edge)
+
+        return edge
+
+    def assign(self, sizes: Mapping[str, float]) -> None:
+        """
+        範囲の片側か両側が無い値の大きさだけを書き換える関数
+
+        Parameters
+        ----------
+        sizes: Mapping[str, float]
+            求める値の名前から, 1 として動かす大きさ
+
+        Returns
+        ----------
+        None
+        """
+        names = list(self.settings)
+        for name, size in sizes.items():
+            self.sizes[names.index(name)] = size
+
+    @torch.no_grad()
+    def resize(self, sizes: Mapping[str, float]) -> None:
+        """
+        範囲の片側か両側が無い値の大きさを決め直す関数
+
+        引いて決めた始めの値は, 新しい大きさで引いた値にする. 書いた始めの値は
+        変えない
+
+        Parameters
+        ----------
+        sizes: Mapping[str, float]
+            求める値の名前から, 1 として動かす大きさ
+
+        Returns
+        ----------
+        None
+        """
+        for name, size in sizes.items():
+            value = self.scaled[name]
+            ratio, away = self.size_of(name) / size, value - self.edge(name)
+            self.assign({name: size})
+            value.copy_(value * ratio if name in self.begun
+                        else self.edge(name) + away)
 
     def actual(self, scaled: Optional[Mapping] = None) -> dict:
         """
@@ -123,9 +266,9 @@ class Unknowns(nn.Module):
         values = {}
         for name, value in (self.scaled if scaled is None else scaled).items():
             middle, half = self.span(name, value.is_complex())
-            value = middle + half * value if half is not None else value
-            values[name] = torch.exp(value) if (
-                half is not None and self.settings[name].get("log")
+            value = middle + half * value
+            values[name] = torch.exp(value) if self.settings[name].get(
+                "log"
             ) else value
 
         return values
@@ -145,11 +288,11 @@ class Unknowns(nn.Module):
         ----------
         span: tuple
             中央と幅の半分. log: true なら対数の範囲. 範囲の片側か両側が
-            無ければ, 直さないので 2 つとも None
+            無ければ, 0 と, 1 として動かす大きさ
         """
         item = self.settings[name]
         if None in (item.get("low"), item.get("high")):
-            return None, None
+            return 0.0, self.size_of(name)
         low, high = float(item["low"]), float(item["high"])
         if item.get("log"):
             low, high = math.log(low), math.log(high)
@@ -174,8 +317,6 @@ class Unknowns(nn.Module):
             直した値
         """
         middle, half = self.span(name, value.is_complex())
-        if half is None:
-            return value
         if self.settings[name].get("log"):
             value = torch.log(value)
         scaled = (value - middle) / half
@@ -196,14 +337,11 @@ class Unknowns(nn.Module):
         None
         """
         for name, item in self.settings.items():
-            low, high = item.get("low"), item.get("high")
-            limits = (
-                {"min": -1.0, "max": 1.0} if None not in (low, high) else {
-                    key: float(end) for key, end in (("min", low),
-                                                     ("max", high))
-                    if end is not None
-                }
-            )
+            limits = {"min": -1.0, "max": 1.0}
+            if None in (item.get("low"), item.get("high")):
+                limits = {key: end for key, end in zip(("min", "max"),
+                                                       self.ends(name))
+                          if end is not None}
             if limits:
                 value = self.scaled[name]
                 parts = torch.view_as_real(value) if value.is_complex() else (
@@ -220,8 +358,9 @@ class Team(Unknowns):
         # 親クラスのコンストラクタを呼び出す
         super(Team, self).__init__({})
 
-        # 求める値ごとの設定を保存し, 組の値を並べて変数にする
+        # 求める値ごとの設定と大きさを保存し, 組の値を並べて変数にする
         self.settings = members[0].settings
+        self.sizes, self.begun = members[0].sizes.clone(), members[0].begun
         self.scaled = nn.ParameterDict({
             name: nn.Parameter(torch.stack([
                 member.scaled[name].detach() for member in members
@@ -279,26 +418,32 @@ class Multiplier(nn.Module):
     # 大きくしなくても条件を満たす解に近づく
     def __init__(
         self, gap: torch.Tensor, relation: str, weight: float,
-        groups: Optional[int] = None
+        groups: Optional[int] = None, spread: float = 1.0, rest: float = 1.0
     ):
         # 親クラスのコンストラクタを呼び出す
         super(Multiplier, self).__init__()
 
-        # 比べる記号と, 強さの上限を保存
+        # 比べる記号を保存
         self.relation = relation
-        self.limit = weight * STRENGTH_LIMIT
+
+        # 始めの強さを計算. 条件の値の散らばり (spread) の分だけ破ったときに,
+        # 残りの式の散らばり (rest) の重み倍の GENTLE 倍になるようにそろえる.
+        # 式や単位に何倍を掛けても, 同じように学習が進む
+        strength = 2.0 * GENTLE * weight * rest / spread ** 2
 
         # 条件ごとの乗数 (0 から始める), 強さ, 前に直したときの破った量の
-        # 最大, 学習を通した破った量の最大, 直してからの更新の回数を定義 (再
-        # 開できるように一緒に保存する). 始めの値の違う組を同時に解くときは,
-        # 組ごとに 1 つ目の軸に並べる
+        # 最大, 学習を通した破った量の最大, 直してからの更新の回数, 測った散ら
+        # ばり, 強さの上限を定義 (再開できるように一緒に保存する). 始めの値の違
+        # う組を同時に解くときは, 組ごとに 1 つ目の軸に並べる
         rows = [] if groups is None else [groups]
         sizes = rows + [1] * gap.ndim if rows else []
         self.register_buffer("value", gap.new_zeros([*rows, *gap.shape]))
-        self.register_buffer("strength", torch.full(sizes, 2.0 * weight))
+        self.register_buffer("strength", torch.full(sizes, strength))
         self.register_buffer("last", torch.full(sizes, math.inf))
         self.register_buffer("most", torch.zeros(sizes))
         self.register_buffer("waited", torch.tensor(0))
+        self.register_buffer("spread", torch.tensor(float(spread)))
+        self.register_buffer("limit", torch.tensor(strength * STRENGTH_LIMIT))
 
     def forward(self, gap: torch.Tensor) -> torch.Tensor:
         """
@@ -365,21 +510,34 @@ class Multiplier(nn.Module):
         # なり, 元に戻れないため)
         raised = torch.where(gap.isfinite(), self.value + self.strength * gap,
                              self.value)
-        broken = gap.abs() if self.relation == "==" else torch.relu(gap)
+
+        # <= では, 余裕があるのに残っている乗数も, 破った量と同じに扱う. 大きく
+        # 破っている間に増え過ぎた乗数が減らず, 範囲の端に張り付くのを防ぐ
+        broken = gap.abs() if self.relation == "==" else torch.maximum(
+            gap, -self.value / self.strength
+        ).abs()
         self.value.copy_(raised if self.relation == "==" else (
             torch.relu(raised)
         ))
 
-        # 破った量の最大があまり減っていない組は, 強くする. 満たした後の破った
-        # 量は丸め誤差で増減するだけなので, 比べない (比べると強さが上限まで
-        # 上がり, 残りの式が小さくならない)
-        worst = broken.reshape(self.last.numel(), -1).amax(1).reshape(
-            self.last.shape
+        # 破った量の最大があまり減らず, 乗数も少ししか動いていない組は, 強くす
+        # る. 満たした後の破った量は丸め誤差で増減するだけなので, 比べない. 強
+        # くし過ぎると, 条件を破ったり満たしたりを繰り返し, 残りの式が小さくな
+        # らない
+        worst, held = (
+            part.abs().reshape(self.last.numel(), -1).amax(1).reshape(
+                self.last.shape
+            ) for part in (broken, self.value)
         )
         self.most.copy_(torch.fmax(self.most, worst))
-        met = worst <= MET * self.most.clamp(max=1)
+        size = torch.minimum(self.most, self.spread)
+        met = worst <= MET * size
+        weak = self.strength * size <= FIRM * held
+        moving = (self.strength * worst > MOVING * held) & ~weak
         slow = (worst > 0.8 * self.last) & (self.strength < self.limit)
-        self.strength.mul_(torch.where(slow & ~met, 1.5, 1.0))
+        self.strength.mul_(torch.where(
+            slow & ~met & ~moving, torch.where(weak, *RAISES), 1.0
+        ))
         self.last.copy_(worst)
         self.waited.zero_()
 

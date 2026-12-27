@@ -10,7 +10,7 @@ import torch
 
 from ml_found.compose import Composition, definition_errors
 from ml_found.compose.definition import joint_of
-from ml_found.compose.parts import Multiplier, Team
+from ml_found.compose.parts import GENTLE, RAISES, Multiplier, Team
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
 from ml_found.formula_syntax import FormulaError
@@ -160,7 +160,9 @@ def test_first_start_is_same_as_alone(tmp_path: Path) -> None:
         assert torch.equal(value, wanted[name]), name
     for name, value in wanted.items():
         found = team.model.state_dict()[name]
-        found = found if name.endswith("waited") else found[0]
+        found = found if name.endswith(
+            ("waited", "spread", "limit", "sizes")
+        ) else found[0]
         assert torch.allclose(found.reshape(value.shape), value,
                               atol=1e-5), name
 
@@ -414,7 +416,10 @@ def test_multipliers_are_updated_for_each_start() -> None:
         together.update(torch.tensor(gaps))
         for multiplier, gap in zip(alone, gaps):
             multiplier.update(torch.tensor(gap))
-    assert together.strength.flatten().tolist() == [3.0, 2.0, 2.0]
+    begin = 2 * GENTLE
+    assert together.strength.flatten().tolist() == pytest.approx(
+        [begin * RAISES[0], begin, begin]
+    )
     for index, multiplier in enumerate(alone):
         assert torch.equal(together.value[index], multiplier.value)
         assert float(together.strength[index]) == float(multiplier.strength)
@@ -425,7 +430,9 @@ def test_multipliers_are_updated_for_each_start() -> None:
     # 満たした後にわずかに破った組は, 強くしない
     together.update(torch.tensor([[0.5, -1.0], [1e-5, 0.0], [0.1, 0.1]]))
     together.update(torch.tensor([[0.5, -1.0], [2e-5, 0.0], [0.1, 0.1]]))
-    assert together.strength.flatten().tolist() == [6.75, 2.0, 3.0]
+    assert together.strength.flatten().tolist() == pytest.approx(
+        [begin * RAISES[0] ** 3, begin, begin * RAISES[0]]
+    )
 
 
 def test_small_limits_are_kept_beside_large_ones() -> None:

@@ -6,6 +6,7 @@ from typing import Iterable, Iterator, Mapping, Optional, Sequence
 import torch
 from torch import nn
 
+from ml_found.compose.sequences import Padded
 from ml_found.compose.streams import generator_of
 from ml_found.compose.tuning import WithoutLora
 
@@ -606,7 +607,8 @@ class Batches:
         Returns
         ----------
         samples: list[dict]
-            始めの回と, 件数が少なければ最後の回
+            始めの回と, 件数が少なければ最後の回. 長さの違う列があれば,
+            列ごとに一番短い 1 件 (長さも件数も違う回の代わり) を最後に足す
         """
         rest = 0 if self.lone else self.count % self.size
         parts = [slice(0, self.size)]
@@ -614,6 +616,11 @@ class Batches:
             parts.append(slice(self.count - rest, self.count))
         samples = [{name: value[part] for name, value in self.tensors.items()}
                    for part in parts]
+        if any(isinstance(value, Padded) for value in self.tensors.values()):
+            samples.append({
+                name: value.shortest() if isinstance(value, Padded)
+                else value[:1] for name, value in self.tensors.items()
+            })
 
         return samples
 

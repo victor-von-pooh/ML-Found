@@ -59,6 +59,24 @@ class Padded:
 
         return values
 
+    def shortest(self) -> torch.Tensor:
+        """
+        一番短い 1 件を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        values: torch.Tensor
+            (1, 長さ, …) の値
+        """
+        lengths = torch.tensor([len(row) for row in self.rows])
+        values = self[lengths.argmin()[None]]
+
+        return values
+
 
 def sequence_names(sequences: Mapping[str, Mapping]) -> list[str]:
     """

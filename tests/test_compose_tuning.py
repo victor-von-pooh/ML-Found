@@ -268,6 +268,98 @@ def test_sequences_are_padded_with_masks_and_labels() -> None:
     assert torch.allclose(whole, sum(alone) / 3, atol=1e-6)
 
 
+def counted(
+    batch: dict, networks: dict, generator: Optional[torch.Generator]
+) -> dict:
+    """
+    1 件ごとの列の長さを足す関数
+
+    Parameters
+    ----------
+    batch: dict
+        1 歩分の値
+    networks: dict
+        名前ごとのモデル (使わない)
+    generator: Optional[torch.Generator]
+        乱数生成器 (使わない)
+
+    Returns
+    ----------
+    made: dict
+        長さを足した値
+    """
+    made = {**batch, "length": batch["text_mask"].sum(1).float()}
+
+    return made
+
+
+def test_measures_use_all_rows_of_uneven_sequences(tmp_path: Path) -> None:
+    """
+    長さの違う列を何件かずつに分けて測っても, 測る式の値が, 1 件ずつ計算して
+    全件を合わせた値と同じになることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    network, sums = Reader(), "logp(lm, text_labels)"
+    definition = {
+        "sequences": TEXT, "models": {"lm": {"inputs": INPUTS}},
+        "terms": {"次": {"formula": "ce(lm, text_labels)"}},
+        "measures": {
+            "番号ごと": {"formula": "ce(lm, text_labels)"},
+            "一番悪い答え": {"formula": f"max(-{sums})"},
+            "ばらつき": {"formula": f"std({sums})"},
+            "長さとの積": {"formula": f"mean({sums} * length)"}
+        }
+    }
+    tensors = split_questions(
+        128, answer=lambda digit, dice: [digit] * dice.randint(1, 5)
+    )
+    columns = columns_of(TEXT, tensors["test"])
+    _, run_dir = learn(tmp_path, definition, {"lm": network},
+                       tensors=tensors, epochs=1, remake=counted)
+    found = evaluation(run_dir, "measures")["rows"][0]
+
+    # 1 件ずつ計算した, 答えの対数尤度, 数える番号の数, 列の長さ
+    composition, network = Composition(definition), network.eval()
+    joint = joint_of(composition, {"lm": network}, 0)
+    row, rows = formula.Formula(f"mean({sums})", ("lm",)), []
+    for index in range(64):
+        batch = {name: value[torch.tensor([index])]
+                 for name, value in columns.items()}
+        rows.append([
+            float(row.value(composition.scope(joint, batch)).detach()),
+            float((batch["text_labels"] != -100).sum()),
+            float(batch["text_mask"].sum())
+        ])
+    scores, counts, lengths = torch.tensor(rows).T
+    assert len(set(lengths.tolist())) > 5
+    wanted = {
+        "番号ごと": -scores.sum() / counts.sum(), "一番悪い答え": -scores.min(),
+        "ばらつき": scores.std(), "長さとの積": (scores * lengths).mean()
+    }
+    for name, value in wanted.items():
+        assert found[name] == pytest.approx(float(value), rel=1e-4), name
+
+    # 件ごとに長さの違う値を全件つなげる式は, 学習の前に直し方を伝える.
+    # 始めと最後の回の長さが同じでも見つける
+    definition["measures"] = {
+        "ばらつき": {"formula": "std(argmax(lm, dim=-1) * 1.0)"}
+    }
+    long = [[1] * 7, [2] * 7]
+    for part in ("valid", "test"):
+        for name in ("ask", "say"):
+            tensors[part][name] = [*long, *tensors[part][name], *long]
+    errors = definition_errors(definition, {"lm": network}, tensors)
+    assert len(errors) == 1 and "1 件に 1 つの値にしてから" in errors[0]
+
+
 def test_answer_form_is_learned(tmp_path: Path, before: nn.Module) -> None:
     """
     正解つきの調整で決めた形で答えるようになり, 足した重みだけを保存して読み直

@@ -2,30 +2,55 @@
 # は, 需要 850 に 0.00006 足りないのと, 幅 0.0001 を 0.00006 破ったのを見分けら
 # れないため
 #
-# 比べる値の大きさは, 式の左と右の値の大きい方にする. a - b == 0 のように片側へ
-# 寄せた式でも a == b と同じ割合になるように, 足し引きする値を 1 つずつ見る.
-# 1 つの条件に大きさの違う上限が並ぶ ([50, 1000000000] など) ことがあるので, 割
-# 合は要素ごとに計算して最も大きいものを取る. 座標の点ごとに計算する方程式は,
-# 値が 0 を横切る点で割合だけが大きくならないように, 全ての点の大きさで割る
+# 割合は要素ごとに計算して, 最も大きいものを取る. 1 つの条件に大きさの違う上限
+# が並ぶ ([50, 1000000000] など) ことがあるため. 割る大きさは次のように決める
+#
+# - 片側が決まった値 (上限, 間隔など) なら, 左と右の値の大きい方. 座標 100 の 2
+#   点の間隔を 1 にする条件は, 100 でなく 1 と比べる
+# - 決まった値が 0 の要素 (合計が 0, 端が 0, 0 以上など) では, 解けていれば左の
+#   値もほぼ 0 になるので, 左の値では割れない. 打ち消し合う前の値の大きさ
+#   (Sizer) を求めて, その条件の中で最も大きいもので割る. 連立方程式の誤差を
+#   |A||x| + |b| で割るのと同じ考え
+# - どちらも動く値なら, 打ち消し合う前の値の大きさ
+# - 座標の点ごとに計算する方程式では, 全ての点の中で最も大きい大きさより小さく
+#   しない. 値が 0 を横切る点で, 割合だけが大きくなるため
 import ast
-from typing import TYPE_CHECKING, Mapping, Optional
+import operator
+from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 import torch
 
-from ml_found.formula import Formula, compute, tensor_of
-from ml_found.formula_syntax import DRAWS
+from ml_found.formula import (
+    COMPUTERS, Formula, compute, index_value, matrix_product, tensor_of
+)
+from ml_found.formula_syntax import DRAWS, constant_number
 
 if TYPE_CHECKING:
     from ml_found.compose.scope import Scope
 
-# 片側が 0 の条件 (x >= 0 など) で, もう片側もほぼ 0 とみなす値. 比べる大きさが
-# 無いので割合を決めない
+# 0 とみなす値. 等式の決まった値は, 並んだ値の最大に掛けて見る (sin(pi) などの
+# 丸めの分). どの値もこれより小さければ, 比べる大きさが無いので割合を決めない
 NEAR_ZERO = 1e-6
+
+# 2 つの大きさをまとめる計算. 累乗は入れない (離れた 2 点の距離の 2 乗を, 座標の
+# 2 乗と比べてしまうため)
+COMBINED = {
+    ast.Add: operator.add, ast.Sub: operator.add, ast.Mult: operator.mul,
+    ast.Div: operator.truediv, ast.MatMult: matrix_product
+}
+
+# 値を足し合わせるか並べ替えるだけの関数と, 大きさに替えて渡す引数の数. 中身の
+# 大きさを渡すと, 打ち消し合う前の大きさになる
+SUMS = {"sum": 1, "mean": 1, "sum_at": 1, "cumsum": 1, "trace": 1,
+        "transpose": 1, "conv": 2, "einsum": None}
+
+# 隣や離れた所の値を引く関数. 中身の並びの最大を大きさにする
+SHIFTS = ("diff",)
 
 
 def breach_share(
     formula: Formula, scope: "Scope", rows: Mapping[str, ast.AST],
-    pooled: bool
+    pooled: bool, fixed: tuple[bool, bool]
 ) -> Optional[float]:
     """
     満たす式を破った量の, 比べる値の大きさに対する割合を返す関数
@@ -39,7 +64,9 @@ def breach_share(
     rows: Mapping[str, ast.AST]
         途中の量の名前から構文木
     pooled: bool
-        座標の点ごとに計算する式か (全ての点の大きさで割る)
+        座標の点ごとに計算する式か (全ての点の中で最も大きい大きさで割る)
+    fixed: tuple[bool, bool]
+        左と右がそれぞれ, 学習で動かない決まった値か
 
     Returns
     ----------
@@ -48,91 +75,168 @@ def breach_share(
         破った所の比べる値がどれもほぼ 0 なら None
     """
     broken = formula.broken(scope).detach().abs()
-    left, right = (
-        side_size(side, scope, rows, broken.shape, pooled)
-        for side in (formula.tree.left, formula.tree.comparators[0])
+    values, sizer = formula.sizes(scope), Sizer(scope, rows)
+    whole, size = (
+        torch.maximum(*(
+            torch.broadcast_to(sizer.size(side, wide), broken.shape)
+            for side in (formula.tree.left, formula.tree.comparators[0])
+        )) for wide in (True, False)
     )
-    size = torch.maximum(left, right)
-    if not torch.isfinite(broken).all() or not torch.isfinite(size).all():
+    if any(fixed):
+        size = torch.maximum(*values)
+    if not all(torch.isfinite(item).all() for item in (broken, size, whole)):
         return float("nan")
     if not (broken > 0).any():
         return 0.0
 
+    # 決まった値が 0 の要素と, 点ごとに計算する式
+    for value, still in zip(values, fixed):
+        if still:
+            top = float(value.max()) if formula.relation == "==" else 1.0
+            zero = value <= NEAR_ZERO * max(1.0, top)
+            size = torch.where(zero, whole.max(), size)
+    if pooled and whole.ndim:
+        size = torch.maximum(size, whole.amax(0, keepdim=True))
+
     # 0 と比べる値もほぼ 0 の所は, 割合を決めずに除く
-    empty = (torch.minimum(left, right) == 0) & (size <= NEAR_ZERO)
-    kept = (broken > 0) & ~empty
+    empty = torch.minimum(*values) <= NEAR_ZERO * size
+    kept = (broken > 0) & ~(empty & (size <= NEAR_ZERO))
     share = float((broken[kept] / size[kept]).max()) if kept.any() else None
 
     return share
 
 
-def side_size(
-    tree: ast.AST, scope: "Scope", rows: Mapping[str, ast.AST],
-    shape: torch.Size, pooled: bool
-) -> torch.Tensor:
-    """
-    満たす式の片側で足し引きする値の, 絶対値の最大を要素ごとに返す関数
+class Sizer:
+    def __init__(self, scope: "Scope", rows: Mapping[str, ast.AST]):
+        # 名前から値を引くものと, 途中の量の構文木を保存
+        self.scope, self.rows = scope, rows
 
-    Parameters
-    ----------
-    tree: ast.AST
-        片側の構文木
-    scope: Scope
-        名前から値を引くもの
-    rows: Mapping[str, ast.AST]
-        途中の量の名前から構文木
-    shape: torch.Size
-        左右の差の形
-    pooled: bool
-        1 つ目の軸 (座標の点) の中の最大にそろえるか
+        # 途中の量ごとの大きさの入れ物を用意 (同じ量を何度も使う式で, 計算が
+        # 増え続けないように)
+        self.kept: dict = {}
 
-    Returns
-    ----------
-    size: torch.Tensor
-        shape に広げた大きさ
-    """
-    sizes = [
-        torch.broadcast_to(tensor_of(compute(part, scope)).detach().abs(),
-                           shape)
-        for part in added_parts(tree, rows)
-    ]
-    size = torch.stack(sizes).amax(0)
-    if pooled and size.ndim:
-        size = size.amax(0, keepdim=True).expand(shape)
+    def size(self, tree: ast.AST, wide: bool) -> torch.Tensor:
+        """
+        打ち消し合う前の値の大きさを, 式の中へ入って求める関数
 
-    return size
+        足し算と引き算は大きさの和, 掛け算と行列の積は大きさどうしの積, 割り算
+        は分子の大きさを分母の絶対値で割ったもの. 合計などは, 中身の大きさを渡
+        して計算する. ほかの関数は, 値の絶対値
 
+        Parameters
+        ----------
+        tree: ast.AST
+            構文木
+        wide: bool
+            番号で選ぶ所を, 選ぶ前の並び全体の最大にするか (u[0] = 0 の大きさ
+            を, u の全体から決めるため)
 
-def added_parts(
-    tree: ast.AST, rows: Mapping[str, ast.AST]
-) -> list[ast.AST]:
-    """
-    足し算と引き算でつないだ値を, 1 つずつの式に分ける関数
+        Returns
+        ----------
+        size: torch.Tensor
+            大きさ (式の値と同じ形か, 広げれば同じになる形)
+        """
+        if isinstance(tree, ast.Name) and tree.id in self.rows and not draws(
+            self.rows[tree.id]
+        ):
+            if (tree.id, wide) not in self.kept:
+                self.kept[tree.id, wide] = self.size(self.rows[tree.id], wide)
+            size = self.kept[tree.id, wide]
+        elif isinstance(tree, ast.UnaryOp):
+            size = self.size(tree.operand, wide)
+        elif isinstance(tree, ast.BinOp) and type(tree.op) in COMBINED:
+            size = COMBINED[type(tree.op)](
+                self.size(tree.left, wide),
+                self.absolute(tree.right) if isinstance(tree.op, ast.Div)
+                else self.size(tree.right, wide)
+            )
+        elif isinstance(tree, ast.Subscript):
+            size = self.chosen(tree, wide)
+        elif isinstance(tree, ast.Call) and tree.func.id in SUMS:
+            size = self.summed(tree, wide)
+        elif wide and isinstance(tree, ast.Call) and tree.func.id in SHIFTS:
+            inner = self.size(tree.args[0], wide)
+            size = torch.full_like(self.absolute(tree), float(inner.max()))
+        else:
+            size = self.absolute(tree)
 
-    Parameters
-    ----------
-    tree: ast.AST
-        構文木
-    rows: Mapping[str, ast.AST]
-        途中の量の名前から構文木
+        return size
 
-    Returns
-    ----------
-    parts: list[ast.AST]
-        式 (足し引きの無い式では, その式だけ)
-    """
-    if isinstance(tree, ast.BinOp) and isinstance(tree.op, (ast.Add, ast.Sub)):
-        parts = [*added_parts(tree.left, rows), *added_parts(tree.right, rows)]
-    elif isinstance(tree, ast.UnaryOp):
-        parts = added_parts(tree.operand, rows)
-    elif isinstance(tree, ast.Name) and tree.id in rows and not draws(
-        rows[tree.id]
-    ):
-        parts = added_parts(rows[tree.id], rows)
-    else:
-        parts = [tree]
+    def absolute(self, tree: ast.AST) -> torch.Tensor:
+        """
+        式の値の絶対値を返す関数
 
-    return parts
+        Parameters
+        ----------
+        tree: ast.AST
+            構文木
+
+        Returns
+        ----------
+        size: torch.Tensor
+            絶対値
+        """
+        size = tensor_of(compute(tree, self.scope)).detach().abs()
+
+        return size
+
+    def chosen(self, tree: ast.Subscript, wide: bool) -> torch.Tensor:
+        """
+        番号や範囲で選んだ値の大きさを返す関数
+
+        Parameters
+        ----------
+        tree: ast.Subscript
+            添字の付いた式
+        wide: bool
+            選ぶ前の並び全体の最大にするか
+
+        Returns
+        ----------
+        size: torch.Tensor
+            大きさ
+        """
+        value = compute(tree.value, self.scope)
+        if not isinstance(value, torch.Tensor):
+            # 値の組 (svd の結果など) から 1 つを選ぶ場合
+            return self.absolute(tree)
+        inner = torch.broadcast_to(self.size(tree.value, wide), value.shape)
+        size = inner[index_value(tree.slice, self.scope)]
+        if wide:
+            size = torch.full_like(size, float(inner.max()))
+
+        return size
+
+    def summed(self, tree: ast.Call, wide: bool) -> torch.Tensor:
+        """
+        合計などの関数に, 中身の大きさを渡して計算する関数
+
+        Parameters
+        ----------
+        tree: ast.Call
+            SUMS にある関数の呼び出し
+        wide: bool
+            番号で選ぶ所を, 選ぶ前の並び全体の最大にするか
+
+        Returns
+        ----------
+        size: torch.Tensor
+            大きさ
+        """
+        count = SUMS[tree.func.id]
+        inputs: list[Any] = []
+        for place, item in enumerate(tree.args):
+            value = compute(item, self.scope)
+            if isinstance(value, torch.Tensor) and (
+                count is None or place < count
+            ):
+                value = torch.broadcast_to(self.size(item, wide), value.shape)
+            inputs.append(value)
+        options = {item.arg: constant_number(item.value)
+                   for item in tree.keywords}
+        size = tensor_of(COMPUTERS[tree.func.id](*inputs, **options))
+
+        return size
 
 
 def draws(tree: ast.AST) -> bool:

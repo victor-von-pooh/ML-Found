@@ -265,9 +265,29 @@ class Composition:
         used: frozenset
             値, モデル, 関数の名前
         """
-        names = self.names_in(formula)
-        trees = [formula.tree, *(self.book.rows[name] for name in names
-                                 if name in self.book.rows)]
+        used = self.reached(formula.tree)
+
+        return used
+
+    def reached(self, tree: ast.AST) -> frozenset:
+        """
+        式の一部の値に関わる全ての名前を, モデルと関数も含めて返す関数
+
+        Parameters
+        ----------
+        tree: ast.AST
+            式か, その一部の構文木
+
+        Returns
+        ----------
+        used: frozenset
+            値, モデル, 関数の名前
+        """
+        names = frozenset().union(*(
+            self.book.reach(name) for name in formula_names(tree)
+        ))
+        trees = [tree, *(self.book.rows[name] for name in names
+                         if name in self.book.rows)]
         for name in names:
             if name in self.book.owners:
                 loop = self.book.owners[name]
@@ -522,14 +542,18 @@ class Composition:
         # 乱数を引く条件を計算し直しても, 次の回の乱数を変えない
         generator = scope.generator
         state = None if generator is None else generator.get_state()
-        shares = {
-            name: breach_share(
+        moving = {*self.settings["unknowns"], *self.settings["models"], *DRAWS}
+        shares = {}
+        for name, term in self.terms.items():
+            if term.formula.relation is None:
+                continue
+            tree = term.formula.tree
+            shares[name] = breach_share(
                 term.formula, scope, self.book.rows,
-                bool(self.names_in(term.formula) & set(self.places))
+                bool(self.names_in(term.formula) & set(self.places)),
+                tuple(not self.reached(side) & moving
+                      for side in (tree.left, tree.comparators[0]))
             )
-            for name, term in self.terms.items()
-            if term.formula.relation is not None
-        }
         if state is not None:
             generator.set_state(state)
 

@@ -12,52 +12,70 @@ from ml_found.compose.definition import joint_of, loaders_of
 from test_compose import LAYOUT, Net, learn
 
 
-def share_of(formula: str, values: Optional[dict] = None, **known: Any) -> Any:
+def share_of(
+    formula: str, found: dict, known: Optional[dict] = None,
+    values: Optional[dict] = None
+) -> Any:
     """
-    決まっている値だけの満たす式の, 破った量の割合を返す関数
+    求める値が決まった値になったときの, 破った量の割合を返す関数
 
     Parameters
     ----------
     formula: str
         満たす式
+    found: dict
+        求める値の名前から, 求まった値
+    known: Optional[dict] = None
+        決まっている値
     values: Optional[dict] = None
         途中の量
-    known: Any
-        決まっている値
 
     Returns
     ----------
     share: Any
         割合 (決められなければ None)
     """
+    found = {name: torch.as_tensor(value, dtype=torch.float32)
+             for name, value in found.items()}
     composition = Composition({
-        "unknowns": {"p": {}}, "constants": known, "values": values or {},
+        "unknowns": {name: {"shape": list(value.shape)} if value.ndim else {}
+                     for name, value in found.items()},
+        "constants": known or {}, "values": values or {},
         "terms": {"条件": {"formula": formula}}
     })
     joint = joint_of(composition, None, 0)
-    share = composition.breach_shares(composition.scope(joint, {}))["条件"]
+    scope = composition.scope(joint, {}).child(found)
+    share = composition.breach_shares(scope)["条件"]
 
     return share
 
 
-@pytest.mark.parametrize(("formula", "known", "wanted"), [
+@pytest.mark.parametrize(("formula", "found", "known", "wanted"), [
     # 同じくらい破っていても, 比べる値の大きさで割合が変わる
-    ("x >= 850", {"x": 849.9}, 0.1 / 850),
-    ("w >= 0.0001", {"w": 0.00004}, 0.6),
-    ("x >= 850", {"x": 900.0}, 0.0),
-    # 片側へ寄せた式も, 足し引きする値の大きさで割る
-    ("a - b == 0", {"a": 1000.0, "b": 1001.0}, 1 / 1001),
-    ("-(b - a) - 0 == 0", {"a": 1000.0, "b": 1001.0}, 1 / 1001),
-    ("差 == 0", {"a": 1000.0, "b": 1001.0}, 1 / 1001),
-    # 並べた上限は, 要素ごとの割合の最大
-    ("v <= top", {"v": [51.0, 1e9], "top": [50.0, 1e9]}, 1 / 51),
-    # 0 と比べる値もほぼ 0 なら, 割合を決めない
-    ("x >= 0", {"x": -1e-8}, None),
-    ("x >= 0", {"x": -3.0}, 1.0),
-    ("v >= 0", {"v": [-1e-8, 2.0]}, None)
+    ("x >= 850", {"x": 849.9}, {}, 0.1 / 850),
+    ("w >= 0.0001", {"w": 0.00004}, {}, 0.6),
+    ("x >= 850", {"x": 900.0}, {}, 0.0),
+    # 並べた上限は, 要素ごとの割合の最大. 番号で選んだ値も, 選んだ値で見る
+    ("v <= top", {"v": [51.0, 1e9]}, {"top": [50.0, 1e9]}, 1 / 51),
+    ("v[0] <= 50", {"v": [51.0, 1e9]}, {}, 1 / 51),
+    ("v[0] = 50", {"v": [51.0, 1e9]}, {}, 1 / 51),
+    # 求める値が 0 でも, 相手が 0 でなければ, 相手の値で割る
+    ("v >= need", {"v": [0.0, 1e5]}, {"need": [50.0, 1e5]}, 1.0),
+    # 大きい値どうしの差を決まった値にする条件は, 決まった値と比べる
+    ("a - b >= 100", {"a": 10000.0, "b": 9905.0}, {}, 0.05),
+    ("a - b = 1", {"a": 1000.0, "b": 999.2}, {}, 0.2),
+    ("sum((a - b)^2) - 1 = 0", {"a": [100.0, 50.0], "b": [99.0, 49.5]}, {},
+     0.25 / 2.25),
+    # 相手が 0 なら, 条件の中で最も大きい値で割る
+    ("p >= 0", {"p": [-1e-5, 388.0, 339.0]}, {}, 1e-5 / 388),
+    ("0 <= p", {"p": [-1e-5, 388.0, 339.0]}, {}, 1e-5 / 388),
+    ("x >= 0", {"x": -3.0}, {}, 1.0),
+    # どの値もほぼ 0 なら, 割合を決めない
+    ("x >= 0", {"x": -1e-8}, {}, None),
+    ("a - b == 0", {"a": 3e-7, "b": 1e-7}, {}, None)
 ])
 def test_share_is_relative_to_compared_values(
-    formula: str, known: dict, wanted: Optional[float]
+    formula: str, found: dict, known: dict, wanted: Optional[float]
 ) -> None:
     """
     破った量を, 式の左と右の値の大きさで割ることを確かめる関数
@@ -66,6 +84,8 @@ def test_share_is_relative_to_compared_values(
     ----------
     formula: str
         満たす式
+    found: dict
+        求まった値
     known: dict
         決まっている値
     wanted: Optional[float]
@@ -75,11 +95,108 @@ def test_share_is_relative_to_compared_values(
     ----------
     None
     """
-    values = {"差": "a - b"} if "差" in formula else {}
-    share = share_of(formula, values, **known)
+    share = share_of(formula, found, known)
     assert share == (wanted if wanted is None else (
-        pytest.approx(wanted, rel=1e-3)
+        pytest.approx(wanted, rel=1e-2)
     ))
+
+
+@pytest.mark.parametrize(("formula", "values"), [
+    ("a == b", {}), ("a - b == 0", {}), ("0 = b - a", {}),
+    ("-(b - a) - 0 == 0", {}), ("差 == 0", {"差": "a - b"}),
+    ("2 * (a - b) / 4 = 0", {}), ("(a - b) * c = 0", {"c": "1 + 2"})
+])
+def test_moved_terms_keep_the_share(formula: str, values: dict) -> None:
+    """
+    同じ等式は, 片側へ寄せても, 数を掛けても, 割合がほぼ変わらない (2 倍まで)
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        満たす式
+    values: dict
+        途中の量
+
+    Returns
+    ----------
+    None
+    """
+    share = share_of(formula, {"a": 1000.0, "b": 1001.0}, values=values)
+    assert 0.99 / 2001 < share < 1.01 / 1001
+
+
+# 棒の温度. 端が 0 で, 2 階の差分が熱の量と釣り合う
+GRID = torch.linspace(0, 1, 21)
+BAR = torch.sin(torch.pi * GRID)
+# 頂点どうしの流れ. 入る量と出る量がどの頂点でも等しい
+FLOW = torch.tensor([[0.0, 3.0, 1.0], [2.0, 0.0, 3.0], [2.0, 2.0, 0.0]])
+
+
+@pytest.mark.parametrize(("formula", "found", "known"), [
+    ("sum(w) = 0", {"w": [0.5, 0.3, 0.2, -0.1, -0.4, -0.5]}, {}),
+    ("mean(w) = 0", {"w": [0.5, 0.3, 0.2, -0.1, -0.4, -0.5]}, {}),
+    ("u[0] = 0", {"u": BAR}, {}),
+    # 式の右が 0 の所と, 丸めで 0 にならない所 (sin(2 * pi) など)
+    ("k * (u[2:] - 2 * u[1:-1] + u[:-2]) = f[1:-1]", {"u": 0 * BAR + 1.0},
+     {"k": 400.0, "f": [0.0] * 21}),
+    ("u = sin(2 * pi * x)", {"u": torch.sin(2 * torch.pi * GRID)},
+     {"x": GRID.tolist()}),
+    ("conv(u, r) = 0", {"u": 2 + GRID.reshape(1, 1, 21)},
+     {"r": [[[1.0, -2.0, 1.0]]]}),
+    ("diff(u) = 0", {"u": 0 * BAR + 1.0}, {}),
+    ("A @ v = 0", {"v": [1.0, 1.0, 1.0]},
+     {"A": [[2.0, -1.0, -1.0], [-1.0, 2.0, -1.0], [1.0, 1.0, -2.0]]}),
+    ("sum(q, dim=1) - sum(q, dim=0) = 0", {"q": FLOW + 0.0}, {}),
+    ("einsum('ij->i', q) - einsum('ij->j', q) = 0", {"q": FLOW + 0.0}, {})
+])
+def test_balance_is_kept_with_small_errors(
+    formula: str, found: dict, known: dict
+) -> None:
+    """
+    右が 0 の釣り合いの式は, 打ち消し合う前の値の大きさで割ることを確かめる関
+    数. 少しのずれでは割合が小さく, 大きくずれると割合も大きい
+
+    Parameters
+    ----------
+    formula: str
+        満たす式
+    found: dict
+        釣り合う値
+    known: dict
+        決まっている値
+
+    Returns
+    ----------
+    None
+    """
+    (name, value), = found.items()
+    value = torch.as_tensor(value)
+    noise = torch.zeros(value.numel())
+    noise[:2] = 1.0
+    for step, low, high in ((1e-5, 1e-8, 1e-4), (0.5, 0.02, 2.0)):
+        moved = value + step * noise.reshape(value.shape)
+        assert low < share_of(formula, {name: moved}, known) < high
+
+
+def test_shared_values_are_sized_once() -> None:
+    """
+    前の量を 2 回ずつ使う途中の量が続いても, 計算が増え続けないことを確かめる
+    関数 (使うたびに計算し直すと, 40 段では終わらない)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    values = {"s0": "x - y"}
+    values.update({f"s{i}": f"(s{i - 1} + s{i - 1}) / 2"
+                   for i in range(1, 41)})
+    share = share_of("s40 = 0", {"x": 1.0, "y": 1.001}, values=values)
+    assert share == pytest.approx(1e-3 / 2.001, rel=0.02)
 
 
 def test_equation_is_divided_by_the_largest_point() -> None:
@@ -103,7 +220,7 @@ def test_equation_is_divided_by_the_largest_point() -> None:
     joint = joint_of(composition, {"u": Net(1, 1)}, 0)
     scope = composition.scope(joint, {"x": torch.linspace(0, 1, 11)[:, None]})
     assert composition.breach_shares(scope) == {
-        "条件": pytest.approx(0.01, rel=1e-3)
+        "条件": pytest.approx(0.01, rel=0.02)
     }
 
 

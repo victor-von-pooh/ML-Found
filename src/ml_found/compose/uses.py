@@ -14,9 +14,11 @@ from torch.overrides import TorchFunctionMode
 
 from ml_found.compose.book import Book
 from ml_found.compose.checks import untouched
+from ml_found.compose.parts import Batches, Mixed
 from ml_found.compose.pieces import check_single
 from ml_found.compose.plan import double_numbers
 from ml_found.compose.scope import Scope
+from ml_found.compose.sequences import Padded
 from ml_found.compose.streams import generator_of
 from ml_found.formula import Formula, compute, tensor_of
 from ml_found.formula_syntax import (
@@ -42,7 +44,8 @@ PROBED, PROBES = 16, 3
 DATA, PLACES, DRAWN, FIXED = "data", "places", "drawn", "fixed"
 
 # 使えない式を学習の前に止める文 (使う値の名前の後に続ける). 1 件だけで計算
-# すると値が変わる式, 形が変わる式, 件ごとの値にならない式の順
+# すると値が変わる式, 形が変わる式, 1 件の行の数がそろわない式, 件ごとの値に
+# ならない式の順
 COUPLED = (
     "ほかの{unit}の値も使って計算しているので、1 {unit}だけで計算すると答えが"
     "変わります。mean(…, dim=0) のように{unit}をまとめる計算や、sort(…, dim=0) "
@@ -52,6 +55,11 @@ RESHAPED = (
     "1 {unit}だけで計算すると、値の形が変わります。dist(…, …) のように{unit}の間"
     "で比べる計算、長さが 1 の軸を消す計算 (squeeze)、渡した中で一番長いものに"
     "長さをそろえる計算のどれかが、式かモデルに入っていないかを確認して"
+    "ください。"
+)
+UNEVEN = (
+    "1 件ごとに行の数が違う値 (グラフの頂点ごとの値など) の見本は、まだ残せま"
+    "せん。1 件ごとに 1 つの値にまとめる式にするか、この行を uses から外して"
     "ください。"
 )
 GATHERED = (
@@ -153,8 +161,8 @@ class Use:
 class Viewer:
     # 使う値を, 学習の式とは別に計算する部分
     def __init__(
-        self, composition: "Composition", joint: "Joint",
-        data: Mapping[str, torch.Tensor], split: str, size: int = LISTED
+        self, composition: "Composition", joint: "Joint", loader: Any,
+        split: str
     ):
         # 使う値の式を保存
         settings = composition.settings
@@ -170,12 +178,22 @@ class Viewer:
              for formula in (use.formula, *(use.beside or []))]
         )
 
-        # モデルと求める値, 分割の始めの何件かのデータ, 分割の名前, 1 回に計算
-        # する件数を保存
+        # モデルと求める値, 分割の名前を保存
         self.joint = joint
-        self.data = dict(data)
         self.split = split
-        self.size = size
+
+        # 分割のデータ (無ければ None) と, 見本に残す件数を保存. 長さの違う列
+        # は, 何件ずつ渡しても形が変わらないように, 残す件の中で先にそろえる
+        self.data = data_of(loader)
+        self.count = 0
+        if self.data is not None:
+            self.count = min(self.data.count, LISTED)
+            order = torch.arange(self.count)
+            self.data = copy.copy(self.data)
+            self.data.tensors = {
+                name: value[order] if isinstance(value, Padded) else value
+                for name, value in self.data.tensors.items()
+            }
 
     @cached_property
     def spare(self) -> dict:
@@ -197,9 +215,10 @@ class Viewer:
         composition = self.composition
         places = {name: torch.full((1, item["size"]), float(item["low"]))
                   for name, item in composition.places.items()}
-        rows = {name: value[:1] for name, value in self.data.items()}
-        made = self.prepared({**rows, **places} if rows else {},
-                             composition.generator(self.split))
+        made = {} if self.data is None else self.prepared(
+            self.data.picked(torch.arange(1)),
+            composition.generator(self.split)
+        )
         spare = {**made, **places}
 
         return spare
@@ -222,8 +241,8 @@ class Viewer:
         made: dict
             名前から値 (データが無ければ作り替えない)
         """
-        made = move_to_device(dict(rows), self.device())
-        if self.data.keys() & rows.keys():
+        made = move_to_device(rows, self.device())
+        if self.data is not None and self.data.tensors.keys() & rows.keys():
             made = self.composition.prepared(self.joint, made, generator)
 
         return made
@@ -364,8 +383,33 @@ class Viewer:
 
         return value
 
+    def picked(
+        self, rows: Optional[Mapping[str, torch.Tensor]], index: torch.Tensor
+    ) -> Mapping[str, torch.Tensor]:
+        """
+        番号で選んだ件か点を返す関数
+
+        Parameters
+        ----------
+        rows: Optional[Mapping[str, torch.Tensor]]
+            座標 (データの件を使うなら None. どちらも使わなければ空)
+        index: torch.Tensor
+            件か点の番号
+
+        Returns
+        ----------
+        chosen: Mapping[str, torch.Tensor]
+            名前から値
+        """
+        chosen = self.data.picked(index) if rows is None else {
+            name: value[index] for name, value in rows.items()
+        }
+
+        return chosen
+
     def item_axis(
-        self, part: Part, rows: Mapping[str, torch.Tensor], alone: bool
+        self, part: Part, rows: Optional[Mapping[str, torch.Tensor]],
+        size: int, alone: bool
     ) -> Optional[int]:
         """
         式の値の, 件か点が並ぶ軸を返す関数
@@ -376,8 +420,10 @@ class Viewer:
         ----------
         part: Part
             式
-        rows: Mapping[str, torch.Tensor]
-            データの件か座標
+        rows: Optional[Mapping[str, torch.Tensor]]
+            座標 (データの件を使うなら None)
+        size: int
+            件か点の数
         alone: bool
             1 件だけで計算したときと同じ値になるかも確かめるか (PyTorch の乱数の
             種を決めるので, untouched の中で使う)
@@ -395,17 +441,17 @@ class Viewer:
         if part.kind == FIXED:
             return None
         unit = "点" if part.kind == PLACES else "件"
-        rows = {name: item[:TRIED] for name, item in rows.items()}
-        count = len(next(iter(rows.values()), range(TRIED)))
+        count = min(size, TRIED)
+        tried = self.picked(rows, torch.arange(count))
         with Draws() as few:
             single = self.value(part.formula, self.scope(
-                {name: item[:1] for name, item in rows.items()}, 1
+                self.picked(rows, torch.arange(1)), 1
             ))
         if alone:
             # モデルの中で引く乱数も, 計算し直すときと同じにする
             torch.default_generator.manual_seed(0)
         with Draws() as many:
-            value = self.value(part.formula, self.scope(rows, count))
+            value = self.value(part.formula, self.scope(tried, count))
         axes = changed_axes(value.shape, single.shape, count)
         drawn = [changed_axes(size, before, count)
                  for size, before in zip(many.shapes, few.shapes)]
@@ -416,14 +462,16 @@ class Viewer:
         if axes == []:
             raise FormulaError(GATHERED.format(unit=unit))
         if axes is None or len(axes) != 1:
-            raise FormulaError(RESHAPED.format(unit=unit))
+            uneven = any(len(item) != count for item in tried.values())
+            raise FormulaError(UNEVEN if uneven else
+                               RESHAPED.format(unit=unit))
 
         # ほかの件を, データも乱数も同じ件に替えて計算し, 値が変わらないかを
         # 確認 (件の数は変えないので, 引く乱数の並びは同じになる)
         swapped = [item[0] if item and len(item) == 1 else None
                    for item in drawn]
         for index in (0, count - 1) if alone else ():
-            same = {name: item[[index] * count] for name, item in rows.items()}
+            same = self.picked(rows, torch.full((count,), index))
             torch.default_generator.manual_seed(0)
             with Draws(swapped, index):
                 other = self.value(part.formula, self.scope(same, count))
@@ -500,20 +548,21 @@ class Viewer:
         use = self.uses[name]
         kind = self.kind(use.formula)
         beside = self.beside(name, kind)
-        rows, axes = {}, []
+        rows, axes, size = {}, [], count
         if kind == PLACES:
             rows, axes = self.grid(self.moving(use.formula), count)
+            size = len(next(iter(rows.values())))
         elif DATA in (kind, *(part.kind for part in beside)):
-            rows = {item: value[:count] for item, value in self.data.items()}
-        size = len(next(iter(rows.values()), range(count)))
+            rows, size = None, min(count, self.count)
 
         # 件が並ぶ軸. 省いた beside のうち, 並べられないデータは見せない
         main = Part(name, use.formula, kind)
-        lines = {name: self.item_axis(main, rows, alone)}
+        lines = {name: self.item_axis(main, rows, size, alone)}
         for part in beside:
             try:
                 with labeled(part.title):
-                    lines[part.title] = self.item_axis(part, rows, alone)
+                    lines[part.title] = self.item_axis(part, rows, size,
+                                                       alone)
             except FormulaError:
                 if use.beside is not None:
                     raise
@@ -522,14 +571,15 @@ class Viewer:
         # データの件は, 学習と同じ件数ずつ計算 (1 回に渡せる件数はモデルの
         # 大きさで決まるため). 並べる値は使う値と同じ Scope で計算し, 途中の
         # 量に使った乱数をそろえる
-        step = self.size if kind == DATA else size
+        step = self.data.size if kind == DATA else size
         generator = self.composition.generator(self.split)
         values: dict = {part.title: [] for part in parts}
         for start in range(0, size, step):
             length = min(step, size - start)
-            scope = self.scope({item: value[start:start + step]
-                                for item, value in rows.items()},
-                               length, generator)
+            scope = self.scope(
+                self.picked(rows, torch.arange(start, start + length)),
+                length, generator
+            )
             for part in parts:
                 value = self.value(part.formula, scope)
                 axis = lines[part.title]
@@ -546,7 +596,8 @@ class Viewer:
             others = [item for item in others
                       if item.value.shape[1:] == first.value.shape[1:]]
         found = Found(name, use.formula.text, kind, [*others, first],
-                      {part.title: part.kind for part in parts}, rows, axes)
+                      {part.title: part.kind for part in parts}, rows or {},
+                      axes)
 
         return found
 
@@ -694,6 +745,27 @@ class Viewer:
                       torch.empty(0))
 
         return sample.device
+
+
+def data_of(loader: Any) -> Optional[Batches]:
+    """
+    点とデータを順に返すものから, データの方を取り出す関数
+
+    Parameters
+    ----------
+    loader: Any
+        Points, Batches, Mixed のどれか
+
+    Returns
+    ----------
+    data: Optional[Batches]
+        データを順に返すもの (範囲から引く点だけなら None)
+    """
+    data = loader.batches if isinstance(loader, Mixed) else loader
+    if not isinstance(data, Batches):
+        data = None
+
+    return data
 
 
 def read_formula(text: Any, models: Iterable[str]) -> Formula:
@@ -883,12 +955,9 @@ def use_errors(
 
     # 評価に使う分割の始めの何件かで, 使うときと同じ形で計算 (1 件しか無い分割
     # では, ほかの件の値に依るかを確かめられないので, 件の多い分割を使う)
-    data = {name: loaders[name].first(TRIED)
-            for name in ("test", "valid", "train") if name in loaders}
-    counts = {name: len(next(iter(rows.values()), []))
-              for name, rows in data.items()}
-    split = max(counts, key=lambda name: counts[name])
-    viewer = Viewer(composition, joint, data[split], split)
+    viewers = [Viewer(composition, joint, loaders[name], name)
+               for name in ("test", "valid", "train") if name in loaders]
+    viewer = max(viewers, key=lambda item: min(item.count, TRIED))
     errors = [
         f"使う値の名前「{name}」は、課題の式で使っている名前と同じです。図や表で"
         "見分けられるように、別の名前にしてください。"

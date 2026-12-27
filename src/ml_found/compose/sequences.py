@@ -119,10 +119,10 @@ def columns_of(
     Returns
     ----------
     columns: dict
-        名前から, 件の番号で選べる値 (長さのそろった tensor はそのまま)
+        名前から, 件の番号で選べる値 (tensor と, グラフなどの入れ物はそのまま)
     """
     columns = {name: value for name, value in values.items()
-               if isinstance(value, torch.Tensor)}
+               if not isinstance(value, (list, tuple))}
     for name, item in sequences.items():
         if item.get("column") is not None:
             rows = [row_of(row) for row in values[item["column"]]]

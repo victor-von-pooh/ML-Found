@@ -1616,8 +1616,8 @@ def test_formulas_are_tried_with_real_counts(change: dict, part: str) -> None:
         "steps": 5, "state": {"v": {"start": "0", "next": "v + w[step]"}}
     }}},
      ["「v」の次の値: 「w[step]」を計算できません (w の形は 4)。[ ] の中の"
-      "番号に当たる値がありません。番号は 0 から、並びの数より 1 小さい数まで"
-      "です。"]),
+      "番号に当たる値がありません (番号 4、選ぶ並びの長さ 4)。番号は 0 から 3 "
+      "までにしてください。"]),
     ({"values": {"強さ": "v[-1] * w"}, "loops": {"動き": {
         "steps": 5, "state": {"v": {"start": "q", "next": "v"}}
     }}},

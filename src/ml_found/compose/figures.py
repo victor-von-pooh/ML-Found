@@ -496,8 +496,7 @@ def save_uses(
     """
     if not composition.settings["uses"]:
         return
-    viewer = Viewer(composition, composer.model, loader.first(LISTED), split,
-                    getattr(loader, "size", LISTED))
+    viewer = Viewer(composition, composer.model, loader, split)
     album = Album(viewer, composer.experiment, epoch, note)
     for index, name in enumerate(viewer.uses, 1):
         # 見本を残せなくても, 終わった学習の結果は残す. 式の直す所でない

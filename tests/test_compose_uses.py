@@ -20,6 +20,7 @@ from ml_found.compose.figures import (
 )
 from ml_found.experiment.results import load_samples
 from test_compose import evaluation, learn, solution
+from test_compose_graphs import Rows, networks_of_roads
 from test_compose_tuning import (
     INPUTS, TEXT, Reader, counted, split_questions
 )
@@ -597,6 +598,57 @@ def test_sequence_uses(tmp_path: Path) -> None:
             for place in range(len(tensors["test"]["ask"][index]), len(text))
         )
         assert scores[index, 3] == pytest.approx(wanted, rel=1e-3)
+
+
+def test_graph_uses(tmp_path: Path) -> None:
+    """
+    1 枚のグラフを 1 件とするデータでは, グラフごとの値を残し, 頂点ごとの値は
+    まだ残せないと伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    tensors = {}
+    for seed, split in enumerate(("train", "valid", "test")):
+        roads = networks_of_roads(7, 4, 9, seed)
+        sizes = [len(item) for item in roads["答え"].values]
+        tensors[split] = {
+            **roads, "大きさ": torch.tensor(sizes),
+            "所属": Rows([torch.zeros(size, dtype=torch.long)
+                          for size in sizes], [1] * 7)
+        }
+    definition = {
+        "models": {"L": {}},
+        "terms": {"差": {"formula": "mean((L(stack(出発点, dim=1))[:, 0] - 答え)^2)"}},
+        "uses": {"平均の道のり": {
+            "formula": "sum_at(答え, 所属, 大きさ) / 大きさ",
+            "beside": ["大きさ"]
+        }}
+    }
+    nets = {"L": nn.Linear(1, 1)}
+    _, run_dir = learn(tmp_path, definition, nets, tensors=tensors, epochs=1,
+                       batch_size=3)
+    head, rows = table(run_dir, "use_1")
+    assert head == ["件", "大きさ", "平均の道のり"]
+    lengths = tensors["test"]["答え"].values
+    np.testing.assert_allclose(rows[:, 2], [float(item.mean())
+                                            for item in lengths], rtol=1e-5)
+    np.testing.assert_array_equal(rows[:, 1], list(map(len, lengths)))
+
+    # ほかのグラフの値に依る式と, 頂点ごとの値
+    for text, words in (
+        ("sum_at(答え, 所属, 大きさ) - mean(答え)", "ほかの件の値も使って"),
+        ("L(stack(出発点, dim=1))[:, 0]", "1 件ごとに行の数が違う値")
+    ):
+        definition["uses"] = {"値": {"formula": text}}
+        errors = definition_errors(definition, nets, tensors)
+        assert len(errors) == 1 and words in errors[0]
 
 
 def test_beside_caption(tmp_path: Path) -> None:

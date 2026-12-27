@@ -137,9 +137,11 @@ FUNCTIONS = {
                 "label": "番号の所だけ 1、他は 0 の並び。one_hot(番号, 種類の"
                          "数)"},
     "argmax": {"args": (1, 1), "options": ("dim",),
-               "label": "最大の値の番号"},
+               "label": "最大の値の番号。軸が 2 つ以上なら、argmax(x, dim=-1) "
+                        "のように軸を書く"},
     "argmin": {"args": (1, 1), "options": ("dim",),
-               "label": "最小の値の番号"},
+               "label": "最小の値の番号。軸が 2 つ以上なら、argmin(x, dim=-1) "
+                        "のように軸を書く"},
     "argsort": {"args": (1, 1), "options": ("dim",),
                 "label": "小さい順に並べたときの番号"},
     # 並びと格子

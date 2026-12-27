@@ -1905,17 +1905,32 @@ def place_of_extreme(
     value: Any
         値
     dim: Any = None
-        比べる軸 (None なら, 全体を 1 列に並べたときの番号)
+        比べる軸 (軸が 1 つの値なら省ける)
 
     Returns
     ----------
     result: torch.Tensor
         番号
+
+    Raises
+    ----------
+    FormulaError
+        軸が 2 つ以上の値で, 比べる軸を書いていない場合 (全体を 1 列に並べた
+        番号になり, 1 件ごとの番号と比べても, エラーにならずに外れるため)
     """
     check_order(value)
-    result = function(
-        plain_tensor(value), dim=None if dim is None else int(dim)
-    )
+    tensor = plain_tensor(value)
+    if dim is None and tensor.ndim > 1:
+        name = function.__name__
+        side, sample = (
+            ("大きい", "logits") if name == "argmax" else ("小さい", "x")
+        )
+        raise FormulaError(
+            f"{name} に渡した値には軸が {tensor.ndim} つあります (形は "
+            f"{shape_text(tensor)})。どの軸で最も{side}番号を取るかを dim で"
+            f"書いてください。例: {name}({sample}, dim=-1)。"
+        )
+    result = function(tensor, dim=None if dim is None else int(dim))
 
     return result
 

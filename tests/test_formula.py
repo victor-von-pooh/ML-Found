@@ -1,0 +1,627 @@
+import math
+import subprocess
+import sys
+from typing import Callable
+
+import pytest
+import torch
+from torch import nn, optim
+
+from ml_found.formula import COMPUTERS, Formula, Scope
+from ml_found.formula_syntax import (
+    FUNCTIONS, FormulaError, clean_text, formula_error, formula_names,
+    parse_formula, relation_of, split_weight
+)
+
+
+class Field(nn.Module):
+    def __init__(self):
+        # 親クラスのコンストラクタを呼び出す
+        super(Field, self).__init__()
+
+        # 座標 2 つから値 1 つを返す層の定義
+        self.layers = nn.Sequential(
+            nn.Linear(2, 32), nn.Tanh(), nn.Linear(32, 32), nn.Tanh(),
+            nn.Linear(32, 1)
+        )
+
+    def forward(self, values: dict) -> dict:
+        """
+        座標から u を計算する関数
+
+        Parameters
+        ----------
+        values: dict
+            x と t を持つ値
+
+        Returns
+        ----------
+        outputs: dict
+            u の値
+        """
+        outputs = {"u": self.layers(torch.cat([values["x"], values["t"]], 1))}
+
+        return outputs
+
+
+def value_of(text: str, **values: object) -> torch.Tensor:
+    """
+    式を渡した値で計算する関数
+
+    Parameters
+    ----------
+    text: str
+        式
+    values: object
+        名前ごとの値
+
+    Returns
+    ----------
+    value: torch.Tensor
+        式の値
+    """
+    value = Formula(text).value(Scope(values))
+
+    return value
+
+
+def solve(
+    texts: list[str], parameters: list, scope_of: Callable, steps: int,
+    rate: float
+) -> Scope:
+    """
+    式の合計を小さくする関数
+
+    Parameters
+    ----------
+    texts: list[str]
+        重みを付けた式
+    parameters: list
+        動かす値
+    scope_of: Callable
+        1 歩ごとの Scope を返す関数
+    steps: int
+        歩数
+    rate: float
+        学習率
+
+    Returns
+    ----------
+    scope: Scope
+        最後の Scope
+    """
+    terms = [split_weight(text) for text in texts]
+    terms = [(weight, Formula(text)) for weight, text in terms]
+    optimizer = optim.Adam(parameters, rate)
+    for _ in range(steps):
+        scope = scope_of()
+        loss = sum(weight * term.value(scope) for weight, term in terms)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+    return scope
+
+
+def test_heat_equation_from_formulas() -> None:
+    """
+    熱の方程式を, 方程式と端の条件の式だけで解けることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    model = Field()
+
+    def scope_of() -> Scope:
+        # 範囲の中の点を毎回引く
+        points = {name: torch.rand(128, 1, requires_grad=True)
+                  for name in ("x", "t")}
+        return Scope({**points, "D": 0.1}, model, ("u",))
+
+    scope = solve([
+        "d(u, t) = D * d(u, x, x)",
+        "10 * (at(u, t=0) == sin(π * x))",
+        "10 * mean(at(u, x=0)^2)", "10 * mean(at(u, x=1)^2)"
+    ], list(model.parameters()), scope_of, 900, 5e-3)
+
+    # 厳密解との相対誤差
+    exact = "exp(-D * pi^2 * t) * sin(pi * x)"
+    error = Formula(f"norm(u - {exact}) / norm({exact})").value(scope)
+    assert error.item() < 0.08
+
+
+def test_spaced_layout_from_formulas() -> None:
+    """
+    8 つの点を, 間隔を 1 以上あけて近くに置く配置を, 費用と条件の式だけで
+    求められることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    place = nn.Parameter(2 * torch.randn(8, 2))
+    before = value_of("mean(dist(p))", p=place).item()
+    solve(["mean(dist(p))", "1000 * (dist(p) >= 1)"], [place],
+          lambda: Scope({"p": place}), 800, 2e-2)
+    assert value_of("min(dist(p))", p=place).item() > 0.98
+    assert value_of("mean(dist(p))", p=place).item() < before
+
+
+def test_complex_matrix_from_formulas() -> None:
+    """
+    位相を回す複素数の行列を, 差の式だけで求められることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    answer, x = torch.randn(4, 4, dtype=torch.cfloat), torch.randn(
+        64, 4, dtype=torch.cfloat
+    )
+    weight = nn.Parameter(torch.zeros(4, 4, dtype=torch.cfloat))
+    solve(["mse(x @ w, y)"], [weight],
+          lambda: Scope({"x": x, "w": weight, "y": x @ answer}), 600, 3e-2)
+    assert value_of("max(abs(w - a))", w=weight, a=answer).item() < 1e-2
+
+
+@pytest.mark.parametrize("text", [
+    "x.data", "x.__class__", "__import__('os')", "(lambda: 1)()", "[1, 2]",
+    "[i for i in x]", "x if x else y", "'a'", "True", "None", "a and b",
+    "not a", "foo(x)", "mean(x", "sum(x, axis=0)", "0 < x < 1", "2x",
+    "sqrt(x, 2)", "at(u)", "x[y.z]", "x := 3", "f'{x}'", "mean(*x)",
+    "mean(**x)", "d(u)", "mean(x, dim=y)", "a in b", "a is b", "a != b", "",
+    "1; 2", "x\ny", "(" * 60 + "x" + ")" * 60 + "+" + "-" * 60 + "x",
+    "+".join("x" * 900), "9" * 400, "mean(x, dim=0.5)", "mean(x, dim=1e999)",
+    "nce(x, y, scale=10)", "nce(x, y, temperature=0)", "(a == b) * 10",
+    "2 * 5 * (a == b)", "D * (a == b)", "-1 * (a == b)", "(a > 0) + (b > 0)",
+    "-(a == b)", "mean((a = b))"
+])
+def test_unusable_formulas_are_refused(text: str) -> None:
+    """
+    式として使えない書き方を, 計算の前に理由を付けて断ることを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        断る式
+
+    Returns
+    ----------
+    None
+    """
+    with pytest.raises(FormulaError, match="。$"):
+        parse_formula(text)
+
+
+@pytest.mark.parametrize(("text", "part"), [
+    ("mean(v)", "v という名前がありません"),
+    ("mean(tempreature)", "近い名前: temperature"),
+    ("at(u, u=0)", "at で使えるのは、座標と求める変数の名前だけ"),
+    ("d(u, x + t)", "使える名前: x、t。"),
+    ("d(u, temperature)", "(temperature は使えません)。使える名前: x、t。"),
+    ("menn(u)", "近い名前の関数: mean"),
+    ("lambda * mean(u)", "lambda_ のように、別の名前"),
+    ("d(u, x, x, x, x, x, x, x)", "合わせて 6 回まで"),
+    ("at(d(d(u, x, x, x), t, t, t), x=0)", "合わせて 6 回まで"),
+])
+def test_names_are_checked_before_training(text: str, part: str) -> None:
+    """
+    無い名前と使えない座標を, 計算の前に伝えることを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        直す所のある式
+    part: str
+        文に含む言葉
+
+    Returns
+    ----------
+    None
+    """
+    names = ["x", "t", "u", "temperature"]
+    assert part in formula_error(text, names, ["x", "t"])
+    assert formula_error("d(u, x, x) = at(u, t=0) + pi", names,
+                         ["x", "t"]) is None
+    assert formula_error("at(d(u, x, x, x, x), x=0) = 0", names,
+                         ["x", "t"]) is None
+
+    # キーボードの「µ」と全角の字は, 式を読むと見た目の同じ別の字に変わる
+    assert formula_error("µ * mean(ｘ)", ["µ", "ｘ"]) is None
+    assert value_of("µ * mean(ｘ)", **{"µ": 3.0, "ｘ": torch.ones(2)}) == 3
+
+
+def test_signs_and_weights_are_read() -> None:
+    """
+    数式の記号の読み替え, 重み, 比べる記号, 使う名前を読めることを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert clean_text("d(u, t) = at(u, x=0)²") == "d(u, t) == at(u, x=0)**2"
+    assert clean_text("a ≤ b") == "a <= b"
+    assert clean_text("a >= b") == "a >= b"
+    assert clean_text("10 * (at(u, t=0) = b)") == "10 * (at(u, t=0) == b)"
+    assert split_weight("10 * mean(u)") == (10.0, "mean(u)")
+    assert split_weight("2 * a * b") == (2.0, "a * b")
+    assert split_weight("5 * (a == b)") == (5.0, "a == b")
+    assert split_weight("a * 10") == (1.0, "a * 10")
+    assert relation_of(parse_formula("a > b")) == ">="
+    assert relation_of(parse_formula("mean(a > b)")) is None
+    assert formula_names(parse_formula("at(d(u, x), t=0) * pi")) == [
+        "t", "u", "x"
+    ]
+
+
+ROW, FLAT = torch.arange(4.0)[:, None], torch.arange(4.0)
+
+
+@pytest.mark.parametrize(("text", "values", "part"), [
+    *((text, {"a": ROW, "b": FLAT}, r"4 × 1 と 4\)") for text in (
+        "mean(a - b)", "mean(a ** b)", "mean(max(a, b))", "mean(min(a, b))",
+        "mean(clip(a, 0, b))", "mean(where(a > 0, a, b))", "count(a >= b)",
+        "a >= b", "mean(atan2(a, b))", "mean(abs(complex(a, b)))",
+        "mean(abs(polar(a, b)))", "mse(a, b)"
+    )),
+    ("mean(a @ b)", {"a": torch.ones(4, 3), "b": FLAT}, "4 × 3.*形が合い"),
+    ("a = b", {"a": torch.ones(3), "b": FLAT}, "「a = b」.*形が合い"),
+    ("a", {"a": FLAT}, "1 つの数になりません"),
+    ("sum(a)", {"a": torch.ones(2, dtype=torch.cfloat)}, "複素数です"),
+    ("sum(max(a, 0))", {"a": torch.ones(2, dtype=torch.cfloat)}, "大小"),
+    ("count(a > 0)", {"a": torch.ones(2, dtype=torch.cfloat)}, "大小"),
+    ("sum(a[b])", {"a": torch.ones(2), "b": torch.ones(2)}, "整数か"),
+    ("sum(a[9])", {"a": FLAT}, "番号に当たる値がありません"),
+    ("sum(a, dim=3)", {"a": FLAT}, "dim= に書いた番号の軸"),
+    ("mean(d(a, b))", {"a": FLAT, "b": FLAT}, "微分できる座標か変数"),
+    ("ce(a, 1)", {"a": torch.ones(4, 3)}, "1 つの数では計算できません"),
+    ("ce(a, b)", {"a": torch.ones(4, 3), "b": FLAT}, "クラスの数の範囲"),
+    ("sum(transpose(2))", {}, "1 つの数では計算できません"),
+    ("trace(pi)", {}, "1 つの数では計算できません"),
+    ("1 / 0", {}, "0 で割っています"),
+    ("eye(1000000)[0, 0]", {}, "1 から 4096 まで"),
+    ("sum(eye(0.5))", {}, "1 から 4096 まで"),
+])
+def test_wrong_shapes_are_told(text: str, values: dict, part: str) -> None:
+    """
+    形の合わない計算を, 別の件どうしを混ぜて続けずに断ることを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        式
+    values: dict
+        名前ごとの値
+    part: str
+        文に含む言葉
+
+    Returns
+    ----------
+    None
+    """
+    with pytest.raises(FormulaError, match=part):
+        value_of(text, **values)
+
+
+def test_every_function_is_listed_and_computed() -> None:
+    """
+    画面に出す関数の表と, 計算できる関数がそろうことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert set(COMPUTERS) | {"at", "eye"} == set(FUNCTIONS)
+    a, b = torch.rand(3, 3) + 0.1, torch.rand(3, 3) + 0.1
+    c = torch.complex(a, b)
+    samples = {
+        "mean": (a.mean(), "mean(a)"),
+        "sum": (a.sum(1)[0], "sum(a, dim=1)[0]"),
+        "prod": (a.prod(), "prod(a)"), "var": (a.var(), "var(a)"),
+        "max": (torch.maximum(a, b).sum(), "sum(max(a, b))"),
+        "min": (a.min(), "min(a)"), "norm": (a.norm(), "norm(a)"),
+        "abs": (c.abs().sum(), "sum(abs(c))"),
+        "angle": (c.angle().sum(), "sum(angle(c))"),
+        "polar": (c.real.sum(), "sum(real(polar(abs(c), angle(c))))"),
+        "fft": (torch.tensor(0.0), "max(abs(ifft(fft(c)) - c))"),
+        "fft2": (c.abs().square().sum(), "sum(abs(fft2(c))^2)"),
+        "ce": (nn.CrossEntropyLoss()(a, torch.tensor([0, 2, 1])), "ce(a, k)"),
+        "det": (torch.linalg.det(a), "det(a)"),
+        "inv": (torch.tensor(3.0), "trace(a @ inv(a) @ eye(3))"),
+        "kl": (torch.tensor(0.0), "kl(a, a)"),
+        "gauss_kl": (torch.tensor(0.0), "gauss_kl(z, z)"),
+        "chamfer": (torch.tensor(0.0), "chamfer(a, a)"),
+        "cosine": (torch.tensor(1.0), "mean(cosine(a, 2 * a))"),
+        "complex cosine": (torch.tensor(1.0), "mean(real(cosine(c, 2 * c)))"),
+        "clip": (a.clamp(0.3, 0.5).sum(), "sum(clip(a, 0.3, 0.5))"),
+        "where": (a[a > b].sum(), "sum(where(a > b, a, 0))"),
+        "count": ((a > b).sum().float(), "count(a > b)"),
+        "roll": (a.roll(1, 0)[0].sum(), "sum(roll(a, 1, dim=0)[0])"),
+        "route": (b[[2, 0, 1], [0, 1, 2]].sum(), "sum(b[k, roll(k, 1)])"),
+    }
+    values = {"a": a, "b": b, "c": c, "z": torch.zeros(3, 3)}
+    for name, (wanted, text) in samples.items():
+        order = torch.tensor([2, 0, 1] if name == "route" else [0, 2, 1])
+        if name == "route":
+            wanted = b[order, order.roll(1)].sum()
+        found = value_of(text, **values, k=order)
+        assert found.item() == pytest.approx(wanted.item(), abs=1e-4), name
+
+
+def curve(values: dict) -> dict:
+    """
+    手で微分できる出力を返す, モデルの代わりの関数
+
+    Parameters
+    ----------
+    values: dict
+        x と t (点の数, 1) を持つ値
+
+    Returns
+    ----------
+    outputs: dict
+        u = x^2 t^3 と, 2 列の w
+    """
+    x, t = values["x"], values["t"]
+    outputs = {"u": x ** 2 * t ** 3, "w": torch.cat([x, x ** 2], 1)}
+
+    return outputs
+
+
+@pytest.mark.parametrize(("text", "wanted"), [
+    ("d(u, x, x)", "2 * t^3"), ("d(u, x, t)", "6 * x * t^2"),
+    ("at(d(u, x), x=2 * x)", "4 * x * t^3"),
+    ("d(at(u, x=2 * x), x)", "8 * x * t^3"),
+    ("at(d(u, x), t=x)", "2 * x^4"), ("d(at(u, t=x), x)", "5 * x^4"),
+    ("at(at(u, x=x + 1), x=1)", "4 * t^3"), ("d(at(u, x=1), x)", "0"),
+    ("at(d(u, x), x=s)", "2 * s * t^3"),
+    ("d(1j * u, t)", "3j * x^2 * t^2"), ("d(w[:, 1:2], x)", "2 * x"),
+])
+def test_derivatives_match_the_exact_ones(text: str, wanted: str) -> None:
+    """
+    微分と at を重ねた値と, その値から変数へ流れる勾配が, 手で求めた式と同じ
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        微分を含む式
+    wanted: str
+        手で求めた式
+
+    Returns
+    ----------
+    None
+    """
+    slopes = []
+    for formula in (text, wanted):
+        torch.manual_seed(0)
+        values = {name: torch.rand(5, 1, dtype=torch.double,
+                                   requires_grad=True) for name in ("x", "t")}
+        values["s"] = torch.tensor(0.7, dtype=torch.double,
+                                   requires_grad=True)
+        scope = Scope(values, curve, ("u", "w"))
+        value = Formula(f"sum(abs({formula} + 0 * x * t * s)^2)").value(scope)
+        slopes.append([value, *torch.autograd.grad(value, values.values())])
+    for found, exact in zip(*slopes):
+        assert found.detach().flatten().tolist() == pytest.approx(
+            exact.detach().flatten().tolist(), abs=1e-9
+        )
+
+
+def test_values_at_observed_points() -> None:
+    """
+    観測した場所の並びを at に渡すと, 点の数が座標と違っても, その場所での
+    モデルの値を観測と比べられることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    points = {name: torch.rand(7, 1, requires_grad=True)
+              for name in ("x", "t")}
+    xs, ts = torch.rand(3, 1), torch.rand(3, 1)
+    scope = Scope({**points, "xs": xs, "ts": ts, "us": xs ** 2 * ts ** 3 + 2},
+                  curve, ("u",))
+    found = Formula("at(u, x=xs, t=ts) = us").value(scope)
+    assert found.item() == pytest.approx(4)
+    slope = Formula("mse(at(d(u, x), x=xs, t=ts), 2 * xs * ts^3)")
+    assert slope.value(scope).item() < 1e-10
+
+    # 片方の座標だけを替えると点の数が合わない. 形の違う並びと複素数も断る
+    for text, part in (("at(u, x=xs) = us", "x の形は 3 × 1、t の形は 7 × 1.*"
+                        "他の座標にも同じ数の点"),
+                       ("at(u, x=xs[:, 0], t=ts) = us", "点の数 × 1 の形"),
+                       ("at(u, x=1j) = 0", "実数を渡して"),
+                       ("at(u, u=0) = 0", "座標と変数だけ")):
+        with pytest.raises(FormulaError, match=part):
+            Formula(text).value(scope)
+
+
+def test_derivatives_that_would_be_wrong_are_refused() -> None:
+    """
+    1 件に 2 つ以上の値の微分と, 勾配を計算しない状態での微分は, 違う値を
+    返さずに断ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    points = {name: torch.rand(4, 1, requires_grad=True)
+              for name in ("x", "t")}
+    scope = Scope({**points, "s": torch.tensor(1.0, requires_grad=True)},
+                  curve, ("u", "w"))
+    for text in ("d(w, x)", "d(u, s)"):
+        with pytest.raises(FormulaError, match="1 件に 1 つの値だけ"):
+            Formula(f"sum({text})").value(scope)
+
+    # 1 つの数と 1 件に 1 つの値は, 複数の列を持つ座標で微分できる
+    place = torch.rand(4, 3, requires_grad=True)
+    for energy in ("sum(p^2)", "sum(p^2, dim=1)"):
+        assert value_of(f"mse(d({energy}, p), 2 * p)", p=place).item() == 0
+    with pytest.raises(FormulaError, match=r"d\(d\(u, p\)\[:, 0:1\], p\)"):
+        value_of("sum(d(sum(p^2), p, p))", p=place)
+
+    # 前に勾配無しで求めた出力も使い回さない
+    formula = Formula("mean(d(u, x)^2)")
+    with torch.no_grad():
+        Formula("mean(u)").value(scope)
+        with pytest.raises(FormulaError, match="勾配を計算しない状態"):
+            formula.value(scope)
+    assert formula.value(scope).item() > 0
+
+
+def test_small_lengths_are_kept() -> None:
+    """
+    nm を m で書いたような小さい距離と長さも, そのまま計算することを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    place = torch.tensor([[0.0, 0.0], [3e-9, 4e-9]])
+    for text in ("sum(dist(p))", "norm(p)", "norm(p[1])"):
+        assert value_of(text, p=place).item() == pytest.approx(5e-9)
+    assert value_of("dist(p) >= 1e-8", p=place).item() > 0
+    assert value_of("mean(cosine(p[1:], p[1:]))", p=place) == pytest.approx(1)
+
+
+def test_numbers_follow_the_type_of_tensors() -> None:
+    """
+    先に数を書いた max などの値が, 数でなく tensor の型とデバイスになることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 計算をせずに形, 型, デバイスだけを持つ meta を, GPU の代わりに使う
+    for device in ("cpu", "meta"):
+        value = torch.ones(3, 3, dtype=torch.double, device=device)
+        for text in ("sum(max(0, a))", "sum(min(1, a))", "sum(clip(a, 0, 1))",
+                     "sum(where(a > 0, 1, 0) * a)", "sum(atan2(1, a))",
+                     "sum(abs(complex(0, a)))", "mse(a, eye(3))",
+                     "bce(a, 1)"):
+            found = value_of(text, a=value)
+            assert (found.dtype, found.device.type) == (torch.double, device)
+
+
+def test_weight_written_in_a_condition_is_used() -> None:
+    """
+    条件の式に書いた重みを, 破った量に掛けることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    formula = Formula("10 * (a = 1)")
+    scope = Scope({"a": torch.tensor([3.0, 1.0])})
+    assert formula.relation == "=="
+    assert formula.value(scope).item() == 20
+    assert formula.broken(scope).tolist() == [2, 0]
+
+
+def test_gradient_stays_finite_at_same_points() -> None:
+    """
+    同じ場所の点と 0 の長さでも, 勾配が有限になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    place = torch.zeros(3, 2, requires_grad=True)
+    (value_of("sum(dist(p))", p=place) + value_of("norm(p)", p=place)
+     + value_of("mse(p, 0)", p=place)
+     + value_of("sum(cosine(p, p + 1))", p=place)).backward()
+    assert torch.isfinite(place.grad).all()
+
+
+def test_syntax_is_read_without_torch() -> None:
+    """
+    書き方の確認だけなら, PyTorch を読み込まないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    code = (
+        "import sys; sys.modules['torch'] = None; "
+        "from ml_found.formula_syntax import formula_error; "
+        "assert formula_error('mean(u)', ['u']) is None"
+    )
+    result = subprocess.run([sys.executable, "-c", code],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_constant_power_does_not_hang() -> None:
+    """
+    数だけの大きなべき乗で, 計算が終わらなくならないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for text in ("9**9**9**9", "2.0**(9**9)", "(1 + 1j)**(9**9)"):
+        with pytest.raises(FormulaError, match="数が大きすぎます"):
+            value_of(text)
+    assert value_of("2**3").item() == 8
+    assert value_of("cos(pi)").item() == pytest.approx(math.cos(math.pi))

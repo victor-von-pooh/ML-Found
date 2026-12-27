@@ -424,8 +424,6 @@ SIZES = [
     ("dist", "dist(zeros({}, 1), zeros(20, 1))", 51, 50),
     ("chamfer", "chamfer(zeros({}, 1), zeros(20, 1))", 51, 50),
     ("nce", "nce(zeros({0}, 2), zeros({0}, 2))", 32, 31),
-    ("cat", "cat(zeros({}), zeros(400))", 601, 600),
-    ("stack", "stack(zeros({0}), zeros({0}))", 501, 500),
     ("einsum", "einsum('ab,cd,ac,bd->', zeros({0}, {0}), zeros({0}, {0}), "
                "zeros({0}, {0}), zeros({0}, {0}))", 6, 5),
 ]
@@ -557,6 +555,42 @@ def test_made_values_are_counted(
     with pytest.raises(FormulaError, match=f"^{name} で作る値が多すぎます"):
         value_at(text.format(over), samples())
     assert value_at(text.format(within), samples()) is not None
+
+
+@pytest.mark.parametrize(("text", "shapes", "wanted"), [
+    ("cat(a, b, dim=1)", [(16, 64, 256, 256)] * 2, (16, 128, 256, 256)),
+    ("stack(a, b)", [(16, 64, 256, 256)] * 2, (2, 16, 64, 256, 256)),
+    ("conv(a, b, pad=1)", [(32, 3, 256, 256), (64, 3, 3, 3)],
+     (32, 64, 256, 256)),
+    ("conv(a, b, pad=1)", [(32, 64, 256, 256), (3, 3)], (32, 64, 256, 256)),
+    ("resample(a, b)", [(32, 64, 128, 128), (32, 1, 256, 256, 2)],
+     (32, 64, 256, 256)),
+    ("stft(a, 1024, 256)", [(256, 160000)], (256, 513, 626)),
+    ("einsum('bhid,bhjd->bhij', a, b)", [(32, 8, 1024, 64)] * 2,
+     (32, 8, 1024, 1024))
+])
+def test_usual_sizes_of_layers_are_allowed(
+    text: str, shapes: list, wanted: tuple
+) -> None:
+    """
+    画像の層でよく使う大きさを, 件数が多いだけで断らないことを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        式
+    shapes: list
+        渡す値の形
+    wanted: tuple
+        計算した値の形
+
+    Returns
+    ----------
+    None
+    """
+    values = {name: torch.empty(shape, device="meta")
+              for name, shape in zip("ab", shapes)}
+    assert value_at(text, values).shape == wanted
 
 
 def test_whole_labels_of_data_are_accepted() -> None:

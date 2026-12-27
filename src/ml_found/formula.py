@@ -1457,6 +1457,9 @@ def check_count(name: str, *sizes: int) -> None:
     """
     作る値の数が, 上限までであることを確かめる関数
 
+    件数のように今ある値で決まる大きさは, 書き間違いでは増えないので渡さない.
+    渡すと, 普通の学習が件数を増やしただけで止まる
+
     Parameters
     ----------
     name: str
@@ -1659,7 +1662,6 @@ def join(
             "cat でつなぐ値の形が、つなぐ軸のほかでそろいません "
             f"({'、'.join(map(shape_text, tensors))})。"
         )
-    check_count("cat", sum(item.numel() for item in tensors))
     result = torch.cat(tensors, dim=axis)
 
     return result
@@ -1718,7 +1720,6 @@ def pile(
             "stack で並べる値の形がそろいません "
             f"({'、'.join(map(shape_text, tensors))})。"
         )
-    check_count("stack", sum(item.numel() for item in tensors))
     result = torch.stack(tensors, dim=int(dim or 0))
 
     return result
@@ -2217,13 +2218,15 @@ def contracted(subscripts: str, *values: Any) -> torch.Tensor:
                     f"と {size})。"
                 )
 
-    # 左から 2 つずつ掛けていくので, 途中に残る軸の大きさも数える
+    # 左から 2 つずつ掛けていくので, 途中に残る軸の大きさも数える. 件数のよう
+    # に全ての値にある軸は, 掛けても増えないので数えない
     waiting = terms.split(",")
+    shared = set(waiting[0]).intersection(*waiting)
     names = set(waiting.pop(0))
     while waiting:
         names |= set(waiting.pop(0))
         names &= set(kept).union(*waiting)
-        check_count("einsum", *(sizes[name] for name in names))
+        check_count("einsum", *(sizes[name] for name in names - shared))
     result = torch.einsum(text, *tensors)
 
     return result
@@ -2289,16 +2292,14 @@ def convolution(
             "pad= で端に 0 を足すか、w を小さくしてください。"
         )
 
-    # 端に足した後の値と, 出す値の数を確認 (チャンネルを混ぜるときは, 出す
-    # チャンネルの数だけ増える)
+    # 端に足した後の値と, 出す値の数を確認. 件数は今ある値で決まり, 書き間違い
+    # では増えないので, 1 件あたりで数える
     lead = signal.shape[:-axes]
     spots = [(room - size) // step + 1 for size, room in zip(
         kernel.shape[-axes:], places, strict=True
     )]
-    check_count("conv", *lead, *places)
-    check_count("conv", *(
-        (len(signal), len(kernel)) if mixes else lead
-    ), *spots)
+    check_count("conv", *lead[1:], *places)
+    check_count("conv", *(kernel.shape[:1] if mixes else lead[1:]), *spots)
 
     # フィルタは, 前の軸を件にまとめて掛け, 終わりに戻す
     if not mixes:
@@ -2348,7 +2349,7 @@ def short_transform(value: Any, size: Any, step: Any) -> torch.Tensor:
         )
     lead = tensor.shape[:-1]
     count = tensor.shape[-1] // hop + 1
-    check_count("stft", *lead, window, count)
+    check_count("stft", *lead[1:], window, count)
     shape = torch.hann_window(window, device=tensor.device,
                               dtype=tensor.real.dtype)
     result = torch.stft(
@@ -2409,7 +2410,7 @@ def resample(value: Any, places: Any) -> torch.Tensor:
     rest = spots.shape[len(lead):-1]
     spots = spots.expand(*lead, *spots.shape[len(lead):])
     count, inner = math.prod(lead), grid.shape[-axes:]
-    check_count("resample", *lead, *rest)
+    check_count("resample", *lead[1:], *rest)
     flat = grid.reshape(count, -1)
     spots = spots.reshape(count, -1, axes)
 

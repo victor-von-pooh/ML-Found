@@ -30,8 +30,9 @@ DATASET_FORMAT_VERSIONS = (2, 3)
 # 値を足すのはバージョンを変えない変更 (読む側は知らない値を分からないものとして読む)
 ROLES = ("predict", "generate", "rank", "group", "effect")
 OUTPUTS = (
-    "class", "value", "distribution", "region", "shape", "text", "image",
-    "table", "ranking", "cluster", "effect", "action"
+    "class", "value", "distribution", "position", "region", "boxes", "shape",
+    "text", "structured", "segments", "image", "table", "audio", "array",
+    "ranking", "cluster", "effect", "action"
 )
 METHODS = ("rule", "pretrained", "head", "partial", "finetune", "scratch")
 

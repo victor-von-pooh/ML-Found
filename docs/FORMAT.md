@@ -227,7 +227,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 | --- | --- | --- |
 | `format_version` | 整数 | 形式のバージョン (1) |
 | `role` | 文字か null | 役割. `predict` (予測), `generate` (生成), `rank` (ランキング), `group` (クラスタリング), `effect` (効果の見積もり) |
-| `output` | 文字か null | 出力の形. `class`, `value`, `distribution`, `region`, `shape`, `text`, `image`, `table`, `ranking`, `cluster`, `effect` (ML-Quest の出力の形), `action` (続けて選ぶ行動. 強化学習の方策) |
+| `output` | 文字か null | 出力の形. `class`, `value`, `distribution`, `position`, `region`, `boxes`, `shape`, `text`, `structured`, `segments`, `image`, `table`, `audio`, `array`, `ranking`, `cluster`, `effect` (ML-Quest の出力の形), `action` (続けて選ぶ行動. 強化学習の方策) |
 | `what` | 文字か null | 出力の意味 (何を出すか. 人が読む文) |
 | `target` | 辞書 | 正解. `kind` (正解の種類. `mask`, `point_cloud`, `column` など. 方策は `reward` (環境の報酬) を推奨. 文字か null), `origin` (正解の出どころ. 下) |
 | `method` | 文字か null | 作り方. `rule` (規則), `pretrained` (既製のモデルをそのまま), `head` (既製の特徴の上に頭だけ学習), `partial` (一部を微調整), `finetune` (全体を微調整), `scratch` (一から学習) |

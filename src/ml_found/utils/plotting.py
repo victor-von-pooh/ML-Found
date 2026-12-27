@@ -1,6 +1,32 @@
 from pathlib import Path
 
+from matplotlib import font_manager
 import matplotlib.pyplot as plt
+
+# 日本語の指標の名前を書ける字体 (前から順に探し, 入っているものだけを使う).
+# 初めの字体に無い文字だけが, 後の字体で書かれる
+FONTS = ("DejaVu Sans", "Hiragino Sans", "Yu Gothic", "Meiryo",
+         "Noto Sans CJK JP", "IPAexGothic", "IPAGothic", "TakaoGothic")
+
+
+def usable_fonts() -> list[str]:
+    """
+    入っている字体のうち, 図に使うものを返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    fonts: list[str]
+        FONTS のうち入っているもの (日本語の字体が無ければ, 日本語は四角に
+        なるが, 記録と画面の値には影響しない)
+    """
+    installed = set(font_manager.get_font_names())
+    fonts = [name for name in FONTS if name in installed]
+
+    return fonts
 
 
 def get_keys(records: list[dict]) -> list[str]:
@@ -71,6 +97,7 @@ def plot_metric(records: list[dict], name: str, output_path: str) -> None:
     None
     """
     # 出力画像の設定
+    plt.rcParams["font.family"] = usable_fonts() or ["sans-serif"]
     fig, ax = plt.subplots(figsize=(18, 12), tight_layout=True)
     ax.set_title(f"{name} over Epochs", size=15, color="red")
     ax.grid()

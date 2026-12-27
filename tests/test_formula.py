@@ -7,9 +7,11 @@ import pytest
 import torch
 from torch import nn, optim
 
-from ml_found.formula import COMPUTERS, Formula, Scope
+from ml_found.compose.book import Book
+from ml_found.compose.scope import Scope
+from ml_found.formula import COMPUTERS, Formula, compute
 from ml_found.formula_syntax import (
-    FUNCTIONS, FormulaError, clean_text, formula_error, formula_names,
+    DRAWS, FUNCTIONS, FormulaError, clean_text, formula_error, formula_names,
     parse_formula, relation_of, split_weight
 )
 
@@ -42,6 +44,32 @@ class Field(nn.Module):
         outputs = {"u": self.layers(torch.cat([values["x"], values["t"]], 1))}
 
         return outputs
+
+
+def scope_with(values: dict, model: Callable, outputs: tuple) -> Scope:
+    """
+    全ての値を受け取るモデルの出力を, 名前で使える Scope を作る関数
+
+    Parameters
+    ----------
+    values: dict
+        名前ごとの値
+    model: Callable
+        名前ごとの値の辞書から, 出力の名前ごとの値を計算する関数
+    outputs: tuple
+        出力の名前
+
+    Returns
+    ----------
+    scope: Scope
+        式に渡す Scope
+    """
+    book = Book({"model": {"inputs": list(values), "outputs": outputs}})
+    scope = Scope(values, book, {
+        "model": lambda *items: model(dict(zip(values, items)))
+    })
+
+    return scope
 
 
 def value_of(text: str, **values: object) -> torch.Tensor:
@@ -122,7 +150,7 @@ def test_heat_equation_from_formulas() -> None:
         # 範囲の中の点を毎回引く
         points = {name: torch.rand(128, 1, requires_grad=True)
                   for name in ("x", "t")}
-        return Scope({**points, "D": 0.1}, model, ("u",))
+        return scope_with({**points, "D": 0.1}, model, ("u",))
 
     scope = solve([
         "d(u, t) = D * d(u, x, x)",
@@ -244,6 +272,10 @@ def test_names_are_checked_before_training(text: str, part: str) -> None:
 
     # キーボードの「µ」と全角の字は, 式を読むと見た目の同じ別の字に変わる
     assert formula_error("µ * mean(ｘ)", ["µ", "ｘ"]) is None
+
+    # 途中の量では, 条件を 0 か 1 の値として計算に混ぜてよい
+    assert "混ぜています" in formula_error("a * (x < 2)", ["a", "x"])
+    assert formula_error("a * (x < 2)", ["a", "x"], mixed=True) is None
     assert value_of("µ * mean(ｘ)", **{"µ": 3.0, "ｘ": torch.ones(2)}) == 3
 
 
@@ -336,7 +368,8 @@ def test_every_function_is_listed_and_computed() -> None:
     ----------
     None
     """
-    assert set(COMPUTERS) | {"at", "eye"} == set(FUNCTIONS)
+    # 乱数の関数は, 学習の乱数を持つ Scope が計算する
+    assert set(COMPUTERS) | {"at", "eye"} | set(DRAWS) == set(FUNCTIONS)
     a, b = torch.rand(3, 3) + 0.1, torch.rand(3, 3) + 0.1
     c = torch.complex(a, b)
     samples = {
@@ -371,6 +404,70 @@ def test_every_function_is_listed_and_computed() -> None:
             wanted = b[order, order.roll(1)].sum()
         found = value_of(text, **values, k=order)
         assert found.item() == pytest.approx(wanted.item(), abs=1e-4), name
+
+
+def test_matrix_product_of_mixed_kinds() -> None:
+    """
+    実数, 整数の表, 複素数が混ざった行列の積を計算でき, 1 つの数との積は
+    断ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    real, table = torch.rand(4, 2), torch.tensor([[1, 0], [2, 1]])
+    wave = torch.complex(torch.rand(2, 2), torch.rand(2, 2))
+    values = {"x": real, "W": table, "h": wave}
+    pairs = {
+        "x @ W": real @ table.float(), "x @ h": real.to(wave.dtype) @ wave,
+        "h @ W": wave @ table.to(wave.dtype), "W @ W": table @ table,
+        "x @ W[0]": real @ table[0].float()
+    }
+    for text, wanted in pairs.items():
+        assert torch.equal(compute(parse_formula(text), Scope(values)),
+                           wanted), text
+    with pytest.raises(FormulaError, match="x @ 2"):
+        compute(parse_formula("x @ 2"), Scope(values))
+
+
+def test_random_functions() -> None:
+    """
+    乱数の関数の形と範囲, 種をそろえると同じ値になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    texts = {"normal(500, 2)": (500, 2), "uniform(500, 2)": (500, 2),
+             "randint(4, 500)": (500,), "noise(a)": (3, 4)}
+    assert {text.split("(")[0] for text in texts} == set(DRAWS)
+    for text, shape in texts.items():
+        found = [
+            compute(parse_formula(text), Scope(
+                {"a": torch.zeros(3, 4)},
+                generator=torch.Generator().manual_seed(1)
+            )) for _ in range(2)
+        ]
+        assert tuple(found[0].shape) == shape
+        assert torch.equal(*found)
+        if text.startswith("uniform"):
+            assert 0 <= found[0].min() and found[0].max() < 1
+        elif text.startswith("randint"):
+            assert set(found[0].tolist()) == {0, 1, 2, 3}
+
+    # 並べる数は正の整数だけ
+    for text in ("normal(0, 2)", "uniform(1.5)", "randint(-1, 3)",
+                 "normal(100000, 100000)"):
+        with pytest.raises(FormulaError, match="正の整数"):
+            compute(parse_formula(text), Scope({}))
 
 
 def curve(values: dict) -> dict:
@@ -425,7 +522,7 @@ def test_derivatives_match_the_exact_ones(text: str, wanted: str) -> None:
                                    requires_grad=True) for name in ("x", "t")}
         values["s"] = torch.tensor(0.7, dtype=torch.double,
                                    requires_grad=True)
-        scope = Scope(values, curve, ("u", "w"))
+        scope = scope_with(values, curve, ("u", "w"))
         value = Formula(f"sum(abs({formula} + 0 * x * t * s)^2)").value(scope)
         slopes.append([value, *torch.autograd.grad(value, values.values())])
     for found, exact in zip(*slopes):
@@ -450,8 +547,8 @@ def test_values_at_observed_points() -> None:
     points = {name: torch.rand(7, 1, requires_grad=True)
               for name in ("x", "t")}
     xs, ts = torch.rand(3, 1), torch.rand(3, 1)
-    scope = Scope({**points, "xs": xs, "ts": ts, "us": xs ** 2 * ts ** 3 + 2},
-                  curve, ("u",))
+    values = {**points, "xs": xs, "ts": ts, "us": xs ** 2 * ts ** 3 + 2}
+    scope = scope_with(values, curve, ("u",))
     found = Formula("at(u, x=xs, t=ts) = us").value(scope)
     assert found.item() == pytest.approx(4)
     slope = Formula("mse(at(d(u, x), x=xs, t=ts), 2 * xs * ts^3)")
@@ -462,7 +559,7 @@ def test_values_at_observed_points() -> None:
                         "他の座標にも同じ数の点"),
                        ("at(u, x=xs[:, 0], t=ts) = us", "点の数 × 1 の形"),
                        ("at(u, x=1j) = 0", "実数を渡して"),
-                       ("at(u, u=0) = 0", "座標と変数だけ")):
+                       ("at(u, model=0) = 0", "モデル model は替えられません")):
         with pytest.raises(FormulaError, match=part):
             Formula(text).value(scope)
 
@@ -482,8 +579,8 @@ def test_derivatives_that_would_be_wrong_are_refused() -> None:
     """
     points = {name: torch.rand(4, 1, requires_grad=True)
               for name in ("x", "t")}
-    scope = Scope({**points, "s": torch.tensor(1.0, requires_grad=True)},
-                  curve, ("u", "w"))
+    values = {**points, "s": torch.tensor(1.0, requires_grad=True)}
+    scope = scope_with(values, curve, ("u", "w"))
     for text in ("d(w, x)", "d(u, s)"):
         with pytest.raises(FormulaError, match="1 件に 1 つの値だけ"):
             Formula(f"sum({text})").value(scope)

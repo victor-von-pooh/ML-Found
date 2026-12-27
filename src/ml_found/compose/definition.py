@@ -35,6 +35,7 @@ from ml_found.compose.tuning import (
     HALVES, add_lora, length_limit, lora_layers, lora_of, misplaced_mask,
     quiet, restored, save_memory, tuning_errors
 )
+from ml_found.compose.uses import use_errors, use_formulas
 from ml_found.compose.whole import whole_errors
 from ml_found.formula import Formula, compute
 from ml_found.formula_syntax import (
@@ -46,12 +47,13 @@ from ml_found.utils.requirements import MissingRequirementError
 # データが無いときの 1 エポックの更新の回数, check_points は検証とテストの点
 # の数, trials は比べる相手を無作為に試す回数の上限, starts は始めの値を変え
 # て同時に解く組の数, best は最良の時点を選ぶ測る式の名前, search は勾配を使わ
-# ずに試しながら探す設定 (true か, budget と method)
+# ずに試しながら探す設定 (true か, budget と method), uses は学習の後に使う値
+# の式
 DEFAULTS = {
     "places": {}, "sequences": {}, "unknowns": {}, "constants": {},
     "models": {}, "values": {}, "loops": {}, "terms": {}, "measures": {},
     "points": 512, "steps": 20, "check_points": 2000, "trials": 2000,
-    "starts": 1, "best": None, "search": None
+    "starts": 1, "best": None, "search": None, "uses": {}
 }
 
 # それぞれの行に必ず書く項目と, 書いてもよい項目. measures の better を書かない
@@ -65,7 +67,8 @@ KEYS = {
                     "checkpointing", "of")),
     "loops": (("steps", "state"), ()),
     "terms": (("formula",), ("weight", "moves")),
-    "measures": (("formula",), ("better", "known", "final"))
+    "measures": (("formula",), ("better", "known", "final")),
+    "uses": (("formula",), ("beside",))
 }
 
 # 1 以上の整数を書く項目
@@ -1141,7 +1144,9 @@ def joint_errors(
     if errors:
         return errors
     if composition.searched:
-        errors = searched_errors(composition, joint, tensors)
+        errors = searched_errors(composition, joint, tensors) or use_errors(
+            composition, joint, whole_loaders(composition, tensors)
+        )
         return errors
 
     # 学習と同じ件数の値で計算 (長さの違う列は, 件数を減らす)
@@ -1152,6 +1157,7 @@ def joint_errors(
     with untouched(joint):
         errors = made_errors(composition, joint, loaders, names) or (
             trial_errors(composition, joint, loaders)
+            or use_errors(composition, joint, loaders)
         )
 
     return errors
@@ -1290,7 +1296,9 @@ def zero_slopes(
         *book.rows.items(),
         *((name, tree) for loop in book.loops.values()
           for part in (loop.starts, loop.nexts)
-          for name, tree in part.items())
+          for name, tree in part.items()),
+        *((name, formula.tree) for name, formula
+          in use_formulas(composition))
     ]
 
     # 長さの違う列と, 値を作り替える関数が足した値も, データの列として調べる
@@ -1706,6 +1714,8 @@ def unused_errors(
         return []
     models = {name: item or {} for name, item
               in composition.settings["models"].items()}
+    used = {*used}.union(*(composition.uses(formula) for _, formula
+                           in use_formulas(composition)))
     leaders = {item.get("follows") for item in models.values()}
     errors = [
         f"モデル「{name}」は、どの式にも出てきません。式の中で使うか、使わ"

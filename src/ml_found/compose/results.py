@@ -11,6 +11,7 @@ import torch
 
 from ml_found.compose.book import STEP
 from ml_found.compose.definition import Composition
+from ml_found.compose.figures import heat_map, save_uses
 from ml_found.compose.parts import Unknowns
 from ml_found.compose.plan import kind_of
 from ml_found.compose.scope import Outputs
@@ -53,7 +54,7 @@ def noted(text: str, note: str) -> str:
 
 
 def save_results(
-    composer: "Composer", batch: dict, split: str, after: dict, before: dict,
+    composer: "Composer", loader: Any, split: str, after: dict, before: dict,
     rival: str, note: str = ""
 ) -> None:
     """
@@ -63,8 +64,8 @@ def save_results(
     ----------
     composer: Composer
         学習を終えた Composer
-    batch: dict
-        測った分割の, 1 回分の点とデータ
+    loader: Any
+        測った分割の, 点とデータを順に返すもの
     split: str
         測った分割
     after: dict
@@ -122,7 +123,8 @@ def save_results(
     if composition.settings["unknowns"]:
         save_solution(composer.model.unknowns, experiment, split, note)
     save_fields(composition, composer, split)
-    save_paths(composition, composer, batch, split)
+    save_paths(composition, composer, next(iter(loader)), split)
+    save_uses(composition, composer, loader, split, epoch, note)
     for row in rows:
         composer.logger.info(
             f"{row['name']}: {row['value']:.6g} (比べる相手 "
@@ -483,28 +485,3 @@ def save_paths(
             x=STEP, description=f"繰り返しの {name} の値 (始めの "
                                 f"{table.shape[1]} 列)"
         )
-
-
-def heat_map(value: torch.Tensor) -> torch.Tensor:
-    """
-    2 次元の値を, 大きいほど明るい色の画像にする関数
-
-    Parameters
-    ----------
-    value: torch.Tensor
-        縦と横の値
-
-    Returns
-    ----------
-    image: torch.Tensor
-        (3, 縦, 横) の 0 から 1 の色. 上が 1 つ目の座標の大きい側
-    """
-    from matplotlib import colormaps
-
-    spread = (value.max() - value.min()).clamp(min=1e-12)
-    level = ((value - value.min()) / spread).flip(0)
-    image = torch.as_tensor(
-        colormaps["viridis"](level.numpy())[..., :3], dtype=torch.float32
-    ).permute(2, 0, 1)
-
-    return image

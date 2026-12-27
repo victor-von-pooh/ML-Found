@@ -228,7 +228,8 @@ def learn(
     given: Optional[dict] = None, tensors: Optional[dict] = None,
     epochs: int = 40, rate: float = 5e-3, settle: bool = False,
     device: str = "cpu", optimizer: str = "Adam", seed: int = 42,
-    remake: Optional[Callable] = None, **trainer: object
+    batch_size: Optional[int] = None, remake: Optional[Callable] = None,
+    **trainer: object
 ) -> tuple[Composer, Path]:
     """
     定義を config に書いて学習する関数
@@ -257,6 +258,8 @@ def learn(
         optimizer の名前
     seed: int = 42
         実験の種
+    batch_size: Optional[int] = None
+        1 回に渡す件数 (None なら書かない)
     remake: Optional[Callable] = None
         1 歩分の値を作り替える関数
     trainer: object
@@ -275,6 +278,8 @@ def learn(
         "trainer": {"epochs": epochs, "progress_bar": False, **trainer},
         "compose": definition
     }
+    if batch_size is not None:
+        config["data"] = {"batch_size": batch_size}
     if settle:
         config["scheduler"] = {"name": "CosineAnnealingLR",
                                "params": {"T_max": "auto"}}

@@ -1,0 +1,813 @@
+# 学習の後に使う値の見本を, 今の画面で見られる図と表にして実験に残す部分. 図に
+# するか表にするかは, 1 件分の形から決める (画像は絵, 信号と波形は線の図,
+# 数値が少ないものは表)
+import csv
+import math
+from pathlib import Path
+import tempfile
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
+
+import numpy as np
+import torch
+
+from ml_found.compose.checks import place_name
+from ml_found.compose.uses import (
+    DATA, DRAWN, FIXED, LISTED, PLACES, Found, Shown, Viewer
+)
+from ml_found.experiment.results import save_evaluation, save_sample
+from ml_found.formula_syntax import FormulaError
+
+if TYPE_CHECKING:
+    from ml_found.compose.composer import Composer
+    from ml_found.compose.definition import Composition
+    from ml_found.experiment import Experiment
+
+# 図にする件の数
+PICTURED = 4
+
+# 座標が 1 つの線の図と, 2 つの画像の, 軸 1 つの点の数
+LINE_POINTS, GRID_POINTS = 200, 128
+
+# 画像とみなす縦と横の長さの下限と, 表に書く並びの長さと数の上限
+IMAGE_SIDE, TABLE_SIDE, TABLE_SIZE = 8, 16, 64
+
+# 図にする 1 つの値の列の数の上限
+COLUMNS = 4
+
+# 0 から 1 の画像とみなす値の下限と上限 (学んだモデルの出力は少しはみ出す)
+BRIGHT = (-0.25, 1.25)
+
+# 画像どうしの間の幅と, 小さい画像を引き伸ばすときの 1 辺の目安
+GAP, SIDE = 4, 128
+
+
+class Album:
+    # 使う値の見本を, 1 つの実験に残していく部分
+    def __init__(
+        self, viewer: Viewer, experiment: "Experiment",
+        epoch: Optional[int] = None, note: str = ""
+    ):
+        # 値を計算するものと, 残す先の実験, 結果に使ったエポック, 結果の読み方
+        # の文を保存
+        self.viewer = viewer
+        self.experiment = experiment
+        self.epoch = epoch
+        self.note = note
+
+    def save(self, name: str, label: str) -> None:
+        """
+        使う値 1 つの見本を残す関数
+
+        Parameters
+        ----------
+        name: str
+            使う値の名前
+        label: str
+            評価と見本の名前 (英数字だけ. 使う値の名前は説明に書く)
+
+        Returns
+        ----------
+        None
+        """
+        kind = self.viewer.kind(self.viewer.uses[name].formula)
+        if kind == PLACES:
+            self.save_places(name, label)
+            return
+        found = self.viewer.found(name, PICTURED)
+        savers = {"table": self.save_rows, "curve": self.save_curves,
+                  "image": self.save_images, "file": self.save_arrays,
+                  "answer": self.save_answer, "whole": self.save_whole}
+
+        # 見せ方と大きさが同じ値を 1 つの図か表にまとめ, 使う値の分から残す
+        groups: dict = {}
+        for item in reversed(found.shown):
+            way = answer_way(item.value) if kind == FIXED else (
+                way_of(item.value[0])
+            )
+            groups.setdefault(way, []).insert(0, item)
+        for index, (way, shown) in enumerate(groups.items()):
+            savers[way[0]](found, shown, beside_label(label, index))
+
+    def save_answer(
+        self, found: Found, shown: list[Shown], label: str
+    ) -> None:
+        """
+        求めた値と決まっている値だけから決まる値を, 全ての行の表にして残す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        shown: list[Shown]
+            並べる値 (行の数は同じ)
+        label: str
+            見本の名前
+
+        Returns
+        ----------
+        None
+        """
+        columns: dict = {}
+        for item in shown:
+            value = item.value.reshape(1) if item.value.ndim == 0 else (
+                item.value
+            )
+            columns.update(columns_of(item.title, value))
+        count = len(next(iter(columns.values())))
+        text = formula_text(found, shown[-1].title)
+        if count >= TABLE_SIDE and len(columns) <= COLUMNS:
+            self.save_curve(label, numbered("番号", count, {
+                name: column.tolist() for name, column in columns.items()
+            }), text)
+        self.save_table(label, numbered("番号", count, columns), f"{text}。")
+
+    def save_whole(
+        self, found: Found, shown: list[Shown], label: str
+    ) -> None:
+        """
+        求めた値から決まる大きい値を, 絵と NumPy の配列にして残す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        shown: list[Shown]
+            残す値 (形は同じ)
+        label: str
+            見本の名前
+
+        Returns
+        ----------
+        None
+        """
+        if way_of(shown[-1].value)[0] == "image":
+            self.save_images(
+                found, [Shown(item.title, item.value[None]) for item in shown],
+                f"{label}_picture"
+            )
+        self.save_arrays(found, shown, label)
+
+    def save_rows(self, found: Found, shown: list[Shown], label: str) -> None:
+        """
+        1 件ごとの数値が少ない値を, 1 行が 1 件の表にして残す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        shown: list[Shown]
+            並べる値
+        label: str
+            見本の名前
+
+        Returns
+        ----------
+        None
+        """
+        # 図より多くの件を書くので, 件の数を増やして計算し直す
+        titles = [item.title for item in shown]
+        shown = [item for item in self.viewer.found(found.name, LISTED).shown
+                 if item.title in titles]
+        count = min(len(item.value) for item in shown)
+        columns: dict = {}
+        for item in shown:
+            columns.update(columns_of(item.title, item.value[:count]))
+        place = self.source_text(found, titles, items_text(count))
+        self.save_table(
+            label, numbered("件", count, columns),
+            f"{formula_text(found, titles[-1])}。1 行が 1 件です ({place})。"
+        )
+
+    def save_curves(
+        self, found: Found, shown: list[Shown], label: str
+    ) -> None:
+        """
+        信号や波形になる値を, 1 件ごとの線の図にして残す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        shown: list[Shown]
+            並べる値 (点の数は同じ)
+        label: str
+            評価の名前
+
+        Returns
+        ----------
+        None
+        """
+        titles = [item.title for item in shown]
+        for index in range(min(len(item.value) for item in shown)):
+            columns: dict = {}
+            for item in shown:
+                # 長い方の軸を横に並べ, 短い方の軸は線に分ける
+                value = item.value[index]
+                if value.ndim == 2 and value.shape[0] < value.shape[1]:
+                    value = value.T
+                columns.update({
+                    name: column.tolist() for name, column
+                    in columns_of(item.title, value).items()
+                })
+            place = self.source_text(found, titles, f"{index + 1} 件目")
+            text = formula_text(found, titles[-1])
+            count = len(next(iter(columns.values())))
+            self.save_curve(
+                f"{label}_{index + 1}", numbered("番号", count, columns),
+                f"{text} ({place})" if place else text
+            )
+
+    def save_images(
+        self, found: Found, shown: list[Shown], label: str
+    ) -> None:
+        """
+        画像になる値を, 横に件, 縦に値を並べた 1 枚の絵にして残す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        shown: list[Shown]
+            並べる値 (縦と横の長さは同じ)
+        label: str
+            見本の名前
+
+        Returns
+        ----------
+        None
+        """
+        count = min(len(item.value) for item in shown)
+        rows: dict = {}
+        for item in shown:
+            value, title = item.value[:count].cpu(), item.title
+            if value.is_complex():
+                value, title = value.abs(), f"{title} (大きさ)"
+            if value.ndim == 3:
+                value = value[:, None]
+            if value.shape[1] in (1, 3):
+                rows[title] = value.float()
+            else:
+                # 色とみなせない数のチャンネルは, 1 つずつの絵にする
+                rows.update({
+                    f"{title} {channel + 1}": value[:, channel, None].float()
+                    for channel in range(value.shape[1])
+                })
+        picture, text = joined_picture(rows)
+        titles = [item.title for item in shown]
+        place = self.source_text(found, titles, items_text(count))
+        order = f"上から {'、'.join(rows)}。" if len(rows) > 1 else ""
+        order += f"左から {place}。" if place else ""
+        self.save_file(
+            label, picture, f"{formula_text(found, titles[-1])}。{order}{text}",
+            kind="image"
+        )
+
+    def save_arrays(
+        self, found: Found, shown: list[Shown], label: str
+    ) -> None:
+        """
+        図にも表にもできない形の値を, NumPy の配列のファイルにして残す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        shown: list[Shown]
+            残す値
+        label: str
+            見本の名前
+
+        Returns
+        ----------
+        None
+        """
+        for index, item in enumerate(reversed(shown)):
+            place = self.source_text(found, [item.title],
+                                     items_text(len(item.value)))
+            text = formula_text(found, item.title)
+            shape = " × ".join(map(str, item.value.shape))
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "values.npy"
+                np.save(path, item.value.cpu().numpy())
+                self.save_file(
+                    beside_label(label, index), path,
+                    f"{text}。{f'{place}。' if place else ''}{shape} の NumPy "
+                    "の配列 (.npy) です。"
+                )
+
+    def save_places(self, name: str, label: str) -> None:
+        """
+        座標から決まる値を, 線の図か色の図と, 点ごとの表にして残す関数
+
+        Parameters
+        ----------
+        name: str
+            使う値の名前
+        label: str
+            評価と見本の名前
+
+        Returns
+        ----------
+        None
+        """
+        places = self.viewer.composition.places
+        moving = self.viewer.moving(self.viewer.uses[name].formula)
+        points = LINE_POINTS if len(moving) == 1 else GRID_POINTS
+        found = self.viewer.found(name, points)
+
+        # 点ごとの表 (動かした座標の後に, 値を並べる)
+        lines = {
+            place if places[place]["size"] == 1 else f"{place} {column + 1}":
+            found.rows[place][:, column].cpu() for place, column in found.axes
+        }
+        values: dict = {}
+        for item in found.shown:
+            values.update(columns_of(item.title, item.value))
+        text = formula_text(found) + held_text(places, moving[2:])
+        self.save_table(f"{label}_values", {**lines, **values},
+                        f"{text}。1 行が 1 点です。")
+
+        # 図 (列が多ければ, 使う値を含む後ろの何列か)
+        drawn = dict(list(values.items())[-COLUMNS:])
+        if len(lines) == 1:
+            self.save_curve(label, {
+                title: value.tolist()
+                for title, value in {**lines, **drawn}.items()
+            }, text)
+            return
+        first, second = lines
+        joined = torch.cat([value.float().reshape(points, points)
+                            for value in drawn.values()], dim=1)
+        held = joined[joined.isfinite()]
+        if not len(held):
+            raise FormulaError("どの点でも値になりませんでした。")
+        low, high = float(held.min()), float(held.max())
+        order = f"左から {'、'.join(drawn)}。" if len(drawn) > 1 else ""
+        gap = torch.ones(3, points, GAP)
+        tiles = heat_map(joined.nan_to_num(low, high, low)).chunk(
+            len(drawn), dim=-1
+        )
+        picture = torch.cat([part for tile in tiles
+                             for part in (gap, tile)][1:], dim=-1)
+        self.save_file(
+            label, picture,
+            f"{text}。{order}縦が {first} (上ほど大きい)、横が {second}、明るい"
+            f"ほど大きい値です ({low:.3g} から {high:.3g})。", kind="image"
+        )
+
+    def save_curve(
+        self, label: str, columns: Mapping[str, list], text: str
+    ) -> None:
+        """
+        列の並びを, 始めの列を横軸にした線の図にして残す関数
+
+        Parameters
+        ----------
+        label: str
+            評価の名前
+        columns: Mapping[str, list]
+            列の名前から値の並び
+        text: str
+            説明 (「。」で閉じない)
+
+        Returns
+        ----------
+        None
+        """
+        save_evaluation(
+            self.experiment, label, columns, self.viewer.split, kind="curve",
+            x=next(iter(columns)), epoch=self.epoch,
+            description=f"{text}。{self.note}" if self.note else text
+        )
+
+    def save_file(
+        self, label: str, value: Any, text: str, kind: str = "file"
+    ) -> None:
+        """
+        絵かファイルを, 説明と一緒に残す関数
+
+        Parameters
+        ----------
+        label: str
+            見本の名前
+        value: Any
+            絵か, ファイルの場所
+        text: str
+            説明 (「。」で閉じる)
+        kind: str = "file"
+            絵なら image
+
+        Returns
+        ----------
+        None
+        """
+        save_sample(self.experiment, label, value, kind=kind,
+                    split=self.viewer.split, caption=f"{text}{self.note}")
+
+    def save_table(
+        self, label: str, columns: Mapping[str, Any], caption: str
+    ) -> None:
+        """
+        列の並びを, 表計算のソフトで開ける CSV にして残す関数
+
+        Parameters
+        ----------
+        label: str
+            見本の名前
+        columns: Mapping[str, Any]
+            列の名前から値の並び
+        caption: str
+            説明
+
+        Returns
+        ----------
+        None
+        """
+        texts = [map(number_text, column) for column in columns.values()]
+        with tempfile.TemporaryDirectory() as folder:
+            # 日本語の列の名前を読めるように, BOM 付きの UTF-8 で書く
+            path = Path(folder) / "values.csv"
+            with open(path, "w", newline="", encoding="utf-8-sig") as file:
+                writer = csv.writer(file)
+                writer.writerow(columns)
+                writer.writerows(zip(*texts))
+            self.save_file(label, path, caption)
+
+    def source_text(
+        self, found: Found, titles: Iterable[str], items: str
+    ) -> str:
+        """
+        何の何件目かの文を返す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        titles: Iterable[str]
+            図か表に並べた値の見出し
+        items: str
+            「1〜4 件目」のような件の番号
+
+        Returns
+        ----------
+        text: str
+            文 (乱数から作った値と, データから決まる値を分けて書く. 件の無い
+            値なら空)
+        """
+        data = f"{place_name(self.viewer.split)}用の {items}"
+        drawn = [title for title in titles if found.sources[title] == DRAWN]
+        given = [title for title in titles if found.sources[title] == DATA]
+        if not drawn:
+            text = data if given else ""
+        elif not given:
+            text = f"作った {items}"
+        else:
+            text = (f"{'、'.join(drawn)}は作った {items}、"
+                    f"{'、'.join(given)}は{data}")
+
+        return text
+
+
+def save_uses(
+    composition: "Composition", composer: "Composer", loader: Any,
+    split: str, epoch: Optional[int] = None, note: str = ""
+) -> None:
+    """
+    学習の後に使う値の見本を, 実験に残す関数 (書いていなければ何もしない)
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    composer: Composer
+        学習を終えた Composer
+    loader: Any
+        測った分割の, 点とデータを順に返すもの
+    split: str
+        測った分割
+    epoch: Optional[int] = None
+        結果に使ったエポック
+    note: str = ""
+        説明に足す, 結果の読み方の文
+
+    Returns
+    ----------
+    None
+    """
+    if not composition.settings["uses"]:
+        return
+    viewer = Viewer(composition, composer.model, loader, split)
+    album = Album(viewer, composer.experiment, epoch, note)
+    for index, name in enumerate(viewer.uses, 1):
+        # 見本を残せなくても, 終わった学習の結果は残す. 式の直す所でない
+        # エラー (メモリの不足など) は, 起きた場所もログに書く
+        try:
+            album.save(name, f"use_{index}")
+        except Exception as error:
+            known = isinstance(error, FormulaError)
+            reason = error if known else f"{type(error).__name__}: {error}"
+            composer.logger.warning(
+                f"使う値「{name}」の見本を残せませんでした: {reason}",
+                exc_info=not known
+            )
+
+
+def beside_label(label: str, index: int) -> str:
+    """
+    使う値と別の図か表に分けた値の, 評価と見本の名前を返す関数
+
+    Parameters
+    ----------
+    label: str
+        使う値の評価と見本の名前
+    index: int
+        何番目の図か表か (0 が使う値)
+
+    Returns
+    ----------
+    name: str
+        名前
+    """
+    name = label if index == 0 else f"{label}_beside_{index}"
+
+    return name
+
+
+def items_text(count: int) -> str:
+    """
+    始めから何件目までかの文を返す関数
+
+    Parameters
+    ----------
+    count: int
+        件の数
+
+    Returns
+    ----------
+    text: str
+        文
+    """
+    text = "1 件目" if count == 1 else f"1〜{count} 件目"
+
+    return text
+
+
+def formula_text(found: Found, title: Optional[str] = None) -> str:
+    """
+    使う値の名前と式を並べた文を返す関数
+
+    Parameters
+    ----------
+    found: Found
+        計算した結果
+    title: Optional[str] = None
+        図か表にした値の見出し (None なら使う値)
+
+    Returns
+    ----------
+    text: str
+        文 (使う値と別の図か表にした値は, 何と並べる値かを書く)
+    """
+    if title not in (None, found.name):
+        text = f"{title} (「{found.name}」と並べる値)"
+    elif found.name == found.text:
+        text = found.name
+    else:
+        text = f"{found.name} = {found.text}"
+
+    return text
+
+
+def way_of(value: torch.Tensor) -> tuple:
+    """
+    1 件分の値の形から, 見せ方を決める関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        1 件分の値
+
+    Returns
+    ----------
+    way: tuple
+        image (絵) と縦と横, table (表), curve (線の図) と点の数, file
+        (NumPy の配列) と形のどれか. 同じなら 1 つの図か表に並べられる
+    """
+    shape = tuple(value.shape)
+    # 複素数は, 1 つを実部と虚部の 2 つの列に書く
+    size = math.prod(shape) * (1 + value.is_complex())
+    longest = max(shape, default=1) * (1 + value.is_complex())
+    if len(shape) in (2, 3) and min(shape[-2:]) >= IMAGE_SIDE and (
+        len(shape) == 2 or shape[0] <= COLUMNS
+    ):
+        way = ("image", *shape[-2:])
+    elif longest < TABLE_SIDE and size <= TABLE_SIZE:
+        way = ("table",)
+    elif len(shape) == 1 or len(shape) == 2 and min(shape) < IMAGE_SIDE:
+        way = ("curve", max(shape))
+    else:
+        way = ("file", *shape)
+
+    return way
+
+
+def answer_way(value: torch.Tensor) -> tuple:
+    """
+    件の無い値の形から, 見せ方を決める関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        求めた値と決まっている値だけから決まる値
+
+    Returns
+    ----------
+    way: tuple
+        answer (表) と行の数か, whole (絵と配列) と形
+    """
+    if value.ndim > 2 or math.prod(value.shape[1:]) >= TABLE_SIDE:
+        way = ("whole", *value.shape)
+    else:
+        way = ("answer", len(value) if value.ndim else 1)
+
+    return way
+
+
+def columns_of(title: str, value: torch.Tensor) -> dict[str, torch.Tensor]:
+    """
+    先頭の軸に並んだ値を, 実数の列に分ける関数
+
+    Parameters
+    ----------
+    title: str
+        見出し
+    value: torch.Tensor
+        先頭の軸に件か点が並ぶ値
+
+    Returns
+    ----------
+    columns: dict[str, torch.Tensor]
+        列の名前から値. 列が 2 つ以上なら 1 からの番号を付け, 複素数は実部と
+        虚部に分ける
+    """
+    value = value.cpu()
+    shape = value.shape[1:]
+    table = value.reshape(len(value), -1)
+    columns = {}
+    for index in range(table.shape[1]):
+        places = np.unravel_index(index, shape) if shape else ()
+        name = title if table.shape[1] == 1 else (
+            f"{title} {'-'.join(str(place + 1) for place in places)}"
+        )
+        column = table[:, index]
+        if column.is_complex():
+            columns[f"{name} (実部)"] = column.real
+            columns[f"{name} (虚部)"] = column.imag
+        else:
+            columns[name] = column
+
+    return columns
+
+
+def numbered(name: str, count: int, columns: Mapping[str, Any]) -> dict:
+    """
+    列の前に, 1 からの番号の列を足す関数
+
+    Parameters
+    ----------
+    name: str
+        番号の列の名前 (同じ名前の列があれば, 見分けられるように言葉を足す)
+    count: int
+        行の数
+    columns: Mapping[str, Any]
+        列の名前から値の並び
+
+    Returns
+    ----------
+    table: dict
+        番号の列を足した並び
+    """
+    name = f"{name} (上から)" if name in columns else name
+    table = {name: list(range(1, count + 1)), **columns}
+
+    return table
+
+
+def number_text(value: Any) -> str:
+    """
+    1 つの数を, 表に書く文字にする関数
+
+    Parameters
+    ----------
+    value: Any
+        1 つの数か, 番号
+
+    Returns
+    ----------
+    text: str
+        整数と真偽はそのままの数, 小数は計算の精度までの桁
+    """
+    if isinstance(value, torch.Tensor) and value.is_floating_point():
+        digits = 7 if value.dtype != torch.float64 else 15
+        text = f"{value.item():.{digits}g}"
+    else:
+        text = str(int(value))
+
+    return text
+
+
+def joined_picture(rows: Mapping[str, torch.Tensor]) -> tuple:
+    """
+    同じ大きさの画像を, 縦と横に並べた 1 枚にする関数
+
+    Parameters
+    ----------
+    rows: Mapping[str, torch.Tensor]
+        名前から (件, チャンネル, 縦, 横) の値. 1 つが 1 段になる
+
+    Returns
+    ----------
+    joined: tuple
+        (3, 縦, 横) の 0 から 1 の色と, 明るさの決め方の文
+    """
+    values = torch.cat([value.flatten() for value in rows.values()])
+    held = values[values.isfinite()]
+    low, high = (float(held.min()), float(held.max())) if len(held) else (0, 1)
+
+    # 0 から 1 の画像は明るさを変えない. ほかは, 並べた全ての値の幅に合わせる
+    over = ""
+    if low >= BRIGHT[0] and high <= BRIGHT[1]:
+        over = "はみ出した値は黒か白にしています。" if (
+            low < 0 or high > 1
+        ) else ""
+        low, high = 0.0, 1.0
+    lines = []
+    for value in rows.values():
+        level = ((value - low) / max(high - low, 1e-12)).nan_to_num(0.0)
+        level = level.clamp(0, 1).expand(-1, 3, -1, -1)
+        scale = max(1, SIDE // max(level.shape[-2:]))
+        level = level.repeat_interleave(scale, -1).repeat_interleave(scale, -2)
+        gap = torch.ones(3, level.shape[-2], GAP)
+        parts = [part for image in level for part in (gap, image)][1:]
+        lines += [torch.ones(3, GAP, sum(part.shape[-1] for part in parts)),
+                  torch.cat(parts, dim=-1)]
+    picture = torch.cat(lines[1:], dim=-2)
+    text = f"黒が {low:.3g}、白が {high:.3g} です。{over}"
+    lost = len(values) - len(held)
+    if lost:
+        text += f"値にならない所 ({lost:,} か所) は黒にしています。"
+
+    return picture, text
+
+
+def held_text(
+    places: Mapping[str, Mapping], held: Iterable[tuple[str, int]]
+) -> str:
+    """
+    動かさなかった座標を, どの値にしたかの文を返す関数
+
+    Parameters
+    ----------
+    places: Mapping[str, Mapping]
+        座標の名前から範囲
+    held: Iterable[tuple[str, int]]
+        動かさなかった座標の, 名前と列の番号
+
+    Returns
+    ----------
+    text: str
+        「 (z が 0.5 のとき)」のような文 (全て動かしたなら空)
+    """
+    texts = [
+        f"{name if places[name]['size'] == 1 else f'{name} {column + 1}'} が "
+        f"{(places[name]['low'] + places[name]['high']) / 2:g}"
+        for name, column in held
+    ]
+    text = f" ({'、'.join(texts)} のとき)" if texts else ""
+
+    return text
+
+
+def heat_map(value: torch.Tensor) -> torch.Tensor:
+    """
+    2 次元の値を, 大きいほど明るい色の画像にする関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        縦と横の値
+
+    Returns
+    ----------
+    image: torch.Tensor
+        (3, 縦, 横) の 0 から 1 の色. 上が 1 つ目の座標の大きい側
+    """
+    from matplotlib import colormaps
+
+    spread = (value.max() - value.min()).clamp(min=1e-12)
+    level = ((value - value.min()) / spread).flip(0)
+    image = torch.as_tensor(
+        colormaps["viridis"](level.numpy())[..., :3], dtype=torch.float32
+    ).permute(2, 0, 1)
+
+    return image

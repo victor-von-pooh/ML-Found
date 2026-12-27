@@ -20,9 +20,9 @@ FIXED, WHOLE, PLACE = "fixed", "whole", "place"
 # 位置ごとに計算する関数
 EACH = (
     "abs", "sqrt", "exp", "log", "sin", "cos", "tan", "atan2", "sinh", "cosh",
-    "tanh", "sigmoid", "relu", "softplus", "cdf", "sign", "round", "int",
-    "clip", "where", "real", "imag", "conj", "angle", "complex", "polar",
-    "stop", "noise", "uniform_noise"
+    "tanh", "sigmoid", "relu", "softplus", "cdf", "sign", "round", "floor",
+    "ceil", "int", "clip", "where", "real", "imag", "conj", "angle", "complex",
+    "polar", "stop", "noise", "uniform_noise"
 )
 
 # 1 つの軸をまとめて無くす関数 (軸を書かなければ全ての値をまとめる.
@@ -31,8 +31,8 @@ REDUCERS = ("mean", "sum", "prod", "max", "min", "var", "std", "norm",
             "logsumexp", "count", "argmax", "argmin")
 
 # 1 つの軸に沿って計算し, 軸の数は変えない関数 (書かなければ最後の軸)
-ALONG = ("softmax", "log_softmax", "roll", "diff", "cumsum", "sort",
-         "argsort", "fft", "ifft")
+ALONG = ("softmax", "log_softmax", "roll", "diff", "cumsum", "cumprod",
+         "sort", "argsort", "fft", "ifft")
 
 # 最後の軸か, 最後の 2 つの軸だけを使う関数と, 使う軸の数
 LAST = {"cosine": 1, "cross": 1, "pick": 1, "stft": 1, "fft2": 2, "ifft2": 2,

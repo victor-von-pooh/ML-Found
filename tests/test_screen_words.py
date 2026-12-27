@@ -14,6 +14,8 @@ import tokenize
 from collections.abc import Iterator
 from pathlib import Path
 
+from ml_found.formula_syntax import FUNCTIONS as FORMULA_FUNCTIONS
+
 # リポジトリの根
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -77,8 +79,10 @@ def found_words(text: str, functions: bool = True) -> list[str]:
     ]
     # 複数行の文字列は書き出すコードの雛形なので, 関数の名前を見ない
     if functions and "\n" not in text.strip():
+        # 式に書ける関数 (gauss_kl など) は, 画面で式を書くときの名前なので除く
         found += [f"{match.group(0)} (関数の名前)"
-                  for match in FUNCTION.finditer(text)]
+                  for match in FUNCTION.finditer(text)
+                  if match.group(0).rstrip("(") not in FORMULA_FUNCTIONS]
 
     return found
 
@@ -218,6 +222,7 @@ def test_found_words() -> None:
     assert found_words("ML-EDA の describe_groups で確認します") == [
         "describe_groups (関数の名前)",
     ]
+    assert found_words("gauss_kl(平均, 分散の log) と書きます") == []
     assert found_words("x = load_items(path)\n# 雛形") == []
     assert without_fields('f"値は {range_text(x)} です"') == 'f"値は  です"'
     assert without_fields('f"一式 {x!r:>{w}} 殻"') == 'f"一式  殻"'

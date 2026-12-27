@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 import subprocess
 import sys
-from typing import Optional
+from typing import Callable, Optional
 
 from omegaconf import OmegaConf
 import pytest
@@ -228,7 +228,7 @@ def learn(
     given: Optional[dict] = None, tensors: Optional[dict] = None,
     epochs: int = 40, rate: float = 5e-3, settle: bool = False,
     device: str = "cpu", optimizer: str = "Adam", seed: int = 42,
-    **trainer: object
+    remake: Optional[Callable] = None, **trainer: object
 ) -> tuple[Composer, Path]:
     """
     定義を config に書いて学習する関数
@@ -257,6 +257,8 @@ def learn(
         optimizer の名前
     seed: int = 42
         実験の種
+    remake: Optional[Callable] = None
+        1 歩分の値を作り替える関数
     trainer: object
         config の trainer に足す項目
 
@@ -282,9 +284,13 @@ def learn(
     )
     (folder / "configs/experiment/train.yaml").write_text("{}")
     cfg, diff = load_project_config(str(folder), [])
-    assert definition_errors(definition, networks, tensors, given, cfg) == []
+    assert definition_errors(
+        definition, networks, tensors, given, cfg, remake
+    ) == []
     experiment = start_experiment(cfg, diff, str(folder))
-    composer = train_composition(cfg, experiment, networks, tensors, given)
+    composer = train_composition(
+        cfg, experiment, networks, tensors, given, remake
+    )
 
     return composer, Path(experiment.run_dir)
 

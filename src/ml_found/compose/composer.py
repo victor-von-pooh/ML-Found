@@ -13,7 +13,7 @@ from ml_found.compose.checks import (
     batch_size_of, config_errors, data_names
 )
 from ml_found.compose.definition import (
-    Composition, joint_of, loaders_of, plain, zero_slopes
+    Composition, Remake, joint_of, loaders_of, plain, zero_slopes
 )
 from ml_found.compose.parts import Joint, Multiplier, Unknowns
 from ml_found.compose.results import save_results, save_starts
@@ -64,7 +64,9 @@ class Composer(Trainer):
             self.check_batch = move_to_device(
                 loaders_of(composition)["valid"].samples()[0], self.device
             )
-            self.starts = Starts(composition, self.model, self.check_batch)
+            self.starts = Starts(composition, self.model, composition.prepared(
+                self.model, self.check_batch, composition.generator("valid")
+            ))
             if not self.starts.together:
                 self.logger.info(
                     "まとめて計算できない式があるので、始めの値の違う組を 1 組"
@@ -145,10 +147,11 @@ class Composer(Trainer):
         with torch.set_grad_enabled(
             phase == "train" or self.composition.sloped
         ):
+            made = self.composition.prepared(joint, batch, self.generator)
             if self.starts is not None and phase == "train":
-                loss, losses, shares = self.starts.losses(joint, batch)
+                loss, losses, shares = self.starts.losses(joint, made)
             else:
-                scope = self.composition.scope(joint, batch, self.generator)
+                scope = self.composition.scope(joint, made, self.generator)
                 multipliers = joint.pressures if phase == "train" else None
                 losses = self.composition.losses(scope, multipliers)
                 loss = losses.pop("loss")
@@ -162,7 +165,7 @@ class Composer(Trainer):
                         self.composition.measured(scope, final=False)
                     )
                 else:
-                    self.gauge.add(batch, scope)
+                    self.gauge.add(made, scope)
             elif self.composition.grouped:
                 loss = grouped_loss(self.composition, joint, shares, loss)
         outputs = {
@@ -187,8 +190,10 @@ class Composer(Trainer):
         found: dict
             組ごとの値 (Starts.judge と同じ形)
         """
-        found = self.starts.judge(joint, self.check_batch,
-                                  self.composition.generator("valid"))
+        generator = self.composition.generator("valid")
+        found = self.starts.judge(joint, self.composition.prepared(
+            joint, self.check_batch, generator
+        ), generator)
         for unknowns in (joint.unknowns, self.model.unknowns):
             unknowns.leader.fill_(found["leader"])
 
@@ -427,12 +432,13 @@ def totals_of(
         batch = move_to_device(batch, device)
         size = batch_count(batch)
         with torch.set_grad_enabled(composition.sloped):
-            scope = composition.scope(joint, batch, generator)
+            made = composition.prepared(joint, batch, generator)
+            scope = composition.scope(joint, made, generator)
             found = composition.losses(scope)
             if gauge is None:
                 found.update(composition.measured(scope))
             else:
-                gauge.add(batch, scope)
+                gauge.add(made, scope)
             worst = composition.breaches(scope)
             shares = composition.breach_shares(scope)
         for name, value in found.items():
@@ -488,7 +494,10 @@ def best_trial(
     unknowns = Unknowns(composition.settings["unknowns"], seed)
     joint = Joint({}, unknowns).to(device)
     generator = generator_of("rival", seed)
-    batch = move_to_device(next(iter(loader)), device)
+    batch = composition.prepared(
+        joint, move_to_device(next(iter(loader)), device),
+        composition.generator(split)
+    )
     best, chosen = None, None
     for _ in range(count):
         values = move_to_device(unknowns.draw(generator), device)
@@ -518,7 +527,7 @@ def train_composition(
     cfg: Any, experiment: "Experiment",
     networks: Optional[Mapping[str, nn.Module]] = None,
     tensors: Optional[Mapping[str, Mapping]] = None,
-    given: Optional[Mapping] = None
+    given: Optional[Mapping] = None, remake: Optional[Remake] = None
 ) -> Composer:
     """
     config の compose に並べた式で学習し, 結果を実験に残す関数
@@ -535,9 +544,14 @@ def train_composition(
     networks: Optional[Mapping[str, nn.Module]] = None
         名前ごとのモデル (求める値だけの課題では無し)
     tensors: Optional[Mapping[str, Mapping]] = None
-        分割の名前から, 名前を付けたデータ
+        分割の名前から, 名前を付けたデータ (sequences の行で使う列は, 長さの
+        違う並びのリストでよい)
     given: Optional[Mapping] = None
         件に依らず毎回渡すデータ (距離の表, 観測した点など)
+    remake: Optional[Remake] = None
+        1 歩分の値を, 式の計算の前に作り替える関数 (今のモデルに答えを書か
+        せて点を付けるなど). 値, 名前ごとのモデル, 乱数生成器を受け取り,
+        式に渡す値を返す
 
     Returns
     ----------
@@ -550,7 +564,7 @@ def train_composition(
         config の学習の設定が, 書いた式に合わない場合
     """
     seed = int(cfg.experiment.seed)
-    composition = Composition(plain(cfg.compose), given)
+    composition = Composition(plain(cfg.compose), given, remake)
     errors = config_errors(composition, tensors, cfg)
     if errors:
         raise ValueError("\n".join(errors))

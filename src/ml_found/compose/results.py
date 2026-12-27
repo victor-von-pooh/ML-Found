@@ -463,10 +463,10 @@ def save_paths(
     """
     if not composition.book.loops:
         return
-    scope = composition.scope(
-        composer.model, move_to_device(batch, composer.device),
-        composition.generator(split)
-    )
+    generator = composition.generator(split)
+    scope = composition.scope(composer.model, composition.prepared(
+        composer.model, move_to_device(batch, composer.device), generator
+    ), generator)
     for name, label in file_labels(composition.book.owners).items():
         with torch.set_grad_enabled(composition.sloped):
             value = scope[name].detach().cpu()

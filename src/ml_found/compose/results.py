@@ -54,7 +54,7 @@ def noted(text: str, note: str) -> str:
 
 
 def save_results(
-    composer: "Composer", batch: dict, split: str, after: dict, before: dict,
+    composer: "Composer", loader: Any, split: str, after: dict, before: dict,
     rival: str, note: str = ""
 ) -> None:
     """
@@ -64,8 +64,8 @@ def save_results(
     ----------
     composer: Composer
         学習を終えた Composer
-    batch: dict
-        測った分割の, 1 回分の点とデータ
+    loader: Any
+        測った分割の, 点とデータを順に返すもの
     split: str
         測った分割
     after: dict
@@ -118,8 +118,8 @@ def save_results(
     if composition.settings["unknowns"]:
         save_solution(composer.model.unknowns, experiment, split, note)
     save_fields(composition, composer, split)
-    save_paths(composition, composer, batch, split)
-    save_uses(composition, composer, batch, split, epoch, note)
+    save_paths(composition, composer, next(iter(loader)), split)
+    save_uses(composition, composer, loader, split, epoch, note)
     for row in rows:
         composer.logger.info(
             f"{row['name']}: {row['value']:.6g} (比べる相手 "

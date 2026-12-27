@@ -515,6 +515,24 @@ class Points:
                 ) for name, item in self.places.items()
             }
 
+    def first(self, count: int) -> dict:
+        """
+        分割の始めの何件かのデータを返す関数
+
+        Parameters
+        ----------
+        count: int
+            件の数
+
+        Returns
+        ----------
+        rows: dict
+            名前から値 (範囲から引く点だけなので, いつも空)
+        """
+        rows = {}
+
+        return rows
+
     def samples(self) -> list[dict]:
         """
         件数の違う回を, 1 回ずつ返す関数
@@ -588,6 +606,24 @@ class Batches:
         for index in order.split(self.size):
             yield {name: value[index] for name, value in self.tensors.items()}
 
+    def first(self, count: int) -> dict:
+        """
+        分割の始めの何件かのデータを返す関数
+
+        Parameters
+        ----------
+        count: int
+            件の数
+
+        Returns
+        ----------
+        rows: dict
+            名前から値
+        """
+        rows = {name: value[:count] for name, value in self.tensors.items()}
+
+        return rows
+
     def samples(self) -> list[dict]:
         """
         件数の違う回を, 1 回ずつ返す関数
@@ -612,10 +648,11 @@ class Batches:
 
 
 class Mixed:
-    def __init__(self, batches: Iterable[dict], points: Points):
-        # データを順に返すものと, その 1 回ごとに引く点を保存
+    def __init__(self, batches: Batches, points: Points):
+        # データを順に返すものと, その 1 回ごとに引く点, 1 回に渡す件数を保存
         self.batches = batches
         self.points = points
+        self.size = batches.size
 
     def __len__(self) -> int:
         """
@@ -647,6 +684,24 @@ class Mixed:
         """
         for batch, points in zip(self.batches, self.points):
             yield {**batch, **points}
+
+    def first(self, count: int) -> dict:
+        """
+        分割の始めの何件かのデータを返す関数
+
+        Parameters
+        ----------
+        count: int
+            件の数
+
+        Returns
+        ----------
+        rows: dict
+            名前から値
+        """
+        rows = self.batches.first(count)
+
+        return rows
 
     def samples(self) -> list[dict]:
         """

@@ -766,7 +766,7 @@ def report_search(searcher: Searcher, loaders: Mapping[str, Any]) -> None:
         )
         experiment.logger.warning(message)
         warnings.warn(message, stacklevel=2)
-    save_results(searcher, next(iter(loaders[split])), split, after, before,
+    save_results(searcher, loaders[split], split, after, before,
                  name, note)
     save_search(searcher, name, note)
 

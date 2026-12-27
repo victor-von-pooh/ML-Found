@@ -587,7 +587,7 @@ def train_composition(
         save_starts(composer, composer.choose_start(composer.model))
     after = totals_of(composition, composer.model, loaders[split], split,
                       composer.device)
-    save_results(composer, next(iter(loaders[split])), split, after, before,
+    save_results(composer, loaders[split], split, after, before,
                  rival, "".join(notes))
 
     return composer

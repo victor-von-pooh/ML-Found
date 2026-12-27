@@ -1,6 +1,6 @@
 """
 学習の後に使う値 (compose の uses) の見本を, 実験に残すテスト. 残した図と表の値
-を, 学習を終えたモデルで直に計算した値と比べる
+を, 学習を終えたモデルで直接計算した値と比べる
 """
 
 import csv
@@ -429,6 +429,368 @@ def test_searched_uses(tmp_path: Path) -> None:
     assert "最良とは限りません" in sample(run_dir, "use_1")[0]["caption"]
 
 
+def test_same_draws_beside(tmp_path: Path) -> None:
+    """
+    途中の量に乱数を使う課題で, 並べて見せる値が使う値の計算に使ったものと同じ
+    乱数になり, 1 回に渡す件数より多くの件も残ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    points = torch.randn(17, 2)
+    definition = {
+        "models": {"G": {}},
+        "values": {"t": "sigmoid(noise(x[:, :1]))", "e": "noise(x)",
+                   "xt": "sqrt(1 - t) * x + sqrt(t) * e"},
+        "terms": {"差": {"formula": "mse(G(xt, t), e)"}},
+        "uses": {"雑音": {"formula": "G(xt, t)", "beside": ["x", "e", "xt", "t"]},
+                 "同じ雑音": {"formula": "G(xt, t)"}}
+    }
+
+    class Guess(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.line = nn.Linear(3, 2)
+
+        def forward(self, value: torch.Tensor, time: torch.Tensor
+                    ) -> torch.Tensor:
+            """
+            雑音を加えた点と時刻から, 雑音を当てる関数
+
+            Parameters
+            ----------
+            value: torch.Tensor
+                雑音を加えた点
+            time: torch.Tensor
+                時刻
+
+            Returns
+            ----------
+            guess: torch.Tensor
+                当てた雑音
+            """
+            return self.line(torch.cat([value, time], dim=1))
+
+    composer, run_dir = learn(
+        tmp_path, definition, {"G": Guess()}, epochs=1, batch_size=3,
+        tensors={"train": {"x": points}, "test": {"x": points[:7]}}
+    )
+    head, rows = table(run_dir, "use_1")
+    assert head == ["件", "x 1", "x 2", "e 1", "e 2", "xt 1", "xt 2", "t",
+                    "雑音 1", "雑音 2"]
+    x, e, xt, t, guess = np.split(rows[:, 1:], [2, 4, 6, 7], axis=1)
+    np.testing.assert_allclose(x, points[:7].numpy(), rtol=1e-5)
+    np.testing.assert_allclose(np.sqrt(1 - t) * x + np.sqrt(t) * e, xt,
+                               atol=1e-5)
+    given = torch.tensor(np.hstack([xt, t]), dtype=torch.float32)
+    with torch.no_grad():
+        out = composer.model.networks["G"].line(given)
+    np.testing.assert_allclose(guess, out.numpy(), atol=1e-5)
+
+    # 測る値と同じ乱数なので, 表から計算した値は残した値と同じ
+    row = evaluation(run_dir, "terms")["rows"][0]
+    assert ((guess - e) ** 2).mean() == pytest.approx(row["value"], rel=1e-4)
+
+    # beside を省いても同じ
+    head, rows = table(run_dir, "use_2")
+    assert head == ["件", "xt 1", "xt 2", "同じ雑音 1", "同じ雑音 2"]
+    np.testing.assert_allclose(rows[:, 1:3], xt, atol=1e-5)
+    np.testing.assert_allclose(rows[:, 3:], guess, atol=1e-5)
+
+
+@pytest.mark.parametrize("batch_size", [1, 2])
+def test_small_batches(tmp_path: Path, batch_size: int) -> None:
+    """
+    1 回に渡す件数が少なくても, 見本に全ての件を残し, ほかの件の値に依る式を
+    止めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    batch_size: int
+        1 回に渡す件数
+
+    Returns
+    ----------
+    None
+    """
+    tensors = image_tensors()
+    definition = {**IMAGES, "uses": {"縮めた数": {
+        "formula": "E(image)", "beside": ["image[:, 0, 0]", "G(E(image))"]
+    }}}
+    composer, run_dir = learn(tmp_path, definition, image_nets(), epochs=1,
+                              tensors=tensors, batch_size=batch_size)
+    image = tensors["test"]["image"]
+    with torch.no_grad():
+        codes = composer.model.networks["E"](image)
+    head, rows = table(run_dir, "use_1")
+    assert len(head) == 1 + 8 + 3
+    np.testing.assert_allclose(rows[:, -3:], codes.numpy(), rtol=1e-4)
+    assert "縮めた数 = E(image)。1 行が 1 件です (テスト用の 1〜6 件目)" in (
+        sample(run_dir, "use_1")[0]["caption"]
+    )
+
+    # 1 件しか無い分割があっても, ほかの分割で確認
+    tensors["test"] = {"image": image[:1]}
+    for text, words in (("E(image) - mean(E(image), dim=0)", "ほかの件の値も"),
+                        ("mean(E(image), dim=0)", "件ごとの値になりません")):
+        definition["uses"] = {"答え": {"formula": text}}
+        errors = definition_errors(definition, image_nets(), tensors)
+        assert len(errors) == 1 and words in errors[0]
+
+
+def test_beside_caption(tmp_path: Path) -> None:
+    """
+    使う値と別の表に分けた値の説明に, その値の式を書くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {**IMAGES, "uses": {"戻した画像": {
+        "formula": "G(E(image))", "beside": ["E(image)"]
+    }}}
+    _, run_dir = learn(tmp_path, definition, image_nets(), epochs=1,
+                       tensors=image_tensors())
+    assert "戻した画像 = G(E(image))" in sample(run_dir, "use_1")[0]["caption"]
+    assert sample(run_dir, "use_1_beside_1")[0]["caption"].startswith(
+        "E(image) (「戻した画像」と並べる値)。1 行が 1 件です"
+    )
+
+
+@pytest.mark.parametrize("text", [
+    "x * N(x, y)", "sin(pi * x) * N(x, y)", "x * (1 - x) * y * N(x, y)",
+    "sin(3 * pi * (x + 1)) * y"
+])
+def test_moving_places(tmp_path: Path, text: str) -> None:
+    """
+    範囲の真ん中や端で 0 になる式でも, 2 つの座標を動かした色の図になることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    text: str
+        使う値の式
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    nets = {"N": nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 1))}
+    definition = {
+        "places": {"x": [-1, 1], "y": [-1, 1]}, "points": 32, "steps": 2,
+        "check_points": 32, "models": {"N": {"inputs": ["x", "y"]}},
+        "terms": {"差": {"formula": "mean((N(x, y) - x * y)**2)"}},
+        "uses": {"答え": {"formula": text}}
+    }
+
+    class Joined(nn.Module):
+        def __init__(self, network: nn.Module):
+            super().__init__()
+            self.network = network
+
+        def forward(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+            """
+            2 つの座標を並べて渡す関数
+
+            Parameters
+            ----------
+            x: torch.Tensor
+                1 つ目の座標
+            y: torch.Tensor
+                2 つ目の座標
+
+            Returns
+            ----------
+            value: torch.Tensor
+                モデルの出力
+            """
+            return self.network(torch.cat([x, y], dim=1))
+
+    _, run_dir = learn(tmp_path, definition, {"N": Joined(nets["N"])},
+                       epochs=1)
+    assert sample(run_dir, "use_1")[0]["kind"] == "image"
+    assert table(run_dir, "use_1_values")[0] == ["x", "y", "答え"]
+
+
+def test_reshaped_uses() -> None:
+    """
+    モデルが長さ 1 の軸を消すときと, 渡した中で一番長いものに長さをそろえる
+    ときに, 形が変わることを伝えることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    class Squeezed(nn.Module):
+        def forward(self, value: torch.Tensor) -> torch.Tensor:
+            """
+            長さが 1 の軸を全て消す関数
+
+            Parameters
+            ----------
+            value: torch.Tensor
+                値
+
+            Returns
+            ----------
+            value: torch.Tensor
+                軸を消した値
+            """
+            return value.squeeze()
+
+    class Trimmed(nn.Module):
+        def forward(self, value: torch.Tensor) -> torch.Tensor:
+            """
+            渡した中で一番長い列の長さで切る関数
+
+            Parameters
+            ----------
+            value: torch.Tensor
+                0 で長さをそろえた列
+
+            Returns
+            ----------
+            value: torch.Tensor
+                短くした値
+            """
+            return value[:, :int((value != 0).sum(1).max())]
+
+    lengths = torch.tril(torch.ones(4, 6))
+    for network, rows in ((Squeezed(), lengths[:, None]),
+                          (Trimmed(), lengths)):
+        definition = {
+            "models": {"N": {}, "L": {}},
+            "terms": {"差": {"formula": "mean((L(列) - 1)**2)"}},
+            "uses": {"答え": {"formula": "N(列)"}}
+        }
+        errors = definition_errors(
+            definition, {"N": network, "L": nn.Linear(6, 1)},
+            {name: {"列": rows} for name in ("train", "test")}
+        )
+        assert len(errors) == 1, errors
+        assert "1 件だけで計算すると、値の形が変わります" in errors[0]
+
+
+def test_model_with_draws() -> None:
+    """
+    中で乱数を引くモデルを止めず, 確認の後も乱数の並びが変わらないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    class Noisy(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.line = nn.Linear(3, 3)
+
+        def forward(self, value: torch.Tensor) -> torch.Tensor:
+            """
+            平均に雑音を足して返す関数
+
+            Parameters
+            ----------
+            value: torch.Tensor
+                値
+
+            Returns
+            ----------
+            value: torch.Tensor
+                雑音を足した値
+            """
+            value = self.line(value)
+            return value + torch.randn_like(value)
+
+    points = torch.randn(8, 3)
+    definition = {
+        "models": {"V": {}}, "terms": {"差": {"formula": "mse(V(x), x)"}},
+        "uses": {"答え": {"formula": "V(x)"}}
+    }
+    tensors = {"train": {"x": points}, "test": {"x": points}}
+    network, state = Noisy(), torch.get_rng_state()
+    assert definition_errors(definition, {"V": network}, tensors) == []
+    assert torch.equal(torch.get_rng_state(), state)
+    definition["uses"]["答え"]["formula"] = "V(x) - mean(V(x), dim=0)"
+    errors = definition_errors(definition, {"V": network}, tensors)
+    assert len(errors) == 1 and "ほかの件の値も使って" in errors[0]
+
+
+def test_failed_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    見本を作る所でどのエラーが起きても, 学習の結果とほかの見本を残し, 理由を
+    ログに書くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        関数を差し替える道具
+
+    Returns
+    ----------
+    None
+    """
+    def fail(*_: Any) -> None:
+        """
+        いつもエラーになる関数
+
+        Parameters
+        ----------
+        _: Any
+            渡された値 (使わない)
+
+        Returns
+        ----------
+        None
+        """
+        raise RuntimeError("メモリが足りません")
+
+    monkeypatch.setattr("ml_found.compose.figures.joined_picture", fail)
+    definition = {**IMAGES, "uses": {
+        "戻した画像": {"formula": "G(E(image))"},
+        "縮めた数": {"formula": "E(image)"}
+    }}
+    _, run_dir = learn(tmp_path, definition, image_nets(), epochs=1,
+                       tensors=image_tensors())
+    assert evaluation(run_dir, "terms")["rows"]
+    assert use_names_in(run_dir) == {"use_2"}
+    text = "".join(path.read_text(encoding="utf-8")
+                   for path in run_dir.rglob("*.log"))
+    assert (
+        "使う値「戻した画像」の見本を残せませんでした: RuntimeError: メモリが足り"
+        "ません"
+    ) in text and "Traceback" in text
+
+
 def test_several_starts(tmp_path: Path) -> None:
     """
     始めの値の違う組を同時に解く課題では, 選んだ組の値を残すことを確かめる関数
@@ -478,14 +840,28 @@ def test_followed_model_in_uses() -> None:
 @pytest.mark.parametrize("use, words", [
     # ほかの件の値に依る式
     ({"formula": "E(image) - mean(E(image), dim=0)"},
-     "ほかの件の値も使って計算しているので、1 件だけを渡すと答えが変わります"),
+     "ほかの件の値も使って計算しているので、1 件だけで計算すると答えが変わり"),
     ({"formula": "image - image[0]"}, "ほかの件の値も使って"),
-    ({"formula": "dist(E(image), E(image))"}, "ほかの件の値も使って"),
+    ({"formula": "sort(E(image), dim=0)"}, "sort(…, dim=0) のように"),
+    ({"formula": "dist(E(image), E(image))"}, "1 件だけで計算すると、値の形が"),
     ({"formula": "cumsum(E(image), dim=0)"}, "ほかの件の値も使って"),
     ({"formula": "noise(image) + image / max(image)"}, "ほかの件の値も使って"),
-    ({"formula": "mean(E(image))"}, "全ての件をまとめた 1 つの値になります"),
+    ({"formula": "mean(E(image))"}, "件ごとの値になりません (全ての件を"),
+    ({"formula": "image[0]"}, "決まった件の値になっています"),
+    # ほかの件に引いた乱数に依る式
+    ({"formula": "G(normal(件数, 3)) - mean(G(normal(件数, 3)), dim=0)"},
+     "ほかの件の値も使って"),
+    ({"formula": "image + noise(image) - mean(noise(image), dim=0)"},
+     "ほかの件の値も使って"),
+    ({"formula": "mean(G(normal(件数, 3)), dim=0)"}, "件ごとの値になりません"),
+    # 並べて見せる値も, 同じ確認をする
+    ({"formula": "G(E(image))", "beside": ["image / max(image)"]},
+     "beside の「image / max(image)」: ほかの件の値も使って"),
+    ({"formula": "G(E(image))", "beside": ["max(image)"]},
+     "beside の「max(image)」: 件ごとの値になりません"),
     # 書き間違い
-    ({"formula": "G(E(imege))"}, "imege という名前がありません"),
+    ({"formula": "G(E(imege))"},
+     "imege という名前がありません。使える名前: 件数、image、x、t、E、G。"),
     ({"formula": "G(E(image)"}, "読めません"),
     ({"formula": "G(E(image))", "beside": "image"}, "[受け, 正解] のように"),
     ({"formula": "G(E(image))", "beside": ["正解"]},
@@ -493,11 +869,11 @@ def test_followed_model_in_uses() -> None:
     ({"formula": "G(E(image))", "beside": ["2"]}, "並べられません"),
     ({"formula": "G(E(image))", "kind": "image"}, "kind という項目はありません"),
     ({"beside": ["image"]}, "formula を書いてください"),
-    ({"formula": "x * E(image)"}, "範囲から引く座標 (x) の両方を使う")
+    ({"formula": "x * E(image)"}, "範囲から引く座標 (x) の両方は使えません")
 ])
 def test_use_errors(use: dict, words: str) -> None:
     """
-    使えない式を, 学習の前に理由と一緒に断ることを確かめる関数
+    使えない式を, 学習の前に理由と一緒に止めることを確かめる関数
 
     Parameters
     ----------
@@ -586,7 +962,7 @@ def test_picture_brightness(
 
 def test_use_name() -> None:
     """
-    図や表で見分けられない名前の使う値を断り, 途中の量をそのまま残すときは同じ
+    図や表で見分けられない名前の使う値を止め, 途中の量をそのまま残すときは同じ
     名前にできることを確かめる関数
 
     Parameters

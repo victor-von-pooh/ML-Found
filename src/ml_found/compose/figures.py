@@ -1,6 +1,6 @@
 # 学習の後に使う値の見本を, 今の画面で見られる図と表にして実験に残す部分. 図に
 # するか表にするかは, 1 件分の形から決める (画像は絵, 信号と波形は線の図,
-# 少ない数は表)
+# 数値が少ないものは表)
 import csv
 import math
 from pathlib import Path
@@ -12,19 +12,18 @@ import torch
 
 from ml_found.compose.checks import place_name
 from ml_found.compose.uses import (
-    DATA, DRAWN, FIXED, PLACES, Found, Shown, Viewer
+    DATA, DRAWN, FIXED, LISTED, PLACES, Found, Shown, Viewer
 )
 from ml_found.experiment.results import save_evaluation, save_sample
 from ml_found.formula_syntax import FormulaError
-from ml_found.utils.batch import move_to_device
 
 if TYPE_CHECKING:
     from ml_found.compose.composer import Composer
     from ml_found.compose.definition import Composition
     from ml_found.experiment import Experiment
 
-# 図にする件の数と, 表に書く件の数の上限
-PICTURED, LISTED = 4, 200
+# 図にする件の数
+PICTURED = 4
 
 # 座標が 1 つの線の図と, 2 つの画像の, 軸 1 つの点の数
 LINE_POINTS, GRID_POINTS = 200, 128
@@ -150,7 +149,7 @@ class Album:
 
     def save_rows(self, found: Found, shown: list[Shown], label: str) -> None:
         """
-        1 件ごとに少ない数になる値を, 1 行が 1 件の表にして残す関数
+        1 件ごとの数値が少ない値を, 1 行が 1 件の表にして残す関数
 
         Parameters
         ----------
@@ -176,7 +175,7 @@ class Album:
         place = self.source_text(found, titles, items_text(count))
         self.save_table(
             label, numbered("件", count, columns),
-            f"{formula_text(found)}。1 行が 1 件です ({place})。"
+            f"{formula_text(found, titles[-1])}。1 行が 1 件です ({place})。"
         )
 
     def save_curves(
@@ -426,7 +425,7 @@ class Album:
         """
         texts = [map(number_text, column) for column in columns.values()]
         with tempfile.TemporaryDirectory() as folder:
-            # 日本語の列の名前を読めるように, 印を付けた UTF-8 で書く
+            # 日本語の列の名前を読めるように, BOM 付きの UTF-8 で書く
             path = Path(folder) / "values.csv"
             with open(path, "w", newline="", encoding="utf-8-sig") as file:
                 writer = csv.writer(file)
@@ -470,7 +469,7 @@ class Album:
 
 
 def save_uses(
-    composition: "Composition", composer: "Composer", batch: Mapping,
+    composition: "Composition", composer: "Composer", loader: Any,
     split: str, epoch: Optional[int] = None, note: str = ""
 ) -> None:
     """
@@ -482,8 +481,8 @@ def save_uses(
         並べた行
     composer: Composer
         学習を終えた Composer
-    batch: Mapping
-        測った分割の, 1 回分の点とデータ
+    loader: Any
+        測った分割の, 点とデータを順に返すもの
     split: str
         測った分割
     epoch: Optional[int] = None
@@ -497,16 +496,20 @@ def save_uses(
     """
     if not composition.settings["uses"]:
         return
-    batch = move_to_device(batch, composer.device)
-    viewer = Viewer(composition, composer.model, batch, split)
+    viewer = Viewer(composition, composer.model, loader.first(LISTED), split,
+                    getattr(loader, "size", LISTED))
     album = Album(viewer, composer.experiment, epoch, note)
     for index, name in enumerate(viewer.uses, 1):
-        # 見本を残せなくても, 終わった学習の結果は残す
+        # 見本を残せなくても, 終わった学習の結果は残す. 式の直す所でない
+        # エラー (メモリの不足など) は, 起きた場所もログに書く
         try:
             album.save(name, f"use_{index}")
-        except FormulaError as error:
+        except Exception as error:
+            known = isinstance(error, FormulaError)
+            reason = error if known else f"{type(error).__name__}: {error}"
             composer.logger.warning(
-                f"使う値「{name}」の見本を残せませんでした: {error}"
+                f"使う値「{name}」の見本を残せませんでした: {reason}",
+                exc_info=not known
             )
 
 
@@ -567,7 +570,7 @@ def formula_text(found: Found, title: Optional[str] = None) -> str:
         文 (使う値と別の図か表にした値は, 何と並べる値かを書く)
     """
     if title not in (None, found.name):
-        text = f"{title} ({found.name} と並べる値)"
+        text = f"{title} (「{found.name}」と並べる値)"
     elif found.name == found.text:
         text = found.name
     else:

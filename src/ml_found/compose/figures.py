@@ -34,6 +34,9 @@ IMAGE_SIDE, TABLE_SIDE, TABLE_SIZE = 8, 16, 64
 # 図にする 1 つの値の列の数の上限
 COLUMNS = 4
 
+# グラフの頂点ごとの値などの, 番号の列の見出しと, 線の図にする行の数の上限
+ORDER, GROUP_POINTS = "番号 (0 から)", 1_000
+
 # 0 から 1 の画像とみなす値の下限と上限 (学んだモデルの出力は少しはみ出す)
 BRIGHT = (-0.25, 1.25)
 
@@ -77,6 +80,9 @@ class Album:
             self.save_places(name, label)
             return
         found = self.viewer.found(name, PICTURED)
+        if found.sizes is not None:
+            self.save_groups(found, label)
+            return
         savers = {"table": self.save_rows, "curve": self.save_curves,
                   "image": self.save_images, "file": self.save_arrays,
                   "answer": self.save_answer, "whole": self.save_whole}
@@ -169,8 +175,12 @@ class Album:
         """
         # 図より多くの件を書くので, 件の数を増やして計算し直す
         titles = [item.title for item in shown]
-        shown = [item for item in self.viewer.found(found.name, LISTED).shown
-                 if item.title in titles]
+        found = self.viewer.found(found.name, LISTED)
+        if found.sizes is not None:
+            # 始めの何件かだけが 1 行の値 (辺が 1 本のグラフなど)
+            self.save_groups(found, label)
+            return
+        shown = [item for item in found.shown if item.title in titles]
         count = min(len(item.value) for item in shown)
         columns: dict = {}
         for item in shown:
@@ -180,6 +190,73 @@ class Album:
             label, numbered("件", count, columns),
             f"{formula_text(found, titles[-1])}。1 行が 1 件です ({place})。"
         )
+
+    def save_groups(self, found: Found, label: str) -> None:
+        """
+        1 件が何行かになる値 (グラフの頂点ごとの値など) を, 件と番号の付いた表
+        と, 始めの何件かの線の図にして残す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果 (件ごとの行の数がある)
+        label: str
+            評価と見本の名前
+
+        Returns
+        ----------
+        None
+        """
+        found = self.viewer.found(found.name, LISTED)
+        columns: dict = {}
+        for item in found.shown:
+            columns.update(columns_of(item.title, item.value))
+        titles = [item.title for item in found.shown]
+        count = len(found.shown[-1].value)
+        text = formula_text(found)
+
+        # 番号は, 辺の両端に書く頂点の番号と同じく 0 から数える
+        sizes = found.sizes
+        order = titled(ORDER, columns)
+        places = torch.cat([torch.arange(size) for size in sizes])
+        items = torch.arange(1, len(sizes) + 1).repeat_interleave(
+            torch.tensor(sizes)
+        )
+        table = {titled("件", columns): items[:count], order: places[:count],
+                 **columns}
+        place = self.source_text(found, titles, items_text(len(sizes)))
+        notes = [f"1 件 (1 枚のグラフなど) が何行かになります ({place})。"
+                 "番号は、件の中の上からの順です。"]
+        if len(sizes) < self.viewer.data.count:
+            notes.append(f"全部で {self.viewer.data.count:,} 件あるうちの、始め"
+                         "の件だけです。")
+        if count < sum(sizes):
+            notes.append(f"行が多いので、{sizes[0]:,} 行のうち始めの {count:,} "
+                         "行だけを残しています。")
+        self.save_table(label, table, f"{text}。{''.join(notes)}")
+
+        # 線の図. 列が多ければ, 使う値を含む後ろの何列か. 辺の両端のような頂点
+        # の番号は, ほかの値と縦の軸がそろわないので並べない
+        *others, last = found.shown
+        lined: dict = {}
+        for item in (*(item for item in others
+                       if item.title not in self.viewer.data.numbered), last):
+            lined.update(columns_of(item.title, item.value))
+        drawn = dict(list(lined.items())[-2 * COLUMNS:])
+        start = 0
+        for index, size in enumerate(sizes[:PICTURED]):
+            lines = {name: column[start:start + size][:GROUP_POINTS]
+                     for name, column in drawn.items()}
+            start += size
+            length = len(lines[next(iter(lines))])
+            if length < 2:
+                continue
+            place = self.source_text(found, titles, f"{index + 1} 件目")
+            cut = f"、始めの {length:,} 行" if length < size else ""
+            self.save_curve(f"{label}_{index + 1}", {
+                order: list(range(length)),
+                **{name: column.tolist() for name, column in lines.items()}
+            }, f"{text} ({place}{cut})")
 
     def save_curves(
         self, found: Found, shown: list[Shown], label: str
@@ -668,6 +745,27 @@ def columns_of(title: str, value: torch.Tensor) -> dict[str, torch.Tensor]:
     return columns
 
 
+def titled(name: str, columns: Mapping[str, Any]) -> str:
+    """
+    番号の列の見出しを, ほかの列と見分けられるようにする関数
+
+    Parameters
+    ----------
+    name: str
+        番号の列の見出し
+    columns: Mapping[str, Any]
+        ほかの列
+
+    Returns
+    ----------
+    title: str
+        同じ見出しの列があれば, 言葉を足した見出し
+    """
+    title = f"{name} (上から)" if name in columns else name
+
+    return title
+
+
 def numbered(name: str, count: int, columns: Mapping[str, Any]) -> dict:
     """
     列の前に, 1 からの番号の列を足す関数
@@ -686,8 +784,7 @@ def numbered(name: str, count: int, columns: Mapping[str, Any]) -> dict:
     table: dict
         番号の列を足した並び
     """
-    name = f"{name} (上から)" if name in columns else name
-    table = {name: list(range(1, count + 1)), **columns}
+    table = {titled(name, columns): list(range(1, count + 1)), **columns}
 
     return table
 

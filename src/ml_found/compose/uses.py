@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import copy
 from functools import cached_property
 from itertools import chain
+import math
 from typing import (
     TYPE_CHECKING, Any, Iterable, Iterator, Mapping, NamedTuple, Optional,
     Sequence
@@ -36,6 +37,9 @@ COUNT = "件数"
 # 見本に残す件の数の上限と, 式の形を確かめるときに計算する件の数
 LISTED, TRIED = 200, 4
 
+# 1 件が何行かになる値 (グラフの頂点ごとの値など) を, 1 つの表に残す数の上限
+NUMBERS = 50_000
+
 # 動かすと値が変わる座標かを見る点の数と, ほかの座標を置き直す回数
 PROBED, PROBES = 16, 3
 
@@ -44,8 +48,8 @@ PROBED, PROBES = 16, 3
 DATA, PLACES, DRAWN, FIXED = "data", "places", "drawn", "fixed"
 
 # 使えない式を学習の前に止める文 (使う値の名前の後に続ける). 1 件だけで計算
-# すると値が変わる式, 形が変わる式, 1 件の行の数がそろわない式, 件ごとの値に
-# ならない式の順
+# すると値が変わる式, 形が変わる式, 行の数が使う値と違う式, 値が変わるかを確か
+# められない式, 件ごとの値にならない式の順
 COUPLED = (
     "ほかの{unit}の値も使って計算しているので、1 {unit}だけで計算すると答えが"
     "変わります。mean(…, dim=0) のように{unit}をまとめる計算や、sort(…, dim=0) "
@@ -57,10 +61,13 @@ RESHAPED = (
     "長さをそろえる計算のどれかが、式かモデルに入っていないかを確認して"
     "ください。"
 )
-UNEVEN = (
-    "1 件ごとに行の数が違う値 (グラフの頂点ごとの値など) の見本は、まだ残せま"
-    "せん。1 件ごとに 1 つの値にまとめる式にするか、この行を uses から外して"
-    "ください。"
+UNPAIRED = (
+    "使う値と行の数が違うので、並べられません。頂点ごとの値には頂点ごとの値を、"
+    "辺ごとの値には辺ごとの値を並べてください。"
+)
+DRAWING = (
+    "モデルの中で乱数を引いているので、1 件だけで計算しても同じ値になるかを確かめ"
+    "られません。乱数は、normal(件数, 4) のように式で引いてモデルに渡してください。"
 )
 GATHERED = (
     "{unit}ごとの値になりません (全ての{unit}をまとめた値か、決まった{unit}の"
@@ -77,7 +84,8 @@ class Shown(NamedTuple):
 
 class Found(NamedTuple):
     # 使う値 1 つと, 並べて見せる値を計算した結果. sources は見出しから何で
-    # 決まる値か, rows は渡した座標, axes は動かした座標 (名前と列)
+    # 決まる値か, rows は渡した座標, axes は動かした座標 (名前と列). sizes は
+    # 1 件が何行かになる値の, 件ごとの行の数 (1 件が 1 行なら None)
     name: str
     text: str
     kind: str
@@ -85,6 +93,7 @@ class Found(NamedTuple):
     sources: dict[str, str]
     rows: dict[str, torch.Tensor]
     axes: list[tuple[str, int]]
+    sizes: Optional[list[int]] = None
 
 
 class Part(NamedTuple):
@@ -95,23 +104,22 @@ class Part(NamedTuple):
 
 
 class Draws(TorchFunctionMode):
-    # 式が引く乱数の形を順に覚え, 決めた軸の値を 1 件分にそろえる部分
-    def __init__(self, axes: Sequence[Optional[int]] = (), index: int = 0):
+    # 式が引く乱数の値を順に覚え, 決めた値に替えて渡す部分
+    def __init__(self, given: Sequence[torch.Tensor] = ()):
         super(Draws, self).__init__()
 
-        # 引く順に, 件が並ぶ軸 (無ければ None) と, どの件の値にそろえるかを保存
-        self.axes = axes
-        self.index = index
+        # 引く順に, 替えて渡す値を保存
+        self.given = given
 
-        # 引いた値の形の入れ物を用意
-        self.shapes: list[torch.Size] = []
+        # 引いた値の入れ物を用意
+        self.values: list[torch.Tensor] = []
 
     def __torch_function__(
         self, func: Any, types: Any, args: tuple = (),
         kwargs: Optional[dict] = None
     ) -> Any:
         """
-        PyTorch の関数を呼び, 式の乱数を引いたときだけ値をそろえる関数
+        PyTorch の関数を呼び, 式の乱数を引いたときだけ値を替える関数
 
         Parameters
         ----------
@@ -135,14 +143,10 @@ class Draws(TorchFunctionMode):
             kwargs.get("generator") is None
         ):
             return value
-        axis = self.axes[len(self.shapes)] if (
-            len(self.shapes) < len(self.axes)
-        ) else None
-        self.shapes.append(value.shape)
-        if axis is not None:
-            value = value.index_select(axis, torch.full(
-                (value.shape[axis],), self.index
-            ))
+        order = len(self.values)
+        self.values.append(value)
+        if order < len(self.given) and self.given[order].shape == value.shape:
+            value = self.given[order]
 
         return value
 
@@ -222,6 +226,30 @@ class Viewer:
         spare = {**made, **places}
 
         return spare
+
+    @cached_property
+    def loose(self) -> bool:
+        """
+        1 件が何行かになるデータがあるかを返す関数
+
+        1 枚のグラフを 1 件とするデータでは, 頂点や辺の値を何件か選ぶと, 選んだ
+        グラフの全ての行がつながって返る
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        loose: bool
+            選んだ件の数と行の数が違うデータがあれば True
+        """
+        loose = self.data is not None and any(
+            len(value) != self.count for value
+            in self.data.picked(torch.arange(self.count)).values()
+        )
+
+        return loose
 
     def prepared(
         self, rows: Mapping[str, torch.Tensor], generator: torch.Generator
@@ -440,9 +468,10 @@ class Viewer:
         """
         if part.kind == FIXED:
             return None
+        if part.kind == DATA and self.loose:
+            return self.row_axis(part, size, alone)
         unit = "点" if part.kind == PLACES else "件"
         count = min(size, TRIED)
-        tried = self.picked(rows, torch.arange(count))
         with Draws() as few:
             single = self.value(part.formula, self.scope(
                 self.picked(rows, torch.arange(1)), 1
@@ -451,10 +480,12 @@ class Viewer:
             # モデルの中で引く乱数も, 計算し直すときと同じにする
             torch.default_generator.manual_seed(0)
         with Draws() as many:
-            value = self.value(part.formula, self.scope(tried, count))
+            value = self.value(part.formula, self.scope(
+                self.picked(rows, torch.arange(count)), count
+            ))
         axes = changed_axes(value.shape, single.shape, count)
-        drawn = [changed_axes(size, before, count)
-                 for size, before in zip(many.shapes, few.shapes)]
+        drawn = [changed_axes(after.shape, before.shape, count)
+                 for after, before in zip(many.values, few.values)]
         fixed = count == 1 or part.kind == DRAWN and not any(drawn)
         if value.ndim and axes == [] and fixed:
             # 1 件しか無いときと, 作る数を式に書いたときは, 先頭の軸とみなす
@@ -462,24 +493,124 @@ class Viewer:
         if axes == []:
             raise FormulaError(GATHERED.format(unit=unit))
         if axes is None or len(axes) != 1:
-            uneven = any(len(item) != count for item in tried.values())
-            raise FormulaError(UNEVEN if uneven else
-                               RESHAPED.format(unit=unit))
+            raise FormulaError(RESHAPED.format(unit=unit))
 
         # ほかの件を, データも乱数も同じ件に替えて計算し, 値が変わらないかを
         # 確認 (件の数は変えないので, 引く乱数の並びは同じになる)
-        swapped = [item[0] if item and len(item) == 1 else None
-                   for item in drawn]
         for index in (0, count - 1) if alone else ():
-            same = self.picked(rows, torch.full((count,), index))
+            chosen = torch.full((count,), index)
+            same = self.picked(rows, chosen)
             torch.default_generator.manual_seed(0)
-            with Draws(swapped, index):
+            with Draws([
+                item.index_select(place[0], chosen)
+                if place and len(place) == 1 else item
+                for item, place in zip(many.values, drawn)
+            ]):
                 other = self.value(part.formula, self.scope(same, count))
             if not is_same(value.select(axes[0], index),
                            other.select(axes[0], index)):
                 raise FormulaError(COUPLED.format(unit=unit))
 
         return axes[0]
+
+    def row_axis(self, part: Part, size: int, alone: bool) -> int:
+        """
+        1 件が何行かになるデータの式の値の, 行が並ぶ軸を返す関数
+
+        件を 1 つずつ計算した値をつなげると, 何件かを一度に計算した値と同じに
+        なる軸を探す
+
+        Parameters
+        ----------
+        part: Part
+            データから決まる式
+        size: int
+            件の数
+        alone: bool
+            1 件だけで計算したときと同じ値になるかも確かめるか
+
+        Returns
+        ----------
+        axis: int
+            軸
+
+        Raises
+        ----------
+        FormulaError
+            件ごとに値が決まらない場合
+        """
+        count = min(size, TRIED)
+        with Draws() as many:
+            value = self.value(part.formula, self.scope(
+                self.data.picked(torch.arange(count)), count
+            ))
+        singles, draws = zip(*(self.lone(part.formula, index)
+                               for index in range(count)))
+        axis = joined_axis(value.shape, [item.shape for item in singles])
+        if axis is None:
+            same = all(item.shape == value.shape for item in singles)
+            raise FormulaError((GATHERED if same else RESHAPED).format(
+                unit="件"
+            ))
+
+        # データの名前だけの式は, その件のデータそのもの. 辺の両端の番号は, 何
+        # 件かをつなげると後の件の分がずれるが, 1 件だけで渡せば元の番号になる
+        if not alone or count == 1 or part.formula.text in self.data.tensors:
+            return axis
+
+        # 乱数も, 一度に計算したときのその件の値に替えて計算し, 値が変わらない
+        # かを確認
+        places = [joined_axis(item.shape, shapes) for item, *shapes in zip(
+            many.values, *([item.shape for item in drawn] for drawn in draws)
+        )]
+        pieces = value.split([item.shape[axis] for item in singles], axis)
+        for index in (0, count - 1):
+            given = [item if place is None else item.split(
+                [drawn[order].shape[place] for drawn in draws], place
+            )[index] for order, (item, place)
+                in enumerate(zip(many.values, places))]
+            other = self.lone(part.formula, index, given, seed=0)[0]
+            if not is_same(pieces[index], other):
+                again = self.lone(part.formula, index, given, seed=1)[0]
+                raise FormulaError(
+                    COUPLED.format(unit="件") if is_same(other, again)
+                    else DRAWING
+                )
+
+        return axis
+
+    def lone(
+        self, formula: Formula, index: int,
+        given: Sequence[torch.Tensor] = (), seed: Optional[int] = None
+    ) -> tuple[torch.Tensor, list[torch.Tensor]]:
+        """
+        データの 1 件だけを渡して, 式の値を計算する関数
+
+        Parameters
+        ----------
+        formula: Formula
+            式
+        index: int
+            件の番号
+        given: Sequence[torch.Tensor] = ()
+            式が引く乱数の代わりに渡す値 (引く順)
+        seed: Optional[int] = None
+            モデルの中で引く乱数の種 (None なら決めない)
+
+        Returns
+        ----------
+        found: tuple[torch.Tensor, list[torch.Tensor]]
+            値と, 式が引いた乱数の値
+        """
+        if seed is not None:
+            torch.default_generator.manual_seed(seed)
+        with Draws(given) as draws:
+            value = self.value(formula, self.scope(
+                self.data.picked(torch.tensor([index])), 1
+            ))
+        found = value, draws.values
+
+        return found
 
     def beside(self, name: str, kind: str) -> list[Part]:
         """
@@ -561,17 +692,62 @@ class Viewer:
         for part in beside:
             try:
                 with labeled(part.title):
-                    lines[part.title] = self.item_axis(part, rows, size,
-                                                       alone)
+                    axis = self.item_axis(part, rows, size, alone)
+                    if self.loose and part.kind == DATA != kind and any(
+                        self.lone(part.formula, index)[0].shape[axis] != 1
+                        for index in range(size)
+                    ):
+                        raise FormulaError(UNPAIRED)
+                    lines[part.title] = axis
             except FormulaError:
                 if use.beside is not None:
                     raise
         parts = [part for part in (main, *beside) if part.title in lines]
 
+        # 使う値と並べる値を計算
+        if kind == DATA and self.loose:
+            shown, sizes = self.item_rows(parts, lines, size)
+        else:
+            shown, sizes = self.batched(parts, lines, rows, size), None
+
+        # 使う値を最後に並べる. 省いた beside は, 使う値と同じ形のものだけ
+        first, *others = shown
+        if use.beside is None:
+            others = [item for item in others
+                      if item.value.shape[1:] == first.value.shape[1:]]
+        found = Found(name, use.formula.text, kind, [*others, first],
+                      {part.title: part.kind for part in parts}, rows or {},
+                      axes, sizes)
+
+        return found
+
+    def batched(
+        self, parts: list[Part], lines: Mapping[str, Optional[int]],
+        rows: Optional[Mapping[str, torch.Tensor]], size: int
+    ) -> list[Shown]:
+        """
+        1 件が 1 行の値を, 何件かずつ計算する関数
+
+        Parameters
+        ----------
+        parts: list[Part]
+            計算する式 (先頭が使う値)
+        lines: Mapping[str, Optional[int]]
+            見出しから, 件か点が並ぶ軸 (件の無い値なら None)
+        rows: Optional[Mapping[str, torch.Tensor]]
+            座標 (データの件を使うなら None)
+        size: int
+            件か点の数
+
+        Returns
+        ----------
+        shown: list[Shown]
+            計算した値
+        """
         # データの件は, 学習と同じ件数ずつ計算 (1 回に渡せる件数はモデルの
         # 大きさで決まるため). 並べる値は使う値と同じ Scope で計算し, 途中の
         # 量に使った乱数をそろえる
-        step = self.data.size if kind == DATA else size
+        step = self.data.size if parts[0].kind == DATA else size
         generator = self.composition.generator(self.split)
         values: dict = {part.title: [] for part in parts}
         for start in range(0, size, step):
@@ -590,14 +766,65 @@ class Viewer:
         shown = [Shown(title, torch.cat(pieces) if len(pieces) > 1
                        else pieces[0]) for title, pieces in values.items()]
 
-        # 使う値を最後に並べる. 省いた beside は, 使う値と同じ形のものだけ
-        first, *others = shown
-        if use.beside is None:
-            others = [item for item in others
-                      if item.value.shape[1:] == first.value.shape[1:]]
-        found = Found(name, use.formula.text, kind, [*others, first],
-                      {part.title: part.kind for part in parts}, rows or {},
-                      axes)
+        return shown
+
+    def item_rows(
+        self, parts: list[Part], lines: Mapping[str, Optional[int]], size: int
+    ) -> tuple[list[Shown], Optional[list[int]]]:
+        """
+        1 件が何行かになるデータの値を, 使うときと同じく 1 件ずつ計算する関数
+
+        Parameters
+        ----------
+        parts: list[Part]
+            計算する式 (先頭が使う値)
+        lines: Mapping[str, Optional[int]]
+            見出しから, 行が並ぶ軸
+        size: int
+            件の数の上限
+
+        Returns
+        ----------
+        found: tuple[list[Shown], Optional[list[int]]]
+            計算した値と, 件ごとの行の数 (どの件も 1 行なら None). 行の数が使う
+            値と違う値は除く. 残す数の上限を超える件は残さず, 始めの 1 件だけ
+            で超えるときは途中の行まで残す
+
+        Raises
+        ----------
+        FormulaError
+            beside に書いた値の行の数が, 使う値と違う場合
+        """
+        name = parts[0].title
+        written = self.uses[name].beside is not None
+        generator = self.composition.generator(self.split)
+        values: dict = {part.title: [] for part in parts}
+        sizes: list[int] = []
+        limit = NUMBERS
+        for index in range(size):
+            scope = self.scope(self.data.picked(torch.tensor([index])), 1,
+                               generator)
+            pieces = {part.title: self.value(part.formula, scope).movedim(
+                lines[part.title], 0
+            ).cpu() for part in parts}
+            count = len(pieces[name])
+            for part in parts:
+                if written and len(pieces[part.title]) != count:
+                    with labeled(part.title):
+                        raise FormulaError(UNPAIRED)
+            parts = [part for part in parts
+                     if len(pieces[part.title]) == count]
+            limit = max(1, NUMBERS // max(1, sum(
+                math.prod(pieces[part.title].shape[1:]) for part in parts
+            )))
+            if sizes and sum(sizes) + count > limit:
+                break
+            sizes.append(count)
+            for part in parts:
+                values[part.title].append(pieces[part.title])
+        shown = [Shown(part.title, torch.cat(values[part.title])[:limit])
+                 for part in parts]
+        found = shown, sizes if any(count != 1 for count in sizes) else None
 
         return found
 
@@ -840,6 +1067,35 @@ def changed_axes(
         axes = None
 
     return axes
+
+
+def joined_axis(
+    whole: Sequence[int], sizes: Sequence[Sequence[int]]
+) -> Optional[int]:
+    """
+    1 件ずつの値をつなげると, 一度に計算した値の形になる軸を返す関数
+
+    Parameters
+    ----------
+    whole: Sequence[int]
+        何件かを一度に計算した値の形
+    sizes: Sequence[Sequence[int]]
+        1 件ずつ計算した値の形
+
+    Returns
+    ----------
+    axis: Optional[int]
+        軸 (つなげても同じ形にならなければ None)
+    """
+    axis = next((
+        axis for axis in range(len(whole)) if all(
+            len(size) == len(whole)
+            and [*size[:axis], *size[axis + 1:]]
+            == [*whole[:axis], *whole[axis + 1:]] for size in sizes
+        ) and sum(size[axis] for size in sizes) == whole[axis]
+    ), None)
+
+    return axis
 
 
 def is_paired(kind: str, other: str) -> bool:

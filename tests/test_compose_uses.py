@@ -20,7 +20,7 @@ from ml_found.compose.figures import (
 )
 from ml_found.experiment.results import load_samples
 from test_compose import evaluation, learn, solution
-from test_compose_graphs import Rows, networks_of_roads
+from test_compose_graphs import Passing, Rows, networks_of_roads
 from test_compose_tuning import (
     INPUTS, TEXT, Reader, counted, split_questions
 )
@@ -30,6 +30,36 @@ IMAGES = {
     "models": {"E": {}, "G": {}},
     "terms": {"戻す誤差": {"formula": "mse(G(E(image)), image)"}}
 }
+
+
+# 出発点かどうかだけから, 道の網の頂点ごとの道のりを当てる課題
+GUESS = {
+    "models": {"L": {}},
+    "terms": {"差": {
+        "formula": "mean((L(stack(出発点, dim=1))[:, 0] - 答え)^2)"
+    }}
+}
+
+
+class Shaken(nn.Module):
+    # 渡した値に, モデルの中で引いた雑音を足して返すモデル
+    def forward(self, value: torch.Tensor) -> torch.Tensor:
+        """
+        雑音を足して返す関数
+
+        Parameters
+        ----------
+        value: torch.Tensor
+            値
+
+        Returns
+        ----------
+        output: torch.Tensor
+            雑音を足した値
+        """
+        output = value + torch.randn_like(value)
+
+        return output
 
 
 def image_nets() -> dict:
@@ -651,10 +681,37 @@ def test_sequence_uses(tmp_path: Path) -> None:
         assert scores[index, 3] == pytest.approx(wanted, rel=1e-3)
 
 
+def road_splits(count: int = 7) -> dict:
+    """
+    大きさの違う道の網を, 分割ごとに作る関数
+
+    Parameters
+    ----------
+    count: int = 7
+        網の数
+
+    Returns
+    ----------
+    tensors: dict
+        分割の名前から, 網を 1 件とするデータ. 大きさは網ごとの頂点の数, 所属は
+        頂点がどの網のものか
+    """
+    tensors = {}
+    for seed, split in enumerate(("train", "valid", "test")):
+        roads = networks_of_roads(count, 4, 9, seed)
+        sizes = [len(item) for item in roads["答え"].values]
+        tensors[split] = {
+            **roads, "大きさ": torch.tensor(sizes),
+            "所属": Rows([torch.zeros(size, dtype=torch.long)
+                          for size in sizes], [1] * count)
+        }
+
+    return tensors
+
+
 def test_graph_uses(tmp_path: Path) -> None:
     """
-    1 枚のグラフを 1 件とするデータでは, グラフごとの値を残し, 頂点ごとの値は
-    まだ残せないと伝えることを確かめる関数
+    1 枚のグラフを 1 件とするデータの, グラフごとの値が残ることを確かめる関数
 
     Parameters
     ----------
@@ -665,26 +722,12 @@ def test_graph_uses(tmp_path: Path) -> None:
     ----------
     None
     """
-    tensors = {}
-    for seed, split in enumerate(("train", "valid", "test")):
-        roads = networks_of_roads(7, 4, 9, seed)
-        sizes = [len(item) for item in roads["答え"].values]
-        tensors[split] = {
-            **roads, "大きさ": torch.tensor(sizes),
-            "所属": Rows([torch.zeros(size, dtype=torch.long)
-                          for size in sizes], [1] * 7)
-        }
-    definition = {
-        "models": {"L": {}},
-        "terms": {"差": {"formula": "mean((L(stack(出発点, dim=1))[:, 0] - 答え)^2)"}},
-        "uses": {"平均の道のり": {
-            "formula": "sum_at(答え, 所属, 大きさ) / 大きさ",
-            "beside": ["大きさ"]
-        }}
-    }
-    nets = {"L": nn.Linear(1, 1)}
-    _, run_dir = learn(tmp_path, definition, nets, tensors=tensors, epochs=1,
-                       batch_size=3)
+    tensors = road_splits()
+    definition = {**GUESS, "uses": {"平均の道のり": {
+        "formula": "sum_at(答え, 所属, 大きさ) / 大きさ", "beside": ["大きさ"]
+    }}}
+    _, run_dir = learn(tmp_path, definition, {"L": nn.Linear(1, 1)},
+                       tensors=tensors, epochs=1, batch_size=3)
     head, rows = table(run_dir, "use_1")
     assert head == ["件", "大きさ", "平均の道のり"]
     lengths = tensors["test"]["答え"].values
@@ -692,14 +735,218 @@ def test_graph_uses(tmp_path: Path) -> None:
                                             for item in lengths], rtol=1e-5)
     np.testing.assert_array_equal(rows[:, 1], list(map(len, lengths)))
 
-    # ほかのグラフの値に依る式と, 頂点ごとの値
-    for text, words in (
-        ("sum_at(答え, 所属, 大きさ) - mean(答え)", "ほかの件の値も使って"),
-        ("L(stack(出発点, dim=1))[:, 0]", "1 件ごとに行の数が違う値")
-    ):
-        definition["uses"] = {"値": {"formula": text}}
-        errors = definition_errors(definition, nets, tensors)
-        assert len(errors) == 1 and words in errors[0]
+
+def test_vertex_uses(tmp_path: Path) -> None:
+    """
+    頂点ごとの値と辺ごとの値が, グラフを 1 枚ずつ計算した値と同じになり, 件と
+    番号の付いた表と線の図で残ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    tensors, nets = road_splits(), {"P": Passing()}
+    definition = {
+        "models": {"P": {}},
+        "values": {"道のり": "P(出発点, src, dst)[:, 0]"},
+        "terms": {"差": {"formula": "mean((道のり - 答え)^2)"}},
+        "uses": {
+            "予測": {"formula": "道のり", "beside": ["答え", "答え - 道のり"]},
+            "通る道": {"formula": "道のり[src] + 道"},
+            "組": {"formula": "stack(道のり, 出発点, dim=1)", "beside": []},
+            "道": {"formula": "道", "beside": ["src", "dst"]},
+            "波": {"formula": "complex(道, 道のり[src])", "beside": ["src"]}
+        }
+    }
+    composer, run_dir = learn(tmp_path, definition, nets, tensors=tensors,
+                              epochs=1, batch_size=3)
+    head, rows = table(run_dir, "use_1")
+    assert head == ["件", "番号 (0 から)", "答え", "答え - 道のり", "予測"]
+    test, net = tensors["test"], composer.model.networks["P"]
+    names = ("出発点", "src", "dst", "答え", "道")
+    start, passed = 0, 0
+    ends = table(run_dir, "use_2")
+    # 並べる値を省くと, 式に直に書いたデータのうち行の数が同じもの
+    assert ends[0] == ["件", "番号 (0 から)", "道", "src", "通る道"]
+    for index in range(7):
+        first, src, dst, answer, road = (test[name].values[index]
+                                         for name in names)
+        with torch.no_grad():
+            wanted = net(first, src, dst)[:, 0]
+        part = rows[start:start + len(answer)]
+        start += len(answer)
+        assert set(part[:, 0]) == {index + 1}
+        np.testing.assert_array_equal(part[:, 1], range(len(answer)))
+        np.testing.assert_allclose(part[:, 2], answer, rtol=1e-5)
+        np.testing.assert_allclose(part[:, 4], wanted, rtol=1e-4, atol=1e-5)
+        np.testing.assert_allclose(part[:, 3], answer - wanted, rtol=1e-3,
+                                   atol=1e-4)
+        edges = ends[1][passed:passed + len(src)]
+        passed += len(src)
+        np.testing.assert_array_equal(edges[:, 3], src)
+        np.testing.assert_allclose(edges[:, 4], wanted[src] + road, rtol=1e-3,
+                                   atol=1e-4)
+    assert (start, passed) == (len(rows), len(ends[1]))
+    assert table(run_dir, "use_3")[0][2:] == ["組 1", "組 2"]
+    # 辺の両端の番号は, 線の図には入れない
+    assert evaluation(run_dir, "use_4_1")["columns"] == [head[1], "道"]
+    assert evaluation(run_dir, "use_5_1")["columns"] == [
+        head[1], "波 (実部)", "波 (虚部)"
+    ]
+    # 辺の両端は, 何枚目のグラフでも, その中の頂点の番号
+    np.testing.assert_array_equal(table(run_dir, "use_4")[1][:, 3],
+                                  torch.cat(test["dst"].values))
+
+    # 始めの 4 枚の線の図. 説明に, 件と番号の数え方を書く
+    curve = evaluation(run_dir, "use_1_2")
+    assert (curve["x"], curve["columns"]) == (head[1], head[1:])
+    second = rows[rows[:, 0] == 2]
+    assert [row["予測"] for row in curve["rows"]] == pytest.approx(
+        list(second[:, 4]), rel=1e-4
+    )
+    assert "テスト用の 2 件目" in curve["description"]
+    caption = sample(run_dir, "use_1")[0]["caption"]
+    assert "1〜7 件目" in caption and "件の中の上からの順" in caption
+    assert "use_1_5" not in use_names_in(run_dir)
+
+
+def test_vertex_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    行が多いときは, 上限までの件か行だけを残し, 切ったことを説明に書くことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        上限を小さくする
+
+    Returns
+    ----------
+    None
+    """
+    tensors = road_splits()
+    sizes = [len(item) for item in tensors["test"]["答え"].values]
+    definition = {**GUESS, "uses": {"差": {
+        "formula": "L(stack(出発点, dim=1))[:, 0] - 答え", "beside": ["答え"]
+    }}}
+    for limit, items, count in ((2 * sum(sizes[:3]) + 1, 3, sum(sizes[:3])),
+                                (6, 1, 3)):
+        monkeypatch.setattr("ml_found.compose.uses.NUMBERS", limit)
+        _, run_dir = learn(tmp_path / str(limit), definition,
+                           {"L": nn.Linear(1, 1)}, tensors=tensors, epochs=1)
+        rows = table(run_dir, "use_1")[1]
+        assert len(rows) == count and set(rows[:, 0]) == {*range(1, items + 1)}
+        caption = sample(run_dir, "use_1")[0]["caption"]
+        assert "全部で 7 件あるうちの、始めの件だけ" in caption
+        assert (f"{sizes[0]} 行のうち始めの 3 行だけ" in caption) == (
+            count == 3
+        )
+
+
+def test_vertex_draws(tmp_path: Path) -> None:
+    """
+    頂点ごとに乱数を足す式を残せることと, 試すたびに同じ乱数で比べて, 件を
+    またぐ式だけを止めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    tensors, nets = road_splits(), {"L": nn.Linear(1, 1)}
+    noisy = "答え + 0.1 * noise(答え)"
+    definition = {**GUESS, "values": {"揺れ": noisy}, "uses": {"揺らした道": {
+        "formula": "揺れ", "beside": ["揺れ - 答え"]
+    }}}
+    _, run_dir = learn(tmp_path, definition, nets, tensors=tensors, epochs=1)
+    rows = table(run_dir, "use_1")[1]
+    answer = torch.cat(tensors["test"]["答え"].values)
+    np.testing.assert_allclose(rows[:, 3] - rows[:, 2], answer, atol=1e-4)
+    assert 0.05 < rows[:, 2].std() < 0.15
+    definition["uses"] = {"値": {"formula": f"{noisy} - mean(noise(答え))"}}
+    errors = definition_errors(definition, nets, tensors)
+    assert len(errors) == 1 and "ほかの件の値も使って" in errors[0]
+
+
+@pytest.mark.parametrize("item, words", [
+    # ほかのグラフの値に依る式
+    ({"formula": "sum_at(答え, 所属, 大きさ) - mean(答え)"},
+     "ほかの件の値も使って"),
+    ({"formula": "答え - max(答え)"}, "ほかの件の値も使って"),
+    ({"formula": "dist(stack(答え, dim=1), stack(答え, dim=1))"},
+     "値の形が変わります"),
+    # 頂点ごとの値の横に, 辺ごとの値とグラフごとの値
+    ({"formula": "答え", "beside": ["出発点", "道"]}, "beside の「道」"),
+    ({"formula": "答え", "beside": ["大きさ"]}, "行の数が違うので"),
+    ({"formula": "大きさ", "beside": ["答え"]}, "行の数が違うので"),
+    # 作った値の横に, 頂点ごとの値
+    ({"formula": "normal(件数, 1)", "beside": ["答え"]}, "行の数が違うので"),
+    # モデルの中で引く乱数
+    ({"formula": "Q(答え)"}, "モデルの中で乱数を引いている")
+])
+def test_vertex_errors(item: dict, words: str) -> None:
+    """
+    グラフのデータで残せない式を, 学習の前に断ることを確かめる関数
+
+    Parameters
+    ----------
+    item: dict
+        使う値の書き方
+    words: str
+        文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    definition = {**GUESS, "models": {"L": {}, "Q": {}},
+                  "uses": {"値": item}}
+    nets = {"L": nn.Linear(1, 1), "Q": Shaken()}
+    errors = definition_errors(definition, nets, road_splits())
+    assert len(errors) == 1 and words in errors[0]
+
+
+def test_single_edges(tmp_path: Path) -> None:
+    """
+    始めの何件かの辺が 1 本でも, 後の件の辺を落とさずに残すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    roads = [torch.rand(count) for count in (1, 1, 1, 1, 3, 2)]
+    tensors = {split: {"道": Rows(roads), "数": torch.arange(6.0)}
+               for split in ("train", "valid", "test")}
+    definition = {
+        "unknowns": {"w": {"shape": []}},
+        "terms": {"差": {"formula": "mean((w * 道 - 1)^2)"}},
+        "uses": {"長さ": {"formula": "2 * 道"}, "数の倍": {"formula": "2 * 数"}}
+    }
+    _, run_dir = learn(tmp_path, definition, tensors=tensors, epochs=1)
+    head, rows = table(run_dir, "use_1")
+    assert head[:2] == ["件", "番号 (0 から)"]
+    assert list(rows[:, 0]) == [1, 2, 3, 4, 5, 5, 5, 6, 6]
+    np.testing.assert_allclose(rows[:, -1], 2 * torch.cat(roads), rtol=1e-5)
+    head, rows = table(run_dir, "use_2")
+    assert head[0] == "件" and list(rows[:, -1]) == [0, 2, 4, 6, 8, 10]
 
 
 def test_beside_caption(tmp_path: Path) -> None:

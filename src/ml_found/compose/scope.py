@@ -13,7 +13,8 @@ from torch import nn
 from ml_found.compose.book import PROGRESS, STEP, Book, Loop
 from ml_found.compose.tuning import HALVES
 from ml_found.formula import (
-    ShapeError, check_count, check_order, compute, shape_text, tensor_of
+    ShapeError, all_hold, check_count, check_order, compute, shape_text,
+    tensor_of
 )
 from ml_found.formula_syntax import FormulaError, normal_name
 
@@ -484,16 +485,7 @@ class Scope:
         FormulaError
             軸が無いか, 複素数か, NaN か無限大がある場合
         """
-        check_order(logits)
-        if not logits.ndim:
-            raise FormulaError(
-                "pick には、最後の軸が選ぶ番号の値を渡してください。"
-            )
-        chances = logits.detach().cpu().double().softmax(-1)
-        if not bool(chances.isfinite().all()):
-            raise FormulaError(
-                "pick に渡した値に NaN か無限大があり、確率を計算できません。"
-            )
+        chances = chances_of(logits)
         value = torch.multinomial(
             chances.reshape(-1, chances.shape[-1]), 1,
             generator=self.generator
@@ -592,7 +584,9 @@ class Scope:
         scope: Scope
             残りの値は今の Scope から引くもの
         """
-        scope = Scope(
+        # 乱数の引き方を替えた Scope でも, 同じ引き方のまま値を替えられるように,
+        # 自分と同じクラスで作る
+        scope = type(self)(
             {**self.values, **changed}, self.book, self.networks,
             self.generator, self.device, self, changed, self.skips
         )
@@ -698,6 +692,39 @@ class Scope:
             current = following
 
         return history
+
+
+def chances_of(logits: torch.Tensor) -> torch.Tensor:
+    """
+    pick に渡した値から, 番号ごとの確率を計算する関数
+
+    Parameters
+    ----------
+    logits: torch.Tensor
+        softmax に通す前の値 (最後の軸が選ぶ番号)
+
+    Returns
+    ----------
+    chances: torch.Tensor
+        確率 (CPU の倍精度. 勾配は流れない)
+
+    Raises
+    ----------
+    FormulaError
+        軸が無いか, 複素数か, NaN か無限大がある場合
+    """
+    check_order(logits)
+    if not logits.ndim:
+        raise FormulaError(
+            "pick には、最後の軸が選ぶ番号の値を渡してください。"
+        )
+    chances = logits.detach().cpu().double().softmax(-1)
+    if not all_hold(chances.isfinite()):
+        raise FormulaError(
+            "pick に渡した値に NaN か無限大があり、確率を計算できません。"
+        )
+
+    return chances
 
 
 def row_value(row: str, tree: ast.AST, scope: Scope) -> Any:

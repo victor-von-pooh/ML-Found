@@ -108,6 +108,40 @@ class ExperienceBuffer:
         )
         self.current_violations += int(bool(violation))
 
+    def add_steps(
+        self, observations: np.ndarray, actions: np.ndarray,
+        rewards: np.ndarray, behavior_log_probs: np.ndarray,
+        violations: int = 0
+    ) -> None:
+        """
+        複数の歩の経験を, 途中のエピソードにまとめて加える関数
+
+        Parameters
+        ----------
+        observations: np.ndarray
+            (歩数, …) の, 行動を選んだときの観測
+        actions: np.ndarray
+            選んだ行動 (番号なら (歩数,), 連続の行動なら (歩数, 要素の数))
+        rewards: np.ndarray
+            (歩数,) の報酬
+        behavior_log_probs: np.ndarray
+            (歩数,) の, 行動を選んだ確率 (連続の行動では確率密度) の対数
+        violations: int = 0
+            安全の違反があった歩の数
+
+        Returns
+        ----------
+        None
+        """
+        # add で 1 歩ずつ加えたときと同じ形にする
+        chosen = (actions.tolist() if actions.ndim == 1
+                  else list(actions.astype(np.float32)))
+        self.current.extend(zip(
+            list(observations.astype(np.float32)), chosen, rewards.tolist(),
+            behavior_log_probs.tolist()
+        ))
+        self.current_violations += int(violations)
+
     def end_episode(
         self, success: Optional[bool] = None, terminated: bool = True,
         final_observation: Optional[Any] = None

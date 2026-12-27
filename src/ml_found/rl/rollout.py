@@ -1149,6 +1149,26 @@ def load_env_state(env: Any, states: Optional[list]) -> list[str]:
     return messages
 
 
+def runs_together(env: Any) -> bool:
+    """
+    複数のエピソードを同時に進められる環境かを返す関数
+
+    Parameters
+    ----------
+    env: Any
+        Gymnasium の形の環境
+
+    Returns
+    ----------
+    together: bool
+        クラスが run_episodes を持つ (式で書いた環境) なら True. Wrapper で包む
+        と, Wrapper の変換を通すために 1 つずつ進める
+    """
+    together = callable(getattr(type(env), "run_episodes", None))
+
+    return together
+
+
 class RolloutLoader:
     def __init__(
         self, env: Any, model: nn.Module, episodes: Optional[int] = None,
@@ -1372,14 +1392,26 @@ class RolloutLoader:
         buffer = ExperienceBuffer(self.gamma)
         n_episodes = 0
         n_steps = 0
+        together = runs_together(self.env)
         while True:
-            stats = run_episode(
-                self.env, self.model, buffer, self.exploration, False,
-                self.next_seed(), self.max_episode_steps, self.safety_key,
-                self.success_key, self.kind
-            )
-            n_episodes += 1
-            n_steps += stats["length"]
+            if together:
+                # 1 回の更新に使うエピソードを同時に進める
+                count = self.batch_episodes if self.episodes is None else min(
+                    self.batch_episodes, self.episodes - n_episodes
+                )
+                stats = self.env.run_episodes(
+                    self.model, buffer, self.exploration, False, count,
+                    self.next_seed(), self.max_episode_steps,
+                    self.safety_key, self.success_key
+                )
+            else:
+                stats = [run_episode(
+                    self.env, self.model, buffer, self.exploration, False,
+                    self.next_seed(), self.max_episode_steps,
+                    self.safety_key, self.success_key, self.kind
+                )]
+            n_episodes += len(stats)
+            n_steps += sum(item["length"] for item in stats)
             finished = (
                 n_episodes >= self.episodes if self.episodes is not None
                 else n_steps >= self.steps
@@ -1521,12 +1553,20 @@ class EvaluationLoader:
 
         # エポックの間で比べられるように, エピソードごとに seed + 番号で初期化
         buffer = ExperienceBuffer()
-        for index in range(self.episodes):
-            run_episode(
-                self.env, self.model, buffer, Exploration(), True,
-                self.seed + index, self.max_episode_steps, self.safety_key,
-                self.success_key, self.kind, trajectory, index
+        seeds = [self.seed + index for index in range(self.episodes)]
+        if runs_together(self.env):
+            self.env.run_episodes(
+                self.model, buffer, Exploration(), True, len(seeds), seeds,
+                self.max_episode_steps, self.safety_key, self.success_key,
+                trajectory
             )
+        else:
+            for index, seed in enumerate(seeds):
+                run_episode(
+                    self.env, self.model, buffer, Exploration(), True, seed,
+                    self.max_episode_steps, self.safety_key,
+                    self.success_key, self.kind, trajectory, index
+                )
         batch = buffer.to_batch()
         if trajectory is not None:
             self.trajectory = trajectory

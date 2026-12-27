@@ -97,8 +97,8 @@ def save_results(
     save_evaluation(
         experiment, "terms", rows, split, baseline=rival, epoch=epoch,
         description=noted("式ごとの値。満たす式は、破った量の 2 乗の平均と、"
-                          "最も大きく破った量 (worst) と、比べる値の大きさに対"
-                          "する割合 (worst_share)", note),
+                          "最も大きく破った量 (worst) と、破った量を比べる値の"
+                          "大きさで割った割合の最大 (worst_share)", note),
         better={"value": "lower"}
     )
 

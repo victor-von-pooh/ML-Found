@@ -13,6 +13,7 @@ from ml_found.compose.parts import (
     Batches, Joint, Mixed, Points, Unknowns
 )
 from ml_found.compose.scope import Scope
+from ml_found.compose.streams import generator_of
 from ml_found.formula import Formula
 from ml_found.formula_syntax import (
     CONSTANTS, FUNCTIONS, FormulaError, normal_name
@@ -42,8 +43,8 @@ KEYS = {
 # 1 以上の整数を書く項目
 COUNTS = ("points", "steps", "check_points", "trials")
 
-# 検証とテストの点と乱数の種 (実験の種を変えても, 同じ値で比べるため)
-CHECK_SEEDS = {"valid": 1, "test": 2}
+# 実験の種を変えても, 毎回同じ点と乱数で比べる分割
+CHECKS = ("valid", "test")
 
 # 定義を確かめるときに渡す件数と点の数
 TRIAL_ROWS = 16
@@ -452,8 +453,7 @@ def loaders_of(
     if not tensors:
         loaders = {
             "train": Points(places, points, int(settings["steps"])),
-            **{split: Points(places, checks, 1, seed)
-               for split, seed in CHECK_SEEDS.items()}
+            **{split: Points(places, checks, 1, split) for split in CHECKS}
         }
     else:
         loaders = {}
@@ -462,7 +462,7 @@ def loaders_of(
                               split == "train")
             loaders[split] = batches if not places else Mixed(batches, Points(
                 places, points if split == "train" else checks,
-                len(batches), CHECK_SEEDS.get(split)
+                len(batches), split if split in CHECKS else None
             ))
 
     return loaders
@@ -557,7 +557,7 @@ def definition_errors(
     batch = next(iter(loaders_of(composition, tensors, TRIAL_ROWS)["train"]))
     scope = composition.scope(
         joint, {name: value[:TRIAL_ROWS] for name, value in batch.items()},
-        torch.Generator().manual_seed(0)
+        generator_of("trial")
     )
     formulas = {name: term.formula for name, term in composition.terms.items()}
     for name, formula in {**formulas, **composition.measures}.items():

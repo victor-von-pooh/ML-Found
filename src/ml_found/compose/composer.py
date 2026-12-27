@@ -7,11 +7,10 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 import torch
 from torch import nn
 
-from ml_found.compose.definition import (
-    CHECK_SEEDS, Composition, joint_of, loaders_of
-)
+from ml_found.compose.definition import Composition, joint_of, loaders_of
 from ml_found.compose.parts import Joint, Multiplier, Unknowns
 from ml_found.compose.results import save_results
+from ml_found.compose.streams import generator_of
 from ml_found.training.trainer import Trainer
 from ml_found.utils.batch import move_to_device
 
@@ -213,7 +212,7 @@ def check_generator(split: str) -> torch.Generator:
     generator: torch.Generator
         乱数生成器
     """
-    generator = torch.Generator().manual_seed(CHECK_SEEDS.get(split, 0))
+    generator = generator_of(f"check {split}")
 
     return generator
 
@@ -322,7 +321,7 @@ def best_trial(
     """
     unknowns = Unknowns(composition.settings["unknowns"], seed)
     joint = Joint({}, unknowns).to(device)
-    generator = torch.Generator().manual_seed(seed + 1)
+    generator = generator_of("rival", seed)
     batch = move_to_device(next(iter(loader)), device)
     best, chosen = None, None
     for _ in range(count):

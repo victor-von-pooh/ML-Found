@@ -6,6 +6,8 @@ from typing import Iterable, Iterator, Mapping, Optional
 import torch
 from torch import nn
 
+from ml_found.compose.streams import generator_of
+
 # 満たす式の強さを, 書いた重みの何倍まで上げるか
 STRENGTH_LIMIT = 1000
 
@@ -24,7 +26,7 @@ class Unknowns(nn.Module):
         # 始めの値 (書いていなければ, 範囲の中から引いた値) で始める変数を
         # 定義. 範囲を -1 から 1 に直した値で持つので, 範囲の大きさが違って
         # も同じ学習率で動かせる
-        generator = torch.Generator().manual_seed(seed)
+        generator = generator_of("unknown", seed)
         begin = {**self.draw(generator), **{
             name: self.inward(name, value)
             for name, value in (starts or {}).items()
@@ -349,15 +351,15 @@ class Joint(nn.Module):
 class Points:
     def __init__(
         self, places: Mapping[str, Mapping], count: int, batches: int,
-        seed: Optional[int] = None
+        split: Optional[str] = None
     ):
         # 座標の範囲と列の数, 1 回に引く点の数, 引く回数を保存
         self.places = dict(places)
         self.count = count
         self.batches = batches
 
-        # 毎回同じ点にする場合の種を保存 (None なら学習の乱数で引く)
-        self.seed = seed
+        # 毎回同じ点にする場合の分割の名前を保存 (None なら学習の乱数で引く)
+        self.split = split
 
     def __len__(self) -> int:
         """
@@ -388,8 +390,8 @@ class Points:
             座標の名前から (点の数, 列の数) の値 (座標が無ければ空の辞書)
         """
         generator = None
-        if self.seed is not None:
-            generator = torch.Generator().manual_seed(self.seed)
+        if self.split is not None:
+            generator = generator_of(f"points {self.split}")
         for _ in range(self.batches):
             yield {
                 name: item["low"] + (item["high"] - item["low"]) * torch.rand(

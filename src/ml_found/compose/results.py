@@ -9,6 +9,7 @@ import torch
 from ml_found.compose.book import STEP
 from ml_found.compose.definition import Composition
 from ml_found.compose.parts import Unknowns
+from ml_found.compose.streams import generator_of
 from ml_found.experiment.results import save_evaluation, save_sample
 from ml_found.utils.batch import move_to_device
 
@@ -273,7 +274,7 @@ def save_paths(
         return
     scope = composition.scope(
         composer.model, move_to_device(batch, composer.device),
-        torch.Generator().manual_seed(0)
+        generator_of("path")
     )
     for name in composition.book.owners:
         value = scope[name].detach().cpu()

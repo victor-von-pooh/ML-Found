@@ -15,8 +15,8 @@ from ml_found import load_evaluations, load_project_config, start_experiment
 from ml_found.compose import (
     Composer, Composition, definition_errors, train_composition
 )
-from ml_found.compose.composer import grouped_loss
-from ml_found.compose.definition import joint_of
+from ml_found.compose.composer import best_trial, grouped_loss
+from ml_found.compose.definition import joint_of, loaders_of
 from ml_found.compose.parts import Joint, Unknowns
 from ml_found.training.callbacks import load_checkpoint
 
@@ -722,6 +722,44 @@ def test_definition_reads_without_torch() -> None:
         "assert 'torch' not in sys.modules"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_hidden_answer_is_not_drawn_again(seed: int) -> None:
+    """
+    実験の種をどの数にしても, 求める値の始めの値と比べる相手が, 乱数で決めた
+    隠した正解と同じ値にならないことを確かめる関数
+
+    同じ値になると, 学習が何もしなくても解けたように見える
+
+    Parameters
+    ----------
+    seed: int
+        実験の種
+
+    Returns
+    ----------
+    None
+    """
+    composition = Composition({
+        "constants": {"truth": "normal(6)"},
+        "unknowns": {
+            "w": {"shape": [6]}, "v": {"shape": [6], "start": "normal(6)"}
+        },
+        "terms": {"差": {"formula": "mse(w, truth)"}},
+        "measures": {
+            "w のずれ": {"formula": "norm(w - truth)"},
+            "v のずれ": {"formula": "norm(v - truth)"},
+            "始めの差": {"formula": "norm(w - v)"}
+        }
+    })
+    joint = joint_of(composition, None, seed)
+    scope = composition.scope(joint, {})
+    assert all(formula.value(scope) > 0.5
+               for formula in composition.measures.values())
+    rival = best_trial(composition, loaders_of(composition)["test"], "test",
+                       20, seed, torch.device("cpu"))
+    assert rival["values"]["w のずれ"] > 0.5
 
 
 def test_random_course_is_same_with_seed(tmp_path: Path) -> None:

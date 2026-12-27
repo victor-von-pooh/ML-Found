@@ -5,12 +5,9 @@ import torch
 
 from ml_found.compose.book import Book
 from ml_found.compose.scope import Scope
+from ml_found.compose.streams import generator_of
 from ml_found.formula import compute, shape_text, tensor_of
 from ml_found.formula_syntax import FormulaError, parse_formula
-
-# 決まっている値の式で引く乱数の種. 実験の種を変えて学習のばらつきを見ると
-# きに, 解く課題 (観測の雑音や隠した正解) まで変わらないように固定する
-CONSTANT_SEED = 3
 
 
 def constants_of(
@@ -18,6 +15,9 @@ def constants_of(
 ) -> dict:
     """
     決まっている値を, 書いた形に合わせて計算する関数
+
+    式の中の乱数は, 実験の種を変えても同じ値にする. 学習のばらつきを見るとき
+    に, 解く課題 (観測の雑音や隠した正解) まで変わらないようにするため
 
     Parameters
     ----------
@@ -42,8 +42,7 @@ def constants_of(
              if isinstance(item, str)}
     values.update({name: table_of(name, item)
                    for name, item in settings.items() if name not in texts})
-    scope = Scope(values, Book(rows=texts),
-                  generator=torch.Generator().manual_seed(CONSTANT_SEED))
+    scope = Scope(values, Book(rows=texts), generator=generator_of("constant"))
     for name in texts:
         try:
             value = scope[name]
@@ -146,7 +145,7 @@ def starts_of(
     FormulaError
         形が合わないか, 範囲の外の場合
     """
-    generator = torch.Generator().manual_seed(seed)
+    generator = generator_of("start", seed)
     starts = {}
     for name, item in unknowns.items():
         if item.get("start") is None:

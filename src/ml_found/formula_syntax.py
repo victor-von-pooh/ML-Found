@@ -285,6 +285,131 @@ FUNCTIONS = {
                       "の軸から引く。勾配は流れない"},
 }
 
+# NumPy や PyTorch などでよく使われる名前で, 上の関数に無いものと, 同じ値になる
+# 書き方. 書いた人に, 名前の後ろに続けて伝える
+OTHER_NAMES = {name: text for names, text in (
+    # 作る
+    ("full", "((3, 2), 0.5) は 0.5 * ones(3, 2)"),
+    ("zeros_like", "(x) は 0 * x"), ("ones_like", "(x) は 1 + 0 * x"),
+    ("full_like", "(x, 0.5) は 0.5 + 0 * x"),
+    ("logspace", "(0, 2, 5) は 10^linspace(0, 2, 5)"),
+    ("rand", "(3, 2) は uniform(3, 2)"), ("randn", "(3, 2) は normal(3, 2)"),
+    ("rand_like", "(x) は uniform_noise(x)"),
+    ("randn_like", "(x) は noise(x)"),
+    ("randperm", "(5) は argsort(uniform(5))"),
+    ("bernoulli", "(p) は where(uniform_noise(p) < p, 1, 0)"),
+    ("multinomial", "(p, 1) は pick(log(p))"),
+    # 要素ごと
+    ("ln", "(x) は log(x)"), ("log2", "(x) は log(x) / log(2)"),
+    ("log10", "(x) は log(x) / log(10)"), ("log1p", "(x) は log(1 + x)"),
+    ("expm1", "(x) は exp(x) - 1"), ("square", "(x) は x^2"),
+    ("pow power", "(x, 3) は x^3"), ("add", "(x, y) は x + y"),
+    ("subtract sub", "(x, y) は x - y"), ("multiply mul", "(x, y) は x * y"),
+    ("divide div", "(x, y) は x / y"), ("reciprocal", "(x) は 1 / x"),
+    ("floor_divide", "(x, 2) は floor(x / 2)"),
+    ("mod remainder", "(x, 2) は x % 2"),
+    ("fmod", "(x, 2) は x - 2 * int(x / 2)"),
+    ("trunc", "(x) は int(x)"), ("clamp", "(x, 0, 1) は clip(x, 0, 1)"),
+    ("maximum fmax", "(x, y) は max(x, y)"),
+    ("minimum fmin", "(x, y) は min(x, y)"),
+    ("asin arcsin", "(x) は atan2(x, sqrt(1 - x^2))"),
+    ("acos arccos", "(x) は atan2(sqrt(1 - x^2), x)"),
+    ("atan arctan", "(x) は atan2(x, 1)"),
+    ("arctan2", "(y, x) は atan2(y, x)"),
+    ("hypot", "(x, y) は sqrt(x^2 + y^2)"),
+    ("deg2rad radians", "(x) は x * pi / 180"),
+    ("gelu", "(x) は x * cdf(x)"), ("silu swish", "(x) は x * sigmoid(x)"),
+    ("leaky_relu", "(x, 0.1) は max(x, 0.1 * x)"),
+    ("elu", "(x) は where(x > 0, x, exp(x) - 1)"),
+    ("logsigmoid", "(x) は -softplus(-x)"),
+    ("erf", "(x) は 2 * cdf(sqrt(2) * x) - 1"),
+    ("erfc", "(x) は 2 * cdf(-sqrt(2) * x)"),
+    ("heaviside", "(x, 0) は where(x > 0, 1, 0)"),
+    ("logical_and", "(x > 0, y > 0) は min(x > 0, y > 0)"),
+    ("logical_or", "(x > 0, y > 0) は max(x > 0, y > 0)"),
+    ("logical_not", "(x > 0) は x <= 0"),
+    ("masked_fill", "(x, x > 0, 0) は where(x > 0, 0, x)"),
+    # まとめる
+    ("average", "(x) は mean(x)"), ("amax", "(A, dim=1) は max(A, dim=1)"),
+    ("amin", "(A, dim=1) は min(A, dim=1)"),
+    ("ptp", "(x) は max(x) - min(x)"),
+    ("count_nonzero", "(x > 0) は count(x > 0)"),
+    ("any", "(x > 0) は max(x > 0)"), ("all", "(x > 0) は min(x > 0)"),
+    ("median", "(x) は、x が 5 個なら sort(x)[2]"),
+    ("quantile", "(x, 0.25) は、x が 5 個なら sort(x)[1]"),
+    ("topk", "(x, 2) は、値だけなら -sort(-x)[:2]、番号なら argsort(-x)[:2]"),
+    ("bincount", "(i) は、番号が 0 から 3 なら sum(one_hot(i, 4), dim=0)"),
+    ("segment_sum scatter_add", "(A, i, 4) は sum_at(A, i, 4)"),
+    ("segment_min", "(A, i, 4) は min_at(A, i, 4)"),
+    ("segment_max", "(A, i, 4) は max_at(A, i, 4)"),
+    ("segment_mean scatter_mean", "(A, i, 4) は sum_at(A, i, 4) / "
+                                  "sum_at(1 + 0 * A, i, 4)"),
+    ("corrcoef", "(x, y) は cosine(x - mean(x), y - mean(y))"),
+    # 軸と形
+    ("view", "(A, 2, -1) は reshape(A, 2, -1)"),
+    ("flatten ravel", "(A) は reshape(A, -1)"),
+    ("unsqueeze expand_dims", "(x, 1) は stack(x, dim=1)"),
+    ("squeeze", "(x, 1) は x[:, 0]"),
+    ("permute", "(x, 2, 0, 1) は einsum('abc->cab', x)"),
+    ("swapaxes", "(A, 0, 1) は、A が表なら transpose(A)"),
+    ("concatenate concat", "((x, y)) は cat(x, y)"),
+    ("hstack", "((A, B)) は、表なら cat(A, B, dim=1)、並びなら cat(A, B)"),
+    ("vstack", "((A, B)) は、表なら cat(A, B)、並びなら stack(A, B)"),
+    ("chunk split", "(i, 2) は、i が 4 個なら i[:2] と i[2:]"),
+    ("tile", "(x, 2) は cat(x, x)"),
+    ("repeat_interleave", "(x, 2) は、x が 5 個なら x[int(arange(10) / 2)]"),
+    ("repeat", "(x, 2) は、全体を繰り返すなら cat(x, x)、1 つずつ繰り返すなら "
+               "x[int(arange(10) / 2)] (x が 5 個のとき)"),
+    ("expand", "(x, 3, 5) は x + zeros(3, 5)"),
+    ("broadcast_to", "(x, (3, 5)) は x + zeros(3, 5)"),
+    ("flip", "(x) は、x が 5 個なら x[4 - arange(5)]"),
+    ("pad", "(x, (1, 2)) は cat(zeros(1), x, zeros(2))"),
+    ("take", "(x, i) は x[i]"), ("index_select gather", "(x, 0, i) は x[i]"),
+    ("diag", "(x) は、x が 5 個の並びなら x * eye(5)、表なら "
+             "einsum('ii->i', x)"),
+    ("diagonal", "(A) は einsum('ii->i', A)"),
+    ("tril", "(A) は、A が 4 × 4 なら where(reshape(arange(4), 4, 1) >= "
+             "reshape(arange(4), 1, 4), A, 0)"),
+    ("triu", "(A) は、A が 4 × 4 なら where(reshape(arange(4), 4, 1) <= "
+             "reshape(arange(4), 1, 4), A, 0)"),
+    # 行列
+    ("dot inner vdot", "(x, y) は sum(x * y)"),
+    ("matmul mm bmm", "(A, B) は A @ B"),
+    ("outer", "(x, y) は einsum('i,j->ij', x, y)"),
+    ("kron", "(A, B) は、どちらも 4 × 4 なら "
+             "reshape(einsum('ij,kl->ikjl', A, B), 16, 16)"),
+    ("slogdet", "(A) の 2 つ目の値は log(abs(det(A)))"),
+    ("pinv", "(A) は、A が 4 行なら lstsq(A, eye(4))"),
+    ("matrix_exp", "(A) は expm(A)"), ("cdist", "(A, B) は dist(A, B)"),
+    # 信号と画像
+    ("rfft", "(x) は、x が 5 個なら sqrt(5) * fft(x)[:3]"),
+    ("fftshift", "(x) は、x が 5 個なら roll(x, 2)"),
+    ("conv1d conv2d correlate", "(x, w) は conv(x, w)"),
+    ("convolve", "(x, w) は、w が 2 個なら conv(x, w[1 - arange(2)], pad=1)"),
+    ("interp", "(p, i, x) は、i が 0、1、2、… なら "
+               "resample(x, stack(p, dim=1))"),
+    ("interpolate", "(x, 9) は、x が 5 個なら "
+                    "resample(x, stack(linspace(0, 4, 9), dim=1))"),
+    ("grid_sample", "(A, p) は、p を A の縦と横の番号 (小数も可) にして "
+                    "resample(A, p)"),
+    ("trapz trapezoid", "(y) は sum((y[1:] + y[:-1]) / 2)"),
+    # 確率, loss, 勾配
+    ("cross_entropy", "(A, i) は ce(A, i)"),
+    ("nll_loss", "(A, i) は、A が log 確率なら ce(A, i)"),
+    ("mse_loss", "(x, y) は mse(x, y)"), ("l1_loss", "(x, y) は mae(x, y)"),
+    ("rmse", "(x, y) は sqrt(mse(x, y))"),
+    ("smooth_l1_loss huber_loss", "(x, y) は huber(x, y)"),
+    ("binary_cross_entropy_with_logits", "(x, p) は bce(x, p)"),
+    ("binary_cross_entropy", "(p, y) は "
+                             "-mean(y * log(p) + (1 - y) * log(1 - p))"),
+    ("kl_div", "(A, B) は、A がモデルの log 確率で B が手本の確率なら "
+               "kl(log(B), A)"),
+    ("cosine_similarity", "(A, B) は cosine(A, B)"),
+    ("normalize", "(A, dim=1) は A / norm(A, dim=1, keepdim=True)"),
+    ("dropout", "(x, 0.1) は where(uniform_noise(x) > 0.1, x / 0.9, 0)"),
+    ("detach stop_gradient", "(x) は stop(x)"), ("grad", "(u, x) は d(u, x)")
+) for name in names.split()}
+
 # 乱数を引く関数
 DRAWS = ("noise", "uniform_noise", "normal", "uniform", "randint", "pick")
 
@@ -712,6 +837,9 @@ def check_call(node: ast.Call, models: tuple = ()) -> None:
                 f"{name}(x, t) のように、渡す値を順に並べて書いてください。"
             )
         return
+    if name in OTHER_NAMES:
+        raise FormulaError(f"{name} という関数は使えません。{name}"
+                           f"{OTHER_NAMES[name]} と書きます。")
     if name not in FUNCTIONS:
         near = near_names(name, [*models, *FUNCTIONS])
         raise FormulaError(
@@ -880,6 +1008,8 @@ def unusable(node: ast.AST) -> FormulaError:
         hint = "and は (x > 0) * (x < 1) のように掛け算で書いてください。"
     elif isinstance(node, ast.IfExp):
         hint = "条件で選ぶときは where(条件, a, b) と書いてください。"
+    elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.FloorDiv):
+        hint = "a // b は floor(a / b) と書きます。"
     error = FormulaError(f"「{ast.unparse(node)}」の書き方は使えません。{hint}")
 
     return error

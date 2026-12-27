@@ -17,7 +17,7 @@ from ml_found.compose.checks import (
 )
 from ml_found.compose.constants import constants_of, settled, starts_of
 from ml_found.compose.parts import (
-    Batches, Joint, Mixed, Points, Team, Unknowns
+    Batch, Batches, Joint, Mixed, Points, Team, Unknowns
 )
 from ml_found.compose.plan import (
     Plan, double_numbers, doubled, is_rounded, sample_errors, search_errors,
@@ -355,12 +355,14 @@ class Composition:
         made: dict
             式に渡す値 (関数が無ければ元の値)
         """
-        if self.remake is None:
-            return dict(values)
-        with torch.no_grad(), quiet(joint):
-            made = normal_keys(
-                self.remake(dict(values), joint.callables, generator)
-            )
+        made = dict(values)
+        if self.remake is not None:
+            with torch.no_grad(), quiet(joint):
+                made = normal_keys(
+                    self.remake(made, joint.callables, generator)
+                )
+        if isinstance(values, Batch):
+            made = values.renewed(made)
 
         return made
 
@@ -895,7 +897,7 @@ def value_names(
     """
     ready = {
         split: {name: value for name, value in values.items()
-                if isinstance(value, torch.Tensor)}
+                if not isinstance(value, (list, tuple))}
         for split, values in (tensors or {}).items()
     }
     names = [*data_names(ready), *sequence_names(sequences),

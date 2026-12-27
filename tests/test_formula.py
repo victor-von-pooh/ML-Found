@@ -326,7 +326,8 @@ ROW, FLAT = torch.arange(4.0)[:, None], torch.arange(4.0)
     ("sum(max(a, 0))", {"a": torch.ones(2, dtype=torch.cfloat)}, "大小"),
     ("count(a > 0)", {"a": torch.ones(2, dtype=torch.cfloat)}, "大小"),
     ("sum(a[b])", {"a": torch.ones(2), "b": torch.ones(2) / 2}, "整数か"),
-    ("sum(a[9])", {"a": FLAT}, "番号に当たる値がありません"),
+    ("sum(a[9])", {"a": FLAT},
+     r"番号に当たる値がありません \(番号 9、選ぶ並びの長さ 4\)"),
     ("sum(a, dim=3)", {"a": FLAT}, "dim= に書いた番号の軸"),
     ("mean(d(a, b))", {"a": FLAT, "b": FLAT}, "微分できる座標か変数"),
     ("ce(a, 1)", {"a": torch.ones(4, 3)}, "1 つの数では計算できません"),
@@ -784,6 +785,8 @@ def test_whole_numbers_choose_from_table() -> None:
     ("sum(int(n))", [0.5, 4.0], [math.inf, 0.0], "無限大か NaN"),
     ("sum(one_hot(n, 5))", [0, 4], [5, 0], "0 から 4 の範囲にありません"),
     ("sum(one_hot(n, 5))", [0, 4], [-1, 0], "0 から 4 の範囲にありません"),
+    ("sum(t * sum_at(n, n, 5))", [0, 4], [5, 0], "0 から 4 の範囲にありません"),
+    ("sum(max_at(t[:2], n, t))", [0, 4], [-1, 0], "並びの長さ .5. です"),
     ("sum(put(t, n[0], 1))", [-5, 0], [5, 0], "当たる所がありません"),
     ("sum(2 ** n)", [0, 4], None, ""), ("sum(2 ** n)", [-1, 4], None, "")
 ])

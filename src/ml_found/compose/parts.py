@@ -6,7 +6,9 @@ from typing import Iterable, Iterator, Mapping, Optional, Sequence
 import torch
 from torch import nn
 
+from ml_found.compose.sequences import Padded
 from ml_found.compose.streams import generator_of
+from ml_found.compose.tuning import WithoutLora
 
 # 満たす式の強さを, 書いた重みの何倍まで上げるか
 STRENGTH_LIMIT = 1000
@@ -14,6 +16,10 @@ STRENGTH_LIMIT = 1000
 # 満たす式の乗数と強さを直してから, 次に直すまでに待つ更新の回数. 待たずに
 # 直すと, 求める値が追いつく前に強さだけが上がり, 条件を破ったまま止まる
 SETTLE_STEPS = 20
+
+# 破った量がこれより小さければ満たしたとみなし, 強さを上げない. 今までに破った
+# 量の最大が 1 より小さい条件では, その最大に対する割合とする
+MET = 1e-3
 
 
 class Unknowns(nn.Module):
@@ -253,13 +259,15 @@ class Multiplier(nn.Module):
         self.limit = weight * STRENGTH_LIMIT
 
         # 条件ごとの乗数 (0 から始める), 強さ, 前に直したときの破った量の
-        # 最大, 直してからの更新の回数を定義 (再開できるように一緒に保存する).
-        # 始めの値の違う組を同時に解くときは, 組ごとに 1 つ目の軸に並べる
+        # 最大, 学習を通した破った量の最大, 直してからの更新の回数を定義 (再
+        # 開できるように一緒に保存する). 始めの値の違う組を同時に解くときは,
+        # 組ごとに 1 つ目の軸に並べる
         rows = [] if groups is None else [groups]
         sizes = rows + [1] * gap.ndim if rows else []
         self.register_buffer("value", gap.new_zeros([*rows, *gap.shape]))
         self.register_buffer("strength", torch.full(sizes, 2.0 * weight))
         self.register_buffer("last", torch.full(sizes, math.inf))
+        self.register_buffer("most", torch.zeros(sizes))
         self.register_buffer("waited", torch.tensor(0))
 
     def forward(self, gap: torch.Tensor) -> torch.Tensor:
@@ -332,12 +340,16 @@ class Multiplier(nn.Module):
             torch.relu(raised)
         ))
 
-        # 破った量の最大があまり減っていない組は, 強くする
+        # 破った量の最大があまり減っていない組は, 強くする. 満たした後の破った
+        # 量は丸め誤差で増減するだけなので, 比べない (比べると強さが上限まで
+        # 上がり, 残りの式が小さくならない)
         worst = broken.reshape(self.last.numel(), -1).amax(1).reshape(
             self.last.shape
         )
+        self.most.copy_(torch.fmax(self.most, worst))
+        met = worst <= MET * self.most.clamp(max=1)
         slow = (worst > 0.8 * self.last) & (self.strength < self.limit)
-        self.strength.mul_(torch.where(slow, 1.5, 1.0))
+        self.strength.mul_(torch.where(slow & ~met, 1.5, 1.0))
         self.last.copy_(worst)
         self.waited.zero_()
 
@@ -350,7 +362,11 @@ class Joint(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(Joint, self).__init__()
 
-        # モデルごとの設定 (固定するか, どのモデルを追いかけるか) を保存
+        # モデルごとの設定 (固定するか, どのモデルを追いかけるか, どのモデル
+        # を調整の前の状態で呼ぶか) を保存
+        self.views = {name: item["of"] for name, item in (
+            settings or {}
+        ).items() if (item or {}).get("of")}
         settings = {name: dict((settings or {}).get(name) or {})
                     for name in networks}
         self.follows = {
@@ -393,6 +409,8 @@ class Joint(nn.Module):
             名前からモデル
         """
         networks = {**dict(self.networks.items()), **self.fixed}
+        networks.update({name: WithoutLora(networks[owner])
+                         for name, owner in self.views.items()})
 
         return networks
 
@@ -635,7 +653,8 @@ class Batches:
         Returns
         ----------
         samples: list[dict]
-            始めの回と, 件数が少なければ最後の回
+            始めの回と, 件数が少なければ最後の回. 長さの違う列があれば,
+            列ごとに一番短い 1 件 (長さも件数も違う回の代わり) を最後に足す
         """
         rest = 0 if self.lone else self.count % self.size
         parts = [slice(0, self.size)]
@@ -643,6 +662,11 @@ class Batches:
             parts.append(slice(self.count - rest, self.count))
         samples = [{name: value[part] for name, value in self.tensors.items()}
                    for part in parts]
+        if any(isinstance(value, Padded) for value in self.tensors.values()):
+            samples.append({
+                name: value.shortest() if isinstance(value, Padded)
+                else value[:1] for name, value in self.tensors.items()
+            })
 
         return samples
 

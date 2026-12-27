@@ -25,9 +25,9 @@ from ml_found.training.ema import (
     build_ema_model, ema_state_dict, reset_ema_model
 )
 from ml_found.training.finetune import (
-    TRAINED_WEIGHTS_FILE, autocast_context, complete_weights,
+    SAME_RANGE, TRAINED_WEIGHTS_FILE, autocast_context, complete_weights,
     frozen_parameters, frozen_records, listed, load_init_weights, omit_keys,
-    trained_weights
+    range_difference, trained_weights
 )
 from ml_found.training.history import (
     History, LrSteps, MetricTracker, to_float
@@ -737,9 +737,11 @@ class Trainer:
             self.named or self.no_params
             or class_uses_gradients(type(self.optimizer))
         )
+        # 勾配のノルムの上限を保存. 課題を見てから決めるときは, config に書かず
+        # ここだけを変える (使う人が書いていない値を config.yaml に残さない)
+        self.max_grad_norm = self.trainer_cfg.grad_clip_norm
         if not self.use_gradients and (
-            self.trainer_cfg.grad_clip_norm is not None
-            or self.trainer_cfg.log_grad_norm
+            self.max_grad_norm is not None or self.trainer_cfg.log_grad_norm
         ):
             raise ValueError(
                 f"{type(self.optimizer).__name__} は勾配を使わないので、"
@@ -1348,7 +1350,7 @@ class Trainer:
             クリップ前の勾配のノルム, クリップも記録もしない設定の場合は None
         """
         # クリップも記録もしない場合は計算なし
-        max_norm = self.trainer_cfg.grad_clip_norm
+        max_norm = self.max_grad_norm
         if max_norm is None and not self.trainer_cfg.log_grad_norm:
             grad_norm = None
             return grad_norm
@@ -2509,6 +2511,16 @@ class Trainer:
                 "再開元と今回で、パラメータが無いモデルかどうかが違います"
                 f" (再開元: {'持たない' if saved_no_params else '持つ'}、"
                 f"今回: {'持たない' if self.no_params else '持つ'})。"
+            )
+
+        # 行動を広げる範囲が違うと, 同じ重みでも行動が変わり, 続きの学習になら
+        # ないので制限
+        difference = range_difference(self.model, state["model"])
+        if difference is not None:
+            raise ValueError(
+                "再開元と今のモデルでは、行動を広げる範囲が違います "
+                f"({difference})。{SAME_RANGE}で再開するか、始めから学習して"
+                "ください。"
             )
 
         # モデル, Optimizer, Scheduler, 記録の復元
@@ -4385,6 +4397,17 @@ class Trainer:
             )
             warnings.warn(message, stacklevel=3)
             self.logger.warning(message)
+
+        # 始めの重みから学習するときだけ, 学習が進まないおそれを loader
+        # (RolloutLoader) に確認 (続きの学習では, 学んだ方策なので調べない)
+        fresh = not continuing and self.trainer_cfg.resume_from is None and (
+            self.trainer_cfg.init_weights.path is None
+        )
+        find_messages = getattr(train_loader, "start_messages", None)
+        if fresh and callable(find_messages):
+            for message in find_messages():
+                warnings.warn(message, stacklevel=3)
+                self.logger.warning(message)
 
         # 評価に使うモデルの確認 (失敗も run.json に残るように書き出しの後)
         self.check_eval_model()

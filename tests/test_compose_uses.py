@@ -20,6 +20,9 @@ from ml_found.compose.figures import (
 )
 from ml_found.experiment.results import load_samples
 from test_compose import evaluation, learn, solution
+from test_compose_tuning import (
+    INPUTS, TEXT, Reader, counted, split_questions
+)
 
 # 画像を少ない数に縮めて戻す課題
 IMAGES = {
@@ -450,7 +453,8 @@ def test_same_draws_beside(tmp_path: Path) -> None:
         "values": {"t": "sigmoid(noise(x[:, :1]))", "e": "noise(x)",
                    "xt": "sqrt(1 - t) * x + sqrt(t) * e"},
         "terms": {"差": {"formula": "mse(G(xt, t), e)"}},
-        "uses": {"雑音": {"formula": "G(xt, t)", "beside": ["x", "e", "xt", "t"]},
+        "uses": {"雑音": {"formula": "G(xt, t)",
+                        "beside": ["x", "e", "xt", "t"]},
                  "同じ雑音": {"formula": "G(xt, t)"}}
     }
 
@@ -545,6 +549,54 @@ def test_small_batches(tmp_path: Path, batch_size: int) -> None:
         definition["uses"] = {"答え": {"formula": text}}
         errors = definition_errors(definition, image_nets(), tensors)
         assert len(errors) == 1 and words in errors[0]
+
+
+def test_sequence_uses(tmp_path: Path) -> None:
+    """
+    長さの違う列と, 学習の前に作り替えて足した値も, 使う値の式で使えることを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    tensors = split_questions(16, answer=lambda digit, _: [digit])
+    definition = {
+        "sequences": TEXT, "models": {"lm": {"inputs": INPUTS}},
+        "terms": {"次": {"formula": "ce(lm, text_labels)"}},
+        "uses": {"次の番号": {"formula": "argmax(lm, dim=-1)"},
+                 "答えの確からしさ": {"formula": "logp(lm, text_labels)",
+                              "beside": ["length", "pick(lm)[:, 0]"]}}
+    }
+    composer, run_dir = learn(tmp_path, definition, {"lm": Reader()},
+                              tensors=tensors, epochs=1, batch_size=3,
+                              remake=counted)
+    network = composer.model.networks["lm"].eval()
+    texts = [[*ask, *say] for ask, say in zip(tensors["test"]["ask"],
+                                              tensors["test"]["say"])]
+    rows = table(run_dir, "use_1")[1][:, 1:]
+    head, scores = table(run_dir, "use_2")
+    assert head == ["件", "length", "pick(lm)[:, 0]", "答えの確からしさ"]
+    assert len(rows) == len(scores) == len(texts)
+    for index, text in enumerate(texts):
+        # 入力は最後の番号を除いた列, 正解は 1 つ先の番号
+        given = torch.tensor([text[:-1]])
+        with torch.no_grad():
+            logits = network(torch.ones_like(given), given)["logits"][0]
+        assert rows[index, :len(given[0])].tolist() == (
+            logits.argmax(-1).tolist()
+        )
+        assert scores[index, 1] == len(given[0])
+        wanted = sum(
+            float(logits.log_softmax(-1)[place - 1, text[place]])
+            for place in range(len(tensors["test"]["ask"][index]), len(text))
+        )
+        assert scores[index, 3] == pytest.approx(wanted, rel=1e-3)
 
 
 def test_beside_caption(tmp_path: Path) -> None:

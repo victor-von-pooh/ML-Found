@@ -154,6 +154,7 @@ def test_first_start_is_same_as_alone(tmp_path: Path) -> None:
                     rate=2e-2)
     wanted = alone.model.state_dict()
     assert one.starts is None and alone.starts is None
+    assert team.max_grad_norm == alone.max_grad_norm is not None
     assert not (run_dir / "evaluations/starts.json").exists()
     for name, value in one.model.state_dict().items():
         assert torch.equal(value, wanted[name]), name
@@ -417,7 +418,14 @@ def test_multipliers_are_updated_for_each_start() -> None:
     for index, multiplier in enumerate(alone):
         assert torch.equal(together.value[index], multiplier.value)
         assert float(together.strength[index]) == float(multiplier.strength)
+        assert float(together.most[index]) == float(multiplier.most)
     assert together.value[2].isfinite().all()
+    assert together.most[2] == pytest.approx(0.1)
+
+    # 満たした後にわずかに破った組は, 強くしない
+    together.update(torch.tensor([[0.5, -1.0], [1e-5, 0.0], [0.1, 0.1]]))
+    together.update(torch.tensor([[0.5, -1.0], [2e-5, 0.0], [0.1, 0.1]]))
+    assert together.strength.flatten().tolist() == [6.75, 2.0, 3.0]
 
 
 def test_small_limits_are_kept_beside_large_ones() -> None:

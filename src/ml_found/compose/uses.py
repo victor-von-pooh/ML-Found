@@ -2,6 +2,7 @@
 # だけを渡すこともあるので, ほかの件の値に依る式は学習の前に止める
 from contextlib import contextmanager
 import copy
+from functools import cached_property
 from itertools import chain
 from typing import (
     TYPE_CHECKING, Any, Iterable, Iterator, Mapping, NamedTuple, Optional,
@@ -176,6 +177,74 @@ class Viewer:
         self.split = split
         self.size = size
 
+    @cached_property
+    def spare(self) -> dict:
+        """
+        データの始めの 1 件と, 座標 1 点を返す関数
+
+        書き間違えた名前を伝える文に全ての名前が並ぶように, 式が使わない名前に
+        も渡す. 1 歩分の値を作り替える課題では, そこで足した名前も入る
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        spare: dict
+            名前から値
+        """
+        composition = self.composition
+        places = {name: torch.full((1, item["size"]), float(item["low"]))
+                  for name, item in composition.places.items()}
+        rows = {name: value[:1] for name, value in self.data.items()}
+        made = self.prepared({**rows, **places} if rows else {},
+                             composition.generator(self.split))
+        spare = {**made, **places}
+
+        return spare
+
+    def prepared(
+        self, rows: Mapping[str, torch.Tensor], generator: torch.Generator
+    ) -> dict:
+        """
+        渡す件を計算するデバイスに移し, 学習と同じ関数で作り替える関数
+
+        Parameters
+        ----------
+        rows: Mapping[str, torch.Tensor]
+            データの件か座標
+        generator: torch.Generator
+            乱数生成器
+
+        Returns
+        ----------
+        made: dict
+            名前から値 (データが無ければ作り替えない)
+        """
+        made = move_to_device(dict(rows), self.device())
+        if self.data.keys() & rows.keys():
+            made = self.composition.prepared(self.joint, made, generator)
+
+        return made
+
+    def given(self) -> frozenset:
+        """
+        データの件から決まる値の名前を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        names: frozenset
+            渡したデータと, 作り替えるときに足した値の名前
+        """
+        names = frozenset(self.spare) - frozenset(self.composition.places)
+
+        return names
+
     def taken(self) -> frozenset:
         """
         課題の式で使っている名前を返す関数
@@ -192,7 +261,7 @@ class Viewer:
         composition = self.composition
         book = composition.book
         names = frozenset([
-            *self.data, *composition.places, *composition.fixed,
+            *self.spare, *composition.places, *composition.fixed,
             *composition.settings["unknowns"], *book.models, *book.outputs,
             *book.rows, *book.owners
         ])
@@ -220,13 +289,13 @@ class Viewer:
         """
         used = self.composition.uses(formula)
         places = [name for name in self.composition.places if name in used]
-        if places and used & self.data.keys():
+        if places and used & self.given():
             raise FormulaError(
                 f"データと、範囲から引く座標 ({'、'.join(places)}) の両方は使え"
                 "ません。どちらか一方だけの式にしてください。"
             )
         kind = (
-            DATA if used & self.data.keys() else PLACES if places
+            DATA if used & self.given() else PLACES if places
             else DRAWN if used & {*DRAWS} else FIXED
         )
 
@@ -255,28 +324,17 @@ class Viewer:
             同じになる
         """
         composition = self.composition
-        settings = composition.settings
-
-        # 書き間違えた名前を伝える文に全ての名前が並ぶように, 式が使わない
-        # データと座標も 1 件だけ渡す
-        spare = {
-            **{name: value[:1] for name, value in self.data.items()},
-            **{name: torch.full((1, item["size"]), float(item["low"]))
-               for name, item in composition.places.items()}
-        }
-
-        # 件数という名前を課題の中で使っていれば, その値を優先
-        named = {} if COUNT in {*composition.fixed, *settings["unknowns"]} else (
-            {COUNT: count}
-        )
         if generator is None:
             generator = composition.generator(self.split)
+
+        # 件数という名前を課題の中で使っていれば, その値を優先
+        named = {COUNT: count}
+        if COUNT in {*composition.fixed, *composition.settings["unknowns"]}:
+            named = {}
         with double_numbers(composition.searched):
-            scope = composition.scope(
-                self.joint,
-                {**named, **move_to_device({**spare, **rows}, self.device())},
-                generator
-            )
+            scope = composition.scope(self.joint, {
+                **named, **self.spare, **self.prepared(rows, generator)
+            }, generator)
 
         return scope
 
@@ -473,7 +531,8 @@ class Viewer:
                                 for item, value in rows.items()},
                                length, generator)
             for part in parts:
-                value, axis = self.value(part.formula, scope), lines[part.title]
+                value = self.value(part.formula, scope)
+                axis = lines[part.title]
                 values[part.title].append(
                     value.cpu() if axis is None
                     else value.movedim(axis, 0)[:length].cpu()
@@ -510,7 +569,7 @@ class Viewer:
                  if name != formula.text and name not in book.models
                  and name not in book.outputs]
         passed = [item for item in map(Formula, names)
-                  if self.composition.uses(item) & self.data.keys()]
+                  if self.composition.uses(item) & self.given()]
 
         return passed
 
@@ -826,7 +885,9 @@ def use_errors(
     # では, ほかの件の値に依るかを確かめられないので, 件の多い分割を使う)
     data = {name: loaders[name].first(TRIED)
             for name in ("test", "valid", "train") if name in loaders}
-    split = max(data, key=lambda name: len(next(iter(data[name].values()), [])))
+    counts = {name: len(next(iter(rows.values()), []))
+              for name, rows in data.items()}
+    split = max(counts, key=lambda name: counts[name])
     viewer = Viewer(composition, joint, data[split], split)
     errors = [
         f"使う値の名前「{name}」は、課題の式で使っている名前と同じです。図や表で"

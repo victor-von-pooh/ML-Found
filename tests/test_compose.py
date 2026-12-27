@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 import subprocess
 import sys
-from typing import Optional
+from typing import Callable, Optional
 
 from omegaconf import OmegaConf
 import pytest
@@ -40,7 +40,8 @@ HEAT = {
     },
     "measures": {"相対誤差": {
         "formula": "norm(u - exp(-D * pi^2 * t) * sin(pi * x))"
-                   " / norm(exp(-D * pi^2 * t) * sin(pi * x))", "known": 0
+                   " / norm(exp(-D * pi^2 * t) * sin(pi * x))", "known": 0,
+        "better": "lower"
     }}
 }
 
@@ -80,7 +81,9 @@ SADDLE = {
         "小さく": {"formula": "sum(gap)", "moves": ["x"]},
         "大きく": {"formula": "-sum(gap)", "moves": ["y"]}
     },
-    "measures": {"ずれ": {"formula": "norm(x - 1) + norm(y + 0.5)"}}
+    "measures": {"ずれ": {"formula": "norm(x - 1) + norm(y + 0.5)",
+                         "better": "lower"},
+                "着いた所": {"formula": "sum(x)"}}
 }
 
 # 合計が 1 になるように分ける割り当て. 答えは [0, 0.7, 0.3, 0] で, 値は 1.358
@@ -225,7 +228,8 @@ def learn(
     given: Optional[dict] = None, tensors: Optional[dict] = None,
     epochs: int = 40, rate: float = 5e-3, settle: bool = False,
     device: str = "cpu", optimizer: str = "Adam", seed: int = 42,
-    batch_size: Optional[int] = None, **trainer: object
+    batch_size: Optional[int] = None, remake: Optional[Callable] = None,
+    **trainer: object
 ) -> tuple[Composer, Path]:
     """
     定義を config に書いて学習する関数
@@ -256,6 +260,8 @@ def learn(
         実験の種
     batch_size: Optional[int] = None
         1 回に渡す件数 (None なら書かない)
+    remake: Optional[Callable] = None
+        1 歩分の値を作り替える関数
     trainer: object
         config の trainer に足す項目
 
@@ -283,9 +289,13 @@ def learn(
     )
     (folder / "configs/experiment/train.yaml").write_text("{}")
     cfg, diff = load_project_config(str(folder), [])
-    assert definition_errors(definition, networks, tensors, given, cfg) == []
+    assert definition_errors(
+        definition, networks, tensors, given, cfg, remake
+    ) == []
     experiment = start_experiment(cfg, diff, str(folder))
-    composer = train_composition(cfg, experiment, networks, tensors, given)
+    composer = train_composition(
+        cfg, experiment, networks, tensors, given, remake
+    )
 
     return composer, Path(experiment.run_dir)
 
@@ -465,6 +475,11 @@ def test_saddle_and_moves(tmp_path: Path) -> None:
     assert evaluation(run_dir, "measures")["rows"][0]["ずれ"] < 0.02
     assert not composer.trainer_cfg.select_best
 
+    # 向きを書かない測る式は, 値だけを残す
+    found = evaluation(run_dir, "measures")
+    assert found["rows"][0]["着いた所"] == pytest.approx(1, abs=0.02)
+    assert found["better"] == {"ずれ": "lower", "ずれ_baseline": "lower"}
+
     # 最良の時点を選ぶ測る式を書くと, その値で選ぶ
     composer, _ = learn(tmp_path / "best", {**SADDLE, "best": "ずれ"},
                         epochs=2)
@@ -511,7 +526,7 @@ def test_generator_and_critic(tmp_path: Path) -> None:
             "生成": {"formula": "mean(softplus(-C(fake)))", "moves": ["G"]}
         },
         "measures": {"半径のずれ": {
-            "formula": "mean(abs(norm(fake, dim=1) - 1))"
+            "formula": "mean(abs(norm(fake, dim=1) - 1))", "better": "lower"
         }}, "best": "半径のずれ"
     }
     _, run_dir = learn(tmp_path, definition, {"G": Net(2, 2), "C": Net(2, 1)},
@@ -989,6 +1004,10 @@ def test_final_measure_is_taken_once(tmp_path: Path) -> None:
     ({"measures": {"量": {"formula": "mean(p)", "known": "p"}}},
      "「量」の既知の値: p という名前がありません"),
     ({"best": "量"}, "best には"),
+    ({**SADDLE, "best": "着いた所"},
+     "「着いた所」の better に、lower (小さいほど良い) か higher"),
+    ({**SADDLE, "best": "着いた所"},
+     "best を消すか、別の測る値を書いてください。"),
 ])
 def test_mistakes_are_told_before_training(change: dict, part: str) -> None:
     """
@@ -1249,6 +1268,105 @@ def test_conditions_hold_with_any_steps(
     rows = {row["name"]: row for row in evaluation(run_dir, "terms")["rows"]}
     assert rows["費用"]["value"] == pytest.approx(1.358, abs=2e-3)
     assert max(rows[name]["worst"] for name in ("合計", "上限 0.7")) < 1e-3
+
+
+@pytest.mark.parametrize(("epochs", "rate"), [(60, 2e-2), (8, 5e-2)])
+def test_far_start_reaches_known_answer(
+    tmp_path: Path, epochs: int, rate: float
+) -> None:
+    """
+    条件を大きく破った所 (破った量 999) から始めても, 既知の答えに届くことを確
+    かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    epochs: int
+        エポック数 (1 エポックの更新は 50 回)
+    rate: float
+        学習率
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "unknowns": {"h": {"low": 0.05, "high": 5, "start": 0.1}},
+        "terms": {"重さ": {"formula": "h"},
+                  "たわみの上限": {"formula": "1 / h^3 <= 1"}},
+        "steps": 50
+    }
+    _, run_dir = learn(tmp_path, definition, epochs=epochs, rate=rate,
+                       settle=True)
+    assert solution(run_dir)["h"] == pytest.approx([1], abs=5e-3)
+
+
+@pytest.mark.parametrize("scale", [1, 0.05])
+def test_strength_stays_low_after_conditions_are_met(
+    tmp_path: Path, scale: float
+) -> None:
+    """
+    条件を満たした後は強さを上げず, 残りの式が小さくなり続けることを確かめる関
+    数. 誰も道を替えたくない車の割り振りで, 答えは全員が 3 本目の道を通る
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    scale: float
+        小さくする式の大きさ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "unknowns": {"p": {"shape": [3], "low": 0, "high": 1}},
+        "terms": {
+            "時間": {"formula": "0.8 * ((p[0] + p[2])^2 + (p[1] + p[2])^2) "
+                              "+ 1.8 * (p[0] + p[1])", "weight": scale},
+            "合計": {"formula": "sum(p) = 1", "weight": 10}
+        },
+        "steps": 50
+    }
+    composer, run_dir = learn(tmp_path, definition, epochs=60, rate=2e-2,
+                              settle=True)
+    assert solution(run_dir)["p"] == pytest.approx([0, 0, 1], abs=5e-3)
+    assert composer.model.pressures["合計"].strength < 1000
+
+
+def test_gradient_limit_follows_other_terms(tmp_path: Path) -> None:
+    """
+    勾配のノルムの上限は, 条件ごとの乗数を使う課題だけに付き, 小さくする式の勾
+    配より小さくならないことを確かめる関数. 書いた上限と LBFGS は変えず, 決め
+    た上限は config に残さない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    small, free = copy.deepcopy(SHARING), copy.deepcopy(SHARING)
+    small["terms"]["費用"]["weight"] = 0.01
+    free["terms"] = {"費用": SHARING["terms"]["費用"]}
+    # 費用の勾配のノルムは, 範囲を -1 から 1 に直した値で 3.12 から 3.30
+    cases = {
+        "条件がある": (SHARING, {}, pytest.approx(3.2, abs=0.1)),
+        "費用が小さい": (small, {}, 1), "条件が無い": (free, {}, None),
+        "上限を書いた": (SHARING, {"grad_clip_norm": 7.0}, 7),
+        "LBFGS": (SHARING, {"optimizer": "LBFGS"}, None)
+    }
+    for name, (definition, options, wanted) in cases.items():
+        composer, _ = learn(tmp_path / name, definition, epochs=1, **options)
+        assert composer.max_grad_norm == wanted, name
+        assert composer.trainer_cfg.grad_clip_norm == (
+            options.get("grad_clip_norm")
+        ), name
 
 
 @pytest.mark.parametrize("part", ["モデル", "データ", "乱数", "動かすもの"])

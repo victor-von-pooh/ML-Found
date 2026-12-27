@@ -109,7 +109,10 @@ def save_results(
             row[f"{name}_baseline"] = before["values"][name]
             if name in known:
                 row[f"{name}_known"] = known[name]
-            better[name] = item.get("better", "lower")
+            # 向きの無い値 (使ったお金など) は, 読む側が良し悪しを決めない
+            # ように, 向きは残さない
+            if item.get("better"):
+                better[name] = item["better"]
         save_evaluation(experiment, "measures", row, split, baseline=rival,
                         epoch=epoch, description=noted("確認に使う値", note),
                         better=better)
@@ -460,10 +463,10 @@ def save_paths(
     """
     if not composition.book.loops:
         return
-    scope = composition.scope(
-        composer.model, move_to_device(batch, composer.device),
-        composition.generator(split)
-    )
+    generator = composition.generator(split)
+    scope = composition.scope(composer.model, composition.prepared(
+        composer.model, move_to_device(batch, composer.device), generator
+    ), generator)
     for name, label in file_labels(composition.book.owners).items():
         with torch.set_grad_enabled(composition.sloped):
             value = scope[name].detach().cpu()

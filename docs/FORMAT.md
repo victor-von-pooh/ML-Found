@@ -6,7 +6,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 
 ## バージョンの決まり
 
-バージョンは整数で, `run.json`, `source.yaml`, `task.yaml`, `name.yaml`, `samples/index.json`, `trajectories/<名前>.json` の `format_version` に書く.
+バージョンは整数で, `run.json`, `source.yaml`, `task.yaml`, `name.yaml`, `samples/index.json`, `trajectories/<名前>.json`, `trained_weights.pt` の `format_version` に書く.
 
 - **`run.json` のバージョン**: 実験のディレクトリ全体のバージョンを兼ねる. バージョンが無いファイル (`history.csv`, `diff.yaml`, `progress.json`, `model_summary.csv` など) の形を変える場合は, `run.json` のバージョンを上げる
 - **`source.yaml` のバージョン**: `source.yaml` の形だけのバージョン
@@ -14,6 +14,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 - **`name.yaml` のバージョン**: 実験の名前のファイルの形だけのバージョン (今は 1). 名前は学習の後に外のシステムが何度でも付け直す. `run.json` のバージョンに従う形にすると, 名前を付け直すたびに `run.json` の形とそろえる必要が出るので, 独自のバージョンを持つ. 新しいバージョンの読み方は, 下の「読む側」と違う (「name.yaml」の節)
 - **`samples/index.json` のバージョン**: 見本の一覧の形だけのバージョン (今は 2). 新しいバージョンの読み方は, 下の「読む側」と違う (「samples」の節)
 - **`trajectories/<名前>.json` のバージョン**: 評価の軌跡の表 (`<名前>.csv`) と, その説明の形のバージョン (今は 1). 表は他の段階 (ML-EDA) が実験のディレクトリの他のファイルとは別に読むので, 独自のバージョンがある
+- **`trained_weights.pt` のバージョン**: 学習で変わった重みだけのファイルの形のバージョン (今は 1). 重みだけを取り出して他の段階 (推論など) に渡すので, 独自のバージョンがある. 新しいバージョンは, 下の「読む側」と違い, 読まずにエラーにする (欠けた重みに気付かずに動かさないため)
 - **バージョンを変えない変更**: ファイル, 項目, 列を足す. 選択肢の値 (`task.yaml` の `output` や `target.origin.type`, 見本の `kind` など) を足す. 読む側は, 知らないファイル, 項目, 列を無視する. 知らない選択肢の値は分からないもの (`unknown` や `file` の扱い) として読み, それを根拠に断定しない
 - **バージョンを変えない変更の例**: パラメータが無いモデルの実験では, `history.csv` に `train/` と `lr` の列が無く, `run.json` の `optimizers` は空のリストになる. `history.csv` の列はもともと実験ごとに違い (検証の無い実験には `valid/` が無いなど), 読む側は列の名前で読む. そのため, 一部の列が無い種類の実験を足しても, `run.json` のバージョンは 1 のままにする
 - **バージョンを上げる変更**: ファイル, 項目, 列を消す. 名前, 意味, 値の型を変える
@@ -76,7 +77,8 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 | `heartbeat.json` | fit を終えたときから (学習後の処理の間) | 学習後の処理のハートビート (下の「heartbeat.json」). 学習後の処理を終えても残す. 同じ `Trainer` で `fit` を呼び直すと消す |
 | `model_summary.csv` | エポックのループに入る直前 (設定の確認と, 再開のための復元の後) | パラメータとバッファの一覧 (下の「model_summary.csv」). それより前に止まった実験には無い |
 | `history.csv` | fit を終えたとき (記録が 0 件でも見出しは書く) | エポックごとの記録 (下の「history.csv」) |
-| `final_model.pt` | fit を終えたとき | 最終の重み (`state_dict`, cpu のテンソル). `config.yaml` の `trainer.ema.decay` が null でない実験では, 重みの指数移動平均 (EMA) の重み (名前と形は学習したモデルと同じ). `trainer.precision` と `trainer.checkpoint.trainable_only` に関わらず, 全ての重みを含む (型はモデルの重みのままで, bf16 の混合精度でも変わらない) |
+| `final_model.pt` | fit を終えたとき. `trainer.checkpoint.final_trainable_only` が true の実験では書かず, 代わりに `trained_weights.pt` を書く | 最終の重み (`state_dict`, cpu のテンソル). `config.yaml` の `trainer.ema.decay` が null でない実験では, 重みの指数移動平均 (EMA) の重み (名前と形は学習したモデルと同じ). `trainer.precision` と `trainer.checkpoint.trainable_only` に関わらず, 全ての重みを含む (型はモデルの重みのままで, bf16 の混合精度でも変わらない) |
+| `trained_weights.pt` | fit を終えたとき. `config.yaml` の `trainer.checkpoint.final_trainable_only` が true の実験だけ | 最終の重みのうち, 元のモデルから変わったもの (下の「trained_weights.pt」) |
 | `<指標>_curve.png`, `lr_curve.png`, `lr_<名前>_curve.png` | fit を終えたとき (記録が 1 件以上) | 学習曲線 |
 | `lr_steps.csv`, `lr_steps.png` | fit を終えたとき (`scheduler.interval: step` で, 更新が 1 回以上の場合) | 更新ごとの学習率. 列は `step`, `epoch`, `lr` (名前付きの Optimizer では `lr_<名前>`) |
 | `best.pt`, `last.pt` | 設定による | チェックポイント. 中の形は決めない (ML-Found で読む). `config.yaml` の `trainer.checkpoint.trainable_only` が true の実験では, 学習しないパラメータの重みを含まない |
@@ -93,6 +95,20 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 - プロジェクトは, 実験のディレクトリに自分のファイル (生成した画像, 問題の設定のコピーなど) を足してよい. 読む側は, 知らないファイルを無視する. 学習曲線とプロジェクトの画像は, 上の名前で見分ける
 - プロジェクトは, 学習の後に `model_spec.yaml` を同じ名前で作るか, 書き直してもよい (学習のスクリプトが自分で定義をコピーする場合). そのときの中身は `source.yaml` の `sha256` と合わないことがある. そのため読む側は, 学習を始めたときの定義かどうかを, ファイルがあるかではなく `source.yaml` の `model_spec` の `status` と `sha256` で見分ける
 - 読む側が書きかけのファイルを読まないように, ML-Found は一時ファイル (`*.tmp`, `.run.json.*.tmp` など) に書いてから置き換える. 一時ファイルが一瞬見えることがあるが, 読む側は無視する
+
+### trained_weights.pt
+
+既製の大きなモデルの一部だけを学習したときに, 学習で変わった重みだけを残すファイル. `torch.load` で読む辞書で, 使うときは学習したときと同じ元のモデルに重ねる.
+
+| 項目 | 型 | 中身 |
+| --- | --- | --- |
+| `format_version` | 整数 | 形のバージョン (1) |
+| `model` | 辞書 | 残した重み. 名前と値は `final_model.pt` の `state_dict` と同じで, 省いたものだけが無い |
+| `omitted` | 辞書 | 省いた重みの名前ごとの記録. `shape` (形のリスト), `dtype` (`torch.bfloat16` などの文字), `sha256` (値を行優先で並べたバイトの sha256) |
+
+- 省くのは, 学習を始める前に凍結していて (`requires_grad` が偽), 値が最後まで変わらなかったパラメータだけ. バッファ, `trainer.init_weights` で読んだ重み, 途中で学習した重みは残す
+- 読む側は, `model` と `omitted` を合わせた名前が, 重ねるモデルの重みの名前と同じことを確かめる. 足りない名前を無視して読むと, 初期値のままの重みで動く
+- 元のモデルが違っても名前と形は同じことがある. 読む側は `omitted` の `sha256` で, 学習したときと同じ重みかを確かめる
 
 ### source.yaml
 
@@ -142,7 +158,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 | `select_best` | 真偽値 | ベストモデルを選ぶか |
 | `best_epoch`, `best_value` | 整数と数か null | ベストのエポックと値. まだ無い場合と, ベストモデルを選ばない場合は null |
 | `early_stopped_epoch` | 整数か null | Early Stopping で止めたエポック |
-| `final_weights` | 文字か null | `final_model.pt` の重み (`best`, `last`, `partial`) |
+| `final_weights` | 文字か null | `final_model.pt` か `trained_weights.pt` の重み (`best`, `last`, `partial`) |
 | `seed` | 整数か null | 乱数のシード |
 | `device` | 文字 | 学習したデバイス |
 | `optimizers` | リストか null | Optimizer ごとの辞書. `name` (名前付きの Optimizer の名前, 1 つの場合は null), `optimizer` (クラスの名前), `modules` (その Optimizer が更新する部分の名前のリスト, 1 つの場合は null), `scheduler` (クラスの名前, 使わない場合は null), `scheduler_params` (Scheduler の主な引数の辞書, 使わない場合は null. 下の「Scheduler の引数」). `Trainer` を作れなかった場合は null. パラメータが無いモデルでは空のリスト |

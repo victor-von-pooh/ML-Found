@@ -25,8 +25,9 @@ from ml_found.training.ema import (
     build_ema_model, ema_state_dict, reset_ema_model
 )
 from ml_found.training.finetune import (
-    autocast_context, complete_weights, frozen_parameters, listed,
-    load_init_weights, omit_keys
+    TRAINED_WEIGHTS_FILE, autocast_context, complete_weights,
+    frozen_parameters, frozen_records, listed, load_init_weights, omit_keys,
+    trained_weights
 )
 from ml_found.training.history import (
     History, LrSteps, MetricTracker, to_float
@@ -611,6 +612,14 @@ class Trainer:
 
         # モデルをデバイスに移して保存
         self.model = model.to(self.device)
+
+        # 学習で変わった重みだけを残す設定では, 学習の後に比べる元の値を記録
+        # (trainer.init_weights と再開元の重みは元のモデルに無いので, その前)
+        self.base_records: Optional[dict[str, dict]] = None
+        self.final_file = "final_model.pt"
+        if self.trainer_cfg.checkpoint.final_trainable_only:
+            self.base_records = frozen_records(self.model)
+            self.final_file = TRAINED_WEIGHTS_FILE
 
         # config に学習を始める前に読む重みがあれば, EMA のコピーを作る前に
         # 読み込み
@@ -3381,14 +3390,7 @@ class Trainer:
             "best": "ベストモデル", "last": "最後のエポック",
             "partial": "途中で止めたエポックの途中まで"
         }[self.final_weights]
-        final_state = {
-            key: (
-                value.detach().cpu() if isinstance(value, torch.Tensor)
-                else value
-            )
-            for key, value in self.model.state_dict().items()
-        }
-        torch.save(final_state, run_dir / "final_model.pt")
+        self.save_final_weights(run_dir)
 
         # 記録と学習曲線を保存
         self.history.save_csv(str(run_dir / "history.csv"))
@@ -3411,11 +3413,46 @@ class Trainer:
             self.logger.info(f"ベストモデルの指標: {self.checkpoint.best_value}")
         else:
             self.logger.info("ベストモデルは選ばない設定 (select_best: false)")
-        self.logger.info(f"final_model.pt の重み: {weights}")
+        self.logger.info(f"{self.final_file} の重み: {weights}")
         self.logger.info(f"学習時間: {elapsed_time:.2f} 秒")
 
         # エポックの途中で止めたときに戻すための状態は, 学習の後は不要なので解放
         self.start_state = None
+
+    def save_final_weights(self, run_dir: Path) -> None:
+        """
+        学習の後の今のモデルの重みを, 設定に合わせた形で保存する関数
+
+        Parameters
+        ----------
+        run_dir: Path
+            実験のディレクトリ
+
+        Returns
+        ----------
+        None
+        """
+        # 既定では全ての重みを, state_dict のまま保存
+        state = self.model.state_dict()
+        if self.base_records is None:
+            final_state = {
+                key: (
+                    value.detach().cpu() if isinstance(value, torch.Tensor)
+                    else value
+                )
+                for key, value in state.items()
+            }
+            torch.save(final_state, run_dir / self.final_file)
+            return
+
+        # 元のモデルから変わった重みだけを, 省いた重みの記録と一緒に保存
+        content = trained_weights(state, self.base_records)
+        save_checkpoint(content, run_dir / self.final_file)
+        self.logger.info(
+            f"{self.final_file} に、元のモデルから変わった重み "
+            f"{len(content['model'])} 個を保存しました (元のままの "
+            f"{len(content['omitted'])} 個は省略)"
+        )
 
     def fit(
         self, train_loader: Iterable, valid_loader: Optional[Iterable] = None
@@ -3780,7 +3817,7 @@ class Trainer:
                 self.partial_weights = True
                 message += (
                     "。評価に使うモデル (eval_model) の状態は extra_state_dict "
-                    "に無いので戻せず、final_model.pt は途中までの重みです。"
+                    f"に無いので戻せず、{self.final_file} は途中までの重みです。"
                 )
                 self.logger.warning(message)
                 warnings.warn(message, stacklevel=2)
@@ -3799,7 +3836,7 @@ class Trainer:
         )
         if not uses_best:
             self.partial_weights = True
-            message += " (final_model.pt も途中までの重み)"
+            message += f" ({self.final_file} も途中までの重み)"
         message += "。"
         self.logger.warning(message)
         warnings.warn(message, stacklevel=2)

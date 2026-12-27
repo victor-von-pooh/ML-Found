@@ -1,8 +1,9 @@
 import contextlib
+import hashlib
 import logging
 import pickle
 from pathlib import Path
-from typing import Any, ContextManager, Optional
+from typing import Any, ContextManager, Optional, Union
 
 from omegaconf import DictConfig
 import torch
@@ -13,6 +14,11 @@ PRECISIONS = ("fp32", "bf16")
 
 # エラーメッセージと train.log に並べるキーの数の上限
 MAX_LISTED_KEYS = 10
+
+# 学習の後に, 元のモデルから変わった重みだけを保存するファイルの名前と,
+# その形のバージョン (形は docs/FORMAT.md の「trained_weights.pt」)
+TRAINED_WEIGHTS_FILE = "trained_weights.pt"
+TRAINED_WEIGHTS_VERSION = 1
 
 
 def autocast_context(
@@ -115,7 +121,7 @@ def read_init_weights(path: str, project_dir: Path) -> dict:
     学習を始める前に読む重みのファイルから, 重みの辞書を取り出す関数
 
     state_dict を保存したファイル (final_model.pt など) と, model を持つ
-    ML-Found のチェックポイント (last.pt, best.pt) を読める
+    ML-Found のファイル (last.pt, best.pt, trained_weights.pt) を読める
 
     Parameters
     ----------
@@ -156,10 +162,10 @@ def read_init_weights(path: str, project_dir: Path) -> dict:
     except pickle.UnpicklingError as error:
         raise not_weights from error
 
-    # ML-Found のチェックポイントはモデルの重みを取り出し
+    # ML-Found のチェックポイントと trained_weights.pt はモデルの重みを取り出し
     if (
         isinstance(state, dict) and isinstance(state.get("model"), dict)
-        and ("monitor" in state or "weights_only" in state)
+        and any(key in state for key in ("monitor", "weights_only", "omitted"))
     ):
         state = state["model"]
 
@@ -404,3 +410,206 @@ def complete_weights(
         weights[key] = value
 
     return weights
+
+
+def weight_record(value: torch.Tensor) -> dict:
+    """
+    重みが同じかを後で比べるための, 形, 型, 中身の sha256 を求める関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        重み
+
+    Returns
+    ----------
+    record: dict
+        形 (shape), 型 (dtype), 中身のバイトの sha256 (sha256)
+    """
+    # bfloat16 は NumPy に無い型なので, バイトの並びとして読んで計算
+    flat = value.detach().cpu().contiguous().reshape(-1)
+    content = flat.view(torch.uint8).numpy() if flat.numel() else b""
+    record = {
+        "shape": list(value.shape), "dtype": str(value.dtype),
+        "sha256": hashlib.sha256(content).hexdigest()
+    }
+
+    return record
+
+
+def frozen_records(model: nn.Module) -> dict[str, dict]:
+    """
+    学習しない (requires_grad が偽の) パラメータの今の値の記録を集める関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        学習を始める前のモデル
+
+    Returns
+    ----------
+    records: dict[str, dict]
+        state_dict のキーごとの, weight_record の記録
+    """
+    # 値の複製はモデルと同じ大きさのメモリを使うので, sha256 だけを保持
+    records = {
+        name: weight_record(parameter)
+        for name, parameter in model.named_parameters(remove_duplicate=False)
+        if not parameter.requires_grad
+    }
+
+    return records
+
+
+def trained_weights(state: dict, records: dict[str, dict]) -> dict:
+    """
+    元のモデルから変わった重みだけの, trained_weights.pt の中身を作る関数
+
+    今凍結しているかではなく, 値が元のままかで省く. 学習の途中で凍結し直した
+    重み, trainer.init_weights や再開元から読んだ重みは, 元のモデルに無い値
+    なので残す
+
+    Parameters
+    ----------
+    state: dict
+        学習した後のモデルの state_dict
+    records: dict[str, dict]
+        学習を始める前に frozen_records で集めた記録
+
+    Returns
+    ----------
+    content: dict
+        形のバージョン (format_version), 残した重み (model), 省いた重みの
+        記録 (omitted)
+    """
+    # 記録と形, 型, 中身が全て同じ重みだけを省略
+    omitted = {
+        name: record for name, record in records.items()
+        if name in state and weight_record(state[name]) == record
+    }
+    content = {
+        "format_version": TRAINED_WEIGHTS_VERSION,
+        "model": {
+            key: (
+                value.detach().cpu() if isinstance(value, torch.Tensor)
+                else value
+            )
+            for key, value in state.items() if key not in omitted
+        },
+        "omitted": omitted
+    }
+
+    return content
+
+
+def read_trained_weights(path: Union[str, Path]) -> dict:
+    """
+    trained_weights.pt を読み, 形を確かめる関数
+
+    Parameters
+    ----------
+    path: Union[str, Path]
+        読むファイル
+
+    Returns
+    ----------
+    content: dict
+        trained_weights で作った中身 (テンソルは cpu の上. 大きなファイル
+        でもメモリに読み込まずに参照)
+    """
+    # 任意のコードが動かないように, テンソルと基本的な型だけを読み込み
+    # (PyTorch 2.2 の mmap は Path を受け付けないので, 文字にして指定)
+    try:
+        content = torch.load(
+            str(path), map_location="cpu", weights_only=True, mmap=True
+        )
+    except (pickle.UnpicklingError, RuntimeError):
+        content = None
+    if not isinstance(content, dict) or not all(
+        isinstance(content.get(key), dict) for key in ("model", "omitted")
+    ):
+        raise ValueError(
+            f"{path} は、学習で変わった重みだけのファイル "
+            f"({TRAINED_WEIGHTS_FILE}) ではありません。"
+        )
+
+    # 新しい形は, 省いた重みの扱いが変わっているかもしれないので読まない
+    version = content.get("format_version")
+    if version != TRAINED_WEIGHTS_VERSION:
+        raise ValueError(
+            f"{path} の形のバージョン {version} は読めません (読めるのは "
+            f"{TRAINED_WEIGHTS_VERSION})。ML-Found を新しくしてください。"
+        )
+
+    return content
+
+
+def load_trained_weights(
+    model: nn.Module, path: Union[str, Path], check_base: bool = True
+) -> dict:
+    """
+    trained_weights.pt の重みを, 元のモデルに重ねて読む関数
+
+    省いた重みはファイルに無いので, model は学習したときと同じ作り方で, 同じ
+    元のモデルから組み立てておく (LoRA なら, 同じ設定の LoRA も入れておく)
+
+    Parameters
+    ----------
+    model: nn.Module
+        重みを重ねるモデル
+    path: Union[str, Path]
+        trained_weights.pt の場所
+    check_base: bool = True
+        省いた重みが学習したときの値と同じかも確かめるか. 元のモデルを別の型
+        (float32 と bfloat16 など) で読み込んだ場合だけ False にする
+
+    Returns
+    ----------
+    report: dict
+        ファイルから読んだキー (loaded), 元のモデルのまま使うキー (omitted)
+    """
+    # キーと形がモデルと合うことの確認 (足りない重みを黙って飛ばさない)
+    content = read_trained_weights(path)
+    weights, omitted = content["model"], content["omitted"]
+    reference = model.state_dict()
+    shapes = {
+        **{key: tuple(record["shape"]) for key, record in omitted.items()},
+        **{
+            key: tuple(value.shape) for key, value in weights.items()
+            if isinstance(value, torch.Tensor)
+        }
+    }
+    problems = [
+        f"{key} (モデルに無い)" for key in (*weights, *omitted)
+        if key not in reference
+    ] + [
+        f"{key} (ファイルに無い)" for key in reference
+        if key not in weights and key not in omitted
+    ] + [
+        f"{key} (ファイル {shape}、モデル {tuple(reference[key].shape)})"
+        for key, shape in shapes.items()
+        if key in reference and tuple(reference[key].shape) != shape
+    ]
+    if problems:
+        raise ValueError(
+            f"{path} の重みが、重ねるモデルと合いません: {listed(problems)}。"
+            "学習したときと同じ作り方のモデルに重ねてください。"
+        )
+
+    # 省いた重みが違うと, エラーにならずに出力だけが変わるので確認
+    changed = [
+        key for key, record in omitted.items()
+        if weight_record(reference[key]) != record
+    ] if check_base else []
+    if changed:
+        raise ValueError(
+            f"元のモデルの重みが、学習したときと違います: {listed(changed)}。"
+            "学習したときと同じ元のモデル (名前とリビジョン、重みの型) に"
+            "重ねてください。"
+        )
+
+    # 残した重みだけを読み込み, 結果を返却
+    model.load_state_dict(weights, strict=False)
+    report = {"loaded": list(weights), "omitted": list(omitted)}
+
+    return report

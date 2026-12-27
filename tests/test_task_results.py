@@ -1578,15 +1578,16 @@ def test_policy_task_values(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(("output", "kind"), [
-    ("position", "column"), ("segments", "segments"), ("audio", "audio"),
-    ("array", "array"),
+    ("position", "column"), ("boxes", "column"), ("structured", "column"),
+    ("segments", "segments"), ("audio", "audio"), ("array", "array"),
 ])
 def test_process_task_outputs(
     tmp_path: Path, output: str, kind: str
 ) -> None:
     """
-    座標, 時間の区間, 音声, 数値の配列を出す実験でも, 正解が今ある処理の
-    出力だと task.yaml に書けることを確かめる関数
+    ML-Quest の出力の形のうち, 座標, 物体の枠, 構造化された生成物, 時間の区間,
+    音声, 数値の配列を出す実験でも, 正解が今の処理の出力だと task.yaml に
+    書けることを確かめる関数
 
     ML-Quest が書き出す学習のスクリプトは, 正解の出どころが今の処理なら
     学習の前に task.yaml を書くので, 出力の形を断ると学習が始まらない

@@ -9,7 +9,7 @@ from typing import Any, Callable, Iterable, Mapping, Optional
 import torch
 from torch import nn
 
-from ml_found.compose.breach import breach_share
+from ml_found.compose.breach import breach_share, written_amount
 from ml_found.compose.checks import (
     MAX_STARTS, RESERVED, batch_size_of, config_errors, count_texts,
     data_names, model_errors, part_errors, place_name, tensor_errors,
@@ -735,6 +735,33 @@ class Composition:
         }
 
         return values
+
+    def written(self, name: str, scope: Scope) -> torch.Tensor:
+        """
+        条件に書いた量の大きさを, 要素ごとに返す関数
+
+        Parameters
+        ----------
+        name: str
+            満たす式の名前
+        scope: Scope
+            式に渡す Scope
+
+        Returns
+        ----------
+        amount: torch.Tensor
+            左と右の差と同じ形 (書いていない所は無限大). 点, データ, 学習の進
+            み具合で変わる量は含めない
+        """
+        known = {*self.fixed, *self.book.rows, *CONSTANTS, *FUNCTIONS} - set(
+            DRAWS
+        )
+        amount = written_amount(
+            self.terms[name].formula, scope, self.book.rows,
+            lambda tree: self.reached(tree) <= known
+        )
+
+        return amount
 
     def breach_shares(self, scope: Scope) -> dict:
         """

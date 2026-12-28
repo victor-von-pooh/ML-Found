@@ -7,8 +7,8 @@ import pytest
 from test_compose import evaluation, learn, solution
 import torch
 
-from ml_found.compose.parts import Multiplier
-from ml_found.compose.retry import RAISE, return_to_begin
+from ml_found.compose.parts import Multiplier, Unknowns
+from ml_found.compose.retry import RAISE, put_values
 
 # やり直したことを知らせるログの文
 AGAIN = "どの値を動かしても直らない所で止まりました"
@@ -36,6 +36,35 @@ FENCE = {
     "unknowns": {"x": {"low": 0, "high": 1000}, "y": {"low": 0, "high": 1000}},
     "terms": {"周り": {"formula": "2 * x + 2 * y"},
               "広さ": {"formula": "x * y = 600"}},
+    "steps": 50
+}
+
+
+# 体積が 500 で, 表面積の最も小さい缶. 答えは高さが半径の 2 倍になる形
+CAN = {
+    "unknowns": {"r": {"low": 0, "high": 100}, "h": {"low": 0, "high": 100}},
+    "terms": {"面積": {"formula": "2 * pi * r^2 + 2 * pi * r * h"},
+              "体積": {"formula": "pi * r^2 * h = 500"}},
+    "steps": 50
+}
+
+# 2 x 3 のマスを, 危ないマス (1) を通る 2 歩の近道か, 4 歩の遠回りでゴール (2)
+# まで進む. 近道を選ぶ割合は 0.3 までなので, 歩数の平均の最小は 3.4. 向きを選
+# ぶ確率は softmax で書くので, w が範囲の端の近くにあると動かせない
+ROUTE = {
+    "constants": {"goes": [[0, 3, 0, 1], [1, 4, 0, 2], [2, 2, 2, 2],
+                           [0, 3, 3, 4], [1, 4, 3, 5], [2, 5, 4, 5]]},
+    "unknowns": {"w": {"shape": [6, 4], "low": -8, "high": 8}},
+    "values": {
+        "flow": "sum(reshape(softmax(w, dim=1), 6, 4, 1) * one_hot(goes, 6), "
+                "dim=1)",
+        "steps": "sum(1 - share[:, 2])", "danger": "sum(share[:, 1])"
+    },
+    "loops": {"割合": {"steps": 12, "state": {
+        "share": {"start": "one_hot(0, 6)", "next": "share @ flow"}
+    }}},
+    "terms": {"歩数": {"formula": "steps"},
+              "危ない": {"formula": "danger <= 0.3"}},
     "steps": 50
 }
 
@@ -98,6 +127,55 @@ def test_products_do_not_stop_at_zero(
     assert ("3 組のうち" in text) == (starts == 3)
 
 
+@pytest.mark.parametrize(("high", "formula", "starts"), [
+    (100, "pi * r^2 * h = 500", 1), (1000, "pi * r^2 * h = 500", 1),
+    (200, "(pi * r^2 * h - 500) / 1000 = 0", 1),
+    (1000, "pi * r^2 * h - 500 >= 0", 4)
+])
+def test_can_is_found_in_wide_range(
+    tmp_path: Path, high: float, formula: str, starts: int
+) -> None:
+    """
+    範囲の広い缶の課題で, 半径が 0 の端に着いても, 答えに届くことを確かめる関
+    数. 始めの値では体積が大き過ぎ, 何回やり直しても半径が 0 に着く. 範囲が広い
+    ほど値の散らばりも大きく, 体積が 0 でも守ったとみなしていた
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    high: float
+        半径と高さの上限
+    formula: str
+        体積の条件
+    starts: int
+        始めの値の違う組の数
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "unknowns": {name: {"low": 0, "high": high} for name in "rh"},
+        "terms": {"面積": CAN["terms"]["面積"], "体積": {"formula": formula}},
+        "steps": 50, "starts": starts
+    }
+    _, run_dir = learn(tmp_path, definition, epochs=60, rate=2e-2,
+                       settle=True, seed=1)
+    # 答えの近くでは形を変えても面積がほとんど変わらないので, 面積で確かめる
+    area, volume = evaluation(run_dir, "terms")["rows"]
+    radius = (500 / 2 / math.pi) ** (1 / 3)
+    assert area["value"] == pytest.approx(6 * math.pi * radius ** 2, rel=2e-2)
+    assert volume["worst_share"] < 1e-3
+    text = (run_dir / "train.log").read_text(encoding="utf-8")
+    assert "始めの値からやり直します。" in text
+    assert "範囲の端に着いた値を少し内側に戻して続けます。" in text
+
+    # 強さの上限に着いた後は, やり直すたびには書かない
+    assert ("強さの上限に着いた" in text) == (high == 1000)
+    assert told(run_dir) <= 10 * starts
+
+
 def test_wide_range_is_reached_with_more_starts(tmp_path: Path) -> None:
     """
     範囲の広い缶の課題で, 始めの値の組を増やせば答えに届くことを確かめる関数.
@@ -128,7 +206,10 @@ def test_wide_range_is_reached_with_more_starts(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("starts", [1, 3])
-def test_resume_after_retry_is_the_same(tmp_path: Path, starts: int) -> None:
+@pytest.mark.parametrize("problem", [BOX, CAN], ids=["box", "can"])
+def test_resume_after_retry_is_the_same(
+    tmp_path: Path, problem: dict, starts: int
+) -> None:
     """
     やり直しの前と後のどちらから再開しても, 通しで学習した場合と同じ値になるこ
     とを確かめる関数
@@ -137,6 +218,8 @@ def test_resume_after_retry_is_the_same(tmp_path: Path, starts: int) -> None:
     ----------
     tmp_path: Path
         一時ディレクトリ
+    problem: dict
+        config の compose
     starts: int
         始めの値の違う組の数
 
@@ -144,7 +227,7 @@ def test_resume_after_retry_is_the_same(tmp_path: Path, starts: int) -> None:
     ----------
     None
     """
-    definition = {**BOX, "steps": 25, "starts": starts}
+    definition = {**problem, "steps": 25, "starts": starts}
     whole, run_dir = learn(tmp_path / "whole", definition, epochs=24,
                            rate=2e-2)
     wanted, counts = whole.model.state_dict(), []
@@ -160,8 +243,8 @@ def test_resume_after_retry_is_the_same(tmp_path: Path, starts: int) -> None:
             assert torch.equal(state[name], value), name
 
     # 1 つ目は再開の後, 2 つ目は再開の前にやり直している
-    assert counts[0][0] == 0 and counts[0][1] == told(run_dir) > 0
-    assert counts[1][0] > 0
+    assert [sum(count) for count in counts] == [told(run_dir)] * 2
+    assert counts[0][1] > 0 and counts[1][0] > 0
 
 
 @pytest.mark.parametrize("starts", [1, 3])
@@ -226,6 +309,145 @@ def test_retry_gives_up_at_the_limit(tmp_path: Path) -> None:
     assert float(strength.base) == pytest.approx(1e4 * float(strength.limit))
 
 
+def test_written_amount_does_not_change_strength() -> None:
+    """
+    条件に書いた量は, 破っているかを決めるときだけに使い, 強さの上げ方は変えな
+    いことを確かめる関数. 上げ方も変えると, 大きい値が打ち消し合う条件で, 丸め
+    に合わせて強さが上がり続ける
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    plain, written = (
+        Multiplier(torch.zeros(2), "==", 1.0, spread=1e6, written=amount)
+        for amount in (math.inf, torch.tensor([500.0, math.inf]))
+    )
+    assert plain.broken().tolist() == written.broken().tolist() == [True]
+    for gap, broken in (([1e6, 0.0], [True, True]),
+                        ([-500.0, 0.0], [False, True]),
+                        ([-0.4, 500.0], [False, False]),
+                        ([-0.6, 500.0], [False, True])):
+        for item in (plain, written):
+            item.update(torch.tensor(gap))
+        assert [*plain.broken().tolist(), *written.broken().tolist()] == (
+            broken
+        )
+        assert torch.equal(plain.strength, written.strength)
+        assert torch.equal(plain.value, written.value)
+    assert plain.state_dict().keys() == written.state_dict().keys()
+    assert "written" not in written.state_dict()
+
+
+def test_values_at_ends_move_inside() -> None:
+    """
+    範囲の端とその近くの値だけを, 端から決めた幅まで内側に動かすことを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    unknowns = Unknowns({
+        "both": {"shape": [4], "low": 0, "high": [10, 10, 20, 20]},
+        "low": {"shape": [2], "low": 5}, "free": {"shape": [2]},
+        "wave": {"shape": [2], "low": -1, "high": 1, "complex": True}
+    })
+    start = {
+        "both": [-1, 0.5, 1, 0.95], "low": [5, 9], "free": [0, -7],
+        "wave": [complex(-1, 0.2), complex(0.1, 1)]
+    }
+    with torch.no_grad():
+        for name, value in start.items():
+            unknowns.scaled[name].copy_(torch.tensor(value))
+    before = {name: value.detach().clone()
+              for name, value in unknowns.scaled.items()}
+    found = unknowns.inner(dict.fromkeys(start, 0.1))
+    wanted = {
+        "both": [-0.9, 0.5, 0.9, 0.9], "low": [5.1, 9], "free": [0, -7],
+        "wave": [complex(-0.9, 0.2), complex(0.1, 0.9)]
+    }
+    for name, value in wanted.items():
+        assert found[name].tolist() == pytest.approx(value)
+        assert torch.equal(unknowns.scaled[name], before[name])
+
+
+@pytest.mark.parametrize("starts", [1, 3])
+def test_other_conditions_are_kept_beside_impossible_one(
+    tmp_path: Path, starts: int
+) -> None:
+    """
+    守れない条件の組が何回もやり直しても, 関係の無い条件は守れることを確かめる
+    関数. x と y は, 積を 600 以上, 和を 1 以下にはできない. z の答えは 4
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    starts: int
+        始めの値の違う組の数
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "unknowns": {"x": {"low": 0, "high": 1000},
+                     "y": {"low": 0, "high": 1000},
+                     "z": {"low": 0, "high": 10}},
+        "terms": {"近さ": {"formula": "(z - 3)^2"},
+                  "積": {"formula": "x * y >= 600"},
+                  "和": {"formula": "x + y <= 1"},
+                  "下": {"formula": "z >= 4"}},
+        "steps": 50, "starts": starts
+    }
+    composer, run_dir = learn(tmp_path, definition, epochs=60, rate=2e-2,
+                              settle=True, seed=1)
+    assert solution(run_dir)["z"][0] == pytest.approx(4, rel=1e-3)
+    assert "強さの上限に着いた" in (run_dir / "train.log").read_text(
+        encoding="utf-8"
+    )
+    pressures = composer.model.pressures
+    assert pressures["積"].raised().all() and pressures["積"].broken().all()
+    assert not pressures["下"].raised().any()
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_flat_ends_start_over_from_the_beginning(
+    tmp_path: Path, seed: int
+) -> None:
+    """
+    端から少し戻しても値を動かせない課題では, 2 回目からも始めの値からやり直し
+    て, 答えに届くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    seed: int
+        乱数の種
+
+    Returns
+    ----------
+    None
+    """
+    _, run_dir = learn(tmp_path, ROUTE, epochs=40, rate=2e-2, settle=True,
+                       seed=seed)
+    steps, danger = evaluation(run_dir, "terms")["rows"]
+    assert steps["value"] == pytest.approx(3.4, abs=0.01)
+    assert danger["worst"] < 1e-3
+    text = (run_dir / "train.log").read_text(encoding="utf-8")
+    assert text.count("始めの値からやり直します") > 1
+
+
 def test_only_stuck_rows_start_over() -> None:
     """
     始めの値の違う組を同時に解くとき, 止まった組の値, 記憶, 乗数だけを始めに戻
@@ -246,11 +468,10 @@ def test_only_stuck_rows_start_over() -> None:
     now = value.detach().clone()
     begin = torch.tensor([[0.3, 0.4], [0.6, 0.7]])
     rows = torch.tensor([True, False])
-    return_to_begin(SimpleNamespace(
+    put_values(SimpleNamespace(
         optimizer=optimizer, use_closure=False, starts=object(),
-        model=SimpleNamespace(unknowns=SimpleNamespace(scaled={"x": value})),
-        begin={"x": begin}
-    ), rows)
+        model=SimpleNamespace(unknowns=SimpleNamespace(scaled={"x": value}))
+    ), rows, {"x": begin})
     assert value.tolist() == [begin[0].tolist(), now[1].tolist()]
     for held in (optimizer.state[value][name]
                  for name in ("exp_avg", "exp_avg_sq")):

@@ -435,7 +435,7 @@ def add_multipliers(
         joint.conditions.append(name)
         joint.multipliers.append(Multiplier(
             gaps[0], term.formula.relation, term.weight, groups, spread,
-            scales.rests[name]
+            scales.rests[name], composition.written(name, scopes[-1])
         ))
 
 

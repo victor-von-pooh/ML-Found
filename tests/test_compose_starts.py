@@ -454,13 +454,13 @@ def test_small_limits_are_kept_beside_large_ones() -> None:
                      "b": {"low": 0, "high": 2000000}},
         "terms": {"値": {"formula": "-sum(a) - sum(b)"},
                   "上限まで": {"formula": "cat(a, b) <= 上限"},
-                  "同じ": {"formula": "a - 0.5 = 0"}},
+                  "同じ": {"formula": "a^2 - a / 2 = 0"}},
         "starts": 3
     })
     joint = joint_of(composition, None, 0)
     starts = Starts(composition, joint, {})
 
-    # 片側が 0 の式の大きさは, 学習の前の値から決める
+    # 量を書いていない式の大きさは, 学習の前の値から決める
     scales = starts.scales["同じ"]
     gaps = starts.gaps(joint, ["同じ"])["同じ"].abs()
     assert float(scales) == float(gaps.detach().median())
@@ -476,6 +476,45 @@ def test_small_limits_are_kept_beside_large_ones() -> None:
     assert found["leader"] == 1
     assert [value == 0 for value in found["broken"]] == [False, True, False]
     assert found["worst"][1] == pytest.approx(90, abs=1)
+
+
+@pytest.mark.parametrize("formula", [
+    "pi * r^2 * h = 500", "pi * r^2 * h - 500 = 0", "500 <= pi * r^2 * h"
+])
+def test_empty_cans_are_not_kept(formula: str) -> None:
+    """
+    範囲の広い課題で, 体積を 500 にする条件を体積が 0 の組が守ったことにせず,
+    守った組を選ぶことを確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        満たす式
+
+    Returns
+    ----------
+    None
+    """
+    composition = Composition({
+        "unknowns": {"r": {"low": 0, "high": 1000},
+                     "h": {"low": 0, "high": 1000}},
+        "terms": {"面積": {"formula": "2 * pi * r^2 + 2 * pi * r * h"},
+                  "体積": {"formula": formula}},
+        "starts": 3
+    })
+    joint = joint_of(composition, None, 0)
+    starts = Starts(composition, joint, {})
+    assert starts.scales["体積"].tolist() == [500]
+
+    # 半径が 0 の組, 体積が 500 の組, 体積が 450 の組
+    radius = torch.tensor([[0.0], [5.0], [5.0]])
+    height = torch.tensor([[70.0], [20 / math.pi], [18 / math.pi]])
+    with torch.no_grad():
+        joint.unknowns.scaled["r"].copy_(radius / 500 - 1)
+        joint.unknowns.scaled["h"].copy_(height / 500 - 1)
+    found = starts.judge(joint, {}, generator_of("test"))
+    assert [value == 0 for value in found["broken"]] == [False, True, False]
+    assert found["leader"] == 1
 
 
 def test_every_start_draws_same_numbers() -> None:

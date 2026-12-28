@@ -1311,45 +1311,50 @@ def test_random_course_is_same_with_seed(tmp_path: Path) -> None:
     assert all(math.isfinite(value) for value in found[0])
 
 
-@pytest.mark.parametrize("named", [True, False])
+@pytest.mark.parametrize(("own", "named"), [
+    (("u", "v"), True), (("u", "v"), False), (("速さ", "傾き"), True)
+])
 def test_outputs_of_model_are_drawn_by_name(
-    tmp_path: Path, named: bool
+    tmp_path: Path, own: tuple, named: bool
 ) -> None:
     """
-    2 つ以上の値を返すモデルでも学習の後の図まで残り, 題が出力の名前になる
-    ことを確かめる関数
+    2 つ以上の値を返すモデルでも学習の後の図まで残り, 題が, 式の側で付けた出力
+    の名前になることを確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
+    own: tuple
+        式の側で付けた出力の名前
     named: bool
-        モデルが名前を付けて返すか
+        モデルが u と v の名前を付けて返すか
 
     Returns
     ----------
     None
     """
+    first, second = own
     definition = {
         "places": {"x": [0, 1]}, "points": 32, "check_points": 32, "steps": 2,
-        "models": {"flow": {"inputs": ["x"], "outputs": ["u", "v"]}},
-        "terms": {"連続": {"formula": "d(u, x) = v"},
-                  "始め": {"formula": "at(u, x=0) = 1"}}
+        "models": {"flow": {"inputs": ["x"], "outputs": [first, second]}},
+        "terms": {"連続": {"formula": f"d({first}, x) = {second}"},
+                  "始め": {"formula": f"at({first}, x=0) = 1"}}
     }
     composer, run_dir = learn(tmp_path, definition,
                               {"flow": Flow(1, ("u", "v"), named)}, epochs=1)
     titles = [evaluation(run_dir, f"field_flow_{index}")["description"]
               for index in range(2)]
-    assert titles == ["学んだ u の値", "学んだ v の値"]
+    assert titles == [f"学んだ {first} の値", f"学んだ {second} の値"]
 
-    # 図の値は, 式の中の v と同じ
+    # 図の値は, 式の中の値と同じ
     rows = evaluation(run_dir, "field_flow_1")["rows"]
     composer.model.eval()
     scope = composer.composition.scope(
         composer.model, {"x": torch.tensor([[row["x"]] for row in rows])}
     )
     assert torch.allclose(torch.tensor([[row["value"]] for row in rows]),
-                          scope["v"], atol=1e-5)
+                          scope[second], atol=1e-5)
 
 
 @needs_mps

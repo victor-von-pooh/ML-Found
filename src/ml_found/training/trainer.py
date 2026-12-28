@@ -1328,10 +1328,29 @@ class Trainer:
         if not math.isfinite(to_float(loss)):
             raise ValueError(
                 f"{phase} の loss が {to_float(loss)} になりました。"
-                + NONFINITE_LOSS_HINT
+                + self.lost_hint(outputs)
             )
 
         return loss
+
+    def lost_hint(self, outputs: dict) -> str:
+        """
+        loss が nan か無限大になったときの, よくある原因と確かめることを返す
+        関数
+
+        Parameters
+        ----------
+        outputs: dict
+            step の結果
+
+        Returns
+        ----------
+        hint: str
+            エラーの文に添える文
+        """
+        hint = NONFINITE_LOSS_HINT
+
+        return hint
 
     def clip_gradients(
         self, params: Optional[list[nn.Parameter]] = None

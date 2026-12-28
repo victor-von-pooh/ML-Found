@@ -3,7 +3,9 @@
 # モデルの組み立てはプロジェクトの train.py が受け持ち, ここでは名前を付けた
 # nn.Module を受け取る
 import math
+import statistics
 import warnings
+from time import perf_counter
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 
 import torch
@@ -47,6 +49,10 @@ if TYPE_CHECKING:
 
 # 守る条件の重みがこれ以上なら, 重みを上げなくてよいことを伝える
 HEAVY = 10.0
+
+# 比べる相手を無作為に試すのにかける秒数の目安と, 1 回にかかる時間を測る回数
+TRIAL_SECONDS = 60.0
+TIMED_TRIALS = 20
 
 
 class Composer(Trainer):
@@ -670,8 +676,9 @@ def totals_of(
 
 def best_trial(
     composition: Composition, loader: Iterable, split: str, count: int,
-    seed: int, device: torch.device, trained: Optional[Unknowns] = None
-) -> tuple[dict, dict]:
+    seed: int, device: torch.device, trained: Optional[Unknowns] = None,
+    seconds: Optional[float] = None
+) -> tuple[dict, dict, int]:
     """
     範囲の中から無作為に引いた解のうち, 最も良いものを返す関数
 
@@ -695,6 +702,9 @@ def best_trial(
     trained: Optional[Unknowns] = None
         学習する求める値. 範囲の無い値を, 学習と同じ大きさで引く (None なら
         1 の大きさ)
+    seconds: Optional[float] = None
+        かける秒数の目安. 超える見込みなら, 引く回数を減らす (None なら減らさ
+        ない)
 
     Returns
     ----------
@@ -703,6 +713,8 @@ def best_trial(
     chosen: dict
         求める値の名前から, 選んだ解の, 範囲を -1 から 1 に直した値. どの解も
         値を計算できなければ空
+    count: int
+        引いた回数
     """
     unknowns = Unknowns(composition.settings["unknowns"], seed)
     if trained is not None:
@@ -715,7 +727,9 @@ def best_trial(
         composition.generator(split)
     )
     best, chosen = None, None
-    for _ in range(count):
+    spans: list[float] = []
+    while len(spans) < count:
+        begun = perf_counter()
         values = move_to_device(unknowns.draw(generator), device)
         found = composition.losses(composition.scope(
             joint, batch, composition.generator(split), values
@@ -731,13 +745,51 @@ def best_trial(
             broken, cost = math.inf, math.inf
         if best is None or (broken, cost) < best:
             best, chosen = (broken, cost), values
+        spans.append(perf_counter() - begun)
+        if seconds is not None and len(spans) <= TIMED_TRIALS:
+            count = trial_count(spans, count, seconds)
     with torch.no_grad():
         for name, value in chosen.items():
             unknowns.scaled[name].copy_(value)
     totals = totals_of(composition, joint, loader, split, device)
     chosen = chosen if math.isfinite(best[0] + best[1]) else {}
 
-    return totals, chosen
+    return totals, chosen, count
+
+
+def trial_count(spans: list[float], count: int, seconds: float) -> int:
+    """
+    始めの何回かにかかった時間から, 全部で何回試すかを決める関数
+
+    1 回の計算が重い課題では, 決まった回数を試すだけで, 学習より長くかかること
+    がある. PC の速さで比べる相手が変わらないように, 時間を超える見込みのときだ
+    け減らす
+
+    Parameters
+    ----------
+    spans: list[float]
+        試した回ごとの秒数 (始めの TIMED_TRIALS 回まで)
+    count: int
+        試す予定の回数
+    seconds: float
+        かける秒数の目安
+
+    Returns
+    ----------
+    count: int
+        試す回数
+    """
+    if sum(spans) >= seconds:
+        return len(spans)
+    if len(spans) < TIMED_TRIALS:
+        return count
+
+    # 1 回目は計算の準備も入って長いので, 平均でなく中央値で見込む
+    span = statistics.median(spans)
+    if span * count > seconds:
+        count = max(len(spans), int(seconds / span))
+
+    return count
 
 
 def begin_from(
@@ -966,13 +1018,25 @@ def train_composition(
     tried, begun = None, False
     loaded = cfg.trainer.resume_from or cfg.trainer.init_weights.path
     if composition.searchable and not tensors:
-        count = min(int(composition.settings["trials"]),
-                    int(cfg.trainer.epochs) * len(loaders["train"])
-                    * int(composition.settings["starts"]))
+        planned = min(int(composition.settings["trials"]),
+                      int(cfg.trainer.epochs) * len(loaders["train"])
+                      * int(composition.settings["starts"]))
         composition.fixed = move_to_device(composition.fixed,
                                            experiment.device)
-        tried, chosen = best_trial(composition, loaders[split], split, count,
-                                   seed, experiment.device, joint.unknowns)
+        tried, chosen, count = best_trial(
+            composition, loaders[split], split, planned, seed,
+            experiment.device, joint.unknowns,
+            TRIAL_SECONDS if definition.get("trials") is None else None
+        )
+        if count < planned:
+            note = (
+                "1 回の計算に時間がかかるので、比べる相手を無作為に試す回数を、"
+                f"1 分ほどで終わるように {planned:,} 回から {count:,} 回に減ら"
+                "しました。別の PC でも同じ回数にするときは、compose の trials "
+                "に回数を書いてください。"
+            )
+            experiment.logger.info(note)
+            notes = [*notes, note]
         begun = not loaded and begin_from(composition, joint, chosen)
         if begun:
             text = begin_text(composition, count)

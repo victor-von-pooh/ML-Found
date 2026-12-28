@@ -57,10 +57,10 @@ from ml_modelcontrol.formula.syntax import (
 
 # compose に書かなかった項目の値. points は範囲から 1 回に引く点の数, steps は
 # データが無いときの 1 エポックの更新の回数, check_points は検証とテストの点
-# の数, trials は比べる相手を無作為に試す回数の上限, starts は始めの値を変え
-# て同時に解く組の数, best は最良の時点を選ぶ測る式の名前, search は勾配を使わ
-# ずに試しながら探す設定 (true か, budget と method), uses は学習の後に使う値
-# の式
+# の数, trials は比べる相手を無作為に試す回数の上限 (書かなければ, 1 分を超え
+# る見込みのときに減らす), starts は始めの値を変えて同時に解く組の数, best は最
+# 良の時点を選ぶ測る式の名前, search は勾配を使わずに試しながら探す設定 (true
+# か, budget と method), uses は学習の後に使う値の式
 DEFAULTS = {
     "places": {}, "sequences": {}, "unknowns": {}, "constants": {},
     "models": {}, "values": {}, "loops": {}, "terms": {}, "measures": {},

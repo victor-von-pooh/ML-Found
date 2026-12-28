@@ -1274,8 +1274,8 @@ def test_hidden_answer_is_not_drawn_again(seed: int) -> None:
     scope = composition.scope(joint, {})
     assert all(formula.value(scope) > 0.5
                for formula in composition.measures.values())
-    rival, _ = best_trial(composition, loaders_of(composition)["test"], "test",
-                          20, seed, torch.device("cpu"))
+    rival, *_ = best_trial(composition, loaders_of(composition)["test"],
+                           "test", 20, seed, torch.device("cpu"))
     assert rival["values"]["w のずれ"] > 0.5
 
 
@@ -1724,8 +1724,8 @@ def test_one_sided_range_is_kept_from_start() -> None:
         "unknowns": {"s": {"shape": [2], "low": 0}},
         "terms": {"差": {"formula": "sum((s + 3)^2)"}}
     })
-    rival, _ = best_trial(composition, loaders_of(composition)["test"], "test",
-                          200, 0, torch.device("cpu"))
+    rival, *_ = best_trial(composition, loaders_of(composition)["test"],
+                           "test", 200, 0, torch.device("cpu"))
     assert rival["values"]["差"] >= 18
 
 
@@ -1747,8 +1747,8 @@ def test_rival_skips_values_that_cannot_be_calculated() -> None:
         "terms": {"差": {"formula": "sum(a - log(a))"}}
     })
     for seed in range(6):
-        rival, _ = best_trial(composition, loaders_of(composition)["test"],
-                              "test", 100, seed, torch.device("cpu"))
+        rival, *_ = best_trial(composition, loaders_of(composition)["test"],
+                               "test", 100, seed, torch.device("cpu"))
         assert rival["values"]["差"] == pytest.approx(1, abs=0.01)
 
 

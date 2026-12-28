@@ -79,6 +79,10 @@ MOST_VALUES = 64_000_000
 # では式の値が当てにならないので, 広げすぎない
 MARGIN = 0.1
 
+# 音として聞く値に書ける, サンプリング周波数の下限と上限. 下限は, kHz の数をそのまま
+# 書いた間違いを見つけられる数. 上限は, ブラウザが鳴らせる数
+LEAST_RATE, MOST_RATE = 1_000, 384_000
+
 # 値が何から決まるか. データの件, 範囲の座標, 乱数, どれも使わない (決まって
 # いる値と求めた値だけ)
 DATA, PLACES, DRAWN, FIXED = "data", "places", "drawn", "fixed"
@@ -246,6 +250,9 @@ class Use:
         # None)
         self.counted = bool(self.shape) and item[self.shape.key] is not True
         self.widths = widths_of(item, self.shape)
+
+        # 音として聞く値の, サンプリング周波数を保存 (書いていなければ None)
+        self.rate = rate_of(item, self.shape)
         beside = item.get("beside")
         self.beside = None if beside is None else [
             read_formula(text, models) for text in beside
@@ -2256,6 +2263,47 @@ def widths_of(
     return widths
 
 
+def rate_of(item: Mapping, shape: Optional[Shape]) -> Optional[int]:
+    """
+    音として聞く値の, サンプリング周波数を読む関数
+
+    Parameters
+    ----------
+    item: Mapping
+        使う値の設定
+    shape: Optional[Shape]
+        取り出す形の書き方 (取り出さなければ None)
+
+    Returns
+    ----------
+    rate: Optional[int]
+        サンプリング周波数 (書いていなければ None)
+
+    Raises
+    ----------
+    FormulaError
+        使えない数か, 形も取り出す場合
+    """
+    rate = item.get("sound")
+    if rate is None:
+        return None
+    if not isinstance(rate, int) or isinstance(rate, bool) or not (
+        LEAST_RATE <= rate <= MOST_RATE
+    ):
+        raise FormulaError(
+            "sound には、音のサンプリング周波数 (1 秒のサンプル数) を "
+            f"{LEAST_RATE:,} から {MOST_RATE:,} の整数で書いてください。16 kHz "
+            "なら 16000 です。"
+        )
+    if shape is not None:
+        raise FormulaError(
+            f"sound (音) と {shape.key} ({shape.taken}) は、どちらか 1 つだけを書"
+            "いてください。"
+        )
+
+    return rate
+
+
 def voxels_of(found: Found, shape: Shape) -> torch.Tensor:
     """
     1 件が 1 つの形の配列の値を, 先頭の軸に件を並べた形にそろえる関数
@@ -2458,6 +2506,9 @@ def use_errors(
     ]
     if errors:
         return errors
+    # 音にする部品は, この部品を使う側なので使うときに読む
+    from ml_found.compose.sounds import check_sound
+
     with untouched(joint):
         joint.eval()
         for name in uses:
@@ -2468,6 +2519,8 @@ def use_errors(
                 found = viewer.found(name, TRIED, alone=True)
                 if use.shape:
                     check_shape(viewer, found)
+                if use.rate:
+                    check_sound(viewer, found)
             except FormulaError as error:
                 errors.append(f"使う値「{name}」: {error}")
 

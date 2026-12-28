@@ -17,6 +17,7 @@ from ml_found.compose.labels import (
 from ml_found.compose.portable import save_formulas
 from ml_found.compose.slices import is_layered, sheet_rows, sheets_text
 from ml_found.compose.solids import save_solid
+from ml_found.compose.sounds import save_sounds
 from ml_found.compose.uses import (
     DATA, DRAWN, FIXED, GROUPS, PLACES, Found, Shown, Viewer
 )
@@ -737,23 +738,25 @@ class Album:
 
     def save_file(
         self, label: str, value: Any, text: str, kind: str = "file",
-        partial: bool = False
+        partial: bool = False, sample_rate: Optional[int] = None
     ) -> None:
         """
-        絵かファイルを, 説明と一緒に残す関数
+        絵か音かファイルを, 説明と一緒に残す関数
 
         Parameters
         ----------
         label: str
             見本の名前
         value: Any
-            絵か, ファイルの場所
+            絵か音か, ファイルの場所
         text: str
             説明 (「。」で閉じる)
         kind: str = "file"
-            絵なら image
+            絵なら image, 音なら audio
         partial: bool = False
-            始めの件だけを残した表か
+            始めの件だけを残した表か, 始めの何秒かだけを残した音か
+        sample_rate: Optional[int] = None
+            音のサンプリング周波数
 
         Returns
         ----------
@@ -761,7 +764,8 @@ class Album:
         """
         save_sample(self.experiment, label, value, kind=kind,
                     split=self.viewer.split, caption=f"{text}{self.note}",
-                    title=self.title, partial=partial)
+                    title=self.title, partial=partial,
+                    sample_rate=sample_rate)
 
     def save_table(
         self, label: str, columns: Mapping[str, Any], caption: str,
@@ -901,6 +905,7 @@ def save_uses(
         # エラー (メモリの不足など) は, 起きた場所もログに書く
         try:
             album.save(name, f"use_{index}")
+            save_sounds(album, name, f"use_{index}")
         except Exception as error:
             known = isinstance(error, FormulaError)
             reason = error if known else f"{type(error).__name__}: {error}"

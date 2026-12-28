@@ -10,7 +10,7 @@ import torch
 
 from ml_found.compose.composer import Composer, totals_of
 from ml_found.compose.definition import (
-    Composition, Remake, joint_of, whole_loaders
+    Composition, Remake, joint_of, normal_keys, whole_loaders
 )
 from ml_found.compose.results import (
     noted, save_measures, save_paths, save_uses
@@ -100,7 +100,8 @@ def calculate_composition(
     definition: Mapping, experiment: "Experiment",
     tensors: Optional[Mapping[str, Mapping]] = None,
     given: Optional[Mapping] = None, remake: Optional[Remake] = None,
-    row_names: Optional[Mapping[str, Mapping]] = None
+    row_names: Optional[Mapping[str, Mapping]] = None,
+    sample_rates: Optional[Mapping[str, int]] = None
 ) -> Calculator:
     """
     書いた計算を 1 回行い, 結果を実験に残す関数
@@ -120,6 +121,8 @@ def calculate_composition(
         式の計算の前に値を作り替える関数
     row_names: Optional[Mapping[str, Mapping]] = None
         使う値の表に並べる, 行の名前 (train_composition と同じ形)
+    sample_rates: Optional[Mapping[str, int]] = None
+        音のデータの名前から, サンプリング周波数 (train_composition と同じ形)
 
     Returns
     ----------
@@ -133,6 +136,7 @@ def calculate_composition(
     # 結果はどの分割で計算してもテストの名前で残すので, 行の名前もそろえる
     composition = Composition(definition, given, remake)
     composition.row_names = row_names or {}
+    composition.sample_rates = normal_keys(sample_rates)
     if tensors:
         composition.row_names = {
             "test": composition.row_names.get(chosen_split(tensors)) or {}

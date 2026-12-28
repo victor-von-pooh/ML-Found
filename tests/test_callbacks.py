@@ -130,6 +130,8 @@ def test_early_stopping_waits_while_starting() -> None:
     [
         # 指標が 0 のままで, loss も下がらなくなった学習
         ("max", [0.0, 0.0, 0.0, 0.0], [0.5, 0.4, 0.4, 0.4]),
+        # 直前の loss よりは下がったが, 最も低い loss には届かない学習
+        ("max", [0.0, 0.0, 0.0, 0.0], [0.5, 0.3, 0.4, 0.35]),
         # 指標が 0 より大きい値で変わらなくなった学習
         ("max", [0.8, 0.9, 0.9, 0.9], [0.5, 0.4, 0.3, 0.2]),
         # 小さいほど良い指標が, 最も良い値の 0 になった学習
@@ -161,6 +163,33 @@ def test_early_stopping_stops_after_starting(
         for value, loss in zip(values, losses, strict=True)
     ]
     assert results == [False, False, False, True]
+
+
+@pytest.mark.parametrize(
+    "losses",
+    [
+        # 改善しない回を挟んで, 最も低い loss を更新する学習
+        [0.5, 0.6, 0.4, 0.45, 0.3],
+        # 初めの loss を求められなかった学習
+        [float("nan"), 0.5, 0.4, 0.3, 0.2]
+    ]
+)
+def test_early_stopping_counts_again(losses: list[float]) -> None:
+    """
+    最も低い loss を更新するたびに, 回数を数え直すことを確かめる関数
+
+    Parameters
+    ----------
+    losses: list[float]
+        エポックごとの検証の loss
+
+    Returns
+    ----------
+    None
+    """
+    early_stopping = EarlyStopping(patience=2, mode="max")
+    results = [early_stopping.step(0.0, loss=loss) for loss in losses]
+    assert not any(results)
 
 
 def test_early_stopping_restores_lowest_loss() -> None:

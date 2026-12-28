@@ -251,7 +251,7 @@ class EarlyStopping:
         self.tiebreak_mode = tiebreak_mode
         self.best_tiebreak: Optional[float] = None
 
-        # 指標が 0 のままでも学習が進んでいるかを見る, 最も低い loss を保存
+        # 指標が 0 のままの間も学習が進んでいるかを見るため, 最も低い loss を保存
         self.lowest_loss: Optional[float] = None
 
     def step(
@@ -289,8 +289,9 @@ class EarlyStopping:
         else:
             self.counter += 1
 
-        # 最も低い loss の更新
-        if loss is not None and is_improved(loss, self.lowest_loss, "min"):
+        # 最も低い loss の更新 (nan を残すと, 後の値と比べられなくなるので除外)
+        measured = loss is not None and math.isfinite(loss)
+        if measured and is_improved(loss, self.lowest_loss, "min"):
             self.lowest_loss = loss
 
         # patience 回続けて改善しなかったら停止

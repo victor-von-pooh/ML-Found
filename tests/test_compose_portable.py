@@ -7,12 +7,13 @@ from pathlib import Path
 import shutil
 from typing import Any, Optional
 
+from omegaconf import OmegaConf
 import pytest
 import torch
 from torch import nn
 
 from ml_found.compose import portable
-from ml_modelcontrol import build_model, default_spec
+from ml_modelcontrol import build_model, default_spec, dump_spec, load_spec
 from test_compose import evaluation, learn
 from test_compose_laws import TABLE, made_data
 from test_compose_uses import (
@@ -619,7 +620,8 @@ def test_hub_model_is_left(tmp_path: Path) -> None:
 
 def test_source_is_left(tmp_path: Path) -> None:
     """
-    式の名前と違うデータの中の名前を, 定義の入力に残すことを確かめる関数
+    式の名前と違うデータの中の名前を, 定義の入力に残すことを確かめる関数. 前後
+    の何行かの値を並べた名前では, 列の並びのまま残す
 
     Parameters
     ----------
@@ -631,9 +633,22 @@ def test_source_is_left(tmp_path: Path) -> None:
     None
     """
     class Settings:
-        cfg = {"data": {"names": {"min_": "min", "x": "x"}}}
+        cfg = OmegaConf.create({"data": {"names": {
+            "min_": "min", "x": "x", "今まで": ["位置_prev1", "位置"]
+        }}})
 
-    assert portable.sources_of(Settings()) == {"min_": "min", "x": "x"}
+    sources = portable.sources_of(Settings())
+    assert sources == {"min_": "min", "x": "x",
+                       "今まで": ["位置_prev1", "位置"]}
     assert portable.sources_of(object()) == {}
     item = portable.input_of("min_", torch.rand(4, 1), {}, {"min_": "min"})
     assert item == {"shape": [2, 1], "dtype": "float32", "source": "min"}
+
+    # 定義のファイルに書いて読んでも, 並びのまま
+    item = portable.input_of("今まで", torch.rand(4, 2), {}, sources)
+    path = tmp_path / "spec.yaml"
+    dump_spec({"format_version": 4, "formula": "mean(今まで, dim=1)",
+               "inputs": {"今まで": item}, "models": {}}, path)
+    read = load_spec(path)["inputs"]["今まで"]
+    assert read == {"shape": [2, 2], "dtype": "float32",
+                    "source": ["位置_prev1", "位置"]}

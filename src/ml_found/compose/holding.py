@@ -575,7 +575,7 @@ def hold_terms(
         return [f"更新が全部で {updates:,} 回しか無く、学習しながら強さを決めら"
                 f"れないので、守る条件の {'、'.join(names)} は重み 1 のまま学習"
                 "します。守れていなければ、エポック数を増やすか、terms の weight "
-                "に書いてください。"]
+                "に大きな値を書いてください。"]
     params = [param for param in joint.parameters() if param.requires_grad]
     choice, holds = generator_of("hold", seed), {}
     with untouched(joint), torch.enable_grad():
@@ -613,7 +613,7 @@ def hold_terms(
                 None if single[name] else waves_of(
                     composition, used - data, made, gap, bool(used & data)
                 ),
-                even_pace(force, pull), fixed_size(formula, inner)
+                even_pace(force, pull), fixed_size(formula, composition, inner)
             )
     texts = []
     light = all(enough) and not fitted and is_light(composition, scope)
@@ -628,8 +628,8 @@ def hold_terms(
         texts.append(
             f"守る条件の {'、'.join(holds)} は、学習しながら、守れていない分だけ"
             "強さを上げます。途中の時点では条件を守れていないので、最良の時点は"
-            "選ばず、最後の時点を残します。自分で決めるときは、terms の weight "
-            "に書いてください。"
+            "選ばず、最後の時点を残します。強さを自分で決めるときは、terms の "
+            "weight に書いてください。"
         )
     if fitted:
         texts.append(
@@ -763,31 +763,76 @@ def fixed_value(
     return value.cpu().double()
 
 
-def fixed_size(formula: Formula, scope: Any) -> float:
+def fixed_size(
+    formula: Formula, composition: Composition, scope: Any
+) -> float:
     """
-    条件の左か右に書いた, 学習しても変わらない値の大きさを返す関数
+    条件に書いた, 学習しても変わらない値の大きさを返す関数
 
     Parameters
     ----------
     formula: Formula
         条件
+    composition: Composition
+        並べた行
     scope: Any
         名前から値を引くもの
 
     Returns
     ----------
     size: float
-        2 乗の平均の平方根. 左も右も学習で変わるか, 変わらない値が 0 なら無限大
+        2 乗の平均の平方根. 左も右も学習で変わるか 0 なら, 足し引きした変わらな
+        い値のうち一番大きいもの (下限 - 幅 <= 0 は, 幅 >= 下限 と同じ). それも
+        無ければ無限大
     """
-    size = 0.0
-    for side in (formula.tree.left, formula.tree.comparators[0]):
-        value = tensor_of(compute(side, scope))
-        if not value.requires_grad:
-            # Mac の GPU は倍精度の計算に対応しない
-            size = float(value.abs().cpu().double().square().mean().sqrt())
+    sides = [formula.tree.left, formula.tree.comparators[0]]
+    size, whole = 0.0, True
+    while sides:
+        moving = []
+        for side in sides:
+            value = tensor_of(compute(side, scope))
+            if value.requires_grad:
+                moving += added_parts(side, composition)
+            else:
+                # Mac の GPU は倍精度の計算に対応しない
+                value = value.abs().cpu().double()
+                size = max(size, float(value.square().mean().sqrt()))
+
+        # 左か右の全体が決まった値なら, もう片方の足し引きは見ない
+        sides, whole = [] if whole and size else moving, False
     size = size or math.inf
 
     return size
+
+
+def added_parts(node: ast.AST, composition: Composition) -> list[ast.AST]:
+    """
+    足し引きした式を, 足した値ごとに分ける関数
+
+    Parameters
+    ----------
+    node: ast.AST
+        式の構文木
+    composition: Composition
+        並べた行
+
+    Returns
+    ----------
+    parts: list[ast.AST]
+        足した値の構文木 (符号は付けない). 途中の量は, 元の式に替える. 足し引き
+        でなければ空
+    """
+    rows, parts = composition.book.rows, []
+    if isinstance(node, ast.Name) and node.id in rows:
+        parts = [rows[node.id]]
+    elif isinstance(node, ast.UnaryOp):
+        parts = [node.operand]
+    elif isinstance(node, ast.BinOp) and isinstance(
+        node.op, (ast.Add, ast.Sub)
+    ):
+        parts = [node.left, node.right]
+
+    return parts
 
 
 def pull_of(

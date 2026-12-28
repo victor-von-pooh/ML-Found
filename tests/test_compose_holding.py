@@ -521,6 +521,37 @@ def test_start_is_ratio_of_pulls() -> None:
     assert float(held.size) == pytest.approx(3) and math.isinf(plain.size)
 
 
+@pytest.mark.parametrize("formula, size", [
+    ("u(2) >= 下限", 60), ("下限 <= u(2)", 60),
+    # 片方に寄せて書いても, 決まった値を見つける
+    ("下限 - u(2) <= 0", 60), ("0 <= u(2) - 下限", 60), ("足りない <= 0", 60),
+    ("-(u(2) - 下限) <= 0", 60), ("下限 - u(2) + 0.5 <= 0", 60),
+    # 左か右の全体が決まった値なら, 足し引きした値とは比べない
+    ("u(2) - 下限 <= 5", 5),
+    # 決まった値が無いか, 掛けた値しか無い
+    ("u(2) = u(1)", math.inf), ("下限 * u(2) = 0", math.inf)
+])
+def test_written_size_is_found(formula: str, size: float) -> None:
+    """
+    条件に書いた決まった値の大きさを, どちらの側にどう書いても同じに読む
+    """
+    composition = Composition({
+        "places": {"x": [0, 1]}, "models": {"u": {"inputs": ["x"]}},
+        "constants": {"下限": 60}, "values": {"足りない": "下限 - u(2)"},
+        "terms": {"小さく": {"formula": "mean(u^2)"},
+                  "守る": {"formula": formula}}, "points": 8
+    })
+    joint = joint_of(composition, {"u": nn.Linear(1, 1)}, 0)
+    loaders = loaders_of(composition, None, 8)
+    scope = composition.scope(joint, composition.prepared(
+        joint, next(iter(loaders["train"]))
+    ))
+    found = holding.fixed_size(
+        composition.terms["守る"].formula, composition, scope
+    )
+    assert found == pytest.approx(size)
+
+
 def test_even_pace_needs_slopes() -> None:
     """
     どちらかの勾配が 0 なら, 縮む速さを比べられないので, 上限を付けない

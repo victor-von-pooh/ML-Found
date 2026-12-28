@@ -241,6 +241,39 @@ def test_close_sheets_stay_apart() -> None:
     assert (shared_edges(surface) == 2).all()
 
 
+def test_pieces_are_counted() -> None:
+    """
+    離れた塊と, 中の空洞を, 体積で見分けることを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    x, y, z = grid()
+    near = np.sqrt((x + 0.5) ** 2 + y ** 2 + z ** 2)
+    far = np.sqrt((x - 0.6) ** 2 + y ** 2 + z ** 2)
+
+    # 中が空の球と, 離れた小さい球
+    values = np.minimum(np.maximum(near - 0.4, 0.2 - near), far - 0.3)
+    volumes = surface_of(values, [LINE] * 3, solid=True).pieces()
+    assert volumes == pytest.approx([
+        4 / 3 * math.pi * 0.4 ** 3, 4 / 3 * math.pi * 0.3 ** 3,
+        -4 / 3 * math.pi * 0.2 ** 3
+    ], rel=0.03)
+    assert len(surface_of(ball(), [LINE] * 3).pieces()) == 1
+
+    # 一筆書きのように長くつながった塊も 1 つと数える
+    noise = np.random.default_rng(0).normal(size=(40, 40, 40))
+    surface = surface_of(noise, [np.arange(40)] * 3, solid=True)
+    volumes = surface.pieces()
+    assert volumes.sum() == pytest.approx(surface.volume())
+    assert 1 < len(volumes) < 2_000 and volumes[0] > 0.9 * surface.volume()
+
+
 def test_noise_has_no_holes() -> None:
     """
     でたらめな値から取り出した面にも, 穴が開かないことを確認する関数

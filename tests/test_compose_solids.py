@@ -13,7 +13,8 @@ import torch
 from torch import nn
 
 from ml_found.compose import definition_errors
-from ml_found.compose.surfaces import RECORD, doubtful_cells
+from ml_found.compose.solids import piece_text
+from ml_found.compose.surfaces import RECORD, doubtful_cells, surface_of
 from ml_found.compose.uses import CELLS, LEAST_CELLS, MOST_CELLS
 from test_compose import learn
 from test_compose_uses import sample, use_names_in
@@ -219,6 +220,61 @@ def test_thin_parts_are_told(tmp_path: Path) -> None:
     tops = [read_stl(sample(run_dir, f"use_{index}_stl")[1])[1][1, 2]
             for index in (1, 2)]
     assert tops == pytest.approx([0.4, 0.54], abs=0.01)
+
+
+def test_pieces_are_told(tmp_path: Path) -> None:
+    """
+    離れた塊の数と中の空洞の数を, 図と STL の説明に書くことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    apart = "min(stack(abs(x + 0.5), abs(x - 0.5), dim=0), dim=0)"
+    run_dir = learn(tmp_path, shaped({
+        "2 つ": f"({apart})^2 + y^2 + z^2 <= 0.09",
+        "中が空": f"abs({LENGTH} - 0.6) <= 0.2",
+        "1 つ": f"{LENGTH} <= 0.5",
+        "2 枚の面": "abs(z) == 0.5"
+    }), {"f": Ball()}, epochs=1)[1]
+    told = [
+        "つながっていない 2 個の塊に分かれています (一番大きな塊は、体積の 50."
+        "0%)。", "外からふさがった空洞が、中に 1 個あります。", "",
+        "面が 2 枚に分かれています。"
+    ]
+    for index, words in enumerate(told, 1):
+        for end in ("", "_stl"):
+            caption = sample(run_dir, f"use_{index}{end}")[0]["caption"]
+            assert words in caption
+            assert ("分かれて" in caption or "空洞" in caption) == bool(words)
+
+
+def test_small_grains_are_told() -> None:
+    """
+    残りが小さな粒だけでも, 分かれていることが割合から読み取れることを確認する
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    axes = [np.arange(40.0)] * 3
+    x, y, z = np.meshgrid(*axes, indexing="ij")
+    block = np.sqrt((x - 20) ** 2 + (y - 20) ** 2 + (z - 20) ** 2) - 15
+    for size, words in ((3, "99.3%"), (0.6, "99.9% 以上")):
+        grain = np.sqrt((x - 4) ** 2 + (y - 4) ** 2 + (z - 4) ** 2) - size
+        surface = surface_of(np.minimum(block, grain), axes, solid=True)
+        assert f"2 個の塊に分かれています (一番大きな塊は、体積の {words})。" in (
+            piece_text(surface))
 
 
 def test_points_give_the_range(tmp_path: Path) -> None:

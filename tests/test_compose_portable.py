@@ -4,6 +4,7 @@
 """
 import json
 from pathlib import Path
+import shutil
 from typing import Any, Optional
 
 import pytest
@@ -100,9 +101,10 @@ def left(run_dir: Path) -> tuple[dict, dict]:
             reasons[item["name"]] = item["reason"]
             continue
         assert item["reason"] is None
-        model = build_model(place / item["spec"], load_weights=False)
-        model.load_state_dict({key: state[key]
-                               for key in model.state_dict()})
+        model = build_model(place / item["spec"], load_weights=False,
+                            pretrained=False)
+        model.load_state_dict({key: state[key] for key in model.state_dict()},
+                              assign=True)
         models[item["name"]] = model.eval()
 
     return models, reasons
@@ -555,6 +557,64 @@ def test_found_law_is_left(tmp_path: Path) -> None:
         # 式を探す課題は倍精度で計算するので, 値も倍精度で返る
         found = models[name](x=x, z=z)
         assert torch.allclose(found, value.double(), rtol=1e-4)
+
+
+def test_hub_model_is_left(tmp_path: Path) -> None:
+    """
+    公開のモデルを使う式を, 元のモデルが無くても組み立てられる形で残すことを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    transformers = pytest.importorskip("transformers")
+    origin = tmp_path / "origin"
+    torch.manual_seed(0)
+    transformers.Dinov2Model(transformers.Dinov2Config(
+        image_size=28, patch_size=14, hidden_size=8, mlp_ratio=2,
+        num_hidden_layers=1, num_attention_heads=2
+    )).save_pretrained(origin)
+    transformers.BitImageProcessor(
+        size={"shortest_edge": 28}, crop_size={"height": 28, "width": 28}
+    ).save_pretrained(origin)
+    eyes = build_model({
+        "format_version": 1, "name": "eyes",
+        "inputs": {"image": {"shape": [2, 3, 28, 28]}},
+        "nodes": {"eyes": {
+            "unit": "hf.ImageFeatures", "params": {"model_name": str(origin)},
+            "inputs": {"image": "image"}
+        }}, "outputs": {"features": "eyes:features"}
+    })
+    definition = {
+        "models": {"E": {"frozen": True, "inputs": ["image"],
+                         "outputs": ["f"]}, "P": {}},
+        "values": {"縮めた": "mean(f, dim=1)"},
+        "terms": {"小さく": {"formula": "mean(P(縮めた)^2)"}},
+        "uses": {"値": {"formula": "P(縮めた)"}}
+    }
+    generator = torch.Generator().manual_seed(0)
+    composer, run_dir = learn(
+        tmp_path, definition, {"E": eyes, "P": network({"x": 8}, 2)},
+        tensors={split: {"image": torch.rand(4, 3, 28, 28,
+                                             generator=generator)}
+                 for split in ("train", "valid")}, epochs=1
+    )
+    image = torch.rand(3, 3, 28, 28)
+    networks = composer.model.eval().callables
+    with torch.no_grad():
+        features = networks["E"](image).mean(dim=1)
+        expected = networks["P"](features)
+    shutil.rmtree(origin)
+    models, reasons = left(run_dir)
+    assert not reasons
+    with torch.no_grad():
+        torch.testing.assert_close(models["値"](image=image), expected)
 
 
 def test_source_is_left(tmp_path: Path) -> None:

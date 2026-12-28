@@ -3,6 +3,7 @@
 # で 1 つの重みを書く. 書けない値は, 後で画面が伝えられるように理由を残す
 import ast
 from functools import partial
+from logging import Logger
 from pathlib import Path
 import shutil
 from typing import TYPE_CHECKING, Any, Mapping, Optional
@@ -18,7 +19,9 @@ from ml_found.compose.uses import (
     COUNT, DATA, DRAWN, FIXED, TRIED, Part, Viewer
 )
 from ml_found.experiment.results import write_json_file
-from ml_modelcontrol import build_model, dump_spec, validate
+from ml_modelcontrol import (
+    build_model, dump_spec, save_hub_settings, validate
+)
 from ml_modelcontrol.formula.syntax import (
     DRAWS, FormulaError, parse_formula
 )
@@ -135,6 +138,7 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
     None
     """
     place.mkdir()
+    save_settings(viewer, place, composer.logger)
     sources = sources_of(composer.experiment)
     items, state = [], {}
     for index, (name, use) in enumerate(viewer.uses.items(), 1):
@@ -142,7 +146,7 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
                 "reason": None}
         try:
             with untouched(viewer.joint):
-                spec, weights = portable(viewer, name, sources)
+                spec, weights = portable(viewer, name, sources, place)
         except Exception as error:
             # 書けなくても, 終わった学習の結果は残す. 理由の分からないエラー
             # は, 起きた場所もログに書く
@@ -192,8 +196,41 @@ def sources_of(experiment: Any) -> dict:
     return sources
 
 
+def save_settings(viewer: Viewer, place: Path, logger: Logger) -> None:
+    """
+    公開のモデルの設定のファイルを, 定義の隣に写す関数
+
+    配布元に届かない PC でも, 残した定義からモデルを組み立てられるようにする
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    place: Path
+        定義を書くディレクトリ
+    logger: Logger
+        ログを書くもの
+
+    Returns
+    ----------
+    None
+    """
+    specs = {name: getattr(network, "spec", None)
+             for name, network in viewer.joint.callables.items()}
+    missing = save_hub_settings({"models": {
+        name: {"spec": spec} for name, spec in specs.items()
+        if isinstance(spec, dict)
+    }}, place)
+    if missing:
+        logger.warning(
+            f"公開のモデル {'、'.join(missing)} の設定のファイルがこの PC に"
+            "見つからず、実験に写せませんでした。学習した結果を新しいデータで使"
+            "うときは、配布元に接続できる PC で使ってください。"
+        )
+
+
 def portable(
-    viewer: Viewer, name: str, sources: Mapping[str, str]
+    viewer: Viewer, name: str, sources: Mapping[str, str], place: Path
 ) -> tuple[dict, dict]:
     """
     使う値 1 つの定義と重みを作り, 学習のときと同じ値になるかを確かめる関数
@@ -206,6 +243,8 @@ def portable(
         使う値の名前
     sources: Mapping[str, str]
         式の名前から, データセットの中の名前
+    place: Path
+        定義を書くディレクトリ (公開のモデルの設定が写してある)
 
     Returns
     ----------
@@ -309,7 +348,7 @@ def portable(
                                  "dtype": type_text(value)}}
     spec = {key: item for key, item in spec.items()
             if item not in ({}, []) or key == "inputs"}
-    check_same(spec, weights, given, count, value)
+    check_same(spec, weights, given, count, value, place)
 
     return spec, weights
 
@@ -519,7 +558,8 @@ def models_of(
 
 def check_same(
     spec: dict, weights: Mapping[str, torch.Tensor],
-    given: Mapping[str, torch.Tensor], count: int, expected: torch.Tensor
+    given: Mapping[str, torch.Tensor], count: int, expected: torch.Tensor,
+    place: Path
 ) -> None:
     """
     書いた定義と重みだけで計算した値が, 学習のときの値と同じかを確かめる関数
@@ -536,6 +576,8 @@ def check_same(
         件の数
     expected: torch.Tensor
         学習のコードで計算した値
+    place: Path
+        定義を書くディレクトリ (公開のモデルの設定が写してある)
 
     Returns
     ----------
@@ -550,8 +592,11 @@ def check_same(
               if issue["severity"] == "error"]
     if errors:
         raise Unportable("定義を書けませんでした: " + "".join(errors))
-    model = build_model(spec, load_weights=False)
-    model.load_state_dict(weights)
+    # 重みは全て残したものを使い, 配布元からは読まない. 半分の精度で配られたモ
+    # デルでも値が変わらないように, 残した重みの型のまま使う
+    model = build_model(spec, load_weights=False, base_dir=place,
+                        pretrained=False)
+    model.load_state_dict(weights, assign=True)
     model = model.to(expected.device).eval()
     needed = {
         "generator": torch.Generator().manual_seed(CHECK_SEED), "count": count

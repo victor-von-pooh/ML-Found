@@ -17,6 +17,7 @@ from torch import nn
 from ml_found.compose import definition_errors, uses, voxels
 from ml_found.compose.figures import PICTURED
 from test_compose import learn
+from test_compose_outlines import read_dxf
 from test_compose_solids import read_stl
 from test_compose_uses import sample, use_names_in
 
@@ -345,6 +346,84 @@ def test_numbered_cells(tmp_path: Path) -> None:
     assert ["等しいマスの集まりを" in caption for caption in captions] == [
         True, False, False, False, False
     ]
+
+
+@pytest.mark.parametrize("scale", [1, 2e11])
+def test_large_values_make_a_surface(tmp_path: Path, scale: float) -> None:
+    """
+    Pa で書いた応力のように, 小数の桁が足りずに全て整数になる配列でも, 等しい所の
+    面と線が, 小さい値の配列と同じ形になることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    scale: float
+        値に掛ける数
+
+    Returns
+    ----------
+    None
+    """
+    # 真ん中からの距離の 2 乗. 部品の外側を 0 にした配列も用意
+    line = torch.linspace(-1, 1, 32)
+    square = line ** 2
+    ball = scale * (square[:, None, None] + square[:, None] + square)
+    disc = scale * (square[:, None] + square)
+    level = f"{0.36 * scale:.0f}" if scale > 1 else "0.36"
+    definition = solved({
+        "面": f"球 == {level}", "中": f"球 <= {level}",
+        "線": {"formula": f"円 == {level}", "outline": True},
+        "縁": {"formula": f"部品 == {level}", "outline": True}
+    })
+    run_dir = learn(tmp_path, definition, given={
+        "球": ball, "円": disc, "部品": disc * (disc <= 0.7 * scale)
+    }, epochs=1)[1]
+
+    # 半径は 0.6 x 15.5 マス. 部品の線は, 0 に変わる外側の縁にも引かれる
+    radius = 0.6 * 15.5
+    volumes = [read_stl(sample(run_dir, f"use_{index}_stl")[1])[0]
+               for index in (1, 2)]
+    assert volumes == pytest.approx([4 / 3 * math.pi * radius ** 3] * 2,
+                                    rel=0.03)
+    captions = [sample(run_dir, f"use_{index}")[0]["caption"]
+                for index in range(1, 5)]
+    assert not any("等しいマスの集まりを" in caption for caption in captions)
+    lines = [read_dxf(sample(run_dir, f"use_{index}_dxf")[1])
+             for index in (3, 4)]
+    assert lines[0].area() == pytest.approx(math.pi * radius ** 2, rel=0.02)
+    assert [len(drawing.lines) for drawing in lines] == [1, 2]
+
+
+def test_numbers_of_any_width(tmp_path: Path) -> None:
+    """
+    番号の幅が広くても, 同じ番号のマスが続けば番号とみなし, 番号が細かく入り混じ
+    っていても, 幅が狭ければ番号とみなすことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 0 から 500 まで 100 ずつの番号の 6 つの帯と, 0 と 1 の市松模様
+    bands = (torch.arange(24) // 4 * 100).float().expand(24, 24)
+    board = (torch.arange(24)[:, None] + torch.arange(24)) % 2
+    definition = solved({
+        name: {"formula": text, "outline": True}
+        for name, text in (("真ん中", "帯 == 200"), ("黒", "市松 == 1"))
+    })
+    run_dir = learn(tmp_path, definition, given={
+        "帯": bands, "市松": board.float()
+    }, epochs=1)[1]
+    captions = [sample(run_dir, f"use_{index}")[0]["caption"]
+                for index in (1, 2)]
+    assert all("等しいマスの集まりを" in caption for caption in captions)
+    drawing = read_dxf(sample(run_dir, "use_1_dxf")[1])
+    assert drawing.area() == pytest.approx(4 * 24)
 
 
 def test_thin_parts_keep_their_size(tmp_path: Path) -> None:

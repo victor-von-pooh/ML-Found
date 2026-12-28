@@ -627,21 +627,27 @@ def test_large_values_are_not_numbers(tmp_path: Path) -> None:
     ----------
     None
     """
-    # f は原点からの距離から 0.6 を引いた値. どの式も半径 0.8 の円になる
+    # f は原点からの距離から 0.6 を引いた値. どの式も半径 0.8 の円になる. 外側を 0
+    # にした式は, 0 に変わる半径 0.9 の縁にも線が引かれる
     run_dir = learn(tmp_path, shaped({
         "応力": "200000000000 * f(x, y) == 40000000000",
         "差の小さい応力": "100000000 + 10000 * f(x, y) == 100002000",
         "割り算の後": "(200000000000 * f(x, y) - 40000000000) / 1024 == 0",
+        "外が 0": "where(abs(f(x, y) - 0.1) <= 0.2, 200000000000 * f(x, y), 0)"
+                  " == 40000000000",
         "番号": "1000000 * round(f(x, y) + 0.3) == 0"
     }), {"f": Disc()}, epochs=1)[1]
     told = ["値が等しい所を" in sample(run_dir, f"use_{index}")[0]["caption"]
-            for index in range(1, 5)]
-    assert told == [False, False, False, True]
+            for index in range(1, 6)]
+    assert told == [False, False, False, False, True]
     drawings = [read_dxf(sample(run_dir, f"use_{index}_dxf")[1])
-                for index in range(1, 5)]
+                for index in range(1, 6)]
+    masked = drawings.pop(3)
     assert [drawing.area() for drawing in drawings] == pytest.approx(
         [math.pi * 0.64] * 4, rel=1e-2
     )
+    assert len(masked.lines) == 2
+    assert masked.bounds() == pytest.approx([-0.9, -0.9, 0.9, 0.9], abs=0.01)
 
 
 def test_hidden_cells() -> None:

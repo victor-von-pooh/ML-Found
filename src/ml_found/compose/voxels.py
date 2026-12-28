@@ -10,7 +10,9 @@ import numpy as np
 import torch
 
 from ml_found.compose.outlines import Outline
-from ml_found.compose.solids import Body, save_body, spread_text
+from ml_found.compose.solids import (
+    PROBES, Body, is_numbered, save_body, spread_text
+)
 from ml_found.compose.surfaces import Surface
 from ml_found.compose.uses import (
     FIXED, MOST_CELLS, OUTLINE, Found, Use, voxels_of
@@ -40,14 +42,15 @@ class Voxels(Body):
         self.widths = use.widths or (1,) * use.shape.size
         super(Voxels, self).__init__(use, self.places(1))
 
-        # 整数どうしを == で比べる式 (分類した番号など) は, 等しいマスの集まりを
-        # 中の詰まった立体にする
-        whole = bool((self.gaps == np.round(self.gaps)).all())
-        self.alike = whole and not self.solid
-        self.solid = self.solid or whole
-        self.values = self.signed(whole)
+        # 番号どうしを == で比べる式 (分類の結果など) は, 等しいマスの集まりを中
+        # の詰まった立体にする
+        self.alike = not self.solid and is_numbered(
+            self.gaps, *neighbors(self.gaps, PROBES)
+        )
+        self.solid = self.solid or self.alike
+        self.values = self.signed()
 
-    def signed(self, whole: bool) -> np.ndarray:
+    def signed(self) -> np.ndarray:
         """
         条件を満たすマスで必ず負になる値を返す関数
 
@@ -56,8 +59,7 @@ class Voxels(Body):
 
         Parameters
         ----------
-        whole: bool
-            全ての値が整数か
+        None
 
         Returns
         ----------
@@ -68,12 +70,12 @@ class Voxels(Body):
         if self.alike or self.solid and not (gaps < 0).any():
             # 差が 0 か, 0 でないかだけで決まる式では, マスの境目を面にする
             values = np.where(gaps == 0, np.float32(-0.5), np.float32(0.5))
-        elif whole:
-            values = gaps - 0.5
-        elif self.solid:
-            values = np.where(gaps == 0, -np.finfo(gaps.dtype).tiny, gaps)
-        else:
+        elif not self.solid:
             values = gaps
+        elif (gaps == np.round(gaps)).all():
+            values = gaps - 0.5
+        else:
+            values = np.where(gaps == 0, -np.finfo(gaps.dtype).tiny, gaps)
 
         return values
 
@@ -266,6 +268,35 @@ class Voxels(Body):
             text += "比べる数を変えてください。"
 
         return text
+
+
+def neighbors(
+    values: np.ndarray, count: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    乱数で選んだマスと, その隣のマスの値を返す関数
+
+    Parameters
+    ----------
+    values: np.ndarray
+        マスごとの値
+    count: int
+        軸ごとに選ぶマスの数
+
+    Returns
+    ----------
+    pairs: tuple[np.ndarray, np.ndarray]
+        選んだマスの値と, どれか 1 つの軸で次のマスの値
+    """
+    draws = np.random.default_rng(0)
+    first, second = [], []
+    for axis in np.eye(values.ndim, dtype=int):
+        places = draws.integers(0, values.shape - axis, (count, values.ndim))
+        first.append(values[tuple(places.T)])
+        second.append(values[tuple((places + axis).T)])
+    pairs = np.concatenate(first), np.concatenate(second)
+
+    return pairs
 
 
 def finer(values: np.ndarray, axis: int) -> np.ndarray:

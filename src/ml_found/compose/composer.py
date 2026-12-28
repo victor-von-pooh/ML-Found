@@ -16,6 +16,7 @@ from ml_found.compose.definition import (
     STAGES, Composition, Remake, joint_of, loaders_of, pair_rows, plain,
     zero_slopes
 )
+from ml_found.compose.each import fill_rows
 from ml_found.compose.once import keep_fixed
 from ml_found.compose.pairing import crowd_told, paired_note
 from ml_found.compose.parts import (
@@ -685,7 +686,10 @@ def train_composition(
         config の学習の設定が, 書いた式に合わない場合
     """
     seed = int(cfg.experiment.seed)
-    composition = Composition(plain(cfg.compose), given, remake)
+    definition, errors = fill_rows(plain(cfg.compose), tensors, given)
+    if errors:
+        raise ValueError("\n".join(errors))
+    composition = Composition(definition, given, remake)
     errors = config_errors(composition, tensors, cfg)
     if errors:
         raise ValueError("\n".join(errors))

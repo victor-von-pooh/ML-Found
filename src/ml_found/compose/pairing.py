@@ -54,6 +54,10 @@ def paired_names(
                 *composition.measures.values()]
     names = []
     for name, value in values.items():
+        if name in composition.written:
+            # 件と 1 つずつ対応すると書いた値は, 調べなくてよい
+            names.append(name)
+            continue
         used = [formula for formula in formulas
                 if name in composition.names_in(formula)]
         if used and isinstance(value, torch.Tensor) and (

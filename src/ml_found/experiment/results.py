@@ -1398,7 +1398,7 @@ def save_sample(
     kind: Optional[str] = None, split: Optional[str] = None,
     caption: Optional[str] = None, sample_rate: Optional[int] = None,
     classes: Any = None, convention: Optional[dict] = None,
-    title: Optional[str] = None
+    title: Optional[str] = None, partial: bool = False
 ) -> Path:
     """
     見本の出力を samples/<名前>/ に書き, 一覧に加える関数
@@ -1430,6 +1430,8 @@ def save_sample(
         値の決まり (点群の座標の単位, 正規化のずらしなど. JSON にできる辞書)
     title: Optional[str] = None
         画面の見出しに使う名前 (日本語も使える. None なら書かない)
+    partial: bool = False
+        大きすぎるので, 表に始めの件だけを残したか (False なら書かない)
 
     Returns
     ----------
@@ -1513,6 +1515,8 @@ def save_sample(
         }
         if title is not None:
             added["title"] = title
+        if partial:
+            added["partial"] = True
         kept.append(added)
         write_json_file(index_path, {
             "format_version": SAMPLES_FORMAT_VERSION, "samples": kept

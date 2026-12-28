@@ -86,7 +86,7 @@ KEYS = {
     "loops": (("steps", "state"), ()),
     "terms": (("formula",), ("weight", "moves")),
     "measures": (("formula",), ("better", "known", "final")),
-    "uses": (("formula",), ("beside", "surface", "outline", "cell"))
+    "uses": (("formula",), ("beside", "rows", "surface", "outline", "cell"))
 }
 
 # 1 以上の整数を書く項目
@@ -149,6 +149,10 @@ class Composition:
     ):
         # 1 歩分の値を作り替える関数を保存
         self.remake = remake
+
+        # 使う値の表に並べる, 行の名前の入れ物を用意 (train_composition に渡し
+        # た row_names)
+        self.row_names: Mapping = {}
 
         # 書かなかった項目を補った定義を保存
         definition = normal_definition(definition)

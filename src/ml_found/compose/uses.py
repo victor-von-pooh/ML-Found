@@ -37,11 +37,17 @@ if TYPE_CHECKING:
 # 雑音から作る式で使う, 作る件の数の名前. 例: G(normal(件数, 4))
 COUNT = "件数"
 
-# 見本に残す件の数の上限と, 式の形を確かめるときに計算する件の数
+# 乱数から作った値と, 長さの違う列の値を表に残す件の数と, 式の形を確かめるときに
+# 計算する件の数
 LISTED, TRIED = 200, 4
 
-# 1 件が何行かになる値 (グラフの頂点ごとの値など) を, 1 つの表に残す数の上限
-NUMBERS = 50_000
+# 1 つの表に残すマスの数の上限 (CSV で 10 MB ほど) と, 値の横に並ぶ番号と名前の
+# 列の数の目安
+NUMBERS, HEADS = 1_000_000, 3
+
+# 1 件が何行かになる値 (グラフの頂点ごとの値など) を表に残す件の数の上限. 1 件ず
+# つ計算するので, 件の数だけ時間がかかる
+GROUPS = 10_000
 
 # 動かすと値が変わる座標かを見る点の数と, ほかの座標を置き直す回数
 PROBED, PROBES = 16, 3
@@ -271,9 +277,10 @@ class Viewer:
         self.joint = joint
         self.split = split
 
-        # 分割のデータ (無ければ None) と, 見本に残す件数を保存. 長さの違う列
-        # は, 何件ずつ渡しても形が変わらないように, 残す件の中で先にそろえる.
-        # 分割に分けずに毎回渡す表も, 1 行を 1 件とみなす
+        # 分割のデータ (無ければ None) と, 表に残せる件数を保存. 長さの違う列
+        # は, 何件ずつ渡しても形が変わらないように, 残す件の中で先にそろえるの
+        # で, 始めの何件かだけにする. 分割に分けずに毎回渡す表も, 1 行を 1 件と
+        # みなす
         loaded = data_of(loader)
         if loaded is not None and composition.saved:
             # 書いたままの式で計算するので, 学習の前に計算した値の列は除く
@@ -285,14 +292,10 @@ class Viewer:
         self.data = self.full = self.handed if loaded is None else loaded
         self.count = 0
         if self.data is not None:
-            # 毎回渡す表と, 件と対応する値を求める課題の表は, 全ての行が答えなの
-            # で, 途中で切らない
-            answers = self.handed is not None or composition.followed and (
-                not any(isinstance(value, Padded)
-                        for value in self.data.tensors.values())
-            )
-            self.count = self.data.count if answers else (
-                min(self.data.count, LISTED)
+            uneven = any(isinstance(value, Padded)
+                         for value in self.data.tensors.values())
+            self.count = min(self.data.count, LISTED) if uneven else (
+                self.data.count
             )
             order = torch.arange(self.count)
             self.data = copy.copy(self.data)
@@ -300,6 +303,13 @@ class Viewer:
                 name: value[order] if isinstance(value, Padded) else value
                 for name, value in self.data.tensors.items()
             }
+
+        # 測った件の, 行の名前を保存 (検証やテストの代わりに学習用の件で測った
+        # ときは, 学習用の名前)
+        measured = "train" if split in composition.replaced else split
+        self.row_names = composition.row_names if loaded is None else (
+            composition.row_names.get(measured) or {}
+        )
 
     @cached_property
     def spare(self) -> dict:
@@ -951,28 +961,25 @@ class Viewer:
 
         return found
 
-    def listed(self, name: str) -> int:
+    def listed(self, found: Found) -> int:
         """
         使う値を 1 行が 1 件の表にするときの, 行の数の上限を返す関数
 
         Parameters
         ----------
-        name: str
-            使う値の名前
+        found: Found
+            始めの何件かで計算した結果
 
         Returns
         ----------
         listed: int
-            件の数. 件と対応する値を求める課題でも, モデルの出力の表は, 計算に時
-            間がかかるので始めの何件かだけにする
+            件の数. データから決まる値は, 1 つの表に残す数の上限を超えない限り,
+            全ての件. 乱数から作る値は, 何件でも作れるので決まった数
         """
-        use = self.uses[name]
-        models = {*self.composition.book.models}
-        heavy = self.composition.followed and any(
-            self.composition.uses(formula) & models
-            for formula in (use.formula, *(use.beside or []))
-        )
-        listed = LISTED if heavy else max(LISTED, self.count)
+        if DATA not in found.sources.values():
+            return LISTED
+        listed = min(self.count, most_rows(item.value for item in found.shown),
+                     *((GROUPS,) if self.loose else ()))
 
         return listed
 
@@ -1551,9 +1558,7 @@ class Viewer:
                         raise FormulaError(UNPAIRED)
             parts = [part for part in parts
                      if len(pieces[part.title]) == count]
-            limit = max(1, NUMBERS // max(1, sum(
-                math.prod(pieces[part.title].shape[1:]) for part in parts
-            )))
+            limit = most_rows(pieces[part.title] for part in parts)
             if sizes and sum(sizes) + count > limit:
                 break
             sizes.append(count)
@@ -1833,6 +1838,26 @@ class Viewer:
                       torch.empty(0))
 
         return sample.device
+
+
+def most_rows(values: Iterable[torch.Tensor]) -> int:
+    """
+    1 つの表に残す行の数の上限を返す関数
+
+    Parameters
+    ----------
+    values: Iterable[torch.Tensor]
+        表に並べる値 (先頭の軸が行)
+
+    Returns
+    ----------
+    rows: int
+        行の数. 列が多い表ほど少なくし, ファイルの大きさをそろえる
+    """
+    width = sum(math.prod(value.shape[1:]) for value in values)
+    rows = max(1, NUMBERS // (width + HEADS))
+
+    return rows
 
 
 def data_of(loader: Any) -> Optional[Batches]:
@@ -2404,6 +2429,12 @@ def use_errors(
             errors.append(
                 f"使う値「{name}」の beside には、並べて見せる値の名前か式を [受け, "
                 "正解] のように並べて書いてください。"
+            )
+            continue
+        if not isinstance(item.get("rows") or "", str):
+            errors.append(
+                f"使う値「{name}」の rows には、行の名前の種類を 1 つだけ書いてく"
+                "ださい。名前の並びは、学習のスクリプトから渡します。"
             )
             continue
         try:

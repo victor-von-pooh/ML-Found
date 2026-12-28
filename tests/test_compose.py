@@ -231,7 +231,7 @@ def learn(
     epochs: int = 40, rate: float = 5e-3, settle: bool = False,
     device: str = "cpu", optimizer: str = "Adam", seed: int = 42,
     batch_size: Optional[int] = None, remake: Optional[Callable] = None,
-    **trainer: object
+    row_names: Optional[dict] = None, **trainer: object
 ) -> tuple[Composer, Path]:
     """
     定義を config に書いて学習する関数
@@ -264,6 +264,8 @@ def learn(
         1 回に渡す件数 (None なら書かない)
     remake: Optional[Callable] = None
         1 歩分の値を作り替える関数
+    row_names: Optional[dict] = None
+        使う値の表に並べる, 行の名前
     trainer: object
         config の trainer に足す項目
 
@@ -296,7 +298,7 @@ def learn(
     ) == []
     experiment = start_experiment(cfg, diff, str(folder))
     composer = train_composition(
-        cfg, experiment, networks, tensors, given, remake
+        cfg, experiment, networks, tensors, given, remake, row_names
     )
 
     return composer, Path(experiment.run_dir)

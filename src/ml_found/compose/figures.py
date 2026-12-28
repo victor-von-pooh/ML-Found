@@ -18,7 +18,7 @@ from ml_found.compose.portable import save_formulas
 from ml_found.compose.slices import is_layered, sheet_rows, sheets_text
 from ml_found.compose.solids import save_solid
 from ml_found.compose.uses import (
-    DATA, DRAWN, FIXED, LISTED, PLACES, Found, Shown, Viewer
+    DATA, DRAWN, FIXED, GROUPS, PLACES, Found, Shown, Viewer
 )
 from ml_found.compose.voxels import save_voxels
 from ml_found.experiment.results import save_evaluation, save_sample
@@ -46,6 +46,9 @@ GROUP_POINTS = 1_000
 
 # 0 から 1 の画像とみなす値の下限と上限 (学んだモデルの出力は少しはみ出す)
 BRIGHT = (-0.25, 1.25)
+
+# 全ての件は残していない表の説明に足す文
+CUT = "全部で {total:,} 件あるうちの、始めの件だけです。"
 
 # 画像どうしの間の幅と, 小さい画像を引き伸ばすときの 1 辺の目安
 GAP, SIDE = 4, 128
@@ -178,8 +181,9 @@ class Album:
             }, self.first), f"{text} ({place})" if place else text)
         # 並べ替えた値などもある表では, 行の名前がどの値のものか分からないので
         # 付けない
-        names = {} if place and not matched else (
-            self.row_names(found, titles, columns, count)
+        names = self.name_columns(found, columns, count, count) or (
+            {} if place and not matched
+            else self.row_names(found, titles, columns, count)
         )
         self.save_table(label, numbered(order, count, {**names, **columns},
                                         self.first), f"{text}。{note}")
@@ -266,6 +270,54 @@ class Album:
 
         return names
 
+    def name_columns(
+        self, found: Found, columns: Mapping[str, Any], count: int,
+        total: Optional[int]
+    ) -> dict[str, list]:
+        """
+        使う値の rows に書いた種類の, 行の名前の列を返す関数
+
+        名前が合わなくても, 終わった学習の結果は残す. 並べなかったことはログに
+        書く
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        columns: Mapping[str, Any]
+            表のほかの列
+        count: int
+            表に並べる行の数
+        total: Optional[int]
+            途中で切らないときの行の数 (分からなければ None)
+
+        Returns
+        ----------
+        names: dict[str, list]
+            見出しから名前 (rows を書いていないか, 名前が行と合わなければ空)
+        """
+        uses = self.viewer.composition.settings["uses"]
+        key = uses[found.name].get("rows")
+        if key is None:
+            return {}
+        named = self.viewer.row_names.get(key)
+        sizes = {len(names) for names in (named or {}).values()}
+        if named is None:
+            reason = "この種類の名前が、学習に渡されていません。"
+        elif any(size < count or total not in (None, size) for size in sizes):
+            lines = count if total is None else total
+            reason = (f"名前は {max(sizes):,} 個ですが、値は {lines:,} 行です。"
+                      "種類を選び直してください。")
+        else:
+            return {titled(title, columns): list(map(str, names[:count]))
+                    for title, names in named.items()}
+        self.experiment.logger.warning(
+            f"使う値「{found.name}」の表に、rows に書いた「{key}」の名前を並べら"
+            f"れませんでした。{reason}"
+        )
+
+        return {}
+
     def save_whole(
         self, found: Found, shown: list[Shown], label: str
     ) -> None:
@@ -322,7 +374,7 @@ class Album:
         """
         # 図より多くの件を書くので, 件の数を増やして計算し直す
         titles = [item.title for item in shown]
-        found = self.viewer.found(found.name, self.viewer.listed(found.name))
+        found = self.viewer.found(found.name, self.viewer.listed(found))
         if found.sizes is not None:
             # 始めの何件かだけが 1 行の値 (辺が 1 本のグラフなど)
             self.save_groups(found, label)
@@ -333,16 +385,19 @@ class Album:
         for item in shown:
             columns.update(columns_of(item.title, item.value[:count],
                                       self.first))
-        if self.viewer.composition.followed:
+        full = self.viewer.full
+        total = None if full is None else full.count
+        names = self.name_columns(found, columns, count, total)
+        if not names and self.viewer.composition.followed:
             # 件と対応する求める値の行に付けた名前も並べる
-            names = self.row_names(found, titles, columns,
-                                   self.viewer.full.count)
-            columns = {**{title: values[:count] for title, values
-                          in names.items()}, **columns}
+            names = {title: values[:count] for title, values
+                     in self.row_names(found, titles, columns, total).items()}
         place = self.source_text(found, titles, count)
+        text = f"{formula_text(found, titles[-1])}。1 行が 1 件です ({place})。"
+        cut = DATA in found.sources.values() and count < total
         self.save_table(
-            label, numbered("件", count, columns, self.first),
-            f"{formula_text(found, titles[-1])}。1 行が 1 件です ({place})。"
+            label, numbered("件", count, {**names, **columns}, self.first),
+            text + CUT.format(total=total) if cut else text, cut
         )
 
     def save_groups(self, found: Found, label: str) -> None:
@@ -361,7 +416,7 @@ class Album:
         ----------
         None
         """
-        found = self.viewer.found(found.name, LISTED)
+        found = self.viewer.found(found.name, GROUPS)
         columns: dict = {}
         for item in found.shown:
             columns.update(columns_of(item.title, item.value, self.first))
@@ -376,18 +431,21 @@ class Album:
         items = self.first + torch.arange(len(sizes)).repeat_interleave(
             torch.tensor(sizes)
         )
+        whole = len(sizes) == self.viewer.data.count
+        names = self.name_columns(found, columns, count,
+                                  sum(sizes) if whole else None)
         table = {titled(counted("件", self.first), columns): items[:count],
-                 order: places[:count], **columns}
+                 order: places[:count], **names, **columns}
         place = self.source_text(found, titles, len(sizes))
         notes = [f"1 件 (1 枚のグラフなど) が何行かになります ({place})。"
                  "番号は、件の中の上からの順です。"]
-        if len(sizes) < self.viewer.data.count:
-            notes.append(f"全部で {self.viewer.data.count:,} 件あるうちの、始め"
-                         "の件だけです。")
+        if not whole:
+            notes.append(CUT.format(total=self.viewer.data.count))
         if count < sum(sizes):
             notes.append(f"行が多いので、{sizes[0]:,} 行のうち始めの {count:,} "
                          "行だけを残しています。")
-        self.save_table(label, table, f"{text}。{''.join(notes)}")
+        self.save_table(label, table, f"{text}。{''.join(notes)}",
+                        not whole or count < sum(sizes))
 
         # 線の図. 列が多ければ, 使う値を含む後ろの何列か. 辺の両端のような頂点
         # の番号は, ほかの値と縦の軸がそろわないので並べない
@@ -678,7 +736,8 @@ class Album:
         )
 
     def save_file(
-        self, label: str, value: Any, text: str, kind: str = "file"
+        self, label: str, value: Any, text: str, kind: str = "file",
+        partial: bool = False
     ) -> None:
         """
         絵かファイルを, 説明と一緒に残す関数
@@ -693,6 +752,8 @@ class Album:
             説明 (「。」で閉じる)
         kind: str = "file"
             絵なら image
+        partial: bool = False
+            始めの件だけを残した表か
 
         Returns
         ----------
@@ -700,10 +761,11 @@ class Album:
         """
         save_sample(self.experiment, label, value, kind=kind,
                     split=self.viewer.split, caption=f"{text}{self.note}",
-                    title=self.title)
+                    title=self.title, partial=partial)
 
     def save_table(
-        self, label: str, columns: Mapping[str, Any], caption: str
+        self, label: str, columns: Mapping[str, Any], caption: str,
+        partial: bool = False
     ) -> None:
         """
         列の並びを, 表計算のソフトで開ける CSV にして残す関数
@@ -716,6 +778,8 @@ class Album:
             列の名前から値の並び
         caption: str
             説明
+        partial: bool = False
+            始めの件だけを残した表か
 
         Returns
         ----------
@@ -724,7 +788,7 @@ class Album:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "values.csv"
             write_csv(path, columns)
-            self.save_file(label, path, caption)
+            self.save_file(label, path, caption, partial=partial)
 
     def is_matched(self, found: Found, count: int) -> bool:
         """
@@ -894,7 +958,7 @@ def items_text(
     if first and index is not None:
         text = f"{index + first} 件目"
     elif first:
-        text = "1 件目" if count == 1 else f"1〜{count} 件目"
+        text = "1 件目" if count == 1 else f"1〜{count:,} 件目"
     elif index is not None:
         text = f"0 から数えて {index} 番の件"
     elif total is None:

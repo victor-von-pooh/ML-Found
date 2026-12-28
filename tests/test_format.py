@@ -484,7 +484,8 @@ def test_optional_files_match_format(
     assert set(plain) == set(evaluation) - {"title"}
 
     # samples/index.json の項目と置き場所
-    save_sample(run_dir, "note", "見本の文", epoch=5, title="作った文")
+    save_sample(run_dir, "note", "見本の文", epoch=5, title="作った文",
+                partial=True)
     save_sample(run_dir, "plain", "見本の文", epoch=5)
     index = json.loads(
         (run_dir / "samples" / "index.json").read_text(encoding="utf-8")
@@ -493,7 +494,9 @@ def test_optional_files_match_format(
     assert index["format_version"] == SAMPLES_FORMAT_VERSION == 2
     titled, plain = index["samples"]
     assert set(titled) == documented_keys("### samples")
-    assert set(plain) == set(titled) - {"title"}
+    # title と partial は任意
+    assert set(plain) == set(titled) - {"title", "partial"}
+    assert titled["partial"] is True
     assert (run_dir / "samples" / "note" / "epoch_0005.txt").is_file()
 
 

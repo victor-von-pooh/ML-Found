@@ -18,7 +18,9 @@ from ml_found.compose.definition import (
     zero_slopes
 )
 from ml_found.compose.each import fill_rows
-from ml_found.compose.endings import Midway, midway_of, moving_note
+from ml_found.compose.endings import (
+    Midway, is_steady, midway_of, moving_note
+)
 from ml_found.compose.once import keep_fixed
 from ml_found.compose.pairing import crowd_told, paired_note
 from ml_found.compose.parts import (
@@ -625,9 +627,9 @@ def totals_of(
 def best_trial(
     composition: Composition, loader: Iterable, split: str, count: int,
     seed: int, device: torch.device, trained: Optional[Unknowns] = None
-) -> dict:
+) -> tuple[dict, dict]:
     """
-    範囲の中から無作為に引いた解のうち, 最も良いものの値を返す関数
+    範囲の中から無作為に引いた解のうち, 最も良いものを返す関数
 
     満たす式を破った量の合計が小さいものを選び, 同じなら, 小さくする式の
     合計が小さいものを選ぶ
@@ -654,6 +656,9 @@ def best_trial(
     ----------
     totals: dict
         選んだ解の値 (totals_of と同じ形)
+    chosen: dict
+        求める値の名前から, 選んだ解の, 範囲を -1 から 1 に直した値. どの解も
+        値を計算できなければ空
     """
     unknowns = Unknowns(composition.settings["unknowns"], seed)
     if trained is not None:
@@ -686,8 +691,117 @@ def best_trial(
         for name, value in chosen.items():
             unknowns.scaled[name].copy_(value)
     totals = totals_of(composition, joint, loader, split, device)
+    chosen = chosen if math.isfinite(best[0] + best[1]) else {}
 
-    return totals
+    return totals, chosen
+
+
+def begin_from(
+    composition: Composition, joint: Joint, chosen: Mapping
+) -> bool:
+    """
+    無作為に試した中で最も良い解を, 学習の始めの値にする関数
+
+    谷の多い課題では, 1 組だけ引いた値から始めると, 近くの谷で止まり, 試しただ
+    けの解に負けることがある
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習する求める値
+    chosen: Mapping
+        best_trial が選んだ値
+
+    Returns
+    ----------
+    begun: bool
+        始めの値を替えたか. 始めの値を書いた課題では, 書いた所から始める. 動か
+        すものを式ごとに分けた課題と stop を使う課題では, 式の合計で選んだ解が
+        良いとは限らないので替えない. 条件ごとの乗数を使う課題でも替えない. 選
+        んだ解は, 条件を余裕を持って守る所に偏り, 条件の境目にある答えと別の谷
+        に入りやすい
+    """
+    unknowns = joint.unknowns
+    begun = bool(chosen) and not (
+        unknowns.begun or joint.conditions or composition.grouped
+        or composition.stopped(composition.terms)
+    )
+    if not begun:
+        return False
+    with torch.no_grad():
+        for name, value in chosen.items():
+            held = unknowns.scaled[name]
+
+            # starts を書いた課題では, 最後の組だけを替える
+            held = held[-1] if composition.several else held
+            held.copy_(value)
+
+    return True
+
+
+def begin_text(composition: Composition, count: int) -> str:
+    """
+    無作為に試した中で最も良い解を, どの組の始めの値にしたかの文を作る関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    count: int
+        無作為に試した回数
+
+    Returns
+    ----------
+    text: str
+        「から」までの文. 後ろに, 始める時点に合わせた言葉を足す
+    """
+    starts = int(composition.settings["starts"])
+    whose = f"{starts:,} 組のうち 1 組" if composition.several else "学習"
+    text = f"{whose}は、無作為に {count:,} 回試した中で最も良い解から"
+
+    return text
+
+
+def is_worse(
+    composer: Composer, data: Iterable[str], after: Mapping, begin: Mapping
+) -> bool:
+    """
+    学習した後の値が, 学習を始めた解の値より悪いかを返す関数
+
+    1 回の更新で動く幅が谷の幅より大きい課題では, 始めの解から離れ, 学習のど
+    の時点も始めの解より悪くなることがある. 最良の時点を選ぶときと同じ値で比べ
+    る
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    data: Iterable[str]
+        渡したデータの名前
+    after: Mapping
+        学習した後の値 (totals_of の結果)
+    begin: Mapping
+        学習を始めた解の値 (totals_of の結果)
+
+    Returns
+    ----------
+    worse: bool
+        悪ければ True. 最良の時点を答えに使わない課題では, 最後の時点を使うと決
+        めているので比べない. 乱数を使う課題でも, たまたま良く見えただけの解を
+        答えにしないように比べない
+    """
+    trainer = composer.trainer_cfg
+    name = (trainer.monitor or "valid/loss").removeprefix("valid/")
+    if composer.final_weights != "best" or name not in begin["values"] \
+            or not is_steady(composer, data):
+        return False
+    now, first = after["values"][name], begin["values"][name]
+    kept = now >= first if trainer.mode == "max" else now <= first
+    worse = math.isfinite(first) and not kept
+
+    return worse
 
 
 def train_composition(
@@ -786,6 +900,29 @@ def train_composition(
             "けた合計です。自分で決めるときは、terms の weight に書いてくださ"
             "い。"
         )
+
+    # 求める値だけの課題は, 更新と同じ回数だけ無作為に試す. 最も良い解は比べる
+    # 相手にする. 始めの値を替えてよい課題 (begin_from) では, 学習もそこから始
+    # める. 途中からの再開と, 保存した重みから始める課題では, その重みを使う
+    split = "test" if "test" in loaders else "valid"
+    tried, begun = None, False
+    loaded = cfg.trainer.resume_from or cfg.trainer.init_weights.path
+    if composition.searchable and not tensors:
+        count = min(int(composition.settings["trials"]),
+                    int(cfg.trainer.epochs) * len(loaders["train"])
+                    * int(composition.settings["starts"]))
+        composition.fixed = move_to_device(composition.fixed,
+                                           experiment.device)
+        tried, chosen = best_trial(composition, loaders[split], split, count,
+                                   seed, experiment.device, joint.unknowns)
+        begun = not loaded and begin_from(composition, joint, chosen)
+        if begun:
+            text = begin_text(composition, count)
+            experiment.logger.info(
+                f"{text}始めます。始めの値を自分で決めるときは、unknowns の "
+                "start に書いてください。"
+            )
+            notes = [*notes, f"{text}始めました。"]
     composer = Composer(composition, joint, experiment, len(loaders["train"]),
                         balanced)
     if composition.paired:
@@ -793,34 +930,51 @@ def train_composition(
         experiment.logger.info(way_note(composition, composer.plan, count))
     limit_gradients(composer, scales)
 
-    # 比べる相手. 求める値だけの課題は, 更新と同じ回数だけ無作為に試した解.
-    # ほかは学習する前のモデル
-    split = "test" if "test" in loaders else "valid"
-    if composition.searchable and not tensors:
-        count = min(int(composition.settings["trials"]),
-                    int(cfg.trainer.epochs) * len(loaders["train"])
-                    * int(composition.settings["starts"]))
-        rival = f"無作為に {count:,} 回試した中で最も良い解"
-        before = best_trial(composition, loaders[split], split, count, seed,
-                            composer.device, joint.unknowns)
-        notes = [*notes, rival_note(composition, joint)]
-    else:
+    # 比べる相手. 求める値だけの課題は無作為に試した解. ほかは学習する前のモデル
+    if tried is None:
         rival = "学習する前の状態"
         before = totals_of(composition, composer.model, loaders[split], split,
                            composer.device)
+    else:
+        rival = f"無作為に {count:,} 回試した中で最も良い解"
+        before = tried
+        notes = [*notes, rival_note(composition, joint)]
 
     with crowd_told(composition, tensors):
         composer.fit(loaders["train"], loaders.get("valid"))
+    names, found = data_names(tensors), None
     if composer.starts is not None:
-        save_starts(composer, composer.choose_start(composer.model))
+        found = composer.choose_start(composer.model)
     after = totals_of(composition, composer.model, loaders[split], split,
                       composer.device)
-    names = data_names(tensors)
-    unsettled = unsettled_note(composer, names, scales) \
-        or moving_note(composer, names)
+
+    # 学習で始めの解より悪くなったら, 始めの解を答えに戻し, 重みを保存し直す
+    returned = begun and is_worse(composer, names, after, before)
+    if returned:
+        begin_from(composition, composer.model, chosen)
+        if composer.starts is not None:
+            found = composer.choose_start(composer.model)
+        composer.save_final_weights(experiment.run_dir)
+        composer.final_weights = "begin"
+        composer.run_status.update(force=True,
+                                   final_weights=composer.final_weights)
+        after = totals_of(composition, composer.model, loaders[split], split,
+                          composer.device)
+        note = (
+            "学習しても、無作為に試した中で最も良い解より良くならなかったの"
+            "で、その解を答えにしました。学習率を下げるか、starts を"
+            f"{'増やして' if composition.several else '書いて'}ください。"
+        )
+        experiment.logger.warning(note)
+    else:
+        note = unsettled_note(composer, names, scales) \
+            or moving_note(composer, names)
+    epoch = 0 if returned else None
+    if found is not None:
+        save_starts(composer, found, epoch)
     save_results(composer, loaders[split], split, after, before,
-                 rival, "".join([*notes, unsettled]),
-                 raised_note(composer.plan) + weights_note(composer))
+                 rival, "".join([*notes, note]),
+                 raised_note(composer.plan) + weights_note(composer), epoch)
 
     return composer
 

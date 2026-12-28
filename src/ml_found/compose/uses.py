@@ -251,6 +251,12 @@ class Viewer:
         # は, 何件ずつ渡しても形が変わらないように, 残す件の中で先にそろえる.
         # 分割に分けずに毎回渡す表も, 1 行を 1 件とみなす
         loaded = data_of(loader)
+        if loaded is not None and composition.saved:
+            # 書いたままの式で計算するので, 学習の前に計算した値の列は除く
+            loaded = copy.copy(loaded)
+            loaded.tensors = {name: value for name, value
+                              in loaded.tensors.items()
+                              if name not in composition.saved}
         self.handed = handed_rows(composition) if loaded is None else None
         self.data = self.full = self.handed if loaded is None else loaded
         self.count = 0

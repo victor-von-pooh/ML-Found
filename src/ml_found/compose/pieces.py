@@ -631,6 +631,8 @@ class Reader:
         ndim = self.value(tree.args[0]).ndim
         if name == "one_hot" and not others:
             return side
+        if name == "reshape":
+            return self.read_reshape(tree, side)
         if name == "logp":
             return 0 if side == 0 and ndim > 1 else WHOLE
         if name in LAST:
@@ -650,6 +652,30 @@ class Reader:
         side -= int(name in REDUCERS and not kept and axis < side)
 
         return side
+
+    def read_reshape(self, tree: ast.Call, side: Side) -> Side:
+        """
+        reshape で形を変えた値が, 件にどう依るかを調べる関数
+
+        Parameters
+        ----------
+        tree: ast.Call
+            関数の式
+        side: Side
+            形を変える値の, 件が並ぶ軸の番号
+
+        Returns
+        ----------
+        side: Side
+            reshape(x, -1, 3, 8) のように, 1 件ずつの値の形だけを変えるなら 0.
+            件数を数で書いた式と, 1 件を何行かに分ける式は WHOLE
+        """
+        value, sizes = self.value(tree.args[0]), tree.args[1:]
+        counted = constant_number(sizes[0]) == -1
+        if side or not counted or len(self.value(tree)) != len(value):
+            return WHOLE
+
+        return 0
 
     def read_join(self, tree: ast.Call, sides: list, dim: int) -> Side:
         """

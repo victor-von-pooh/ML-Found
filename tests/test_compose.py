@@ -1079,7 +1079,9 @@ INSIDE = {
     "unknowns": {"v": {"shape": [4]}},
     "values": {"z": "x @ w", "both": "stack(sin(z), tanh(z), dim=2)",
                "out": "both[:, :, 1] @ v", "fit": "mean((out - y[:, 0])^2)",
-               "last": "x @ w[-1]", "late": "z[-1]", "louder": "out * rate"},
+               "last": "x @ w[-1]", "late": "z[-1]", "louder": "out * rate",
+               "pace": "1 / (1 + step)", "paced": "z * pace",
+               "whole": "sum(w)", "mixed": "whole + w[-1, 0, 0]"},
     "loops": {
         "学習": {"steps": 5, "state": {
             "w": {"start": "s", "next": "w - 0.1 * d(fit, w)"},
@@ -1104,6 +1106,11 @@ INSIDE = {
     ("at(louder, w=w[-1], rate=rate[1])", "0.45 * tanh(x @ w[-1]) @ v"),
     ("at(sum(w), w=w[-1])", "sum(w[-1])"),
     ("at(at(louder, rate=rate[1]), w=w[-1])", "0.45 * tanh(x @ w[-1]) @ v"),
+    # 歩の番号を使う途中の量には, 番号も渡す
+    ("at(pace * x, step=3)", "0.25 * x"),
+    ("at(paced, w=w[-1], step=4)", "0.2 * x @ w[-1]"),
+    ("at(paced, w=w[argmin(rate)], step=argmin(rate))", "x @ w[5] / 6"),
+    ("at(at(paced, step=1.0), w=s)", "0.5 * x @ s"),
     # 歩の番号を選ぶ所と選ばない所を, 別の at に分けた式
     ("at(fit, w=s) + at(w[-1, 0, 0], w=s)",
      "mean((tanh(x @ s) @ v - y[:, 0])^2) + s[0, 0]"),
@@ -1164,20 +1171,34 @@ def test_states_are_replaced_by_one_step(text: str, plain: str) -> None:
     ("at(out, w=w[-1:])",
      "at の w= に渡した値は、1 歩だけの並び (1 × 1 × 4) です。1 歩分の値は、"
      "w[-1:] でなく w[-1] のように、番号を 1 つ書いて選んでください。"),
-    # 歩の番号を選ぶ所と選ばない所が, 1 つの at にある (途中の量の中も調べる)
+    # 歩の番号を選ぶ所と選ばない所が, 1 つの at にある. 途中の量の中も調べて,
+    # at の中に書いた名前で伝える (mixed のように 1 つの量の中に両方があると
+    # きは, その量の式に書いた名前)
     *((f"at({formula}, w={value})",
-       "at で w を 1 歩分の値に替える式に、歩の番号を選ぶ w[-1] と、番号を選ば"
-       f"ない {plain} の両方があります。別の at に分けて書いてください。例: "
-       f"at({plain}, w=…) と at(w[-1], w=…)。")
-      for formula, value, plain in (
-          ("fit + sum(w[-1])", "w[-1]", "fit"),
-          ("sum(last) + sum(z)", "s", "z"),
-          ("sum(w[-1]) + sum(w)", "0.5", "w"))),
+       f"at で w を 1 歩分の値に替える式に、歩の番号を選ぶ {pick} と、番号を選"
+       f"ばない {plain} の両方があります。別の at に分けて書いてください。例: "
+       f"at({plain}, w=…) と at({pick}, w=…)。")
+      for formula, value, pick, plain in (
+          ("fit + sum(w[-1])", "w[-1]", "w[-1]", "fit"),
+          ("sum(last) + sum(z)", "s", "last", "z"),
+          ("sum(w[-1]) + sum(w)", "0.5", "w[-1]", "w"),
+          ("whole + sum(w[-1])", "w[-1]", "w[-1]", "whole"),
+          ("mixed", "w[-1]", "w[-1, 0, 0]", "w"))),
     # 一緒に進む状態が, 全ての歩の値のまま残っている
     *((f"at({formula}, w=w[-1])",
        "at で w を 1 歩分の値に替えた式の中で、rate は全ての歩の値のままです。"
        "rate=rate[-1] のように 1 歩分の値も渡すか、rate を使う所を at の外に"
-       "書いてください。") for formula in ("louder", "sum(out) * rate"))
+       "書いてください。") for formula in ("louder", "sum(out) * rate")),
+    ("at(paced, step=2)",
+     "at で step の番号を決めた式の中で、w は全ての歩の値のままです。w=w[-1] "
+     "のように 1 歩分の値も渡すか、w を使う所を at の外に書いてください。"),
+    # 歩の番号の渡し忘れと, 番号でない値
+    ("at(paced, w=w[-1])",
+     "「pace」の式: step は、繰り返しの中だけで使う歩の番号 (0 から) です。"
+     "繰り返しの外では、at(…, step=0) のように番号を渡してください。"),
+    *((f"at(pace, step={value})",
+       "at の step= には、歩の番号を 0 以上の整数 1 つで書いてください。")
+      for value in ("-1", "0.5", "arange(3)"))
 ])
 def test_wrong_steps_are_told(text: str, part: str) -> None:
     """

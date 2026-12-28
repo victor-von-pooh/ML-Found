@@ -28,10 +28,10 @@ def to_uplift_vectors(
     vectors: tuple[torch.Tensor, torch.Tensor, torch.Tensor]
         見積もり, 0 か 1 の処置, 結果のベクトル
     """
-    # CPU の float64 のテンソルへの変換
-    scores = torch.as_tensor(scores).detach().to("cpu", torch.float64)
-    treatment = torch.as_tensor(treatment).detach().to("cpu", torch.float64)
-    outcome = torch.as_tensor(outcome).detach().to("cpu", torch.float64)
+    # CPU に写してから float64 に変換 (Mac の GPU は float64 を扱えないため)
+    scores = torch.as_tensor(scores).detach().cpu().to(torch.float64)
+    treatment = torch.as_tensor(treatment).detach().cpu().to(torch.float64)
+    outcome = torch.as_tensor(outcome).detach().cpu().to(torch.float64)
 
     # 形の確認
     shapes = [tuple(v.shape) for v in (scores, treatment, outcome)]

@@ -65,8 +65,9 @@ class FeatureStatistics:
         ----------
         None
         """
-        # 次元の確認と, 和と外積の和の更新
-        features = features.detach().to("cpu", torch.float64)
+        # 次元の確認と, 和と外積の和の更新. CPU に写してから float64 に変換
+        # (Mac の GPU は float64 を扱えないため)
+        features = features.detach().cpu().to(torch.float64)
         if self.total is None:
             dims = features.shape[1]
             self.total = torch.zeros(dims, dtype=torch.float64)
@@ -152,8 +153,8 @@ def frechet_distance(
         フレシェ距離 (0 以上)
     """
     # 形の確認
-    mean1, mean2 = mean1.double().cpu(), mean2.double().cpu()
-    cov1, cov2 = cov1.double().cpu(), cov2.double().cpu()
+    mean1, mean2 = mean1.cpu().double(), mean2.cpu().double()
+    cov1, cov2 = cov1.cpu().double(), cov2.cpu().double()
     dims = mean1.shape[0] if mean1.dim() == 1 else -1
     shapes_ok = mean2.shape == (dims,) and cov1.shape == (dims, dims) and (
         cov2.shape == (dims, dims)

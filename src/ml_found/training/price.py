@@ -23,10 +23,10 @@ def to_float64(values: Any) -> torch.Tensor:
     tensor: torch.Tensor
         勾配を外した CPU の float64 のテンソル
     """
-    # テンソルは CPU に写すときに float64 にし (float64 の無い装置のため),
-    # 数の並びは float32 を経ずに float64 で読む
+    # テンソルは CPU に写してから float64 にし (Mac の GPU は float64 を扱えな
+    # いため), 数の並びは float32 を経ずに float64 で読む
     if isinstance(values, torch.Tensor):
-        return values.detach().to("cpu", torch.float64)
+        return values.detach().cpu().to(torch.float64)
     tensor = torch.as_tensor(values, dtype=torch.float64)
 
     return tensor

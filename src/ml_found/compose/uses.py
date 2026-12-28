@@ -214,11 +214,17 @@ class Viewer:
         self.split = split
 
         # 分割のデータ (無ければ None) と, 見本に残す件数を保存. 長さの違う列
-        # は, 何件ずつ渡しても形が変わらないように, 残す件の中で先にそろえる
-        self.data = self.full = data_of(loader)
+        # は, 何件ずつ渡しても形が変わらないように, 残す件の中で先にそろえる.
+        # 分割に分けずに毎回渡す表も, 1 行を 1 件とみなす
+        loaded = data_of(loader)
+        self.handed = handed_rows(composition) if loaded is None else None
+        self.data = self.full = self.handed if loaded is None else loaded
         self.count = 0
         if self.data is not None:
-            self.count = min(self.data.count, LISTED)
+            # 毎回渡す表は, その全ての行が 1 つの答えに関わるので, 途中で切らない
+            self.count = self.data.count if self.handed is not None else (
+                min(self.data.count, LISTED)
+            )
             order = torch.arange(self.count)
             self.data = copy.copy(self.data)
             self.data.tensors = {
@@ -246,9 +252,10 @@ class Viewer:
         composition = self.composition
         places = {name: torch.full((1, item["size"]), float(item["low"]))
                   for name, item in composition.places.items()}
-        made = {} if self.data is None else self.prepared(
-            self.data.picked(torch.arange(1)),
-            composition.generator(self.split)
+        # 毎回渡す表は, 決まっている値として全ての行が入っている
+        made = {} if self.data is None or self.handed is not None else (
+            self.prepared(self.data.picked(torch.arange(1)),
+                          composition.generator(self.split))
         )
         spare = {**made, **places}
 
@@ -283,8 +290,8 @@ class Viewer:
         """
         いつも全ての件を一度に渡して計算する課題かを返す関数
 
-        試しながら探す課題では, 求める値の行とデータの件が 1 対 1 で対応すること
-        がある (入れる物を選ぶ課題の, 物ごとの値段など)
+        求める値の行とデータの件が 1 対 1 で対応することがある (入れる物を選ぶ
+        課題の, 物ごとの値段など)
 
         Parameters
         ----------
@@ -293,11 +300,13 @@ class Viewer:
         Returns
         ----------
         whole: bool
-            データのある, 試しながら探す課題なら True (1 件が何行かになるデータは
-            除く)
+            データのある, 試しながら探す課題と, 毎回渡す表のある課題と, 学習用の
+            件と対応する値のある課題なら True (1 件が何行かになるデータは除く)
         """
-        whole = (self.composition.searched and self.data is not None
-                 and not self.loose)
+        whole = self.data is not None and not self.loose and bool(
+            self.composition.searched or self.composition.paired
+            or self.handed is not None
+        )
 
         return whole
 
@@ -339,6 +348,8 @@ class Viewer:
             渡したデータと, 作り替えるときに足した値の名前
         """
         names = frozenset(self.spare) - frozenset(self.composition.places)
+        if self.handed is not None:
+            names |= frozenset(map(normal_name, self.handed.tensors))
 
         return names
 
@@ -395,6 +406,9 @@ class Viewer:
             DATA if used & self.given() else PLACES if places
             else DRAWN if used & {*DRAWS} else FIXED
         )
+        if self.handed is not None and used & {*DRAWS}:
+            # 雑音から作る式に混ぜる並びは, 件ごとの値ではない
+            kind = DRAWN
 
         return kind
 
@@ -748,7 +762,7 @@ class Viewer:
         if use.beside is None:
             parts = [Part(formula.text, formula, self.kind(formula))
                      for formula in self.passed(use.formula)]
-            return [part for part in parts if is_paired(kind, part.kind)]
+            return [part for part in parts if self.is_beside(kind, part.kind)]
         parts = []
         for formula in use.beside:
             with labeled(formula.text):
@@ -756,7 +770,7 @@ class Viewer:
                 if source == FIXED:
                     # 名前の書き間違いなら, ここで無い名前を伝える
                     self.value(formula, self.scope({}, 1))
-                paired = is_paired(kind, source) or (
+                paired = self.is_beside(kind, source) or (
                     self.whole and {kind, source} == {DATA, FIXED}
                 )
                 if not paired or formula.text == name:
@@ -766,6 +780,27 @@ class Viewer:
             parts.append(Part(formula.text, formula, source))
 
         return parts
+
+    def is_beside(self, kind: str, other: str) -> bool:
+        """
+        2 つの値の件か点がそろうかを, 値が何から決まるかだけで返す関数
+
+        Parameters
+        ----------
+        kind: str
+            使う値が何から決まるか
+        other: str
+            並べて見せる値が何から決まるか
+
+        Returns
+        ----------
+        beside: bool
+            そろうなら True (毎回渡す表の行は, 雑音から作った値の件とは別)
+        """
+        apart = self.handed is not None and {kind, other} == {DATA, DRAWN}
+        beside = is_paired(kind, other) and not apart
+
+        return beside
 
     def found(self, name: str, count: int, alone: bool = False) -> Found:
         """
@@ -983,9 +1018,7 @@ class Viewer:
         names = [normal_name(name) for name in self.full.tensors]
         if self.full.count == 1 or normal_name(formula.text.strip()) in names:
             return True
-        near = ROUNDED if (
-            self.composition.uses(formula) & {*self.composition.book.models}
-        ) else CLOSE
+        near = self.near(formula)
         layouts = self.squared(self.expanded(self.layouts, formula))
         if not layouts:
             return None
@@ -1014,6 +1047,28 @@ class Viewer:
 
         return aligned
 
+    def near(self, formula: Formula) -> float:
+        """
+        式の値が同じとみなす, 差の割合を返す関数
+
+        Parameters
+        ----------
+        formula: Formula
+            式
+
+        Returns
+        ----------
+        near: float
+            割合. 試しながら探す課題は倍精度で計算するので狭く, 勾配で解く課題と
+            モデルを使う式は単精度なので広く取る
+        """
+        composition = self.composition
+        precise = composition.searched and not (
+            composition.uses(formula) & {*composition.book.models}
+        )
+
+        return CLOSE if precise else ROUNDED
+
     @cached_property
     def guesses(self) -> list[dict]:
         """
@@ -1029,13 +1084,16 @@ class Viewer:
         Returns
         ----------
         guesses: list[dict]
-            組ごとの, 名前から値 (探す部品が渡す値と同じ形)
+            組ごとの, 名前から値 (探す部品か学習が渡す値と同じ形)
         """
         unknowns, count = self.joint.unknowns, self.full.count
         orders = [name for name, item in unknowns.settings.items()
                   if item.get("order") == count]
-        drawn = [move_to_device(item, self.device())
-                 for item in unknowns.samples(0, DRAWN_GUESSES)]
+        generator = generator_of("use guess")
+        drawn = [move_to_device(item, self.device()) for item in (
+            unknowns.samples(0, DRAWN_GUESSES) if self.composition.searched
+            else [unknowns.draw(generator) for _ in range(GUESSES)]
+        )]
         clear = [item for item in drawn if not any(torch.equal(
             item[name].roll(1), (item[name] + 1) % count
         ) for name in orders)]
@@ -1166,7 +1224,7 @@ class Viewer:
             pairs = zip(before, (self.amounts(formula, layout, guess)
                                  for guess in self.guesses))
             if all(first is not None and second is not None
-                   and is_close(first, second, CLOSE)
+                   and is_close(first, second, self.near(formula))
                    for first, second in pairs):
                 fits.append(layout)
 
@@ -1571,6 +1629,35 @@ def data_of(loader: Any) -> Optional[Batches]:
     return data
 
 
+def handed_rows(composition: "Composition") -> Optional[Batches]:
+    """
+    件に依らず毎回渡す表の, 1 行を 1 件とみなしたデータを返す関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+
+    Returns
+    ----------
+    data: Optional[Batches]
+        データ. 行の数がそろわない (距離の表と定数など) か, 範囲の座標や値を作り
+        替える関数もある課題では, 件とみなせないので None
+    """
+    if composition.places or composition.remake is not None:
+        return None
+    values = {name: composition.fixed[name] for name in composition.handed}
+    if not values or not all(isinstance(value, torch.Tensor) and value.ndim
+                             for value in values.values()):
+        return None
+    counts = {len(value) for value in values.values()}
+    data = Batches(values, *counts, False) if (
+        len(counts) == 1 and counts != {0}
+    ) else None
+
+    return data
+
+
 def read_formula(text: Any, models: Iterable[str]) -> Formula:
     """
     使う値の式を読む関数
@@ -1742,7 +1829,8 @@ def is_close(
     if first.shape != second.shape or not first.numel():
         return first.shape == second.shape
     kind = torch.complex128 if first.is_complex() else torch.float64
-    first, second = first.to(kind), second.to(kind)
+    # Mac の GPU では倍精度の値を作れないので, CPU で比べる
+    first, second = first.cpu().to(kind), second.cpu().to(kind)
     size = float(first.abs().nan_to_num(0.0, 0.0, 0.0).max())
     close = bool(torch.isclose(
         first, second, rtol=near, atol=near * size, equal_nan=True

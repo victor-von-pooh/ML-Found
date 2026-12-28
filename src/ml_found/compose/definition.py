@@ -171,6 +171,9 @@ class Composition:
                 doubled(given) if self.searched else given
             )
 
+        # 件に依らず毎回渡すデータの名前を保存
+        self.handed = list(given)
+
         # 試しながら探す課題では, 単精度に丸めたデータと, それから計算した値の
         # 名前を保存 (条件の判定で, 丸めの分だけ幅を広げるため)
         rounded = {name for name, value in given.items()

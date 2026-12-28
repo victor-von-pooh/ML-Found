@@ -18,6 +18,7 @@ from ml_found.compose import definition_errors
 from ml_found.compose.figures import (
     joined_picture, number_text, numbered, way_of
 )
+from ml_found.compose.uses import LISTED
 from ml_found.experiment.results import load_samples
 from test_compose import evaluation, learn, solution
 from test_compose_graphs import Passing, Rows, networks_of_roads
@@ -725,6 +726,29 @@ PLACED = {
 }
 
 
+def passed(way: str) -> dict:
+    """
+    同じ表を, 分割に分けたデータか, 分けずに毎回渡す値にする関数
+
+    Parameters
+    ----------
+    way: str
+        tensors (分割に分ける) か given (毎回渡す. 画面から書き出した課題の渡し
+        方)
+
+    Returns
+    ----------
+    values: dict
+        学習の関数に渡す名前と値
+    """
+    values = {"given": PLACED} if way == "given" else {
+        "tensors": {"train": PLACED, "test": PLACED}
+    }
+
+    return values
+
+
+@pytest.mark.parametrize("way", ["tensors", "given"])
 @pytest.mark.parametrize("problem, formula, beside, matched", [
     ("回る", "順番", "緯度[順番]", False), ("回る", "順番", "同じ[順番]", False),
     ("回る", "argsort(順番)", "緯度", True),
@@ -750,7 +774,7 @@ PLACED = {
 ])
 def test_rows_of_items(
     tmp_path: Path, problem: str, formula: str, beside: Optional[str],
-    matched: bool
+    matched: bool, way: str
 ) -> None:
     """
     値の行がデータの件と対応するときだけ, 1 行が 1 件と書くことを確かめる関数
@@ -771,6 +795,8 @@ def test_rows_of_items(
         横に並べる式 (None なら書かない)
     matched: bool
         1 行が 1 件か
+    way: str
+        データの渡し方
 
     Returns
     ----------
@@ -781,10 +807,11 @@ def test_rows_of_items(
     })}
     composer, run_dir = learn(tmp_path, {
         "search": {"budget": 30}, **ANSWERS[problem], "uses": {"答え": use}
-    }, tensors={"train": PLACED, "test": PLACED}, epochs=1)
+    }, epochs=1, **passed(way))
     head, rows = table(run_dir, "use_1")
     caption = sample(run_dir, "use_1")[0]["caption"]
     assert ("1 行が 1 件です" in caption) == matched, caption
+    assert ("テスト用の" in caption) == (way == "tensors"), caption
     assert head[0] == ("件" if matched else "番号"), head
 
     # 表の値は, 答えとデータから直に計算した値と同じ
@@ -803,13 +830,14 @@ def test_rows_of_items(
         )
 
 
+@pytest.mark.parametrize("way", ["tensors", "given"])
 @pytest.mark.parametrize("problem, formula, beside, words", [
     ("回る", "緯度[順番]", "緯度", "並べた順の値は 緯度[順番]、件ごとの順位は"),
     ("回る", "順番", "荷物", "並べた順の値は 荷物[順番]、件ごとの順位は"),
     ("回る", "2 * 荷物", "順番", "並べた順の値は (2 * 荷物)[順番]、")
 ])
 def test_reordered_rows(
-    problem: str, formula: str, beside: str, words: str
+    problem: str, formula: str, beside: str, words: str, way: str
 ) -> None:
     """
     順番に並べた値と件の順の値の組を, 並べようとしたデータの名前の入った直し方
@@ -825,6 +853,8 @@ def test_reordered_rows(
         横に並べる式
     words: str
         文に入る言葉
+    way: str
+        データの渡し方
 
     Returns
     ----------
@@ -833,8 +863,216 @@ def test_reordered_rows(
     errors = definition_errors({
         **ANSWERS[problem], "search": {"budget": 30},
         "uses": {"答え": {"formula": formula, "beside": [beside]}}
-    }, tensors={"train": PLACED, "test": PLACED})
+    }, **passed(way))
     assert len(errors) == 1 and words in errors[0], errors
+
+
+@pytest.mark.parametrize("way", ["tensors", "given"])
+@pytest.mark.parametrize("formula, beside, matched", [
+    ("割合", "利回り", True), ("割合 * 利回り", None, True),
+    # 期ごとの上限は, 銘柄と同じ 6 つでも, 銘柄の順の値ではない
+    ("上限", "利回り", False), ("cumsum(割合)", "利回り", False)
+])
+def test_rows_of_solved_items(
+    tmp_path: Path, formula: str, beside: Optional[str], matched: bool,
+    way: str
+) -> None:
+    """
+    勾配で解く配分の課題でも, 求めた割合の横に銘柄ごとのデータを並べ, 1 行が 1
+    件かを取り違えないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    formula: str
+        使う値の式
+    beside: Optional[str]
+        横に並べる式 (None なら書かない)
+    matched: bool
+        1 行が 1 件か
+    way: str
+        データの渡し方
+
+    Returns
+    ----------
+    None
+    """
+    returns = torch.tensor([0.02, 0.09, 0.03, 0.05, 0.01, 0.06])
+    data = {"利回り": returns, "危険": returns.sqrt()}
+    use = {"formula": formula, **({} if beside is None else {
+        "beside": [beside]
+    })}
+    _, run_dir = learn(tmp_path, {
+        "unknowns": {"割合": {"shape": [6], "low": 0, "high": 1},
+                    "上限": {"shape": [6], "low": 0, "high": 1}},
+        "terms": {
+            "差": {"formula": "mean((割合 - 10 * 利回り)^2)"},
+            "期": {"formula": "mean((上限 - sum(危険 * 割合))^2)"}
+        },
+        "uses": {"答え": use}
+    }, epochs=600, rate=0.03, **({"given": data} if way == "given" else {
+        "tensors": {"train": data, "test": data}
+    }))
+    rows = table(run_dir, "use_1")[1]
+    caption = sample(run_dir, "use_1")[0]["caption"]
+    assert ("1 行が 1 件です" in caption) == matched, caption
+    share, answer = 10 * returns.numpy(), rows[:, -1]
+    if matched:
+        np.testing.assert_allclose(rows[:, -2], returns, rtol=1e-6)
+        np.testing.assert_allclose(
+            answer, share if formula == "割合" else share * returns.numpy(),
+            atol=2e-3
+        )
+
+
+@pytest.mark.parametrize("formula", ["遠さ", "遠さ / sum(遠さ)", "店"])
+def test_all_handed_rows_are_kept(tmp_path: Path, formula: str) -> None:
+    """
+    毎回渡す表が長くても, 答えの表を途中で切らずに全ての行を残すことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    formula: str
+        使う値の式
+
+    Returns
+    ----------
+    None
+    """
+    stores = torch.rand(450, 2, generator=torch.Generator().manual_seed(0))
+    _, run_dir = learn(tmp_path, {
+        "unknowns": {"倉庫": {"shape": [2], "low": 0, "high": 1}},
+        "values": {"遠さ": "sum((店 - 倉庫)^2 + 1e-6, dim=1)^0.5"},
+        "terms": {"平均": {"formula": "mean(遠さ)"}},
+        "uses": {"答え": {"formula": formula}}
+    }, given={"店": stores}, epochs=1)
+    assert len(table(run_dir, "use_1")[1]) == 450
+    caption = sample(run_dir, "use_1")[0]["caption"]
+    assert "1 行が 1 件です (1〜450 件目)" in caption, caption
+
+
+@pytest.mark.parametrize("given, places", [
+    # 行の数がそろわない表と, 範囲の座標のある課題では, 今までどおり件とみなさない
+    ({"店": torch.rand(6, 2), "上限": torch.ones(4)}, {}),
+    ({"店": torch.rand(6, 2), "上限": torch.tensor(1.0)}, {}),
+    ({"店": torch.rand(6, 2)}, {"t": [0, 1]})
+])
+def test_other_handed_values(
+    tmp_path: Path, given: dict, places: dict
+) -> None:
+    """
+    件とみなせない毎回渡す値は, 件の番号を付けずに残すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    given: dict
+        毎回渡す値
+    places: dict
+        範囲から引く座標
+
+    Returns
+    ----------
+    None
+    """
+    _, run_dir = learn(tmp_path, {
+        "places": places,
+        "unknowns": {"倉庫": {"shape": [2], "low": 0, "high": 1}},
+        "terms": {"平均": {"formula": "mean((店 - 倉庫)^2)" + (
+            " + 0 * mean(t)" if places else ""
+        )}},
+        "uses": {"差": {"formula": "店 - 倉庫"}}
+    }, given=given, epochs=1)
+    head, rows = table(run_dir, "use_1")
+    assert head[0] == "番号" and len(rows) == 6
+
+
+def test_handed_values_in_drawn_uses(tmp_path: Path) -> None:
+    """
+    雑音から作る式に毎回渡す並びを混ぜても, 並びの長さを作る件の数と取り違えない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    center = torch.tensor([1.0, 2.0, 3.0])
+    _, run_dir = learn(tmp_path, {
+        "models": {"G": {}},
+        "terms": {"差": {"formula": "mean(G(normal(64, 3) + 中心)^2)"}},
+        "uses": {"作った値": {"formula": "G(normal(件数, 3) + 中心)"}}
+    }, {"G": nn.Linear(3, 2)}, given={"中心": center}, epochs=1)
+    head, rows = table(run_dir, "use_1")
+    assert head[0] == "件" and len(rows) == LISTED
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(),
+                    reason="Mac の GPU がある環境だけで確かめる")
+def test_rows_of_items_on_gpu(tmp_path: Path) -> None:
+    """
+    倍精度の値を作れない Mac の GPU で学習しても, 求めた値の横にデータを並べた表
+    を残せることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    _, run_dir = learn(tmp_path, {
+        "unknowns": {"割合": {"shape": [6], "low": 0, "high": 1}},
+        "terms": {"差": {"formula": "mean((割合 - 緯度 + 35)^2)"}},
+        "uses": {"答え": {"formula": "割合", "beside": ["荷物"]}}
+    }, given=PLACED, epochs=1, device="mps")
+    assert "1 行が 1 件です" in sample(run_dir, "use_1")[0]["caption"]
+
+
+def test_codes_beside_images(tmp_path: Path) -> None:
+    """
+    画像 1 枚ごとの潜在変数から戻した画像と元の画像を, 1 枚の絵に並べて残すこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    images = torch.rand(9, 1, 8, 8, generator=torch.Generator().manual_seed(0))
+    network = nn.Sequential(nn.Linear(4, 64), nn.Unflatten(1, (1, 8, 8)))
+    composer, run_dir = learn(tmp_path, {
+        "unknowns": {"z": {"shape": [9, 4]}}, "models": {"G": {}},
+        "terms": {"戻す誤差": {"formula": "mse(G(z), image)"}},
+        "uses": {"戻した画像": {"formula": "G(z)", "beside": ["image"]}}
+    }, {"G": network}, tensors={
+        "train": {"image": images}, "valid": {"image": images[:5]}
+    }, epochs=5)
+    item, path = sample(run_dir, "use_1_picture")
+    assert "上から image、戻した画像。左から 学習用の 1〜4 件目。" in (
+        item["caption"]
+    )
+    assert Image.open(path).size[0] > Image.open(path).size[1]
+    kept = np.load(sample(run_dir, "use_1")[1])
+    with torch.no_grad():
+        codes = composer.model.unknowns.actual()["z"]
+        made = composer.model.networks["G"](codes)
+    np.testing.assert_allclose(kept, made, atol=1e-5)
 
 
 @pytest.mark.parametrize("formula, right", [

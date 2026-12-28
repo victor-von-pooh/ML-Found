@@ -6,7 +6,7 @@ from functools import partial
 from logging import Logger
 from pathlib import Path
 import shutil
-from typing import TYPE_CHECKING, Any, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Mapping, Optional, Sequence
 
 import torch
 from torch import nn
@@ -184,14 +184,18 @@ def sources_of(experiment: Any) -> dict:
     Returns
     ----------
     sources: dict
-        名前の組 (書いていなければ空)
+        名前の組 (書いていなければ空). 前後の何行かの値を並べた名前のように, 列
+        が何本もあれば, 列の名前の並び
     """
     data = (getattr(experiment, "cfg", None) or {}).get("data") or {}
     names = data.get("names") if isinstance(data, Mapping) or hasattr(
         data, "get"
     ) else None
-    sources = {str(name): str(source)
-               for name, source in (names or {}).items()}
+    sources = {
+        str(name): [str(column) for column in source]
+        if isinstance(source, Sequence) and not isinstance(source, str)
+        else str(source) for name, source in (names or {}).items()
+    }
 
     return sources
 
@@ -230,7 +234,7 @@ def save_settings(viewer: Viewer, place: Path, logger: Logger) -> None:
 
 
 def portable(
-    viewer: Viewer, name: str, sources: Mapping[str, str], place: Path
+    viewer: Viewer, name: str, sources: Mapping[str, Any], place: Path
 ) -> tuple[dict, dict]:
     """
     使う値 1 つの定義と重みを作り, 学習のときと同じ値になるかを確かめる関数
@@ -241,8 +245,8 @@ def portable(
         使う値を計算するもの
     name: str
         使う値の名前
-    sources: Mapping[str, str]
-        式の名前から, データセットの中の名前
+    sources: Mapping[str, Any]
+        式の名前から, データセットの中の名前 (列が何本もあれば並び)
     place: Path
         定義を書くディレクトリ (公開のモデルの設定が写してある)
 
@@ -438,7 +442,7 @@ def rows_of(viewer: Viewer, kind: str) -> tuple[Optional[dict], int]:
 
 def input_of(
     name: str, value: torch.Tensor, places: Mapping[str, Mapping],
-    sources: Mapping[str, str]
+    sources: Mapping[str, Any]
 ) -> dict:
     """
     定義の入力 1 つを作る関数
@@ -451,8 +455,8 @@ def input_of(
         何件かの値
     places: Mapping[str, Mapping]
         範囲から引く座標
-    sources: Mapping[str, str]
-        式の名前から, データセットの中の名前
+    sources: Mapping[str, Any]
+        式の名前から, データセットの中の名前 (列が何本もあれば並び)
 
     Returns
     ----------

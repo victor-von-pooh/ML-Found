@@ -14,7 +14,7 @@ from typing import (
 import torch
 from torch.overrides import TorchFunctionMode
 
-from ml_found.compose.checks import untouched
+from ml_found.compose.checks import growth_text, unfinished_text, untouched
 from ml_found.compose.parts import Batch, Batches, Mixed
 from ml_found.compose.pieces import check_single
 from ml_found.compose.plan import Plan, double_numbers, kind_of
@@ -2521,7 +2521,52 @@ def use_errors(
                     check_shape(viewer, found)
                 if use.rate:
                     check_sound(viewer, found)
+                lost = composition.calculated and lost_text(viewer, found)
+                if lost:
+                    errors.append(lost)
             except FormulaError as error:
                 errors.append(f"使う値「{name}」: {error}")
 
     return errors
+
+
+def lost_text(viewer: Viewer, found: Found) -> str:
+    """
+    計算だけの課題の使う値が, 有限の数にならないときの, 直す所の文を返す関数.
+    学習する課題と違い, 後から値が変わらないので, 計算の前に伝える
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    found: Found
+        計算した使う値
+
+    Returns
+    ----------
+    text: str
+        直す所の文. 直す所が無ければ空. 0 で割る点がある場のように, 一部だけが
+        値にならないものは, 図や表で分かるので止めない (繰り返しで値が大きくな
+        りすぎたときだけは, 残りの値も正しくないので止める)
+    """
+    fine = found.shown[-1].value.isfinite()
+    if bool(fine.all()):
+        return ""
+
+    # 繰り返しの何回目で壊れたかを見るために, 同じ件か座標で計算し直す
+    rows, count = found.rows, TRIED
+    if found.total:
+        count = found.total
+        rows = viewer.full.picked(torch.arange(count))
+    elif found.kind == DATA:
+        count = min(TRIED, viewer.count)
+        rows = viewer.data.picked(torch.arange(count))
+    elif rows:
+        count = len(next(iter(rows.values())))
+    formula, scope = viewer.uses[found.name].formula, viewer.scope(rows, count)
+    viewer.value(formula, scope)
+    text = growth_text(viewer.composition, found.name, formula, scope, "")
+    if not text and not bool(fine.any()):
+        text = unfinished_text(found.name, "", learned=False)
+
+    return text

@@ -227,6 +227,42 @@ def test_resume_keeps_sizes(tmp_path: Path, starts: int) -> None:
         assert torch.equal(state[name], value), name
 
 
+@pytest.mark.parametrize("starts", [1, 3])
+def test_sizes_are_saved_only_when_changed(starts: int) -> None:
+    """
+    1 から変わった大きさだけを, 学習した値と一緒に保存し, 読み直せることを確か
+    める関数. いつも 1 の大きさまで保存すると, モデルだけの課題でも, 足した重
+    みだけの保存に余分な項目が入る
+
+    Parameters
+    ----------
+    starts: int
+        始めの値の違う組の数
+
+    Returns
+    ----------
+    None
+    """
+    definition = {"unknowns": {"p": {"shape": [2]}, "q": {"low": 0}},
+                  "terms": {"差": {"formula": "sum(p^2) + sum(q)"}},
+                  "starts": starts}
+    joint, other = (joint_of(Composition(definition), {}, seed)
+                    for seed in (0, 1))
+    plain = copy.deepcopy(joint.state_dict())
+    assert "unknowns.sizes" not in plain
+    joint.unknowns.assign({"q": 100})
+    changed = copy.deepcopy(joint.state_dict())
+    assert changed["unknowns.sizes"].tolist() == [1, 100]
+
+    # 大きさのある保存と無い保存を, 順に読む
+    for state, sizes in ((changed, [1, 100]), (plain, [1, 1])):
+        before = set(state)
+        other.load_state_dict(state)
+        assert other.unknowns.sizes.tolist() == sizes and set(state) == before
+        for name, value in state.items():
+            assert torch.equal(other.state_dict()[name], value), name
+
+
 def test_written_start_is_kept() -> None:
     """
     大きさを決め直しても, 書いた始めの値は変わらず, 引いた始めの値は同じ割合で

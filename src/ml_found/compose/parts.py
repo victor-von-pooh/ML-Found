@@ -82,8 +82,10 @@ class Unknowns(nn.Module):
         self.settings = {name: dict(item) for name, item in settings.items()}
 
         # 範囲の片側か両側が無い値の大きさ (1 として動かす量) と, 始めの値を
-        # 書いた名前を定義. 大きさは, 学習の前に fit_sizes が決め直す
-        self.register_buffer("sizes", torch.ones(len(self.settings)))
+        # 書いた名前を定義. 大きさは, 学習の前に fit_sizes が決め直す. 1 のまま
+        # の課題では, 保存する重みの項目を増やさない (_save_to_state_dict)
+        self.register_buffer("sizes", torch.ones(len(self.settings)),
+                             persistent=False)
         self.begun = frozenset(starts or ())
 
         # 始めの値 (書いていなければ, 範囲の中から引いた値) で始める変数を
@@ -130,6 +132,56 @@ class Unknowns(nn.Module):
             )
 
         return scaled
+
+    def _save_to_state_dict(
+        self, destination: dict, prefix: str, keep_vars: bool
+    ) -> None:
+        """
+        保存する重みに, 1 から変わった大きさがあるときだけ大きさを足す関数
+
+        Parameters
+        ----------
+        destination: dict
+            保存する名前と値 (書き足す)
+        prefix: str
+            名前の前に付ける文字
+        keep_vars: bool
+            計算の記録を残したまま渡すか (大きさには記録が無い)
+
+        Returns
+        ----------
+        None
+        """
+        super(Unknowns, self)._save_to_state_dict(
+            destination, prefix, keep_vars
+        )
+        if bool((self.sizes != 1).any()):
+            destination[f"{prefix}sizes"] = self.sizes
+
+    def _load_from_state_dict(
+        self, state_dict: dict, prefix: str, *rest: Any
+    ) -> None:
+        """
+        保存した重みから大きさを読む関数. 保存に無ければ, 1 のままの課題とする
+
+        Parameters
+        ----------
+        state_dict: dict
+            保存した名前と値 (読んだ大きさは除く)
+        prefix: str
+            名前の前に付ける文字
+        rest: Any
+            torch が渡す, 残りの値 (読めない名前を書き足す並びなど)
+
+        Returns
+        ----------
+        None
+        """
+        sizes = state_dict.pop(f"{prefix}sizes", None)
+        super(Unknowns, self)._load_from_state_dict(state_dict, prefix, *rest)
+        with torch.no_grad():
+            self.sizes.copy_(torch.ones_like(self.sizes) if sizes is None
+                             else sizes)
 
     def loose(self) -> list[str]:
         """
@@ -360,7 +412,8 @@ class Team(Unknowns):
 
         # 求める値ごとの設定と大きさを保存し, 組の値を並べて変数にする
         self.settings = members[0].settings
-        self.sizes, self.begun = members[0].sizes.clone(), members[0].begun
+        self.begun = members[0].begun
+        self.sizes = members[0].sizes.clone()
         self.scaled = nn.ParameterDict({
             name: nn.Parameter(torch.stack([
                 member.scaled[name].detach() for member in members

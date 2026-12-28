@@ -7,9 +7,11 @@ import torch
 
 from ml_found import load_evaluations
 from ml_found.compose import Composition
+from ml_found.compose.breach import Sizer
 from ml_found.compose.composer import totals_of
 from ml_found.compose.definition import joint_of, loaders_of
-from test_compose import LAYOUT, Net, learn
+from ml_found.utils.batch import move_to_device
+from test_compose import LAYOUT, Net, learn, needs_mps
 
 
 def share_of(
@@ -303,3 +305,91 @@ def test_share_is_saved_in_the_result(tmp_path: Path) -> None:
     assert 0 <= row["worst_share"] <= 1
     assert (row["worst_share"] > 0) == (row["worst"] > 0)
     assert "worst_share" in table["description"]
+
+
+# 式に書いた数, 決まっている値, 求める値, 微分を使う条件
+CONDITIONS = [
+    "w >= 1", "w <= limit", "w <= table", "w[0] = 0", "1 <= mean(w)",
+    "diff(w) >= 0.1", "d(g(x), x) = limit * d(g(x), x, x)"
+]
+
+
+def compared(formula: str) -> tuple[Composition, Any]:
+    """
+    条件を 1 つだけ持つ課題を作る関数
+
+    Parameters
+    ----------
+    formula: str
+        満たす式
+
+    Returns
+    ----------
+    composition: Composition
+        課題
+    joint: Any
+        求める値とモデル
+    """
+    composition = Composition({
+        "places": {"x": [0, 1]}, "constants": {"limit": 0.5, "table": [1, 2]},
+        "unknowns": {"w": {"shape": [2]}}, "models": {"g": {}},
+        "terms": {"条件": {"formula": formula}}
+    })
+    torch.manual_seed(0)
+    joint = joint_of(composition, {"g": Net(1, 1)}, 0)
+
+    return composition, joint
+
+
+@pytest.mark.parametrize("formula", CONDITIONS)
+def test_sizes_are_on_the_device_of_values(formula: str) -> None:
+    """
+    式に書いた数の大きさも, ほかの値と同じ機器に置くことを確かめる関数. GPU の
+    無い環境でも確かめられるように, 計算する機器を meta (形だけの機器) とする
+
+    Parameters
+    ----------
+    formula: str
+        満たす式
+
+    Returns
+    ----------
+    None
+    """
+    composition, joint = compared(formula)
+    loader = loaders_of(composition)["test"]
+    with torch.enable_grad():
+        scope = composition.scope(joint, composition.prepared(
+            joint, next(iter(loader)), composition.generator("test")
+        ))
+        scope.device = torch.device("meta")
+        tree = composition.terms["条件"].formula.tree
+        for side in (tree.left, tree.comparators[0]):
+            size = Sizer(scope, composition.book.rows).size(side, False)
+            assert size.device == scope.device
+
+
+@needs_mps
+@pytest.mark.parametrize("formula", CONDITIONS)
+def test_share_is_the_same_on_gpu(formula: str) -> None:
+    """
+    GPU で計算しても, 条件を破った割合が cpu で計算したときと同じになることを
+    確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        満たす式
+
+    Returns
+    ----------
+    None
+    """
+    composition, joint = compared(formula)
+    loader, totals = loaders_of(composition)["test"], []
+    for device in map(torch.device, ("cpu", "mps")):
+        composition.fixed = move_to_device(composition.fixed, device)
+        totals.append(totals_of(composition, joint.to(device), loader, "test",
+                                device))
+    for part, wanted in totals[0].items():
+        assert totals[1][part] == pytest.approx(wanted, rel=1e-3, abs=1e-5)

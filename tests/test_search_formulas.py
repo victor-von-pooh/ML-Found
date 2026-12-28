@@ -18,6 +18,7 @@ from ml_found.compose.scope import Scope
 from ml_found.formula import compute
 from ml_found.formula_syntax import parse_formula
 from ml_found.search import FormulaSearch, find_formula
+from ml_found.search.fitting import Fit
 from ml_found.search.notation import neat_forms, written
 from ml_found.search.trees import (
     FUNCTIONS, grown, numbers_of, size_of, upright, values_of, with_numbers
@@ -220,9 +221,39 @@ def test_found_formula_is_returned(size: int) -> None:
     assert result.exact == (size == 7)
     assert result.exact or search.empty or search.tried == 1500
 
-    # 残した式は, どれも書いてある誤差のとおりに返せる
-    kept = min(item.error for item in search.best.values())
+    # 上限に収まるとした式は, 残した誤差のとおりに返せる
+    kept = min(item.error for item in search.written.values())
     assert result.choices[-1].error < kept * 1.05 + 1e-6
+
+
+@pytest.mark.parametrize(("small", "found"), [(1e-8, False), (1e-10, True)])
+def test_found_formula_is_shortened(small: float, found: bool) -> None:
+    """
+    見つけたままでは長すぎても, 短く整えれば上限に収まる式を返すかのテスト
+
+    Parameters
+    ----------
+    small: float
+        元の式に無い, 余分に足す小さな数
+    found: bool
+        探すのを終えてよいほど, ずれが小さいか
+
+    Returns
+    ----------
+    None
+    """
+    # 2.1 * x / z を, 2.1 * x / (z + 小さな数) の形で見つけたことにする. 掛け
+    # る数まで書くと長さ 7 になる
+    columns = made_table("2.1 * x^2 / z")[0]
+    search = FormulaSearch(columns, 2.1 * columns["x"] / columns["z"], size=5)
+    node = ("/", ("x", 0), ("+", ("x", 1), ("c", small)))
+    gap = 2.1 * values_of(node, search.part)[0] - search.part_target
+    fit = Fit(float((gap ** 2).mean()), 2.1, 0.0, node)
+    assert search.written_error(fit) > 0.1
+    search.keep(5, fit)
+    assert search.found == search.done == found
+    result = search.result()
+    assert result.exact and result.formula == "2.1 * x / z"
 
 
 def test_values_without_law_are_reported() -> None:

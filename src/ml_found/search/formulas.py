@@ -64,6 +64,10 @@ ROUNDED = 0.01
 # 長い式を一覧に残すのに必要な, 誤差の減り方の割合
 GAIN = 0.02
 
+# 全ての行に合う式が, 長さの上限に収まるかを整えて確かめる回数の上限. 1 回に,
+# 式を 10 個から 50 個ほど試すのと同じ時間がかかる
+CHECKS = 100
+
 # 途中の結果を渡す間隔の秒数の目安
 CALLBACK_SECONDS = 1.0
 
@@ -149,8 +153,16 @@ class FormulaSearch:
         # 新しい数を作る目安にする, 列ごとの値の大きさ
         self.sizes = [size_near(column) for column in self.columns]
 
-        # 長さごとの一番良い式, 試した式の数, 探し直した回数を用意
-        self.best: dict[int, Written] = {}
+        # 長さごとの一番良い式と, 掛ける数と足す数まで書いて上限に収まる式の中
+        # での一番良い式
+        self.best: dict[int, Fit] = {}
+        self.written: dict[int, Written] = {}
+
+        # 全ての行に合う式を返せると分かったかと, それを確かめた回数
+        self.found = False
+        self.checks = 0
+
+        # 試した式の数と, 探し直した回数を用意
         self.tried = 0
         self.starts = 0
         self.empty = False
@@ -195,10 +207,7 @@ class FormulaSearch:
             決めた数を試したか, 全ての行に合う式を見つけたか, 試す式が尽きて
             いれば True
         """
-        least = min((item.error for item in self.best.values()),
-                    default=math.inf)
-        done = (self.tried >= self.budget or self.empty
-                or least <= self.goal)
+        done = self.tried >= self.budget or self.empty or self.found
 
         return done
 
@@ -261,19 +270,73 @@ class FormulaSearch:
         if fit is None:
             return
 
-        # 長さごとに, 良い式だけを保存. 1 つの式で書けないか, 書くと上限より
-        # 長くなる式は, 答えにはできないが, 次の式を作る元には使用
         size = size_of(node)
-        least = self.best[size].error if size in self.best else math.inf
-        if math.sqrt(fit.loss) < least * self.part_spread:
-            error = self.written_error(fit)
-            if error < least:
-                self.best[size] = Written(error, fit)
+        self.keep(size, fit)
+
+        # 長さごとに, 次の式を作る元にする良い式を保存
         shelf = self.shelves.setdefault(size, {})
         if shape not in shelf or fit.loss < shelf[shape].loss:
             shelf[shape] = fit
         if len(shelf) > KEPT:
             del shelf[max(shelf, key=lambda name: shelf[name].loss)]
+
+    def keep(self, size: int, fit: Fit) -> None:
+        """
+        答えの候補になる式を, 長さごとに残す関数
+
+        探す間の長さには, 全体に掛ける数と足す数が入っていない. そのまま残すと,
+        返せないほど長い式が, 少しだけ誤差の大きい返せる式を追い出すことがある
+        ので, 上限に収まる式は別に残す
+
+        Parameters
+        ----------
+        size: int
+            探す間の長さ
+        fit: Fit
+            数を合わせた式
+
+        Returns
+        ----------
+        None
+        """
+        # 平方根の中の符号が行によって違う式は, 1 つの式では書けない
+        better = size not in self.best or fit.loss < self.best[size].loss
+        error = math.sqrt(fit.loss) / self.part_spread
+        least = self.written[size].error if size in self.written else math.inf
+        if not (better or error < least) or (
+            upright(fit.node, self.part) is None
+        ):
+            return
+        if better:
+            self.best[size] = fit
+        whole = self.written_error(fit)
+        if whole < least:
+            self.written[size] = Written(whole, fit)
+
+        # 全ての行に合う式でも, 短く整えて上限に収まらなければ探すのを続行
+        if error <= self.goal and self.checks < CHECKS:
+            self.checks += 1
+            choices = self.choices_of(fit, np.random.default_rng(self.seed))
+            self.found = any(self.is_exact(choice.error)
+                             for choice in choices)
+
+    def is_exact(self, error: float) -> bool:
+        """
+        計算の丸めの範囲で, 全ての行に合うとみなす誤差かを返す関数
+
+        Parameters
+        ----------
+        error: float
+            誤差
+
+        Returns
+        ----------
+        exact: bool
+            当てはまれば True
+        """
+        exact = error <= max(EXACT, self.goal)
+
+        return exact
 
     def new_shape(self, node: Node) -> Optional[str]:
         """
@@ -390,24 +453,23 @@ class FormulaSearch:
         rng = np.random.default_rng(self.seed)
         middle = float(self.part_target.mean())
         flat = Fit(self.part_spread ** 2, 0.0, middle, ("c", middle))
-        best = {0: Written(1.0, flat), **self.best}
-        found: list[FormulaChoice] = []
-        least = math.inf
-        for size in sorted(best):
-            error, fit = best[size]
-            choices = [] if error >= (1 - GAIN) * least else (
-                self.choices_of(fit, rng)
-            )
-            if choices:
-                least = error
-                found += choices
+        found = self.choices_of(flat, rng)
+        for size in sorted(self.best):
+            fits = [self.best[size]]
+            if size in self.written and self.written[size].fit != fits[0]:
+                fits.append(self.written[size].fit)
+            for fit in fits:
+                least = min(choice.error for choice in found)
+                error = math.sqrt(fit.loss) / self.part_spread
+                if error < (1 - GAIN) * least:
+                    found += self.choices_of(fit, rng)
         choices = improving(found)
 
         # 誤差と長さの両方を見て 1 つを選択
         chosen = min(choices, key=lambda choice: self.balance(
             choice.error, choice.size
         ))
-        exact = chosen.error <= max(EXACT, self.goal)
+        exact = self.is_exact(chosen.error)
         result = FormulaResult(*chosen, exact, choices, self.tried, stopped)
 
         return result
@@ -498,10 +560,6 @@ class FormulaSearch:
     def written_error(self, fit: Fit) -> float:
         """
         探して見つけた式を, 上限に収まるように書いたときの誤差を測る関数
-
-        探す間の長さには, 全体に掛ける数と足す数が入っていない. 確認せずに残す
-        と, 全ての行に合う式を見つけたとみなして探すのを終えたのに, 長すぎて
-        返せないことがある
 
         Parameters
         ----------

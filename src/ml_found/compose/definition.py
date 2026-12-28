@@ -76,7 +76,7 @@ KEYS = {
     "loops": (("steps", "state"), ()),
     "terms": (("formula",), ("weight", "moves")),
     "measures": (("formula",), ("better", "known", "final")),
-    "uses": (("formula",), ("beside", "surface"))
+    "uses": (("formula",), ("beside", "surface", "cell"))
 }
 
 # 1 以上の整数を書く項目

@@ -16,6 +16,7 @@ from ml_found.compose.solids import save_solid
 from ml_found.compose.uses import (
     DATA, DRAWN, FIXED, LISTED, PLACES, Found, Shown, Viewer
 )
+from ml_found.compose.voxels import save_voxels
 from ml_found.experiment.results import save_evaluation, save_sample
 from ml_modelcontrol.formula.syntax import FormulaError
 
@@ -78,7 +79,7 @@ class Album:
         """
         self.title = name
         if self.viewer.uses[name].cells:
-            save_solid(self, name, label)
+            self.save_surface(name, label)
             return
         if self.viewer.kind(self.viewer.uses[name].formula) == PLACES:
             self.save_places(name, label)
@@ -100,6 +101,27 @@ class Album:
             groups.setdefault(way, []).insert(0, item)
         for index, (way, shown) in enumerate(groups.items()):
             savers[way[0]](found, shown, beside_label(label, index))
+
+    def save_surface(self, name: str, label: str) -> None:
+        """
+        使う値の式が決める立体を残す関数
+
+        Parameters
+        ----------
+        name: str
+            使う値の名前
+        label: str
+            見本の名前
+
+        Returns
+        ----------
+        None
+        """
+        found = self.viewer.found(name, PICTURED)
+        if self.viewer.is_voxels(found):
+            save_voxels(self, found, label, PICTURED)
+        else:
+            save_solid(self, name, label)
 
     def save_answer(
         self, found: Found, shown: list[Shown], label: str

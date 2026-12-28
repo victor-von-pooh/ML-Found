@@ -62,6 +62,10 @@ NUMBERS_OF_ITEMS = "numbers"
 # 途中の計算に使うメモリが 1 GB ほどに収まる数
 CELLS, LEAST_CELLS, MOST_CELLS = 128, 8, 256
 
+# 立体の表面を取り出せる配列の, 値の数の上限. 途中の計算に使うメモリが 2 GB ほど
+# に収まる数
+MOST_VALUES = 64_000_000
+
 # データの点から立体の範囲を決めるときに, 最小と最大の外側へ足す幅の割合. 点の外
 # では式の値が当てにならないので, 広げすぎない
 MARGIN = 0.1
@@ -207,6 +211,11 @@ class Use:
         self.cells = cells_of(item)
         if self.cells:
             self.formula.tree = gap_of(self.formula)
+
+        # 分ける数を書いたかと, 配列の 1 マスの大きさを保存 (書いていなければ
+        # None)
+        self.counted = bool(self.cells) and item["surface"] is not True
+        self.widths = widths_of(item)
         beside = item.get("beside")
         self.beside = None if beside is None else [
             read_formula(text, models) for text in beside
@@ -867,7 +876,9 @@ class Viewer:
         beside = self.beside(name, kind)
         main = Part(name, use.formula, kind)
         if self.whole and DATA in (kind, *(part.kind for part in beside)):
-            if not self.is_separate(main, beside):
+            # 毎回渡す表から取り出す立体は, 表の全体で 1 つの形になる
+            solid = self.handed is not None and use.cells
+            if solid or not self.is_separate(main, beside):
                 return self.whole_found(main, beside)
         rows, axes, size = {}, [], count
         if kind == PLACES:
@@ -1693,6 +1704,28 @@ class Viewer:
 
         return spans
 
+    def is_voxels(self, found: Found) -> bool:
+        """
+        立体にする値が, 座標の式でなく 3 つの軸を持つ配列かを返す関数
+
+        Parameters
+        ----------
+        found: Found
+            始めの何件かで計算した結果
+
+        Returns
+        ----------
+        voxels: bool
+            配列なら True. 座標がデータの列の式は, 1 件が 1 つの値になる
+        """
+        use = self.uses[found.name]
+        kind = self.kind(use.formula)
+        voxels = kind in (DRAWN, FIXED) or kind == DATA and (
+            use.widths is not None or found.shown[-1].value.ndim > 2
+        )
+
+        return voxels
+
     def data_spans(self, used: frozenset) -> list[Span]:
         """
         座標がデータの列の式の, 列ごとの軸を返す関数
@@ -2078,6 +2111,101 @@ def cells_of(item: Mapping) -> int:
     return cells
 
 
+def widths_of(item: Mapping) -> Optional[tuple[float, ...]]:
+    """
+    配列から立体を取り出すときの, 1 マスの大きさを読む関数
+
+    Parameters
+    ----------
+    item: Mapping
+        使う値の設定
+
+    Returns
+    ----------
+    widths: Optional[tuple[float, ...]]
+        軸ごとの大きさ (書いていなければ None)
+
+    Raises
+    ----------
+    FormulaError
+        使えない大きさか, 立体にしない値に書いた場合
+    """
+    cell = item.get("cell")
+    if cell is None:
+        return None
+    widths = tuple(cell) if isinstance(cell, (list, tuple)) else (cell,) * 3
+    if len(widths) != 3 or not all(
+        isinstance(width, (int, float)) and not isinstance(width, bool)
+        and 0 < width < math.inf for width in widths
+    ):
+        raise FormulaError(
+            "cell には、1 マスの大きさを 0 より大きい数で書いてください。軸ごとに"
+            "違うなら [1, 1, 2.5] のように 3 つ並べます。"
+        )
+    if not item.get("surface"):
+        raise FormulaError("cell は、立体にする値の 1 マスの大きさです。surface: "
+                           "true も書いてください。")
+
+    return widths
+
+
+def voxels_of(found: Found) -> torch.Tensor:
+    """
+    3 つの軸を持つ配列の値を, 先頭の軸に件を並べた形にそろえる関数
+
+    Parameters
+    ----------
+    found: Found
+        計算した結果
+
+    Returns
+    ----------
+    values: torch.Tensor
+        (立体の数, 3 つの軸) の値
+
+    Raises
+    ----------
+    FormulaError
+        1 件が 3 つの軸の配列でない場合と, 大きすぎる場合
+    """
+    values = found.shown[-1].value
+    fixed = found.kind == FIXED
+    shown = " x ".join(map(str, values.shape[0 if fixed else 1:])) or "1"
+    if fixed and values.ndim == 3:
+        values = values[None]
+    size = values.shape[1:]
+    if len(size) == 4 and size[0] == 1:
+        values = values[:, 0]
+    if len(size) == 4 and size[0] > 1:
+        raise FormulaError(
+            f"1 件に 3 つの軸の配列が {size[0]} 個あるので ({shown})、立体を決め"
+            "られません。G(z)[:, 0] のように、1 つを選んでください。"
+        )
+    if values.ndim != 4 or found.sizes is not None:
+        raise FormulaError(
+            "立体の表面を取り出すには、座標が 3 つ必要です (この式の座標は 0 つ)"
+            "。x, y, z の範囲を決めて f(x, y, z) のような式にするか、1 件が 3 つ"
+            "の軸を持つ配列の式にしてください (この式の"
+            f"{'値' if fixed else ' 1 件'}の形は {shown})。"
+        )
+    if min(values.shape[1:]) < 2:
+        raise FormulaError(
+            f"長さが 1 の軸があるので ({shown})、立体にできません。3 つの軸のど"
+            "れも、長さが 2 以上の配列にしてください。"
+        )
+    if values[0].numel() > MOST_VALUES:
+        # 件とチャンネルの軸は残し, 3 つの軸だけを間引く書き方
+        kept = found.shown[-1].value.ndim - 3
+        thinned = ", ".join([":"] * kept + ["::2"] * 3)
+        raise FormulaError(
+            f"配列が大きすぎるので ({shown})、立体を取り出すとメモリが足りなくな"
+            f"ることがあります。配列の後ろに [{thinned}] を付けて 1 つおきに間引"
+            "き、1 マスの大きさ cell を 2 倍にしてください。"
+        )
+
+    return values
+
+
 def gap_of(formula: Formula) -> ast.expr:
     """
     比べる式を, 条件を満たす側で負になる差の式に替える関数
@@ -2108,6 +2236,52 @@ def gap_of(formula: Formula) -> ast.expr:
     tree = ast.BinOp(left=left, op=ast.Sub(), right=right)
 
     return tree
+
+
+def check_solid(viewer: Viewer, found: Found) -> None:
+    """
+    立体の表面を取り出せる値かを確かめる関数
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    found: Found
+        始めの何件かで計算した結果
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    FormulaError
+        取り出せない場合
+    """
+    use, value = viewer.uses[found.name], found.shown[-1].value
+    voxels = viewer.is_voxels(found)
+    if voxels:
+        voxels_of(found)
+        if use.counted:
+            raise FormulaError(
+                "配列から取り出す立体の細かさは、配列の大きさで決まります。"
+                "surface には true を書いてください。"
+            )
+    else:
+        viewer.spans(found.name)
+        if use.widths is not None:
+            raise FormulaError(
+                "cell は、3 つの軸を持つ配列の 1 マスの大きさです。この式の立体の"
+                "大きさは、座標の範囲で決まるので、cell を消してください。"
+            )
+    size = 1 if voxels else math.prod(value.shape[1:])
+    if size != 1 or value.is_complex():
+        raise FormulaError(
+            ("値が複素数なので、" if value.is_complex()
+             else f"1 点の値が {size} 個あるので、")
+            + "表面を決められません。abs(…) や f(x, y, z)[:, 0] のように、1 点に "
+            "1 つの実数にしてください。"
+        )
 
 
 def use_errors(
@@ -2166,19 +2340,12 @@ def use_errors(
         joint.eval()
         for name in uses:
             try:
-                cells = viewer.uses[name].cells
-                if cells:
+                use = viewer.uses[name]
+                if use.cells and viewer.kind(use.formula) == PLACES:
                     viewer.spans(name)
                 found = viewer.found(name, TRIED, alone=True)
-                value = found.shown[-1].value
-                size = math.prod(value.shape[1:])
-                if cells and (size != 1 or value.is_complex()):
-                    raise FormulaError(
-                        ("値が複素数なので、" if value.is_complex()
-                         else f"1 点の値が {size} 個あるので、")
-                        + "表面を決められません。abs(…) や f(x, y, z)[:, 0] のよ"
-                        "うに、1 点に 1 つの実数にしてください。"
-                    )
+                if use.cells:
+                    check_solid(viewer, found)
             except FormulaError as error:
                 errors.append(f"使う値「{name}」: {error}")
 

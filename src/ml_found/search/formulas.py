@@ -64,6 +64,10 @@ ROUNDED = 0.01
 # 長い式を一覧に残すのに必要な, 誤差の減り方の割合
 GAIN = 0.02
 
+# 全ての行に合う式が, 長さの上限に収まるかを整えて確かめる回数の上限. 1 回に,
+# 式を 10 個から 50 個ほど試すのと同じ時間がかかる
+CHECKS = 100
+
 # 途中の結果を渡す間隔の秒数の目安
 CALLBACK_SECONDS = 1.0
 
@@ -95,6 +99,12 @@ class FormulaResult:
     # 試した式の数と, 予定の前に止めたか
     tried: int
     stopped: bool = False
+
+
+class Written(NamedTuple):
+    # 掛ける数と足す数まで含めて上限に収まるように書いたときの誤差と, 元の式
+    error: float
+    fit: Fit
 
 
 class FormulaSearch:
@@ -143,8 +153,16 @@ class FormulaSearch:
         # 新しい数を作る目安にする, 列ごとの値の大きさ
         self.sizes = [size_near(column) for column in self.columns]
 
-        # 長さごとの一番良い式, 試した式の数, 探し直した回数を用意
+        # 長さごとの一番良い式と, 掛ける数と足す数まで書いて上限に収まる式の中
+        # での一番良い式
         self.best: dict[int, Fit] = {}
+        self.written: dict[int, Written] = {}
+
+        # 全ての行に合う式を返せると分かったかと, それを確かめた回数
+        self.found = False
+        self.checks = 0
+
+        # 試した式の数と, 探し直した回数を用意
         self.tried = 0
         self.starts = 0
         self.empty = False
@@ -189,11 +207,7 @@ class FormulaSearch:
             決めた数を試したか, 全ての行に合う式を見つけたか, 試す式が尽きて
             いれば True
         """
-        least = min((fit.loss for fit in self.best.values()),
-                    default=math.inf)
-        done = self.tried >= self.budget or self.empty or (
-            math.sqrt(least) <= self.goal * self.part_spread
-        )
+        done = self.tried >= self.budget or self.empty or self.found
 
         return done
 
@@ -256,18 +270,73 @@ class FormulaSearch:
         if fit is None:
             return
 
-        # 長さごとに, 良い式だけを保存. 平方根の中の符号が行によって違う式は,
-        # 答えにはできないが, 次の式を作る元には使用
         size = size_of(node)
-        if (size not in self.best or fit.loss < self.best[size].loss) and (
-            upright(fit.node, self.part) is not None
-        ):
-            self.best[size] = fit
+        self.keep(size, fit)
+
+        # 長さごとに, 次の式を作る元にする良い式を保存
         shelf = self.shelves.setdefault(size, {})
         if shape not in shelf or fit.loss < shelf[shape].loss:
             shelf[shape] = fit
         if len(shelf) > KEPT:
             del shelf[max(shelf, key=lambda name: shelf[name].loss)]
+
+    def keep(self, size: int, fit: Fit) -> None:
+        """
+        答えの候補になる式を, 長さごとに残す関数
+
+        探す間の長さには, 全体に掛ける数と足す数が入っていない. そのまま残すと,
+        返せないほど長い式が, 少しだけ誤差の大きい返せる式を追い出すことがある
+        ので, 上限に収まる式は別に残す
+
+        Parameters
+        ----------
+        size: int
+            探す間の長さ
+        fit: Fit
+            数を合わせた式
+
+        Returns
+        ----------
+        None
+        """
+        # 平方根の中の符号が行によって違う式は, 1 つの式では書けない
+        better = size not in self.best or fit.loss < self.best[size].loss
+        error = math.sqrt(fit.loss) / self.part_spread
+        least = self.written[size].error if size in self.written else math.inf
+        if not (better or error < least) or (
+            upright(fit.node, self.part) is None
+        ):
+            return
+        if better:
+            self.best[size] = fit
+        whole = self.written_error(fit)
+        if whole < least:
+            self.written[size] = Written(whole, fit)
+
+        # 全ての行に合う式でも, 短く整えて上限に収まらなければ探すのを続行
+        if error <= self.goal and self.checks < CHECKS:
+            self.checks += 1
+            choices = self.choices_of(fit, np.random.default_rng(self.seed))
+            self.found = any(self.is_exact(choice.error)
+                             for choice in choices)
+
+    def is_exact(self, error: float) -> bool:
+        """
+        計算の丸めの範囲で, 全ての行に合うとみなす誤差かを返す関数
+
+        Parameters
+        ----------
+        error: float
+            誤差
+
+        Returns
+        ----------
+        exact: bool
+            当てはまれば True
+        """
+        exact = error <= max(EXACT, self.goal)
+
+        return exact
 
     def new_shape(self, node: Node) -> Optional[str]:
         """
@@ -383,25 +452,24 @@ class FormulaSearch:
         # 除いて, 残りを短い形に整理
         rng = np.random.default_rng(self.seed)
         middle = float(self.part_target.mean())
-        best = {0: Fit(self.part_spread ** 2, 0.0, middle, ("c", middle)),
-                **self.best}
-        found: list[FormulaChoice] = []
-        least = math.inf
-        for size in sorted(best):
-            fit = best[size]
-            choices = [] if fit.loss >= (1 - GAIN) ** 2 * least else (
-                self.choices_of(fit, rng)
-            )
-            if choices:
-                least = fit.loss
-                found += choices
+        flat = Fit(self.part_spread ** 2, 0.0, middle, ("c", middle))
+        found = self.choices_of(flat, rng)
+        for size in sorted(self.best):
+            fits = [self.best[size]]
+            if size in self.written and self.written[size].fit != fits[0]:
+                fits.append(self.written[size].fit)
+            for fit in fits:
+                least = min(choice.error for choice in found)
+                error = math.sqrt(fit.loss) / self.part_spread
+                if error < (1 - GAIN) * least:
+                    found += self.choices_of(fit, rng)
         choices = improving(found)
 
         # 誤差と長さの両方を見て 1 つを選択
         chosen = min(choices, key=lambda choice: self.balance(
             choice.error, choice.size
         ))
-        exact = chosen.error <= max(EXACT, self.goal)
+        exact = self.is_exact(chosen.error)
         result = FormulaResult(*chosen, exact, choices, self.tried, stopped)
 
         return result
@@ -437,21 +505,25 @@ class FormulaSearch:
             whole = None if node is None else fit_numbers(
                 node, self.columns, self.target, rng
             )
-            if whole is None or size_of(node) > self.size:
+            if whole is None:
                 continue
-            node = self.whole_node(whole)
-            error = self.error_of(node)
-            for form in neat_forms(node):
-                form = self.rounded(form, error)
-                if form is not None and size_of(form) <= self.size:
-                    choices.append(FormulaChoice(
-                        written(form, self.names), size_of(form),
-                        self.error_of(form)
-                    ))
+            for error, form in self.whole_forms(whole):
+                forms = [self.rounded(neat, error)
+                         for neat in neat_forms(form)]
+                short = [form for form in forms
+                         if form is not None and size_of(form) <= self.size]
+                choices += [FormulaChoice(
+                    written(form, self.names), size_of(form),
+                    self.error_of(form)
+                ) for form in short]
+                if short:
+                    break
 
         return choices
 
-    def whole_node(self, fit: Fit) -> Node:
+    def whole_forms(
+        self, fit: Fit, part: bool = False
+    ) -> list[tuple[float, Node]]:
         """
         全体に掛ける数と足す数を含めた, 1 つの式の木を作る関数
 
@@ -459,26 +531,81 @@ class FormulaSearch:
         ----------
         fit: Fit
             数を合わせた式
+        part: bool = False
+            探す間に使う行だけで計算するか
 
         Returns
         ----------
-        node: Node
-            上限より短い式の木. 誤差がほとんど変わらない数は付けない
+        forms: list[tuple[float, Node]]
+            数を付けないものから両方を付けたものまでのうち, 計算できるものの
+            誤差と式の木. 誤差と長さの釣り合いが良い順
         """
+        columns, target = self.rows_of(part)
         with np.errstate(all="ignore"):
-            value = np.broadcast_to(values_of(fit.node, self.columns)[0],
-                                    self.target.shape)
-            scale = float((value * self.target).mean() / (value ** 2).mean())
+            value = np.broadcast_to(values_of(fit.node, columns)[0],
+                                    target.shape)
+            scale = float((value * target).mean() / (value ** 2).mean())
         scaled = ("*", ("c", fit.scale), fit.node)
-        shift = ("c", float((self.target - value).mean()))
-        forms = (fit.node, ("*", ("c", scale), fit.node),
+        shift = ("c", float((target - value).mean()))
+        nodes = (fit.node, ("*", ("c", scale), fit.node),
                  ("+", fit.node, shift), ("+", scaled, ("c", fit.shift)))
-        node = min(
-            (form for form in forms if size_of(form) <= self.size),
-            key=lambda form: self.balance(self.error_of(form), size_of(form))
+        forms = [(self.error_of(node, part), node) for node in nodes]
+        forms = sorted(
+            (form for form in forms if math.isfinite(form[0])),
+            key=lambda form: self.balance(form[0], size_of(form[1]))
         )
 
-        return node
+        return forms
+
+    def written_error(self, fit: Fit) -> float:
+        """
+        探して見つけた式を, 上限に収まるように書いたときの誤差を測る関数
+
+        Parameters
+        ----------
+        fit: Fit
+            見つけた式
+
+        Returns
+        ----------
+        error: float
+            誤差 (1 つの式で書けないか, どう書いても長すぎれば inf)
+        """
+        node = upright(fit.node, self.part)
+        if node is None:
+            return math.inf
+
+        # 両方の数を付けても収まる長さなら, 書き方の確認は不要
+        if size_of(node) + 4 <= self.size:
+            return math.sqrt(fit.loss) / self.part_spread
+        for error, form in self.whole_forms(fit._replace(node=node), True):
+            limit = self.loosened(error, ROUNDED)
+            if any(size_of(neat) <= self.size
+                   and self.error_of(neat, True) <= limit
+                   for neat in neat_forms(form)):
+                return error
+
+        return math.inf
+
+    def rows_of(self, part: bool) -> tuple[list[np.ndarray], np.ndarray]:
+        """
+        計算に使う行の値を返す関数
+
+        Parameters
+        ----------
+        part: bool
+            探す間に使う行だけにするか
+
+        Returns
+        ----------
+        rows: tuple[list[np.ndarray], np.ndarray]
+            列ごとの値と, 合わせる値
+        """
+        rows = (self.part, self.part_target) if part else (
+            self.columns, self.target
+        )
+
+        return rows
 
     def balance(self, error: float, size: int) -> float:
         """
@@ -603,14 +730,16 @@ class FormulaSearch:
 
         return limit
 
-    def error_of(self, node: Node) -> float:
+    def error_of(self, node: Node, part: bool = False) -> float:
         """
-        全ての行での誤差を測る関数
+        誤差を測る関数
 
         Parameters
         ----------
         node: Node
             式の木
+        part: bool = False
+            探す間に使う行だけで測るか
 
         Returns
         ----------
@@ -618,9 +747,11 @@ class FormulaSearch:
             ずれの 2 乗の平均の平方根を, 合わせる値の標準偏差で割った値 (計算
             できない行があれば inf)
         """
+        columns, target = self.rows_of(part)
+        spread = self.part_spread if part else self.spread
         with np.errstate(all="ignore"):
-            gap = values_of(node, self.columns)[0] - self.target
-            error = float(np.sqrt((gap ** 2).mean())) / self.spread
+            gap = values_of(node, columns)[0] - target
+            error = float(np.sqrt((gap ** 2).mean())) / spread
         error = error if math.isfinite(error) else math.inf
 
         return error

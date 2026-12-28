@@ -5,7 +5,9 @@ import csv
 import math
 from pathlib import Path
 import tempfile
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
+from typing import (
+    TYPE_CHECKING, Any, Iterable, Mapping, Optional, Sequence
+)
 
 import numpy as np
 import torch
@@ -15,6 +17,7 @@ from ml_found.compose.labels import (
     first_number, named_values, row_title, table_size
 )
 from ml_found.compose.portable import save_formulas
+from ml_found.compose.routes import save_routes
 from ml_found.compose.slices import is_layered, sheet_rows, sheets_text
 from ml_found.compose.solids import save_solid
 from ml_found.compose.sounds import save_sounds
@@ -117,6 +120,80 @@ class Album:
             groups.setdefault(way, []).insert(0, item)
         for index, (way, shown) in enumerate(groups.items()):
             savers[way[0]](found, shown, beside_label(label, index))
+
+    def save_path(self, name: str, label: str) -> None:
+        """
+        道とみなすと書いた点の並びを, 道の形の図にして残す関数
+
+        Parameters
+        ----------
+        name: str
+            使う値の名前
+        label: str
+            見本の名前の始め
+
+        Returns
+        ----------
+        None
+        """
+        self.title = name
+        placed = self.viewer.kind(self.viewer.uses[name].formula) == PLACES
+        found = self.viewer.found(name, LINE_POINTS if placed else PICTURED)
+        save_routes(self, found, label, formula_text(found), PICTURED)
+
+    def names_of(self, found: Found, title: str) -> Optional[list]:
+        """
+        値の列に付けた名前を返す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        title: str
+            値の見出し
+
+        Returns
+        ----------
+        names: Optional[list]
+            使う値の columns に書いた名前か, 求める値そのものなら, その columns
+            (どちらも無ければ None). 横に並べる値は, 列の意味が違うことがある.
+            道の図に重ねる値にだけ, 使う値と同じ名前を付ける
+        """
+        use, own = self.viewer.uses[found.name], self.unknown_of(
+            found, title
+        ).get("columns")
+        if title == found.name:
+            names = use.columns or own
+        else:
+            names = own or (use.columns if use.path else None)
+
+        return names
+
+    def columns(
+        self, found: Found, title: str, value: torch.Tensor, first: int = 1
+    ) -> dict[str, torch.Tensor]:
+        """
+        値を, 付けた名前の列に分ける関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        title: str
+            値の見出し
+        value: torch.Tensor
+            先頭の軸に件か点が並ぶ値
+        first: int = 1
+            名前の無い列の番号を何から数えるか
+
+        Returns
+        ----------
+        columns: dict[str, torch.Tensor]
+            列の名前から値
+        """
+        columns = columns_of(title, value, first, self.names_of(found, title))
+
+        return columns
 
     def save_shape(self, name: str, label: str) -> None:
         """
@@ -236,7 +313,8 @@ class Album:
         """
         item = self.unknown_of(found, title)
         columns: dict[str, Any] = {}
-        for name, column in columns_of(title, value, self.first).items():
+        for name, column in self.columns(found, title, value,
+                                         self.first).items():
             columns[name] = column
             columns.update(named_values(item, name, column))
 
@@ -388,8 +466,8 @@ class Album:
         count = min(len(item.value) for item in shown)
         columns: dict = {}
         for item in shown:
-            columns.update(columns_of(item.title, item.value[:count],
-                                      self.first))
+            columns.update(self.columns(found, item.title,
+                                        item.value[:count], self.first))
         full = self.viewer.full
         total = None if full is None else full.count
         names = self.name_columns(found, columns, count, total)
@@ -424,7 +502,8 @@ class Album:
         found = self.viewer.found(found.name, GROUPS)
         columns: dict = {}
         for item in found.shown:
-            columns.update(columns_of(item.title, item.value, self.first))
+            columns.update(self.columns(found, item.title, item.value,
+                                        self.first))
         titles = [item.title for item in found.shown]
         count = len(found.shown[-1].value)
         text = formula_text(found)
@@ -458,7 +537,8 @@ class Album:
         lined: dict = {}
         for item in (*(item for item in others
                        if item.title not in self.viewer.data.numbered), last):
-            lined.update(columns_of(item.title, item.value, self.first))
+            lined.update(self.columns(found, item.title, item.value,
+                                      self.first))
         drawn = dict(list(lined.items())[-2 * COLUMNS:])
         start = 0
         for index, size in enumerate(sizes[:PICTURED]):
@@ -504,7 +584,8 @@ class Album:
                     value = value.T
                 columns.update({
                     name: column.tolist() for name, column
-                    in columns_of(item.title, value, self.first).items()
+                    in self.columns(found, item.title, value,
+                                    self.first).items()
                 })
             place = self.source_text(found, titles, 1, index)
             text = formula_text(found, titles[-1])
@@ -682,7 +763,7 @@ class Album:
         }
         values: dict = {}
         for item in found.shown:
-            values.update(columns_of(item.title, item.value))
+            values.update(self.columns(found, item.title, item.value))
         text = formula_text(found) + held_text(places, moving[2:])
         self.save_table(f"{label}_values", {**lines, **values},
                         f"{text}。1 行が 1 点です。")
@@ -918,6 +999,8 @@ def save_uses(
         try:
             album.save(name, f"use_{index}")
             save_sounds(album, name, f"use_{index}")
+            if viewer.uses[name].path:
+                album.save_path(name, f"use_{index}")
         except Exception as error:
             known = isinstance(error, FormulaError)
             reason = error if known else f"{type(error).__name__}: {error}"
@@ -1090,7 +1173,8 @@ def answer_way(value: torch.Tensor) -> tuple:
 
 
 def columns_of(
-    title: str, value: torch.Tensor, first: int = 1
+    title: str, value: torch.Tensor, first: int = 1,
+    names: Optional[Sequence] = None
 ) -> dict[str, torch.Tensor]:
     """
     先頭の軸に並んだ値を, 実数の列に分ける関数
@@ -1103,6 +1187,8 @@ def columns_of(
         先頭の軸に件か点が並ぶ値
     first: int = 1
         列の番号を何から数えるか
+    names: Optional[Sequence] = None
+        最後の軸の番号の代わりに付ける名前 (数が合わなければ使わない)
 
     Returns
     ----------
@@ -1112,12 +1198,18 @@ def columns_of(
     """
     value = value.cpu()
     shape = value.shape[1:]
+    if names is not None and len(names) != (shape[-1] if shape else 1):
+        names = None
     table = value.reshape(len(value), -1)
     columns = {}
     for index in range(table.shape[1]):
-        places = np.unravel_index(index, shape) if shape else ()
-        name = title if table.shape[1] == 1 else (
-            f"{title} {'-'.join(str(place + first) for place in places)}"
+        places = [str(place + first) for place in (
+            np.unravel_index(index, shape) if shape else ()
+        )]
+        if names is not None:
+            places = [*places[:-1], str(names[index % len(names)])]
+        name = title if table.shape[1] == 1 and names is None else (
+            f"{title} {'-'.join(places)}"
         )
         column = table[:, index]
         if column.is_complex():

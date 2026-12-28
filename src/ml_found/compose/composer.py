@@ -743,12 +743,12 @@ def begin_from(
     begun: bool
         始めの値を替えたか. 始めの値を書いた課題では, 書いた所から始める. 動か
         すものを式ごとに分けた課題と stop を使う課題では, 式の合計で選んだ解が
-        良いとは限らないので替えない. 条件ごとの乗数を使う課題でも替えない. 選
-        んだ解は, 条件を余裕を持って守る所に偏り, 条件の境目にある答えと別の谷
-        に入りやすい
+        良いとは限らないので替えない. 条件ごとの乗数を使う課題と, 条件の強さを
+        学習しながら決める課題でも替えない. 選んだ解は, 条件を余裕を持って守る
+        所に偏り, 条件の境目にある答えと別の谷に入りやすい
     """
     unknowns = joint.unknowns
-    begun = bool(chosen) and not (
+    begun = bool(chosen) and joint.holds is None and not (
         unknowns.begun or joint.conditions or composition.grouped
         or composition.stopped(composition.terms)
     )

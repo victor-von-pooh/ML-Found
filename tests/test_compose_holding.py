@@ -648,6 +648,23 @@ def test_fixed_part_of_goal_does_not_matter(added: float) -> None:
     assert strengths == [1.0, 3.0, 9.0, 27.0, 81.0]
 
 
+def test_start_is_not_replaced(tmp_path: Path) -> None:
+    """
+    引き直す乱数を使う条件の強さを学習しながら決める課題では, 無作為に試した中
+    で最も良い解から始めない. その解は, 条件を余裕を持って守る所に偏る
+    """
+    composer, run_dir = learn(tmp_path, {
+        "unknowns": {"x": {"low": 0, "high": 10}},
+        "terms": {"小さく": {"formula": "(x - 9)^2"}, "上限": {
+            "formula": "mean(x + 0.1 * normal(50)) <= 4"
+        }}, "steps": holding.LEAST_TOTAL
+    }, epochs=1, rate=1e-6)
+    assert composer.model.holds.names == ["上限"]
+    assert "解から始めます" not in (
+        run_dir / "train.log"
+    ).read_text(encoding="utf-8")
+
+
 def test_waves_follow_smooth_pull() -> None:
     """
     範囲の点ごとの条件の乗数は, 1 回ごとに違う点で計算しても, 座標の滑らかな関

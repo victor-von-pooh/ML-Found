@@ -16,7 +16,8 @@ from torch import nn
 from ml_found import load_evaluations
 from ml_found.compose import definition_errors
 from ml_found.compose.figures import (
-    items_text, joined_picture, number_text, numbered, way_of
+    CURVE_ROWS, items_text, joined_picture, number_text, numbered, shortened,
+    way_of
 )
 from ml_found.compose.uses import LISTED
 from ml_found.experiment.results import load_samples
@@ -2096,3 +2097,77 @@ def test_number_text() -> None:
     assert number_text(torch.tensor(2.0**30).double()) == "1073741824"
     assert number_text(torch.tensor(1e300, dtype=torch.float64)) == "1e+300"
     assert number_text(torch.tensor(1e-5).double()) == "1e-05"
+
+
+def test_long_wave_is_drawn_whole(tmp_path: Path) -> None:
+    """
+    長い波形の図は, 始めだけにせず, 始めから終わりまでの高さが分かる行に減らすことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 終わりの近くに, 1 点だけの高い山がある波
+    count = 3 * CURVE_ROWS + 7
+    wave = torch.sin(torch.arange(count) / 3).repeat(8, 1, 1)
+    wave[:, :, -5] = 9.0
+    short = wave[:, :, -CURVE_ROWS:]
+    torch.manual_seed(0)
+    _, run_dir = learn(
+        tmp_path, {
+            "models": {"G": {}}, "terms": {"差": {"formula": "mse(G(x), x)"}},
+            "uses": {"長い波": {"formula": "2 * x"},
+                     "短い波": {"formula": "2 * y"}}
+        }, {"G": nn.Conv1d(1, 1, 3, padding=1)},
+        tensors={name: {"x": wave, "y": short}
+                 for name in ("train", "valid", "test")}, epochs=1
+    )
+    curve = evaluation(run_dir, "use_1_1")
+    rows = curve["rows"]
+    assert len(rows) == CURVE_ROWS
+    assert (rows[0]["番号"], rows[-1]["番号"]) == (1, count)
+    values = torch.tensor([row["長い波"] for row in rows])
+    assert values.max() == 18 and values[-2:].max() == 18
+    # どこを見ても, 波の高さは元のまま
+    for part in values[:-2].split(100):
+        assert part.max() > 1.9 and part.min() < -1.9
+    assert curve["description"].endswith(
+        f"。{count:,} 点を 1,000 の区間に分けて、区間ごとの最小と最大を描いてい"
+        "ます。"
+    )
+
+    # 上限までの波は, そのまま
+    curve = evaluation(run_dir, "use_2_1")
+    assert [row["短い波"] for row in curve["rows"]] == pytest.approx(
+        (2 * short[0, 0]).tolist()
+    )
+    assert "区間" not in curve["description"]
+
+
+def test_shortened_columns() -> None:
+    """
+    区間ごとの最小と最大を元の順に並べ, 計算できなかった値を避けることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    nan = float("nan")
+    table = shortened({
+        "番号": [1, 2, 3, 4, 5, 6, 7], "山": [0, 5, -1, 2, 3, 9, 4],
+        "欠けた": [nan, 1.0, 2.0, nan, nan, nan, nan]
+    }, 2)
+    assert table["番号"] == [1, 3, 4, 7]
+    assert table["山"] == [5, -1, 2, 9]
+    assert table["欠けた"][:2] == [1.0, 2.0]
+    assert all(value != value for value in table["欠けた"][2:])

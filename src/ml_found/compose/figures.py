@@ -45,6 +45,10 @@ COLUMNS = 4
 # グラフの頂点ごとの値などの, 線の図にする行の数の上限
 GROUP_POINTS = 1_000
 
+# 線の図に残す行の数の上限. ML-Dashboard が評価から読む行の数に合わせる. 超えた行は画
+# 面に出ないので, 長い波形の始めだけの図になる
+CURVE_ROWS = 2_000
+
 # 0 から 1 の画像とみなす値の下限と上限 (学んだモデルの出力は少しはみ出す)
 BRIGHT = (-0.25, 1.25)
 
@@ -717,6 +721,8 @@ class Album:
         """
         列の並びを, 始めの列を横軸にした線の図にして残す関数
 
+        長い並びは, 始めから終わりまで見えるように行を減らす
+
         Parameters
         ----------
         label: str
@@ -730,10 +736,16 @@ class Album:
         ----------
         None
         """
+        count = len(next(iter(columns.values())))
+        note = self.note
+        if count > CURVE_ROWS:
+            columns = shortened(columns, CURVE_ROWS // 2)
+            note = (f"{count:,} 点を {CURVE_ROWS // 2:,} の区間に分けて、区間ごと"
+                    f"の最小と最大を描いています。{note}")
         save_evaluation(
             self.experiment, label, columns, self.viewer.split, kind="curve",
             x=next(iter(columns)), epoch=self.epoch, title=self.title,
-            description=f"{text}。{self.note}" if self.note else text
+            description=f"{text}。{note}" if note else text
         )
 
     def save_file(
@@ -1183,6 +1195,47 @@ def numbered(
     """
     title = titled(counted(name, first), columns)
     table = {title: list(range(first, first + count)), **columns}
+
+    return table
+
+
+def shortened(columns: Mapping[str, list], parts: int) -> dict:
+    """
+    長い列の並びを, 区間ごとの最小と最大だけに減らす関数
+
+    決まった間隔で行を抜くと, 細かく揺れる波形の高さが変わって見える. 区間ごとの最小と
+    最大なら, 全体の形と高さが残る
+
+    Parameters
+    ----------
+    columns: Mapping[str, list]
+        列の名前から値の並び. 始めの列が横軸
+    parts: int
+        区間の数 (行の数の半分以下)
+
+    Returns
+    ----------
+    table: dict
+        1 つの区間を 2 行にした並び. 横軸は区間の両端で, ほかの列は, 最小と最大を元の
+        順に並べる
+    """
+    axis, *names = columns
+    count = len(columns[axis])
+    edges = [part * count // parts for part in range(parts + 1)]
+    spans = list(zip(edges, edges[1:]))
+    table = {axis: [columns[axis][row] for start, stop in spans
+                    for row in (start, stop - 1)]}
+    for name in names:
+        table[name] = []
+        for start, stop in spans:
+            part = columns[name][start:stop]
+            # 計算できなかった値は比べられないので, ほかの値から選ぶ
+            rows = [row for row, value in enumerate(part) if value == value]
+            ends = sorted((min(rows, key=part.__getitem__),
+                           max(rows, key=part.__getitem__))) if rows else (
+                [0, 0]
+            )
+            table[name] += [part[row] for row in ends]
 
     return table
 

@@ -123,6 +123,35 @@ class Composer(Trainer):
 
         return state
 
+    def resume_model(self, weights: dict) -> None:
+        """
+        再開元の重みをモデルに戻す関数
+
+        Parameters
+        ----------
+        weights: dict
+            再開元のモデルの重み
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        ValueError
+            条件を守らせる強さの記録が, 前の ML-Found の形の場合
+        """
+        # 乗数はあるのに, 始めの強さの記録が無ければ, 前の形で保存したもの
+        if any(key.startswith("multipliers.") and key.endswith(".value")
+               and key.removesuffix("value") + "base" not in weights
+               for key in weights):
+            raise ValueError(
+                "再開元は、守る条件の強さの決め方が今と違う、前の ML-Found で"
+                "保存したものなので、続きから学習できません。"
+                "trainer.resume_from を外して、始めから学習してください。"
+            )
+        super().resume_model(weights)
+
     def resume_single(self, state: dict) -> None:
         """
         値の渡し方が再開元と同じことを確かめてから, Optimizer の状態を戻す関数

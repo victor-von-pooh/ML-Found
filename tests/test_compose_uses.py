@@ -1513,14 +1513,17 @@ def test_vertex_limit(
     definition = {**GUESS, "uses": {"差": {
         "formula": "L(stack(出発点, dim=1))[:, 0] - 答え", "beside": ["答え"]
     }}}
-    for limit, items, count in ((2 * sum(sizes[:3]) + 1, 3, sum(sizes[:3])),
-                                (6, 1, 3)):
+    # 値の 2 列と, 番号と名前の 3 列分を数える
+    for limit, items, count in ((5 * sum(sizes[:3]) + 1, 3, sum(sizes[:3])),
+                                (15, 1, 3)):
         monkeypatch.setattr("ml_found.compose.uses.NUMBERS", limit)
         _, run_dir = learn(tmp_path / str(limit), definition,
                            {"L": nn.Linear(1, 1)}, tensors=tensors, epochs=1)
         rows = table(run_dir, "use_1")[1]
         assert len(rows) == count and set(rows[:, 0]) == {*range(1, items + 1)}
-        caption = sample(run_dir, "use_1")[0]["caption"]
+        item = sample(run_dir, "use_1")[0]
+        caption = item["caption"]
+        assert item["partial"] is True
         assert "全部で 7 件あるうちの、始めの件だけ" in caption
         assert (f"{sizes[0]} 行のうち始めの 3 行だけ" in caption) == (
             count == 3

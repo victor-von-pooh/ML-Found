@@ -763,8 +763,8 @@ def test_crowded_batch_keeps_its_error(
 
 def test_answers_have_every_row(tmp_path: Path) -> None:
     """
-    小分けに渡しても, 求めた値から決まる値は全ての件で計算し, モデルの出力の表は
-    始めの 200 件だけにすることを確かめる関数
+    小分けに渡しても, 求めた値から決まる値とモデルの出力の表に, 全ての件の行を残す
+    ことを確かめる関数
 
     Parameters
     ----------
@@ -805,7 +805,7 @@ def test_answers_have_every_row(tmp_path: Path) -> None:
         ] for item in load_samples(run_dir)
     }
     for title, wanted in {
-        "割合": shares, "割合の 2 倍": 2 * shares, "出力": outputs[:200],
+        "割合": shares, "割合の 2 倍": 2 * shares, "出力": outputs,
         "割合の合計": shares.sum()[None], "一番大きい出力": outputs.max()[None]
     }.items():
         found = [float(row[-1]) for row in tables[title][1:]]

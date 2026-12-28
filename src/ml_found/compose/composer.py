@@ -852,7 +852,8 @@ def train_composition(
     cfg: Any, experiment: "Experiment",
     networks: Optional[Mapping[str, nn.Module]] = None,
     tensors: Optional[Mapping[str, Mapping]] = None,
-    given: Optional[Mapping] = None, remake: Optional[Remake] = None
+    given: Optional[Mapping] = None, remake: Optional[Remake] = None,
+    row_names: Optional[Mapping[str, Mapping]] = None
 ) -> Composer:
     """
     config の compose に並べた式で学習し, 結果を実験に残す関数
@@ -878,6 +879,12 @@ def train_composition(
         1 歩分の値を, 式の計算の前に作り替える関数 (今のモデルに答えを書か
         せて点を付けるなど). 値, 名前ごとのモデル, 乱数生成器を受け取り,
         式に渡す値を返す
+    row_names: Optional[Mapping[str, Mapping]] = None
+        使う値の表に並べる, 行の名前. uses の rows に書く種類 (頂点, 辺など)
+        から, 列の見出しと, 上の行から順の名前の並び. tensors を渡す課題では,
+        その外側に分割の名前を付ける. 例: {"test": {"頂点": {"交差点の名前":
+        ["駅前", "市役所前"]}}}. 1 件が何行かになるデータの名前は, 件の順につ
+        なげた 1 つの並びで渡す
 
     Returns
     ----------
@@ -894,6 +901,7 @@ def train_composition(
     if errors:
         raise ValueError("\n".join(errors))
     composition = Composition(definition, given, remake)
+    composition.row_names = row_names or {}
     errors = config_errors(composition, tensors, cfg)
     if errors:
         raise ValueError("\n".join(errors))

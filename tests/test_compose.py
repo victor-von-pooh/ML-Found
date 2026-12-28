@@ -232,6 +232,7 @@ def learn(
     device: str = "cpu", optimizer: str = "Adam", seed: int = 42,
     batch_size: Optional[int] = None, remake: Optional[Callable] = None,
     row_names: Optional[dict] = None, scheduler: Optional[dict] = None,
+    sample_rates: Optional[dict] = None,
     **trainer: object
 ) -> tuple[Composer, Path]:
     """
@@ -269,6 +270,8 @@ def learn(
         使う値の表に並べる, 行の名前
     scheduler: Optional[dict] = None
         config の scheduler (settle を書いたときは使わない)
+    sample_rates: Optional[dict] = None
+        音のデータのサンプリング周波数
     trainer: object
         config の trainer に足す項目
 
@@ -302,7 +305,8 @@ def learn(
     ) == []
     experiment = start_experiment(cfg, diff, str(folder))
     composer = train_composition(
-        cfg, experiment, networks, tensors, given, remake, row_names
+        cfg, experiment, networks, tensors, given, remake, row_names,
+        sample_rates
     )
 
     return composer, Path(experiment.run_dir)

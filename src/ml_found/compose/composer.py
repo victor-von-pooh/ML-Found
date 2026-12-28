@@ -16,8 +16,8 @@ from ml_found.compose.checks import (
     batch_size_of, config_errors, data_names, nonfinite_text
 )
 from ml_found.compose.definition import (
-    STAGES, Composition, Remake, joint_of, loaders_of, pair_rows, plain,
-    zero_slopes
+    STAGES, Composition, Remake, joint_of, loaders_of, normal_keys, pair_rows,
+    plain, zero_slopes
 )
 from ml_found.compose.each import fill_rows
 from ml_found.compose.endings import (
@@ -913,7 +913,8 @@ def train_composition(
     networks: Optional[Mapping[str, nn.Module]] = None,
     tensors: Optional[Mapping[str, Mapping]] = None,
     given: Optional[Mapping] = None, remake: Optional[Remake] = None,
-    row_names: Optional[Mapping[str, Mapping]] = None
+    row_names: Optional[Mapping[str, Mapping]] = None,
+    sample_rates: Optional[Mapping[str, int]] = None
 ) -> Composer:
     """
     config の compose に並べた式で学習し, 結果を実験に残す関数
@@ -945,6 +946,10 @@ def train_composition(
         その外側に分割の名前を付ける. 例: {"test": {"頂点": {"交差点の名前":
         ["駅前", "市役所前"]}}}. 1 件が何行かになるデータの名前は, 件の順につ
         なげた 1 つの並びで渡す
+    sample_rates: Optional[Mapping[str, int]] = None
+        音のデータの名前から, サンプリング周波数. 渡すと, 使う値のうち, サンプル数が音
+        のデータと同じものを, WAV でも残す. 渡さなくても, uses の sound に数を書
+        いた値は残す
 
     Returns
     ----------
@@ -962,6 +967,7 @@ def train_composition(
         raise ValueError("\n".join(errors))
     composition = Composition(definition, given, remake)
     composition.row_names = row_names or {}
+    composition.sample_rates = normal_keys(sample_rates)
     errors = config_errors(composition, tensors, cfg)
     if errors:
         raise ValueError("\n".join(errors))
@@ -970,8 +976,10 @@ def train_composition(
     if composition.calculated:
         from ml_found.compose.calculator import calculate_composition
 
-        composer = calculate_composition(definition, experiment, tensors,
-                                         given, remake, row_names)
+        composer = calculate_composition(
+            definition, experiment, tensors, given, remake, row_names,
+            sample_rates
+        )
         return composer
 
     # 0 として進める微分は, 学習の記録と結果の説明に残す

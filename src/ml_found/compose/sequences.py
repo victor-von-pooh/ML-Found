@@ -12,8 +12,10 @@ IGNORED = -100
 # 行の名前の後ろに付けて, 式で使えるようにする名前
 MASK, LABELS = "_mask", "_labels"
 
-# 行に書く, データの列の名前の項目
-COLUMNS = ("column", "prompt", "answer")
+# 行に書く, データの列の名前の項目. scored は, 答えの番号ごとに, 正解にするな
+# ら 1, しないなら 0 を並べた列 (何往復もある会話で, assistant の発言だけを正
+# 解にするときなど)
+COLUMNS = ("column", "prompt", "answer", "scored")
 
 
 class Padded:
@@ -127,10 +129,10 @@ def columns_of(
         if item.get("column") is not None:
             rows = [row_of(row) for row in values[item["column"]]]
         else:
-            rows, labels = answers_of(
-                values[item["answer"]],
-                None if item.get("prompt") is None else values[item["prompt"]]
-            )
+            rows, labels = answers_of(values[item["answer"]], *(
+                None if item.get(key) is None else values[item[key]]
+                for key in ("prompt", "scored")
+            ))
             columns[name + LABELS] = Padded(labels, IGNORED)
         columns[name] = Padded(rows)
         columns[name + MASK] = Padded(
@@ -164,7 +166,8 @@ def row_of(row: Any) -> torch.Tensor:
 
 
 def answers_of(
-    answers: Iterable[Any], prompts: Optional[Iterable[Any]] = None
+    answers: Iterable[Any], prompts: Optional[Iterable[Any]] = None,
+    scored: Optional[Iterable[Any]] = None
 ) -> tuple[list, list]:
     """
     問いと答えをつなぎ, 次の番号を当てる形にする関数
@@ -178,23 +181,27 @@ def answers_of(
         件ごとの答えの番号の列 (終わりの印も含める)
     prompts: Optional[Iterable[Any]] = None
         件ごとの問いの番号の列 (無ければ, 答えの 2 つ目からを数える)
+    scored: Optional[Iterable[Any]] = None
+        件ごとの, 答えの番号を正解にするかの印の列 (無ければ, 全て正解にする)
 
     Returns
     ----------
     rows: list
         モデルに渡す番号の列
     labels: list
-        正解の番号の列 (答えでない所は IGNORED)
+        正解の番号の列 (答えでない所と, 印が 0 の所は IGNORED)
     """
     rows, labels = [], []
     answers = list(answers)
-    for prompt, answer in zip(
-        [()] * len(answers) if prompts is None else prompts, answers
+    for prompt, answer, marks in zip(
+        [()] * len(answers) if prompts is None else prompts, answers,
+        [None] * len(answers) if scored is None else scored
     ):
         prompt, answer = row_of(prompt), row_of(answer)
         whole = torch.cat([prompt, answer])
-        label = whole.clone()
-        label[:len(prompt)] = IGNORED
+        if marks is not None:
+            answer = answer.masked_fill(row_of(marks) == 0, IGNORED)
+        label = torch.cat([torch.full_like(prompt, IGNORED), answer])
         rows.append(whole[:-1])
         labels.append(label[1:])
 
@@ -234,6 +241,9 @@ def sequence_errors(
         errors.extend(kind_errors(item, split, values) or (
             length_errors(item, split, values)
         ))
+
+    # 同じ列を 2 つの行で使うと, 同じ文が行の数だけ並ぶ
+    errors = list(dict.fromkeys(errors))
 
     return errors
 
@@ -292,7 +302,7 @@ def kind_errors(
     """
     errors = []
     for key in COLUMNS:
-        if item.get(key) is None:
+        if key == "scored" or item.get(key) is None:
             continue
         shape = None
         for index, row in enumerate(values[item[key]]):
@@ -319,6 +329,50 @@ def kind_errors(
                     "渡してください。"
                 )
                 break
+    if item.get("scored") is not None and not errors:
+        errors = mark_errors(item, split, values)
+
+    return errors
+
+
+def mark_errors(
+    item: Mapping, split: str, values: Mapping[str, Any]
+) -> list[str]:
+    """
+    正解にする番号の印が, 答えの番号と合わない件を伝える関数
+
+    Parameters
+    ----------
+    item: Mapping
+        行の中身 (答えの列は, 番号の並びと確かめたもの)
+    split: str
+        分割の名前
+    values: Mapping[str, Any]
+        名前を付けた 1 つの分割のデータ
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    errors = []
+    for index, (marks, answer) in enumerate(zip(
+        values[item["scored"]], values[item["answer"]]
+    )):
+        try:
+            marks = torch.as_tensor(marks)
+        except (RuntimeError, TypeError, ValueError):
+            marks = None
+        if marks is None or marks.shape != row_of(answer).shape or not (
+            (marks == 0) | (marks == 1)
+        ).all():
+            errors.append(
+                f"{split} の {item['scored']} の {index} 件目 (0 から数える) "
+                f"が、{item['answer']} の同じ件と同じ長さの、0 と 1 の並びでは"
+                "ありません。正解にする番号の所を 1、しない所を 0 にしてくださ"
+                "い。"
+            )
+            break
 
     return errors
 
@@ -378,21 +432,26 @@ def length_errors(
                  if not len(row)]
         return [f"{split} の {item['column']} の {empty[0]} 件目 (0 から数え"
                 "る) が空です。空の件を除いてください。"] if empty else []
-    answers = values[item["answer"]]
-    prompts = values[item["prompt"]] if item.get("prompt") else None
+    _, labels = answers_of(values[item["answer"]], *(
+        None if item.get(key) is None else values[item[key]]
+        for key in ("prompt", "scored")
+    ))
 
     # 答えが空か, 前に何も無い 1 つだけのトークンでは, 予測するものが無い
-    short = [
-        index for index, answer in enumerate(answers)
-        if not len(answer) or len(answer) < 2 and not (
-            prompts is not None and len(prompts[index])
-        )
-    ]
+    short = next((index for index, label in enumerate(labels)
+                  if not (label != IGNORED).any()), None)
+    if short is None:
+        return []
+    advice = (
+        "空の答えを除き、問いが無い件の答えは 2 トークン以上にしてください。"
+        if item.get("scored") is None else
+        f"{item['scored']} に 1 が無いか、1 が先頭のトークンにしかありません。"
+        "その件を除いてください。"
+    )
     errors = [
-        f"{split} の {item['answer']} の {short[0]} 件目 (0 から数える) に、"
-        "予測するトークンがありません。空の答えを除き、問いが無い件の答えは 2 "
-        "トークン以上にしてください。"
-    ] if short else []
+        f"{split} の {item['answer']} の {short} 件目 (0 から数える) に、予測す"
+        f"るトークンがありません。{advice}"
+    ]
 
     return errors
 
@@ -411,15 +470,19 @@ def shape_errors(sequences: Mapping[str, Mapping]) -> list[str]:
     errors: list[str]
         直す所の文 (無ければ空)
     """
-    errors = [
-        f"「{name}」には、column (そのまま使う列) か answer (答えの列。前に付ける"
-        "問いは prompt) のどちらか 1 つを書いてください。"
-        if (item.get("column") is None) == (item.get("answer") is None) else
-        f"「{name}」の prompt は、answer と一緒に書く項目です。column の行から"
-        "は消してください。"
-        for name, item in sequences.items()
-        if (item.get("column") is None) == (item.get("answer") is None)
-        or item.get("column") is not None and item.get("prompt") is not None
-    ]
+    errors = []
+    for name, item in sequences.items():
+        extras = [key for key in ("prompt", "scored")
+                  if item.get(key) is not None]
+        if (item.get("column") is None) == (item.get("answer") is None):
+            errors.append(
+                f"「{name}」には、column (そのまま使う列) か answer (答えの列。"
+                "前に付ける問いは prompt) のどちらか 1 つを書いてください。"
+            )
+        elif item.get("column") is not None and extras:
+            errors.append(
+                f"「{name}」の {' と '.join(extras)} は、answer と一緒に書く項"
+                "目です。column の行からは消してください。"
+            )
 
     return errors

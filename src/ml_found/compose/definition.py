@@ -62,7 +62,7 @@ DEFAULTS = {
 # 値 (使ったお金, 着いた位置など) は, 良し悪しを決めずに値だけを残す
 KEYS = {
     "places": (("low", "high"), ("size",)),
-    "sequences": ((), ("column", "prompt", "answer")),
+    "sequences": ((), ("column", "prompt", "answer", "scored")),
     "unknowns": ((), ("shape", "low", "high", "log", "complex", "start",
                       "order", "choice", "binary", "integer", "rows",
                       "columns")),

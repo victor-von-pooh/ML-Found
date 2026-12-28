@@ -487,7 +487,44 @@ def notes_text(
     elif not surface.is_closed():
         text = ("面が範囲の端で切れていて、閉じた立体になっていません。= を <= か"
                 " >= に替えて中の側を決めると、端をふさいだ立体になります。")
-    text += body.loss_text(values, surface)
+    text += piece_text(surface) + body.loss_text(values, surface)
+
+    return text
+
+
+def piece_text(surface: Surface) -> str:
+    """
+    いくつの塊に分かれているかと, 中の空洞の数を伝える文を返す関数
+
+    塊どうしは離れているので, 1 つの部品として作れない. 斜め上からの図では, 小さ
+    い塊や中の空洞に気付けない
+
+    Parameters
+    ----------
+    surface: Surface
+        取り出した面
+
+    Returns
+    ----------
+    text: str
+        文 (1 つの塊で, 空洞が無ければ空)
+    """
+    volumes = surface.pieces()
+    if not surface.is_closed():
+        text = f"面が {len(volumes):,} 枚に分かれています。" if (
+            len(volumes) > 1
+        ) else ""
+        return text
+    blocks, text = volumes[volumes > 0], ""
+    if len(blocks) > 1:
+        # 残りが小さな粒だけのときに, 100% と書いて 1 つの塊に見せない
+        share = blocks[0] / blocks.sum()
+        said = f"{share:.1%}" if share < 0.9995 else "99.9% より多く"
+        text = (f"つながっていない {len(blocks):,} 個の塊に分かれています (一番"
+                f"大きな塊は、体積の {said})。")
+    holes = int((volumes < 0).sum())
+    if holes:
+        text += f"外からふさがった空洞が、中に {holes:,} 個あります。"
 
     return text
 

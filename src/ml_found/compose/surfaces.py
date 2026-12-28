@@ -102,6 +102,37 @@ class Surface:
 
         return volume
 
+    def pieces(self) -> np.ndarray:
+        """
+        つながった三角形の集まりごとの, 囲む体積を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        volumes: np.ndarray
+            集まりごとの体積 (大きい順). 中の空洞を囲む面では負. 閉じていない面
+            では, 数だけが意味を持つ
+        """
+        # 三角形でつながる頂点の番号を, 集まりの中で一番小さいものにそろえる
+        owners = np.arange(len(self.points))
+        pairs = np.concatenate([self.faces[:, :2], self.faces[:, 1:]]).T
+        while True:
+            low, high = np.sort(owners[pairs], axis=0)
+            apart = low < high
+            if not apart.any():
+                break
+            np.minimum.at(owners, high[apart], low[apart])
+            while (owners != owners[owners]).any():
+                owners = owners[owners]
+        parts = (self.corners()[:, 0] * self.normals()).sum(axis=1) / 6
+        numbers = np.unique(owners[self.faces[:, 0]], return_inverse=True)[1]
+        volumes = np.sort(np.bincount(numbers, parts))[::-1]
+
+        return volumes
+
     def is_closed(self) -> bool:
         """
         面に穴が開いていないかを返す関数

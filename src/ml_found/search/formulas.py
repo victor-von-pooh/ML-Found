@@ -71,6 +71,19 @@ CHECKS = 100
 # 途中の結果を渡す間隔の秒数の目安
 CALLBACK_SECONDS = 1.0
 
+# 続きから探すときに同じかを確認する設定と, エラーの文に出す呼び方
+SETTING_LABELS = {
+    "names": "列の名前", "table": "表の値", "functions": "使う関数",
+    "size": "式の長さの上限", "seed": "乱数の種"
+}
+
+# 続きから探すときに同じ表とみなす, 値の平均と標準偏差の違いの割合. 計算し直し
+# た表は, 計算する機械が違うと丸めの分だけずれることがある
+SAME_TABLE = 1e-6
+
+# 途中の状態として, そのまま保存する FormulaSearch の属性の名前
+STATE_NAMES = ("tried", "starts", "made", "checks", "found", "empty")
+
 
 class FormulaChoice(NamedTuple):
     # 式 (累乗は ^), 長さ (列, 数, 四則, 累乗, 関数の数の合計), 誤差 (ずれの 2
@@ -109,7 +122,7 @@ class Written(NamedTuple):
 
 class FormulaSearch:
     # 測った値の表から, 合わせる値を表す式を形ごと探す. advance をどう区切って
-    # 呼んでも, 同じ種なら同じ結果になる
+    # 呼んでも, 途中の状態を保存して別の所で続けても, 同じ種なら同じ結果になる
     def __init__(
         self, columns: Mapping[str, Any], target: Any,
         functions: Sequence[str] = FUNCTIONS, size: int = SIZE,
@@ -191,6 +204,109 @@ class FormulaSearch:
         self.spread_out: set[str] = set()
         self.waiting: deque[Node] = deque()
         self.made = 0
+
+    def settings(self) -> dict:
+        """
+        続きから探すときに同じかを確認する設定を, 基本の型でまとめる関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        settings: dict
+            列の名前, 列と合わせる値の平均と標準偏差, 使う関数, 長さの上限,
+            乱数の種
+        """
+        settings = {
+            "names": list(self.names),
+            "table": [[len(values), float(values.mean()), float(values.std())]
+                      for values in (*self.columns, self.target)],
+            "functions": list(self.functions), "size": self.size,
+            "seed": self.seed
+        }
+
+        return settings
+
+    def state_dict(self) -> dict:
+        """
+        途中から同じ結果で続けるための状態を取得する関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        state: dict
+            数, 文字, 真偽値と, それを並べたものだけの辞書 (そのままチェック
+            ポイントに入る)
+        """
+        state = {
+            **{name: getattr(self, name) for name in STATE_NAMES},
+            "settings": self.settings(), "rng": self.rng.getstate(),
+            "draws": self.draws.bit_generator.state,
+            "seen": dict(self.seen), "spread_out": sorted(self.spread_out),
+            "waiting": [plain_node(node) for node in self.waiting],
+            "shelves": {
+                size: {shape: plain_fit(fit) for shape, fit in shelf.items()}
+                for size, shelf in self.shelves.items()
+            },
+            "best": {size: plain_fit(fit) for size, fit in self.best.items()},
+            "written": {size: (item.error, plain_fit(item.fit))
+                        for size, item in self.written.items()}
+        }
+
+        return state
+
+    def load_state_dict(self, state: Mapping) -> None:
+        """
+        state_dict で取得した状態を戻す関数
+
+        試す式の数の上限は, 保存したときと違ってもよい (増やすと, 続きから
+        その数まで探す)
+
+        Parameters
+        ----------
+        state: Mapping
+            同じ表と設定の FormulaSearch の state_dict で取得した状態
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        ValueError
+            表か設定が違う場合 (途中の式の良さが, 今の表での良さではないため)
+        """
+        current, saved = self.settings(), dict(state["settings"])
+        same = {name: saved.get(name) == value
+                for name, value in current.items()}
+        same["table"] = is_same_table(current["table"], saved["table"])
+        different = [label for name, label in SETTING_LABELS.items()
+                     if not same[name]]
+        if different:
+            raise ValueError(
+                f"保存したときと {'、'.join(different)} が違うので、途中から続"
+                "けられません。"
+            )
+
+        for name in STATE_NAMES:
+            setattr(self, name, state[name])
+        self.rng.setstate(state["rng"])
+        self.draws.bit_generator.state = state["draws"]
+        self.seen = dict(state["seen"])
+        self.spread_out = set(state["spread_out"])
+        self.waiting = deque(state["waiting"])
+        self.shelves = {
+            size: {shape: Fit(*fit) for shape, fit in shelf.items()}
+            for size, shelf in state["shelves"].items()
+        }
+        self.best = {size: Fit(*fit) for size, fit in state["best"].items()}
+        self.written = {size: Written(error, Fit(*fit))
+                        for size, (error, fit) in state["written"].items()}
 
     @property
     def done(self) -> bool:
@@ -755,6 +871,73 @@ class FormulaSearch:
         error = error if math.isfinite(error) else math.inf
 
         return error
+
+
+def plain_node(node: Node) -> Node:
+    """
+    式の木の中の数を, NumPy の数から普通の小数に直す関数
+
+    Parameters
+    ----------
+    node: Node
+        式の木
+
+    Returns
+    ----------
+    plain: Node
+        同じ値の式の木
+    """
+    plain = with_numbers(node, iter(numbers_of(node)))
+
+    return plain
+
+
+def plain_fit(fit: Fit) -> tuple:
+    """
+    数を合わせた式を, 保存できる普通の組にする関数
+
+    Parameters
+    ----------
+    fit: Fit
+        数を合わせた式
+
+    Returns
+    ----------
+    plain: tuple
+        ずれの 2 乗の平均, 掛ける数, 足す数, 式の木
+    """
+    plain = (float(fit.loss), float(fit.scale), float(fit.shift),
+             plain_node(fit.node))
+
+    return plain
+
+
+def is_same_table(
+    current: Sequence[Sequence[float]], saved: Sequence[Sequence[float]]
+) -> bool:
+    """
+    続きから探してよい, 同じ表かを返す関数
+
+    Parameters
+    ----------
+    current: Sequence[Sequence[float]]
+        今の表の, 列ごとの行の数, 平均, 標準偏差
+    saved: Sequence[Sequence[float]]
+        保存したときの表の値 (同じ形)
+
+    Returns
+    ----------
+    same: bool
+        丸めの違いを除いて同じなら True
+    """
+    same = len(current) == len(saved) and all(
+        now[0] == old[0] and all(
+            abs(one - other) <= SAME_TABLE * (abs(old[1]) + old[2])
+            for one, other in zip(now[1:], old[1:])
+        ) for now, old in zip(current, saved)
+    )
+
+    return same
 
 
 def improving(choices: Sequence[FormulaChoice]) -> list[FormulaChoice]:

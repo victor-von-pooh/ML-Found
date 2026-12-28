@@ -168,11 +168,11 @@ class Composition:
 
         # 件と 1 つずつ対応すると書いた求める値の名前を保存 (形には, fill_rows で
         # 件の数を足してある)
-        self.written = [name for name, item
-                        in self.settings["unknowns"].items()
-                        if item.get("each")]
+        self.each_names = [name for name, item
+                           in self.settings["unknowns"].items()
+                           if item.get("each")]
         if any(self.settings["unknowns"][name]["each"] is True
-               for name in self.written):
+               for name in self.each_names):
             raise ValueError("each と書いた値の形に、件の数が足してありません。")
 
         # 学習用の件と 1 つずつ対応する値の名前と, 代わりに学習用の件で測る分割

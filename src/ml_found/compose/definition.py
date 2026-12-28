@@ -707,23 +707,26 @@ class Composition:
 
         return shares
 
-    def goal(self, parts: Mapping) -> torch.Tensor:
+    def goal(self, parts: Mapping, held: Iterable[str]) -> torch.Tensor:
         """
-        小さくする式だけの, 重みを掛けた合計を返す関数
+        強さを別に決める条件を除いた式の, 重みを掛けた合計を返す関数
 
         Parameters
         ----------
         parts: Mapping
             式の名前から, 重みを掛ける前の値 (losses の結果でよい)
+        held: Iterable[str]
+            除く条件の名前
 
         Returns
         ----------
         goal: torch.Tensor
-            合計 (小さくする式が無ければ 0)
+            合計 (残りの式が無ければ 0)
         """
+        held = set(held)
         goal = sum((term.weight * parts[name]
                     for name, term in self.terms.items()
-                    if term.formula.relation is None), torch.zeros(()))
+                    if name not in held), torch.zeros(()))
 
         return goal
 

@@ -16,6 +16,7 @@ from ml_found.compose.definition import Composition, joint_of, loaders_of
 from ml_found.compose.parts import Joint
 from test_compose import evaluation, learn, solution
 from test_compose_balance import Curve, weighted
+from ml_modelcontrol.formula.compute import Formula
 
 # 重さで垂れる弦. エネルギーを小さくすると, 両端が 0 の条件の下で sin(pi x) にな
 # る. 端を決めないと, エネルギーは下に限りなく小さくなる
@@ -47,7 +48,7 @@ STEERING = {
 
 def held_of(
     definition: dict, networks: Optional[dict] = None,
-    data: Optional[dict] = None
+    data: Optional[dict] = None, updates: int = 1000
 ) -> Joint:
     """
     定義から, 条件の強さを決める部分を用意した, 学習する前のモデルを返す関数
@@ -60,6 +61,8 @@ def held_of(
         名前ごとのモデル
     data: Optional[dict] = None
         学習用のデータ
+    updates: int = 1000
+        学習を通した更新の回数
 
     Returns
     ----------
@@ -70,9 +73,11 @@ def held_of(
     joint = joint_of(composition, networks or {"u": Curve(high=1.0)}, 0)
     tensors = None if data is None else {"train": data, "valid": data}
     loaders = loaders_of(composition, tensors, 32)
-    names = holding.hold_terms(composition, joint, loaders["train"],
-                               data or {}, 0)
-    assert names == ([] if joint.holds is None else joint.holds.names)
+    texts = holding.hold_terms(composition, joint, loaders["train"],
+                               data or {}, 0, updates)
+    assert joint.holds is None or (
+        f"守る条件の {'、'.join(joint.holds.names)} は、学習しながら" in texts[0]
+    )
 
     return joint
 
@@ -95,7 +100,7 @@ def test_ends_are_kept_beside_goal(tmp_path: Path) -> None:
     log = (run_dir / "train.log").read_text(encoding="utf-8")
     assert "守る条件の 左、右 は、学習しながら" in log
     described = evaluation(run_dir, "terms")["description"]
-    assert "守る条件の 左、右 は、学習しながら強さを上げて" in described
+    assert "守る条件の 左、右 は、学習しながら強さを決めました" in described
     assert "学習しながら" not in evaluation(even_dir, "terms")["description"]
 
 
@@ -172,8 +177,10 @@ def test_law_does_not_stop_fitting(tmp_path: Path) -> None:
     composer, run_dir = learn(tmp_path, definition, {"u": Curve(high=5.0)},
                               given=data, epochs=80, settle=True)
     assert solution(run_dir)["k"] == pytest.approx([0.6], abs=0.03)
-    for hold in composer.model.holds.parts:
-        assert hold.strength < max(holding.RAISES) * hold.even
+    holds = composer.model.holds
+    for hold in holds.parts:
+        even = hold.pace / (holds.most - holds.least)
+        assert hold.strength < max(holding.RAISES) * even
 
 
 def test_units_do_not_change_result(tmp_path: Path) -> None:
@@ -207,6 +214,7 @@ def test_resume_goes_on(
     # 全体の長さで変わる, 強くするのをやめる時点は使わない. 見直してから, 次に
     # 見直すまでの途中で止める
     monkeypatch.setattr(holding, "UNTIL", 2)
+    monkeypatch.setattr(holding, "LEAST_TOTAL", 0)
     definition = {**definition, "steps": 7}
     whole, _ = learn(tmp_path / "whole", definition, {"u": Curve(high=1.0)},
                      epochs=10)
@@ -222,15 +230,16 @@ def test_resume_goes_on(
 
 
 @pytest.mark.parametrize("first, words", [
-    (weighted(STRING, 左=1, 右=1), "続きから学習できません。trainer.resume_"),
-    (STRING, "守る条件に書いた weight を消すか、trainer.resume_from を外して")
+    (weighted(STRING, 左=1, 右=1), "条件に、前の学習で使った weight (書いてい"),
+    (STRING, "守る条件に書いた weight を消してください。始めから学習するときは")
 ], ids=["to held", "to written"])
 def test_other_ways_are_not_resumed(
-    first: dict, words: str, tmp_path: Path
+    first: dict, words: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
     強さの決め方が違う学習の続きは始めず, 直し方を伝える
     """
+    monkeypatch.setattr(holding, "LEAST_TOTAL", 0)
     second = STRING if first is not STRING else weighted(STRING, 左=1, 右=1)
     _, run_dir = learn(tmp_path / "half", first, {"u": Curve(high=1.0)},
                        epochs=1)
@@ -249,8 +258,16 @@ def test_other_ways_are_not_resumed(
     {"terms": {**STRING["terms"],
                "競う": {"formula": "-mean(u^2)", "moves": ["u"]}}},
     # stop で, 式ごとに別のものを良くする課題
-    {"terms": {**STRING["terms"], "競う": {"formula": "mean(stop(u) * u)"}}}
-], ids=["no goal", "written", "moves", "stop"])
+    {"terms": {**STRING["terms"], "競う": {"formula": "mean(stop(u) * u)"}}},
+    # 始めの値の違う組を同時に解く課題
+    {"starts": 2, "models": {}, "unknowns": {"a": {}},
+     "terms": {"小さく": {"formula": "mean(a * x)"},
+               "上": {"formula": "a * x >= x^2"}}},
+    # 値を試しながら探す課題
+    {"search": True, "models": {}, "unknowns": {"a": {}},
+     "terms": {"小さく": {"formula": "mean(a * x)"},
+               "上": {"formula": "a * x >= x^2"}}}
+], ids=["no goal", "written", "moves", "stop", "starts", "search"])
 def test_other_problems_are_unchanged(change: dict) -> None:
     """
     対象でない課題では, 強さを決める部分を用意しない
@@ -259,11 +276,144 @@ def test_other_problems_are_unchanged(change: dict) -> None:
     assert held_of({**STRING, **change}).holds is None
 
 
+def test_light_goal_does_not_need_stronger_conditions(tmp_path: Path) -> None:
+    """
+    とても弱い正則化を足した課題では, 重み 1 のままでも条件が勝つので, 強さを決
+    める部分を用意せず, そのことをログに残す. 測った値から係数を求める課題に,
+    弱い正則化を足しても, 係数が求まる
+    """
+    times = torch.linspace(0, 5, 40)[:, None]
+    definition = {
+        "places": {"t": [0, 5]}, "models": {"u": {"inputs": ["t"]}},
+        "unknowns": {"k": {"low": 0, "high": 5}},
+        "terms": {"弱く": {"formula": "1e-6 * mean(u^2)"},
+                  "合う": {"formula": "at(u, t=時刻) = 温度"},
+                  "冷める": {"formula": "d(u, t) = -k * u"}},
+        "points": 64, "steps": 20
+    }
+    composer, run_dir = learn(
+        tmp_path, definition, {"u": Curve(high=5.0)}, epochs=60, settle=True,
+        given={"時刻": times, "温度": torch.exp(-0.6 * times)}
+    )
+    assert composer.model.holds is None
+    assert solution(run_dir)["k"] == pytest.approx([0.6], abs=0.03)
+    log = (run_dir / "train.log").read_text(encoding="utf-8")
+    assert "合う、冷める は、小さくする式よりずっと強く効くので" in log
+
+
+def test_only_light_goal_leaves_strength() -> None:
+    """
+    強さを変えないのは, 小さな係数を自分で書き, 重み 1 の条件がずっと強く効く課
+    題だけ. 条件の値の単位が大きいだけの課題や, 係数が小さくても条件と競う課題,
+    測った値に合わせる式のある課題では, 強さを決める
+    """
+    goal = STRING["terms"]["エネルギー"]["formula"]
+    ends = {"左": {"formula": "at(u, x=0) = 0"},
+            "右": {"formula": "at(u, x=1) = 0"}}
+    wide = {name: {"formula": f"1000 * {row['formula'][:-4]} = 0"}
+            for name, row in ends.items()}
+    for terms, held in (
+        ({"小さく": {"formula": f"1e-6 * {goal}"}, **ends}, False),
+        ({"小さく": {"formula": goal, "weight": 1e-6}, **ends}, False),
+        ({"小さく": {"formula": goal}, **wide}, True),
+        ({"小さく": {"formula": f"0.01 * {goal}"}, **ends}, True),
+        ({"小さく": {"formula": f"1e-6 * {goal}"}, "別": {
+            "formula": "1e-3 * mean(u) + mean(u^2)"
+        }, **ends}, True)
+    ):
+        joint = held_of({**STRING, "terms": terms})
+        assert (joint.holds is not None) == held, terms
+    x = torch.linspace(0, 1, 40)[:, None]
+    joint = held_of({
+        "models": {"m": {"inputs": ["x"]}},
+        "terms": {"弱く": {"formula": "1e-6 * mean(m(x)^2)"},
+                  "合う": {"formula": "m(x) = y"},
+                  "平均": {"formula": "1000 * mean(m(x)) <= 1000"}}
+    }, {"m": Curve(high=1.0)}, {"x": x, "y": 1 + x})
+    assert joint.holds.names == ["平均"]
+
+
+@pytest.mark.parametrize("formula, size", [
+    ("mean(u^2)", 1), ("1e-6 * mean(u^2)", 1e-6),
+    ("-0.5 * mean(u^2) / 2", 0.25), ("mean(u^2) * 0.001 * 2", 0.002),
+    ("10^-4 * mean(u^2)", 1e-4),
+    ("0.1 * mean(u) + 1e-6 * mean(u^2)", 0.1), ("mean(1e-6 * u)", 1)
+])
+def test_coefficient_is_read(formula: str, size: float) -> None:
+    """
+    式の全体に掛けた数を読む. mean の中に掛けた数は, 式の全体に掛けた数とみなさ
+    ない
+    """
+    found = holding.coefficient_of(Formula(formula, ("u",)).tree)
+    assert found == pytest.approx(size)
+
+
 def test_written_condition_keeps_its_weight() -> None:
     """
     重みを書いた条件だけを除き, 残りの条件の強さを決める
     """
     assert held_of(weighted(STRING, 左=3)).holds.names == ["右"]
+
+
+def test_short_learning_keeps_weight(tmp_path: Path) -> None:
+    """
+    強さを見直す回数が足りない短い学習では, 重み 1 のまま学習し, そのことをログに
+    残す
+    """
+    assert held_of(STRING, updates=holding.LEAST_TOTAL).holds is not None
+    assert held_of(STRING, updates=holding.LEAST_TOTAL - 1).holds is None
+    composer, run_dir = learn(tmp_path, STRING, {"u": Curve(high=1.0)},
+                              epochs=9)
+    log = (run_dir / "train.log").read_text(encoding="utf-8")
+    assert "更新が全部で 180 回しか無く" in log
+    assert "左、右 は重み 1 のまま学習します" in log
+    assert composer.model.holds is None and composer.trainer_cfg.select_best
+
+
+@pytest.mark.parametrize("added", [0, 100])
+def test_limit_of_each_row_is_kept(tmp_path: Path, added: float) -> None:
+    """
+    データの件ごとの不等式が守られる. 小さくする式に決まった数を足しても変わらな
+    い. 作る量は, 必要な量をどの件でも下回らない中で一番小さくなる
+    """
+    x = torch.linspace(0, 1, 200)[:, None]
+    data = {"x": x, "必要": 0.5 + x}
+    definition = {
+        "models": {"m": {"inputs": ["x"]}},
+        "terms": {"費用": {"formula": f"mean(m(x)) + {added}"},
+                  "足りる": {"formula": "m(x) >= 必要"}},
+        "measures": {"足りない": {"formula": "mean(relu(必要 - m(x)))"},
+                     "余り": {"formula": "mean(relu(m(x) - 必要))"}}
+    }
+    _, run_dir = learn(tmp_path, definition, {"m": Curve(high=1.0)},
+                       tensors={"train": data, "valid": data}, batch_size=50,
+                       epochs=150, settle=True)
+    row, = evaluation(run_dir, "measures")["rows"]
+    assert row["足りない"] < 0.05 and row["余り"] < 0.05
+
+
+def test_limit_is_kept_beside_measured_values(tmp_path: Path) -> None:
+    """
+    測った値に合わせる = の式も, 条件と競い合う式として数える. 数えないと, 平均の
+    上限を大きく超えたまま止まる. 強くしないことは, 名前を挙げてログに残す
+    """
+    x = torch.linspace(0, 1, 200)[:, None]
+    data = {"x": x, "y": 1 + x}
+    definition = {
+        "models": {"m": {"inputs": ["x"]}},
+        "terms": {"小さく": {"formula": "0.0001 * mean(m(x)^2)"},
+                  "合わせる": {"formula": "m(x) = y"},
+                  "平均": {"formula": "mean(m(x)) <= 1"}},
+        "measures": {"平均の値": {"formula": "mean(m(x))"}}
+    }
+    composer, run_dir = learn(tmp_path, definition, {"m": Curve(high=1.0)},
+                              tensors={"train": data, "valid": data},
+                              batch_size=50, epochs=150, settle=True)
+    assert composer.model.holds.names == ["平均"]
+    row, = evaluation(run_dir, "measures")["rows"]
+    assert row["平均の値"] == pytest.approx(1, abs=0.05)
+    log = (run_dir / "train.log").read_text(encoding="utf-8")
+    assert "合わせる は、1 件ごとにデータと等しくする式なので" in log
 
 
 def test_kinds_of_conditions() -> None:
@@ -339,25 +489,26 @@ def test_start_is_ratio_of_pulls() -> None:
     )
     assert float(plain.strength) == holding.PLAIN
 
-    # 競い合わないときの上限は, 小さくする式の値 3 が, 勾配 3 で縮む速さと同じ
-    # になる強さ
-    assert float(held.even) == pytest.approx(3 ** 2 / (2 * 3 * 5))
-    assert math.isinf(plain.even)
+    # 小さくする式の動いた幅で割ると, 勾配 3 で縮む速さと同じになる強さ
+    assert float(held.pace) == pytest.approx(3 ** 2 / (2 * 5))
+    assert math.isinf(plain.pace)
+
+    # 条件に書いた決まった値の大きさ. 0 なら, 大きさとは比べない
+    assert float(held.size) == pytest.approx(3) and math.isinf(plain.size)
 
 
-def test_even_strength_needs_positive_goal() -> None:
+def test_even_pace_needs_slopes() -> None:
     """
-    値が 0 以下の式は, ずれの大きさを表さないので, 上限を付けない
+    どちらかの勾配が 0 なら, 縮む速さを比べられないので, 上限を付けない
     """
-    assert holding.even_strength(2.0, 1.0, 4.0) == 0.5
-    for goal in (0.0, -3.0, math.nan):
-        assert math.isinf(holding.even_strength(2.0, 1.0, goal))
-    assert math.isinf(holding.even_strength(0.0, 1.0, 4.0))
+    assert holding.even_pace(2.0, 1.0) == 2.0
+    for force, pull in ((0.0, 1.0), (2.0, 0.0), (0.0, 0.0)):
+        assert math.isinf(holding.even_pace(force, pull))
 
 
 def rounds_of(
     gaps: list[float], late: bool = False, goal: float = 1e-6,
-    even: float = math.inf, rival: bool = True
+    pace: float = math.inf, rival: bool = True, size: float = math.inf
 ) -> list[float]:
     """
     1 つの数の条件を, 見直しごとに決めた量だけ破ったときの, 強さの動きを返す関数
@@ -369,22 +520,26 @@ def rounds_of(
     late: bool = False
         強くするのをやめる時点を過ぎたか
     goal: float = 1e-6
-        小さくする式の値の大きさ
-    even: float = math.inf
-        小さくする式と同じ速さで縮む強さ
+        小さくする式の値の大きさと, 動いた幅
+    pace: float = math.inf
+        小さくする式の動いた幅で割ると, 同じ速さで縮む強さになる値
     rival: bool = True
         条件と小さくする式が競い合っているか
+    size: float = math.inf
+        左と右の値の大きさ
 
     Returns
     ----------
     strengths: list[float]
         見直しごとの, 直した後の強さ
     """
-    hold = holding.Hold(torch.zeros(()), "==", 1.0, True, even=even)
+    hold = holding.Hold(torch.zeros(()), "==", 1.0, True, pace=pace,
+                        size=size)
     strengths = []
     for gap in gaps:
         hold({}, torch.tensor(gap))
-        hold.update(torch.tensor(goal), late, rival)
+        hold.update(torch.tensor(goal), torch.tensor(goal), late,
+                    torch.tensor(rival))
         strengths.append(float(hold.strength))
 
     return strengths
@@ -402,13 +557,40 @@ def test_strength_follows_broken_amount() -> None:
     assert rounds_of([1.0, 1.0, 0.01, 0.01], goal=1.0) == [1.0, *[fast] * 3]
     # 一番大きく破ったときより十分に減っていても, 足される値が大きければ上げる
     assert rounds_of([1.0, 1.0, 0.01, 0.01])[-1] == fast * slow
-    # 競い合わない間は, 同じ速さで縮む強さを超えたら上げない
-    free = [1.0, 1.0, 1.0, 1.0]
-    assert rounds_of(free, even=5.0, rival=False) == [1.0, fast, *[9.0] * 2]
-    assert rounds_of(free, even=5.0) == [1.0, fast, 9.0, 27.0]
+    # 競い合わない間は, 同じ速さで縮む強さ (5) を超えたら上げない. 破った量が全く
+    # 減っていなければ, 超えていても上げる
+    free = [1.0, 0.8, 0.8, 0.8, 0.8]
+    assert rounds_of(free, pace=5e-6, rival=False) == [
+        1.0, fast, *[fast ** 2] * 3
+    ]
+    assert rounds_of(free, pace=5e-6) == [fast ** turn for turn in range(5)]
+    assert rounds_of([1.0] * 4, pace=5e-6, rival=False)[-1] == fast ** 3
     # 終わりの方と, 小さくする式に比べて足される値が小さいときは上げない
     assert rounds_of([1.0, 1.0], late=True) == [1.0, 1.0]
     assert rounds_of([1.0, 1.0], goal=1e6) == [1.0, 1.0]
+    # 足される値が小さくても, 左と右の値の大きさに比べて大きく破っていれば上げる
+    assert rounds_of([1.0, 1.0], goal=1e6, size=50) == [1.0, fast]
+    assert rounds_of([1.0, 1.0], goal=1e6, size=200) == [1.0, 1.0]
+    # 一番大きく破ったときより十分に減っていても, 同じように上げる
+    left = [1.0, 0.01, 0.01, 0.01]
+    assert rounds_of(left, goal=1e6, size=0.5)[-1] > 1
+    assert rounds_of(left, goal=1e6)[-1] == 1
+
+
+@pytest.mark.parametrize("added", [0, 1000, -1000])
+def test_fixed_part_of_goal_does_not_matter(added: float) -> None:
+    """
+    小さくする式に決まった数を足しても, 値が負になっても, 強さの動きは同じ
+    """
+    hold = holding.Hold(torch.zeros(()), "==", 1.0, True, pace=50.0)
+    holds, strengths = holding.Holds({"端": hold}), []
+    for turn in range(1, 6):
+        for _ in range(holding.LEAST_STEPS):
+            holds.record(torch.tensor(10.0 / turn + added))
+            holds.pressures({})["端"](torch.tensor(0.8))
+        holds.update(turn * holding.LEAST_STEPS, 1000)
+        strengths.append(float(hold.strength))
+    assert strengths == [1.0, 3.0, 9.0, 27.0, 81.0]
 
 
 def test_waves_follow_smooth_pull() -> None:
@@ -422,7 +604,8 @@ def test_waves_follow_smooth_pull() -> None:
     for _ in range(20):
         x = 1 + 2 * torch.rand(256, 1, generator=generator)
         hold({"x": x}, torch.sin(3 * x))
-    hold.update(torch.tensor(0.0), True)
+    hold.update(torch.tensor(0.0), torch.tensor(0.0), True,
+                torch.tensor(True))
     x = torch.linspace(1.1, 2.9, 50)[:, None]
     pull = waves({"x": x}) @ hold.value
     assert (pull - torch.sin(3 * x)).abs().max() < 0.05

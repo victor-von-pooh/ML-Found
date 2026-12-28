@@ -5,8 +5,9 @@
 # くする
 #
 # 強さとは別に, 条件ごとの乗数も足す. 乗数が小さくする式の引く力と釣り合うので, そ
-# こまで強くしなくても守れる. 値の数がいつも同じ条件 (端の値, 全体の平均など) は要
-# 素ごとに, 範囲の点ごとの条件は座標の滑らかな関数として持つ
+# こまで強くしなくても守れる. 値の数がいつも同じ条件 (全体の平均など) は要素ごと
+# に, 範囲の点ごとの条件は座標の滑らかな関数として持つ
+import ast
 from functools import partial
 from itertools import chain, combinations_with_replacement, islice
 import math
@@ -20,19 +21,34 @@ from ml_found.compose.checks import untouched
 from ml_found.compose.definition import STAGES, Composition
 from ml_found.compose.parts import Batch, Joint, batch_count
 from ml_found.compose.streams import generator_of
-from ml_modelcontrol.formula.syntax import DRAWS
+from ml_modelcontrol.formula.compute import Formula, compute, tensor_of
+from ml_modelcontrol.formula.syntax import DRAWS, constant_number
 
 # 学習を通して強さを見直す回数と, 見直すまでに重ねる更新の回数の下限
 ROUNDS = 50
 LEAST_STEPS = 20
 
-# 始めの強さ. 条件を比べる値の大きさの分だけ破ったときの力が, 小さくする式の力の
-# この割合になるようにする. 強いと, 始めから破れが小さく, どこまで守ればよいかの
+# 学習を通した更新の回数がこれより少なければ, 見直す回数が足りず, 弱い始めの強さの
+# まま終わるので, 重み 1 のまま学習する
+LEAST_TOTAL = 200
+
+# 始めの強さ. 左と右の値と同じ大きさだけ破ったときの力が, 小さくする式の力のこの
+# 割合になるようにする. 強いと, 始めから破れが小さく, どこまで守ればよいかの
 # 目安 (一番大きく破った量) が小さくなり過ぎる
 START = 0.01
 
-# 測れないときの始めの強さ (破った量の 2 乗をそのまま足すのと同じ)
+# 重み 1 の罰と同じ強さ (破った量の 2 乗をそのまま足す). 測れないときの始めの強さ
+# にも使う
 PLAIN = 2.0
+
+# 小さくする式の全てに LIGHT 以下の係数を書いた課題は, 弱い正則化を足した課題とみ
+# なす. 左と右の値と同じ大きさだけ破ったときの重み 1 の罰の力が, どの条件でも小さく
+# する式の力の ENOUGH 倍より大きければ, 値の大きさの 1/1000 も破らずに釣り合うの
+# で, 強さを変えない. 弱い強さから始めると, 答えを決めている条件が後回しになり, か
+# えって守れないまま終わる. 係数を書いていない課題では, 条件の値の単位が大きいだけ
+# かもしれないので, 力だけでは決めない
+LIGHT = 0.01
+ENOUGH = 1000.0
 
 # 守れたとみなす, 一番大きく破った量に対する割合. 足される値が小さくする式の FAR
 # 倍より大きければ, まだ守れていないとみなす (始めだけ大きく破った課題では, 一番
@@ -46,6 +62,12 @@ RAISES = (3.0, 2.0)
 # 破ったことで足される値が, 小さくする式の動いた幅のこの割合より小さければ, それ
 # 以上強くしない. 強くするほど, 小さくする式は進みにくくなる
 SHARE = 0.02
+
+# 破った量が, 条件に書いた決まった値 (上限, 目標, 件ごとの必要な量など) の大きさの
+# この割合より大きければ, 上の目安に届いていなくても, まだ守れていないとみなして強
+# くする. 強さが弱過ぎると, 大きく破っていても足される値は小さい. 決まった値が 0 の
+# 条件と, 両方が学習で変わる条件では, 何と比べればよいかが決まらないので使わない
+LARGE = 0.01
 
 # 小さくする式の値が, 一番小さかったときより, 動いた幅のこの割合を超えて大きけれ
 # ば, 条件と競い合っているとみなす. 競い合わない課題 (測った値に合わせながら, 物理
@@ -126,7 +148,8 @@ class Hold(nn.Module):
     # 守る条件 1 つを, 強さと乗数を見直しながら守らせる部分
     def __init__(
         self, gap: torch.Tensor, relation: str, strength: float,
-        single: bool, waves: Optional[Waves] = None, even: float = math.inf
+        single: bool, waves: Optional[Waves] = None, pace: float = math.inf,
+        size: float = math.inf
     ):
         # 親クラスのコンストラクタを呼び出す
         super(Hold, self).__init__()
@@ -136,12 +159,14 @@ class Hold(nn.Module):
         self.single = single
         self.waves = waves
 
-        # 強さ, 強さの上限, 小さくする式と同じ速さで縮む強さ, 学習を通して一番大
-        # きく破った量, 前の見直しで破った量, 前に強くしたときの力, 前の見直し
-        # で強くしたかを定義 (再開できるように一緒に保存する)
+        # 強さ, 強さの上限, 小さくする式の動いた幅で割ると同じ速さで縮む強さにな
+        # る値, 条件に書いた決まった値の大きさ, 学習を通して一番大きく破った量,
+        # 前の見直しで破った量, 前に強くしたときの力, 前の見直しで強くしたかを
+        # 定義 (再開できるように一緒に保存する)
         self.register_buffer("strength", torch.tensor(float(strength)))
         self.register_buffer("limit", torch.tensor(float(strength) * LIMIT))
-        self.register_buffer("even", torch.tensor(float(even)))
+        self.register_buffer("pace", torch.tensor(float(pace)))
+        self.register_buffer("size", torch.tensor(float(size)))
         self.register_buffer("most", torch.tensor(0.0))
         self.register_buffer("last", torch.tensor(math.inf))
         self.register_buffer("push", torch.tensor(0.0))
@@ -249,7 +274,8 @@ class Hold(nn.Module):
 
     @torch.no_grad()
     def update(
-        self, goal: torch.Tensor, late: bool, rival: bool = True
+        self, goal: torch.Tensor, span: torch.Tensor, late: bool,
+        rival: torch.Tensor
     ) -> None:
         """
         前の見直しからの破った量を見て, 乗数と強さを直す関数
@@ -258,10 +284,12 @@ class Hold(nn.Module):
         ----------
         goal: torch.Tensor
             小さくする式の値の大きさ
+        span: torch.Tensor
+            小さくする式の値の, 学習の始めから動いた幅
         late: bool
             強くするのをやめる時点を過ぎたか
-        rival: bool = True
-            条件と小さくする式が競い合っているか
+        rival: torch.Tensor
+            条件と小さくする式が競い合っているか (真偽 1 つ)
 
         Returns
         ----------
@@ -274,11 +302,17 @@ class Hold(nn.Module):
         ready = weak | (push <= SETTLED * self.push) | (
             ~self.raised & (worst > STILL * self.last)
         )
-        broken = (worst > MET * self.most) | (added > FAR * goal)
-        limit = self.limit if rival else self.even
+        large = worst > LARGE * self.size
+        broken = (worst > MET * self.most) | (added > FAR * goal) | large
+        needed = (added > SHARE * goal) | large
+
+        # 競い合わない課題でも, 破った量が全く減っていなければ, 同じ速さで縮む強
+        # さを超えて上げる
+        limit = torch.where(rival | (worst > STILL * self.most), self.limit,
+                            torch.fmin(self.limit, self.pace / span))
         self.raised.copy_(
-            ready & broken & (worst > FALLING * self.last)
-            & (added > SHARE * goal) & (self.strength < limit) & (not late)
+            ready & broken & needed & (worst > FALLING * self.last)
+            & (self.strength < limit) & (not late)
         )
         self.push.copy_(torch.where(self.raised, push, self.push))
         self.strength.mul_(torch.where(
@@ -393,7 +427,7 @@ class Holds(nn.Module):
         Parameters
         ----------
         goal: torch.Tensor
-            小さくする式の, 重みを掛けた合計
+            強さを決める条件を除いた式の, 重みを掛けた合計
 
         Returns
         ----------
@@ -430,10 +464,10 @@ class Holds(nn.Module):
 
         # 値に決まった数を足しただけの式で変わらないように, 動いた幅とも比べる
         span = self.most - self.least
-        rival = bool(goal - self.least > PRICE * span)
+        rival = goal - self.least > PRICE * span
         goal = torch.minimum(span, goal.abs())
         for hold in self.parts:
-            hold.update(goal, step >= UNTIL * total, rival)
+            hold.update(goal, span, step >= UNTIL * total, rival)
         self.total.zero_()
         self.count.zero_()
 
@@ -501,7 +535,7 @@ def held_terms(composition: Composition, joint: Joint) -> list[str]:
 
 def hold_terms(
     composition: Composition, joint: Joint, loader: Any, data: Iterable[str],
-    seed: int
+    seed: int, updates: int
 ) -> list[str]:
     """
     守る条件ごとに, 始めの強さを測って決め, 学習しながら見直す部分を用意する関数
@@ -520,15 +554,22 @@ def hold_terms(
         渡したデータの名前
     seed: int
         実験の種
+    updates: int
+        学習を通した更新の回数
 
     Returns
     ----------
-    names: list[str]
-        用意した条件の名前
+    texts: list[str]
+        条件の強さをどう決めるかを伝える, ログの文
     """
     names, data = held_terms(composition, joint), set(data)
     if not names:
         return []
+    if updates < LEAST_TOTAL:
+        return [f"更新が全部で {updates:,} 回しか無く、学習しながら強さを決めら"
+                f"れないので、守る条件の {'、'.join(names)} は重み 1 のまま学習"
+                "します。守れていなければ、エポック数を増やすか、terms の weight "
+                "に書いてください。"]
     params = [param for param in joint.parameters() if param.requires_grad]
     choice, holds = generator_of("hold", seed), {}
     with untouched(joint), torch.enable_grad():
@@ -536,34 +577,146 @@ def hold_terms(
         made = composition.prepared(joint, batch)
         scope = composition.scope(joint, made,
                                   generator_of("hold terms", seed))
-        goal = composition.goal(composition.losses(scope))
-        force = slope_size(goal, params)
-        goal = float(goal.detach())
+        single = {name: is_single(composition, joint, name, batch, data, seed)
+                  for name in names}
+
+        # 件ごとにデータと等しくする式は, 測った値に合わせる式. 強くすると, 測っ
+        # たときの誤差にまで合わせてしまうので, 小さくする式と同じに扱う
+        fitted = [name for name in names if not single[name]
+                  and composition.terms[name].formula.relation == "=="
+                  and composition.uses(composition.terms[name].formula) & data]
+        names = [name for name in names if name not in fitted]
+        goal = composition.goal(composition.losses(scope),
+                                {*names, *joint.conditions})
+        force, enough = slope_size(goal, params), []
         for name in names:
             formula = composition.terms[name].formula
+            used = composition.uses(formula)
             inner = composition.scope_of(name, scope)
             gap = formula.gap(inner)
-            single = is_single(composition, joint, name, batch, data, seed)
-
-            # 件ごとにデータと等しくする式は, 測った値に合わせる式. 強くすると,
-            # 測ったときの誤差にまで合わせてしまう
-            used = composition.uses(formula)
-            if not single and formula.relation == "==" and used & data:
-                continue
             left, right = formula.sizes(inner)
             size = float((left + right).square().mean().sqrt())
             pull = pull_of(gap, params, choice)
+
+            # 左も右も 0 の条件は, 比べる値の大きさが決まらない
+            needed = (size or pull) * pull
+            enough.append(PLAIN * needed > ENOUGH * force)
             holds[name] = Hold(
                 gap.detach(), formula.relation,
-                start_strength(force, pull, size), single,
-                None if single else waves_of(composition, used - data, made,
-                                             gap, bool(used & data)),
-                even_strength(force, pull, goal)
+                start_strength(force, needed), single[name],
+                None if single[name] else waves_of(
+                    composition, used - data, made, gap, bool(used & data)
+                ),
+                even_pace(force, pull), fixed_size(formula, inner)
             )
-    if holds:
+    texts = []
+    if holds and all(enough) and not fitted and is_light(composition):
+        texts.append(
+            f"守る条件の {'、'.join(holds)} は、小さくする式よりずっと強く効くの"
+            "で、学習しながら強くはしません。守れていなければ、terms の weight "
+            "に大きな値を書いてください。"
+        )
+    elif holds:
         joint.holds = Holds(holds)
+        texts.append(
+            f"守る条件の {'、'.join(holds)} は、学習しながら、守れていない分だけ"
+            "強さを上げます。途中の時点では条件を守れていないので、最良の時点は"
+            "選ばず、最後の時点を残します。自分で決めるときは、terms の weight "
+            "に書いてください。"
+        )
+    if fitted:
+        texts.append(
+            f"{'、'.join(fitted)} は、1 件ごとにデータと等しくする式なので、測っ"
+            "た値に合わせる式とみなして、重み 1 のまま学習します。必ず守らせると"
+            "きは、terms の weight に大きな値を書いてください。"
+        )
 
-    return list(holds)
+    return texts
+
+
+def is_light(composition: Composition) -> bool:
+    """
+    小さくする式の全てに, 小さな係数を書いたかを返す関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+
+    Returns
+    ----------
+    light: bool
+        重みと係数の積が, どの式でも LIGHT 以下なら True
+    """
+    light = all(
+        abs(term.weight) * coefficient_of(term.formula.tree) <= LIGHT
+        for term in composition.terms.values() if term.formula.relation is None
+    )
+
+    return light
+
+
+def coefficient_of(node: ast.AST) -> float:
+    """
+    式の全体に掛けた数の大きさを返す関数
+
+    Parameters
+    ----------
+    node: ast.AST
+        式の構文木
+
+    Returns
+    ----------
+    size: float
+        例: 1e-6 * mean(u^2) / 2 は 5e-7, mean(u^2) は 1. いくつかの式の和では,
+        一番大きいもの
+    """
+    number, size = constant_number(node), 1.0
+    if number is not None:
+        size = abs(number)
+    elif isinstance(node, ast.UnaryOp):
+        size = coefficient_of(node.operand)
+    elif isinstance(node, ast.BinOp):
+        left, right = coefficient_of(node.left), coefficient_of(node.right)
+        if isinstance(node.op, ast.Mult):
+            size = left * right
+        elif isinstance(node.op, ast.Div):
+            size = left / (right or 1.0)
+        elif isinstance(node.op, (ast.Add, ast.Sub)):
+            size = max(left, right)
+        elif isinstance(node.op, ast.Pow) and (
+            constant_number(node.left) is not None
+        ):
+            size = left ** (constant_number(node.right) or 0)
+
+    return size
+
+
+def fixed_size(formula: Formula, scope: Any) -> float:
+    """
+    条件の左か右に書いた, 学習しても変わらない値の大きさを返す関数
+
+    Parameters
+    ----------
+    formula: Formula
+        条件
+    scope: Any
+        名前から値を引くもの
+
+    Returns
+    ----------
+    size: float
+        2 乗の平均の平方根. 左も右も学習で変わるか, 変わらない値が 0 なら無限大
+    """
+    size = 0.0
+    for side in (formula.tree.left, formula.tree.comparators[0]):
+        value = tensor_of(compute(side, scope))
+        if not value.requires_grad:
+            # Mac の GPU は倍精度の計算に対応しない
+            size = float(value.abs().cpu().double().square().mean().sqrt())
+    size = size or math.inf
+
+    return size
 
 
 def pull_of(
@@ -595,7 +748,7 @@ def pull_of(
     return pull
 
 
-def start_strength(force: float, pull: float, size: float) -> float:
+def start_strength(force: float, needed: float) -> float:
     """
     始めの強さを, 小さくする式と条件が引く力の比から決める関数
 
@@ -605,18 +758,14 @@ def start_strength(force: float, pull: float, size: float) -> float:
     ----------
     force: float
         小さくする式の勾配のノルム
-    pull: float
-        条件の差 1 つの勾配の大きさ
-    size: float
-        左と右の値の大きさ
+    needed: float
+        左と右の値と同じ大きさだけ破ったときに, 強さ 1 の条件が引く力
 
     Returns
     ----------
     strength: float
         始めの強さ
     """
-    # 左も右も 0 の条件は, 比べる値の大きさが決まらない
-    needed = (size or pull) * pull
     strength = START * force / needed if needed > 0 else 0.0
     if not math.isfinite(strength) or strength <= 0:
         strength = PLAIN
@@ -624,12 +773,14 @@ def start_strength(force: float, pull: float, size: float) -> float:
     return strength
 
 
-def even_strength(force: float, pull: float, goal: float) -> float:
+def even_pace(force: float, pull: float) -> float:
     """
-    条件が, 小さくする式と同じ速さで縮む強さを返す関数
+    条件が小さくする式と同じ速さで縮む強さに, 式の動く幅を掛けた値を返す関数
 
     ずれの 2 乗の平均は, 勾配のノルムの 2 乗を値で割った速さで縮む. 条件の, 強さ
-    の半分を掛けた差の 2 乗の平均も, 同じ割り算で比べられる
+    の半分を掛けた差の 2 乗の平均も, 同じ割り算で比べられる. 小さくする式の値
+    は, 決まった数を足した式や負になる式では縮む量を表さないので, 学習しながら
+    測った動いた幅を使う
 
     Parameters
     ----------
@@ -637,20 +788,17 @@ def even_strength(force: float, pull: float, goal: float) -> float:
         小さくする式の勾配のノルム
     pull: float
         条件の差 1 つの勾配の大きさ
-    goal: float
-        学習する前の, 小さくする式の値
 
     Returns
     ----------
-    strength: float
-        同じ速さになる強さ. 値が 0 以下の式は, ずれの大きさを表さないので無限
-        大 (上限を付けない)
+    pace: float
+        動いた幅で割ると, 同じ速さになる強さ. どちらかの勾配が 0 なら, 比べられ
+        ないので無限大
     """
-    speed = 2 * goal * pull ** 2
-    strength = force ** 2 / speed if speed > 0 else math.inf
-    strength = strength if strength > 0 else math.inf
+    pace = force ** 2 / (2 * pull ** 2) if pull > 0 else math.inf
+    pace = pace if pace > 0 else math.inf
 
-    return strength
+    return pace
 
 
 def slope_size(value: torch.Tensor, params: list[nn.Parameter]) -> float:

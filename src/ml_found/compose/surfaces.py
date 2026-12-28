@@ -445,12 +445,12 @@ def doubtful_cells(values: np.ndarray) -> np.ndarray:
     Parameters
     ----------
     values: np.ndarray
-        格子の点ごとの値 (3 つの軸)
+        格子の点ごとの値 (3 つか 2 つの軸)
 
     Returns
     ----------
     cells: np.ndarray
-        (マスの数, 3) の, マスの始めの角の番号
+        (マスの数, 軸の数) の, マスの始めの角の番号
     """
     size = [length - 1 for length in values.shape]
     lows = np.full(size, np.inf, dtype=values.dtype)
@@ -460,11 +460,11 @@ def doubtful_cells(values: np.ndarray) -> np.ndarray:
     # 値にならない点と無限大の点の周りは, 傾きが分からないので選ばない
     values = np.where(np.isfinite(values), values, np.nan)
     wide = np.pad(values, 1, mode="reflect", reflect_type="odd")
-    for corner in CORNERS:
+    for corner in itertools.product((0, 1), repeat=values.ndim):
         guess = values.copy()
         for axis, side in enumerate(corner):
             # 角から見て, マスと反対の側の隣の点
-            beyond = [slice(1, -1)] * 3
+            beyond = [slice(1, -1)] * values.ndim
             beyond[axis] = slice(2, None) if side else slice(0, -2)
             guess += (values - wide[tuple(beyond)]) / 2
         part = tuple(slice(side, length + side)

@@ -78,8 +78,8 @@ class Album:
         None
         """
         self.title = name
-        if self.viewer.uses[name].cells:
-            self.save_surface(name, label)
+        if self.viewer.uses[name].shape:
+            self.save_shape(name, label)
             return
         if self.viewer.kind(self.viewer.uses[name].formula) == PLACES:
             self.save_places(name, label)
@@ -102,9 +102,9 @@ class Album:
         for index, (way, shown) in enumerate(groups.items()):
             savers[way[0]](found, shown, beside_label(label, index))
 
-    def save_surface(self, name: str, label: str) -> None:
+    def save_shape(self, name: str, label: str) -> None:
         """
-        使う値の式が決める立体を残す関数
+        使う値の式が決める立体か平面の形を残す関数
 
         Parameters
         ----------

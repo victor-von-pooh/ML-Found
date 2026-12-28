@@ -26,7 +26,7 @@ from ml_found.experiment.results import (
 )
 from ml_found.utils.batch import move_to_device
 from ml_modelcontrol.formula.book import STEP
-from ml_modelcontrol.formula.scope import Outputs
+from ml_modelcontrol.formula.scope import Outputs, Scope
 
 if TYPE_CHECKING:
     from ml_found.compose.composer import Composer
@@ -432,15 +432,15 @@ def save_fields(
             composer.model, move_to_device(points, composer.device)
         )
         with torch.no_grad():
-            value = scope[name]
-        columns = field_columns(named_outputs(composition, name, value))
+            outputs = named_outputs(composition, name, scope)
+        columns = field_columns(outputs)
         for index, (title, column) in enumerate(columns):
             save_field(composer.experiment, f"field_{labels[name]}_{index}",
                        split, list(inputs), axes, column, title)
 
 
 def named_outputs(
-    composition: Composition, name: str, value: Any
+    composition: Composition, name: str, scope: Scope
 ) -> dict[str, torch.Tensor]:
     """
     モデルの出力に, 式の中で呼ぶときの名前を付ける関数
@@ -451,23 +451,23 @@ def named_outputs(
         並べた行
     name: str
         モデルの名前
-    value: Any
-        モデルの出力 (1 つの値か Outputs)
+    scope: Scope
+        モデルの出力を計算する Scope
 
     Returns
     ----------
     outputs: dict[str, torch.Tensor]
-        名前から出力. 名前を付けていない出力は, 番号で呼ぶ形 (u[1] など)
+        名前から出力. 式の側で付けた名前が無い出力は, モデルの定義の名前か, 番
+        号で呼ぶ形 (u[1] など)
     """
+    value = scope[name]
     if not isinstance(value, Outputs):
         return {name: value}
-    names = value.names or [output for output, owner
-                            in composition.book.outputs.items()
-                            if owner == name]
-    outputs = {
-        names[index] if index < len(names) else f"{name}[{index}]": part
-        for index, part in enumerate(value)
-    }
+    written = {id(scope[output]): output for output, owner
+               in composition.book.outputs.items() if owner == name}
+    names = value.names or [f"{name}[{index}]" for index in range(len(value))]
+    outputs = {written.get(id(part), names[index]): part
+               for index, part in enumerate(value)}
 
     return outputs
 

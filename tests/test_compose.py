@@ -16,6 +16,7 @@ from ml_found import (
 from ml_found.compose import (
     Composer, Composition, definition_errors, train_composition
 )
+from ml_found.compose.checks import nonfinite_text
 from ml_found.compose.composer import (
     add_multipliers, best_trial, grouped_loss
 )
@@ -1781,6 +1782,50 @@ def test_mistakes_of_data_are_told(change: dict, part: str) -> None:
                   "terms": {"差": {"formula": "u(x) = y"}}}
     errors = definition_errors(definition, {"u": Net(1, 1)}, tensors)
     assert any(part in message for message in errors), errors
+
+
+def test_lost_values_name_the_formula(tmp_path: Path) -> None:
+    """
+    学習の途中で式の値を計算できなくなったら, その式の名前と, 式の中でよくある原
+    因を伝え, データの欠損はデータを使う式だけで疑うことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 1 回の更新で範囲の端の 1 に着き, 次の計算で 0 での割り算になる
+    solved = {"unknowns": {"a": {"shape": [], "low": 0, "high": 1,
+                                 "start": 0.9}},
+              "terms": {"近い": {"formula": "-a"},
+                        "引き換え": {"formula": "1 / (1 - a)^0.5 * 0"}}}
+    with pytest.raises(ValueError) as caught:
+        learn(tmp_path / "solved", solved, rate=1.0)
+    message = str(caught.value)
+    assert "の loss が nan になりました。「引き換え」の式の値を" in message
+    assert "0 で割る所" in message and "求める値の範囲を狭めるか" in message
+    assert "データ" not in message and "欠損" not in message
+
+    # 式がデータを使うときは, 値を計算できなくなった式のデータだけを挙げる
+    composition = Composition({
+        "models": {"u": {}},
+        "terms": {"差": {"formula": "mse(u(x), y)"},
+                  "重み": {"formula": "mean(z^2)"}}
+    })
+    for lost, wanted in (
+        (("差",), ("「差」の式の値", "データの x、y に欠損 (nan) か")),
+        (("差", "重み"), ("「差」「重み」の式の値", "データの x、y、z に")),
+        ((), ("式の合計の値", "データの x、y、z に"))
+    ):
+        outputs = {name: torch.tensor(math.nan if name in lost else 1.0)
+                   for name in ("差", "重み")}
+        text = nonfinite_text(composition, {**outputs, "batch_size": 16})
+        assert all(words in text for words in wanted), text
+        assert "求める値の範囲" not in text
 
 
 @pytest.mark.parametrize(("change", "part"), [

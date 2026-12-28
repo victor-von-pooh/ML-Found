@@ -11,7 +11,7 @@ from torch import nn
 
 from ml_found.compose.balance import balanced_terms, even_speeds
 from ml_found.compose.checks import (
-    batch_size_of, config_errors, data_names
+    batch_size_of, config_errors, data_names, nonfinite_text
 )
 from ml_found.compose.definition import (
     STAGES, Composition, Remake, joint_of, loaders_of, pair_rows, plain,
@@ -367,6 +367,25 @@ class Composer(Trainer):
         }
 
         return outputs
+
+    def lost_hint(self, outputs: dict) -> str:
+        """
+        loss が nan か無限大になったときの, よくある原因と確かめることを返す
+        関数
+
+        Parameters
+        ----------
+        outputs: dict
+            step の結果
+
+        Returns
+        ----------
+        hint: str
+            エラーの文に添える文
+        """
+        hint = nonfinite_text(self.composition, outputs)
+
+        return hint
 
     def choose_start(self, joint: Joint) -> dict:
         """

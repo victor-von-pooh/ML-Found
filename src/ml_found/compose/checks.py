@@ -9,6 +9,7 @@ from torch import nn
 
 from ml_found.compose.parts import batch_count
 from ml_found.compose.ranges import shown
+from ml_modelcontrol.formula.book import PROGRESS, STEP
 from ml_modelcontrol.formula.syntax import normal_name
 
 if TYPE_CHECKING:
@@ -718,6 +719,59 @@ def start_errors(
         )
 
     return errors
+
+
+def nonfinite_text(
+    composition: "Composition", outputs: Mapping[str, Any]
+) -> str:
+    """
+    式の値が nan か無限大になったときの, よくある原因と直し方を返す関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    outputs: Mapping[str, Any]
+        小さくする式と満たす式の名前から, その値 (ほかの項目を含んでよい)
+
+    Returns
+    ----------
+    text: str
+        エラーの文に添える文. データの欠損は, 値を計算できなくなった式がデー
+        タを使うときだけ疑う
+    """
+    lost = [name for name in composition.terms if name in outputs
+            and not math.isfinite(float(outputs[name]))]
+    terms = [composition.terms[name] for name in lost or composition.terms]
+    used = {name for term in terms
+            for name in composition.names_in(term.formula)}
+
+    # 式が使う名前から, 点, 求める値, モデル, 途中の量, 定数を除いた残りがデータ
+    book = composition.book
+    known = {*composition.places, *composition.settings["unknowns"],
+             *composition.settings["models"], *book.outputs, *book.rows,
+             *book.owners, *composition.fixed, PROGRESS, STEP}
+    data = used & {*composition.handed} | used - known
+    unknown = used & {*composition.settings["unknowns"]}
+
+    place = f"「{'」「'.join(lost)}」の式" if lost else "式の合計"
+    text = (
+        f"{place}の値を計算できません。よくある原因は、0 で割る所、0 以下の値"
+        "が入る log と sqrt、大きい数が入る exp と、学習率が大きすぎることで"
+        "す。"
+    )
+    if data:
+        text += (
+            f"データの {'、'.join(sorted(data))} に欠損 (nan) か無限大が残って"
+            "いるときも起きるので、先に確認してください。"
+        )
+    text += (
+        "割る数や log の中に小さい数を足すか、"
+        f"{'求める値の範囲を狭めるか、' if unknown else ''}"
+        "学習率を下げて、学習し直してください。"
+    )
+
+    return text
 
 
 @contextmanager

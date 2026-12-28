@@ -18,6 +18,10 @@ if TYPE_CHECKING:
     from ml_found.compose.definition import Composition
     from ml_found.compose.parts import Joint
 
+# 1 エポックの更新がこの回数までなら, 全ての件を一度に渡す. 計算は増えるが, 1 件
+# ごとの値が毎回動くので正確に学べる
+FULL_TURNS = 4
+
 # メモリが足りないときの, PyTorch と式の計算のエラーの文
 CROWDED = re.compile("out of memory|can't allocate|メモリが足りません")
 
@@ -52,12 +56,62 @@ def paired_names(
     for name, value in values.items():
         used = [formula for formula in formulas
                 if name in composition.names_in(formula)]
-        if used and isinstance(value, torch.Tensor) and is_paired(
-            composition, joint, batches, value, used
+        if used and isinstance(value, torch.Tensor) and (
+            is_row(composition, joint, batches, values, name, used)
+            or is_paired(composition, joint, batches, value, used)
         ):
             names.append(name)
 
     return names
+
+
+def is_row(
+    composition: "Composition", joint: "Joint", batches: Batches,
+    values: Mapping[str, Any], name: str, formulas: Sequence[Formula]
+) -> bool:
+    """
+    値の行が件と 1 つずつ対応することを, 何件かだけで見つけられるかを返す関数
+
+    件数の多い課題で, 全ての行をモデルに渡して調べると, 学習よりも多くのメモリを使
+    う. 渡した件と同じ数の行では計算できて, 1 行多いと計算できなければ, 対応する
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値
+    batches: Batches
+        学習用の件を返すもの
+    values: Mapping[str, Any]
+        求める値と決まっている値
+    name: str
+        調べる値の名前
+    formulas: Sequence[Formula]
+        値を使う式
+
+    Returns
+    ----------
+    row: bool
+        見つけられれば True (False なら, 対応するかはまだ分からない)
+    """
+    count = batches.count
+    lined = {key: value for key, value in values.items()
+             if isinstance(value, torch.Tensor) and value.ndim
+             and len(value) == count and not is_numbers(value)}
+    size = min(max(batches.size, 3), count)
+    if name not in lined or count <= batches.size or size < 3:
+        return False
+    index = torch.arange(size - 1)
+    cut = {key: value[index] for key, value in lined.items()}
+    longer = {**cut, name: lined[name][:size]}
+    row = is_computed(
+        composition, joint, batches, formulas, index, cut
+    ) and not is_computed(
+        composition, joint, batches, formulas, index, longer
+    )
+
+    return row
 
 
 def is_paired(
@@ -137,7 +191,8 @@ def is_numbers(value: torch.Tensor) -> bool:
 
 def is_computed(
     composition: "Composition", joint: "Joint", batches: Batches,
-    formulas: Sequence[Formula], index: torch.Tensor
+    formulas: Sequence[Formula], index: torch.Tensor,
+    replaced: Optional[Mapping[str, torch.Tensor]] = None
 ) -> bool:
     """
     選んだ件だけを渡して, 式を計算できるかを返す関数
@@ -154,6 +209,8 @@ def is_computed(
         式
     index: torch.Tensor
         件の番号
+    replaced: Optional[Mapping[str, torch.Tensor]] = None
+        求める値や決まっている値の代わりに使う値
 
     Returns
     ----------
@@ -171,6 +228,8 @@ def is_computed(
     with torch.set_grad_enabled(composition.sloped):
         made = composition.prepared(joint, batch, generator)
         scope = composition.scope(joint, made, generator)
+        scope.values.update({name: scope.marked(name, value) for name, value
+                             in (replaced or {}).items()})
         try:
             for formula in formulas:
                 formula.value(scope)
@@ -233,7 +292,9 @@ def crowd_told(
     try:
         yield
     except (RuntimeError, ValueError) as error:
-        if not composition.paired or not CROWDED.search(str(error)):
+        if not composition.paired or composition.followed or (
+            not CROWDED.search(str(error))
+        ):
             raise
         raise MemoryError(
             "メモリが足りません。" + crowd_advice(composition, tensors)
@@ -259,10 +320,15 @@ def crowd_advice(
         文
     """
     count = len(next(iter(tensors["train"].values())))
+    size = (count - 1) // FULL_TURNS
+    way = (
+        f"data.batch_size を {size:,} 以下にすると、小分けに渡して学習します。"
+        if composition.divisible and size else
+        "データの件数を減らすか、1 件の大きさかモデルを小さくしてください。"
+    )
     advice = (
         f"{'、'.join(composition.paired)} が学習用の件と 1 つずつ対応するので、"
-        f"{count:,} 件を一度に渡しました。データの件数を減らすか、1 件の大きさか"
-        "モデルを小さくしてください。"
+        f"{count:,} 件を一度に渡しました。{way}"
     )
 
     return advice

@@ -59,7 +59,7 @@ def noted(text: str, note: str) -> str:
 
 def save_results(
     composer: "Composer", loader: Any, split: str, after: dict, before: dict,
-    rival: str, note: str = ""
+    rival: str, note: str = "", rates: str = ""
 ) -> None:
     """
     式の値, 満たす式を破った量, 求めた値を実験に書く関数
@@ -80,6 +80,8 @@ def save_results(
         比べる相手の名前
     note: str = ""
         説明に足す, 結果の読み方の文
+    rates: str = ""
+        評価の説明だけに足す, 学習率の文
 
     Returns
     ----------
@@ -108,7 +110,7 @@ def save_results(
                           "最も大きく破った量 (worst) と、破った量を比べる値の"
                           "大きさで割った割合の最大 (worst_share)。scale は、"
                           "守らせる強さを決めるために学習の前に測った、条件の"
-                          "値の散らばり", note),
+                          "値の散らばり", note + rates),
         better={"value": "lower"}
     )
 
@@ -125,8 +127,8 @@ def save_results(
             if item.get("better"):
                 better[name] = item["better"]
         save_evaluation(experiment, "measures", row, split, baseline=rival,
-                        epoch=epoch, description=noted("確認に使う値", note),
-                        better=better)
+                        epoch=epoch, better=better,
+                        description=noted("確認に使う値", note + rates))
 
     # 求めた値と, 学んだモデルの出力の図
     if composition.settings["unknowns"]:

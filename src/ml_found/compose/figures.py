@@ -240,7 +240,7 @@ class Album:
         """
         # 図より多くの件を書くので, 件の数を増やして計算し直す
         titles = [item.title for item in shown]
-        found = self.viewer.found(found.name, max(LISTED, self.viewer.count))
+        found = self.viewer.found(found.name, self.viewer.listed(found.name))
         if found.sizes is not None:
             # 始めの何件かだけが 1 行の値 (辺が 1 本のグラフなど)
             self.save_groups(found, label)
@@ -250,6 +250,12 @@ class Album:
         columns: dict = {}
         for item in shown:
             columns.update(columns_of(item.title, item.value[:count]))
+        if self.viewer.composition.followed:
+            # 件と対応する求める値の行に付けた名前も並べる
+            names = self.row_names(found, titles, columns,
+                                   self.viewer.full.count)
+            columns = {**{title: values[:count] for title, values
+                          in names.items()}, **columns}
         place = self.source_text(found, titles, items_text(count))
         self.save_table(
             label, numbered("件", count, columns),

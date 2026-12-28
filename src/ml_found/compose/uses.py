@@ -17,7 +17,7 @@ from torch.overrides import TorchFunctionMode
 from ml_found.compose.checks import untouched
 from ml_found.compose.parts import Batch, Batches, Mixed
 from ml_found.compose.pieces import check_single
-from ml_found.compose.plan import double_numbers, kind_of
+from ml_found.compose.plan import Plan, double_numbers, kind_of
 from ml_found.compose.sequences import Padded
 from ml_found.compose.streams import generator_of
 from ml_found.utils.batch import move_to_device
@@ -1194,7 +1194,7 @@ class Viewer:
                   if item.get("order") == count]
         generator = generator_of("use guess")
         drawn = [move_to_device(item, self.device()) for item in (
-            unknowns.samples(0, DRAWN_GUESSES) if self.composition.searched
+            unknowns.samples(0, DRAWN_GUESSES) if isinstance(unknowns, Plan)
             else [unknowns.draw(generator) for _ in range(GUESSES)]
         )]
         clear = [item for item in drawn if not any(torch.equal(

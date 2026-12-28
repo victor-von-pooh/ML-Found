@@ -655,7 +655,8 @@ def train_composition(
     config の compose に並べた式で学習し, 結果を実験に残す関数
 
     順番や整数を求める課題と, search を書いた課題では, 勾配の学習の代わりに
-    値を試しながら探す (実験に残すものの形は同じ)
+    値を試しながら探す. models の行に formula を書いた課題では, 式そのものを形
+    ごと探す. どちらも, 実験に残すものの形は同じ
 
     Parameters
     ----------
@@ -700,7 +701,13 @@ def train_composition(
         experiment.logger.warning(note)
         warnings.warn(note, stacklevel=2)
 
-    # 順番や整数を求める課題と search を書いた課題は, 勾配を使わずに探す
+    # 式を求める課題, 順番や整数を求める課題, search を書いた課題は, 勾配を使わ
+    # ずに探す
+    if composition.law is not None:
+        from ml_found.compose.finder import find_composition
+
+        composer = find_composition(composition, experiment, networks, tensors)
+        return composer
     if composition.searched:
         from ml_found.compose.searcher import search_composition
 

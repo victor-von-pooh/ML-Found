@@ -2,6 +2,7 @@
 # は選ばせず, 書いた行から決まる (データがあればデータの件を, 無ければ範囲
 # から引いた点を渡す)
 import ast
+import copy
 import keyword
 from itertools import chain, product
 from typing import Any, Callable, Iterable, Mapping, Optional
@@ -18,6 +19,9 @@ from ml_found.compose.checks import (
 from ml_found.compose.constants import constants_of, settled, starts_of
 from ml_found.compose.each import fill_rows
 from ml_found.compose.labels import label_errors
+from ml_found.compose.laws import (
+    Law, form_errors, law_errors, law_names, search_of, table_of
+)
 from ml_found.compose.pairing import (
     CROWDED, crowd_advice, is_same, paired_names
 )
@@ -73,7 +77,7 @@ KEYS = {
                       "order", "choice", "binary", "integer", "rows",
                       "columns", "each")),
     "models": ((), ("inputs", "outputs", "follows", "rate", "frozen", "lora",
-                    "checkpointing", "of")),
+                    "checkpointing", "of", "formula")),
     "loops": (("steps", "state"), ()),
     "terms": (("formula",), ("weight", "moves")),
     "measures": (("formula",), ("better", "known", "final")),
@@ -234,11 +238,29 @@ class Composition:
         Returns
         ----------
         searched: bool
-            search を書いたか, 連続の値でない求める値があれば True
+            search を書いたか, 連続の値でない求める値か, 求める式があれば True
         """
-        searched = wants_search(self.settings)
+        searched = wants_search(self.settings) or self.law is not None
 
         return searched
+
+    @property
+    def law(self) -> Optional[str]:
+        """
+        求める式の名前を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        law: Optional[str]
+            models の行に formula を書いた名前 (無ければ None)
+        """
+        law = next(iter(law_names(self.settings["models"])), None)
+
+        return law
 
     @property
     def grouped(self) -> bool:
@@ -1077,7 +1099,7 @@ def joint_of(
     composition: Composition
         並べた行
     networks: Optional[Mapping[str, nn.Module]]
-        名前ごとのモデル
+        名前ごとのモデル (求める式の分は要らない)
     seed: int
         求める値の始めの値と, 足す LoRA の始めの値を引く種
 
@@ -1094,7 +1116,14 @@ def joint_of(
         モデルを加工できないか, 始めの値を求められない場合
     """
     settings, networks = composition.settings, normal_keys(networks)
-    if composition.searched:
+
+    # 式を探す課題では倍精度で計算するので, 固定したモデルの写しも倍精度にする
+    law = composition.law
+    if law is not None:
+        networks = {name: copy.deepcopy(network).double()
+                    for name, network in networks.items()}
+        networks[law] = Law(settings["models"][law]["inputs"])
+    if composition.searched and law is None:
         unknowns = Plan(settings["unknowns"], seed)
     else:
         members = [
@@ -1397,7 +1426,10 @@ def joint_errors(
     if errors:
         return errors
     if composition.searched:
-        errors = searched_errors(composition, joint, tensors) or use_errors(
+        checked = searched_errors if composition.law is None else (
+            sought_errors
+        )
+        errors = checked(composition, joint, tensors) or use_errors(
             composition, joint, whole_loaders(composition, tensors)
         )
         return errors
@@ -1747,6 +1779,57 @@ def searched_errors(
     return errors
 
 
+def sought_errors(
+    composition: Composition, joint: Joint, tensors: Optional[Mapping]
+) -> list[str]:
+    """
+    求める式を探す課題で, 計算できない式と, 探せない値の表を返す関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        求める式と, 固定したモデル
+    tensors: Optional[Mapping]
+        分割の名前から, 名前を付けたデータ
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    formulas = [*(term.formula for term in composition.terms.values()),
+                *composition.measures.values()]
+    used = frozenset().union(*map(composition.uses, formulas))
+    errors = form_errors(composition) + unused_errors(composition, used)
+    if errors:
+        return errors
+
+    with double_numbers():
+        first = searched_batch(composition, tensors)
+        loaders = whole_loaders(composition, tensors)
+        batches = {"": first, **{split: loaders[split].samples()[0]
+                                 for split in CHECKS if split in loaders}}
+        for split, batch in batches.items():
+            found = missing_errors(first, batch, used, split) or batch_errors(
+                composition, joint, batch, split, False, True
+            )
+            try:
+                if not found:
+                    table = table_of(composition, joint, batch)
+                if not found and not split:
+                    search_of(composition, table, 0)
+            except ValueError as error:
+                place = count_texts(batch, split, False)[0]
+                found = [f"{error}{place}"]
+            errors += found
+            if errors:
+                break
+
+    return errors
+
+
 def batch_shape(batch: Mapping) -> tuple:
     """
     1 回分の値の, 名前と形を返す関数
@@ -1824,7 +1907,11 @@ def batch_errors(
                 errors.append(f"「{name}」の式{place}: {error}{advice}")
                 continue
             if not torch.isfinite(value):
-                errors.append(unfinished_text(name, place))
+                # 求める式は探すまで決まらないので, 測る式が計算できるかも未定
+                if name in formulas or (
+                    composition.law not in composition.uses(formula)
+                ):
+                    errors.append(unfinished_text(name, place))
             elif learned and name in formulas:
                 found = moved_names(composition, joint, name, value)
                 moved |= found
@@ -2317,7 +2404,12 @@ def setting_errors(
 
     # 試しながら探す課題の書き方 (先に見つけた間違いを直してから確認)
     if not errors:
-        errors.extend(search_errors(definition))
+        laws = law_names(parts["models"])
+        errors.extend(law_errors(definition) if laws else (
+            search_errors(definition)
+        ))
+        if laws and not errors:
+            errors.extend(name_errors(parts["models"][laws[0]]["inputs"]))
 
     # 記録の名前に使えない式の名前
     seen = [*RESERVED]

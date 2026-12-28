@@ -60,7 +60,14 @@ def without_zeros(total: Mapping[Product, float]) -> Sum:
     ----------
     kept: Sum
         残った項
+
+    Raises
+    ----------
+    Unwritable
+        係数が大きすぎて計算できない場合
     """
+    if not all(map(math.isfinite, total.values())):
+        raise Unwritable("係数が大きすぎて書けません。")
     top = max(map(abs, total.values()), default=0.0)
     kept = {product: value for product, value in total.items()
             if abs(value) > TINY * top}

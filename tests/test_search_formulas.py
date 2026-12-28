@@ -198,6 +198,33 @@ def test_too_short_limit_is_reported(size: int) -> None:
     assert all(choice.size <= size for choice in result.choices)
 
 
+@pytest.mark.parametrize("size", [4, 5, 6, 7])
+def test_found_formula_is_returned(size: int) -> None:
+    """
+    掛ける数まで書くと上限より長くなる式を, 見つけた式とみなして探すのを
+    終えないかのテスト
+
+    Parameters
+    ----------
+    size: int
+        式の長さの上限 (元の式は 7. 掛ける数を除けば 5)
+
+    Returns
+    ----------
+    None
+    """
+    search = FormulaSearch(*made_table("2.1 * x^2 / z"), size=size,
+                           budget=1500)
+    search.advance()
+    result = search.result()
+    assert result.exact == (size == 7)
+    assert result.exact or search.empty or search.tried == 1500
+
+    # 残した式は, どれも書いてある誤差のとおりに返せる
+    kept = min(item.error for item in search.best.values())
+    assert result.choices[-1].error < kept * 1.05 + 1e-6
+
+
 def test_values_without_law_are_reported() -> None:
     """
     列と関係のない値では, 平均を答えるのと同じ誤差を返すかのテスト
@@ -470,6 +497,25 @@ def test_neat_form_keeps_value() -> None:
                                        rtol=1e-6, atol=1e-6)
             checked += 1
     assert checked > 300
+
+
+def test_too_large_number_is_not_rewritten() -> None:
+    """
+    まとめると大きすぎて計算できない数のある式を, 元の形のまま返すかの
+    テスト
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    large = ("c", 1e200)
+    node = ("/", ("x", 0), ("+", ("*", large, ("*", large, ("x", 1))),
+                            ("x", 0)))
+    assert set(neat_forms(node)) == {node}
 
 
 def test_number_in_function_is_readable() -> None:

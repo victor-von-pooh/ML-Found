@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 import torch
 from torch import nn
 
+from ml_found.compose.balance import balanced_terms, even_speeds
 from ml_found.compose.checks import (
     batch_size_of, config_errors, data_names
 )
@@ -47,7 +48,8 @@ HEAVY = 10.0
 class Composer(Trainer):
     def __init__(
         self, composition: Composition, joint: Joint,
-        experiment: "Experiment", batches: int = 1
+        experiment: "Experiment", batches: int = 1,
+        balanced: Iterable[str] = ()
     ):
         # 固定したモデルは重みが変わらないので, EMA のモデルに複製しない
         # ように外しておく
@@ -73,6 +75,9 @@ class Composer(Trainer):
         # 検証で使う乱数生成器と, 測る式を全件で計算するものの入れ物を用意
         self.generator: Optional[torch.Generator] = None
         self.gauge: Optional[Gauge] = None
+
+        # 重みを学習の前に自動で決めた式の名前 (途中の状態と一緒に保存する)
+        self.balanced = list(balanced)
 
         # フェーズごとの, データを分けて渡す回数 (分からなければ, 分けて渡すと
         # みなす)
@@ -107,7 +112,7 @@ class Composer(Trainer):
 
     def extra_state_dict(self) -> dict:
         """
-        途中の状態に, 件と対応する値の渡し方を加える関数
+        途中の状態に, 件と対応する値の渡し方と, 自動で決めた重みを加える関数
 
         Parameters
         ----------
@@ -121,8 +126,39 @@ class Composer(Trainer):
         state = super(Composer, self).extra_state_dict()
         if self.composition.paired:
             state["rows"] = self.plan
+        if self.balanced:
+            state["weights"] = {name: self.composition.terms[name].weight
+                                for name in self.balanced}
 
         return state
+
+    def load_extra_state_dict(self, state: dict) -> None:
+        """
+        自動で決めた条件ごとの重みを, 再開元の値に戻す関数
+
+        Parameters
+        ----------
+        state: dict
+            extra_state_dict で取得した状態
+
+        Returns
+        ----------
+        None
+        """
+        super(Composer, self).load_extra_state_dict(state)
+        if not self.balanced:
+            return
+        now = {name: self.composition.terms[name].weight
+               for name in self.balanced}
+        weights = state.get("weights") or dict.fromkeys(now, 1.0)
+        for name in self.balanced:
+            self.composition.terms[name].weight = weights.get(name, 1.0)
+        if "weights" not in state:
+            self.logger.info("再開元は条件ごとの重みを自動で決めていないので、"
+                             "重み 1 のまま続けます。")
+        elif weights != now:
+            self.logger.info("条件ごとの重みは、測り直さずに再開元の値を使いま"
+                             f"す: {listed(weights)}")
 
     def resume_model(self, weights: dict) -> None:
         """
@@ -724,7 +760,17 @@ def train_composition(
             experiment.logger.warning(note)
             warnings.warn(note, stacklevel=2)
     choose_best(composition, joint, experiment)
-    composer = Composer(composition, joint, experiment, len(loaders["train"]))
+    balanced = balanced_terms(composition, joint)
+    if balanced and not cfg.trainer.get("resume_from"):
+        weights = even_speeds(composition, joint, balanced, loaders["train"],
+                              seed)
+        experiment.logger.info(
+            "条件ごとの重みを、学習の前に測った縮む速さがそろうように決めまし"
+            f"た: {listed(weights)}。学習の記録の loss は、この重みを掛けた合"
+            "計です。自分で決めるときは、terms の weight に書いてください。"
+        )
+    composer = Composer(composition, joint, experiment, len(loaders["train"]),
+                        balanced)
     if composition.paired:
         count = len(next(iter(tensors["train"].values())))
         experiment.logger.info(way_note(composition, composer.plan, count))
@@ -754,7 +800,7 @@ def train_composition(
     unsettled = unsettled_note(composer, data_names(tensors), scales)
     save_results(composer, loaders[split], split, after, before,
                  rival, "".join([*notes, unsettled]),
-                 raised_note(composer.plan))
+                 raised_note(composer.plan) + weights_note(composer))
 
     return composer
 
@@ -854,6 +900,30 @@ def even_scales(
         )
 
     return scales
+
+
+def weights_note(composer: Composer) -> str:
+    """
+    自動で決めた条件ごとの重みを伝える, 結果の読み方の文を返す関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+
+    Returns
+    ----------
+    note: str
+        文 (自動で決めていなければ空)
+    """
+    if not composer.balanced:
+        return ""
+    weights = {name: composer.composition.terms[name].weight
+               for name in composer.balanced}
+    note = (f"条件ごとの重みは自動で決めました ({listed(weights)})。学習の記録"
+            "の loss は、この重みを掛けた合計です。")
+
+    return note
 
 
 def listed(sizes: Mapping[str, float]) -> str:

@@ -83,8 +83,9 @@ def _to_array(tensor: torch.Tensor) -> np.ndarray:
     array: np.ndarray
         同じ値の 64 ビットの浮動小数点数の配列
     """
-    # 勾配を切り, CPU の 64 ビットに変換
-    array = tensor.detach().to(device="cpu", dtype=torch.float64).numpy()
+    # 勾配を切り, CPU に写してから 64 ビットに変換 (Mac の GPU は 64 ビットを
+    # 扱えないため)
+    array = tensor.detach().cpu().to(torch.float64).numpy()
 
     return array
 

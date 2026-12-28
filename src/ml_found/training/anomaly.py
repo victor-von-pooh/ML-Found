@@ -22,9 +22,9 @@ def to_vectors(
     vectors: tuple[torch.Tensor, torch.Tensor]
         度合いと, 0 か 1 の正解のベクトル
     """
-    # CPU の float64 のテンソルへの変換
-    scores = torch.as_tensor(scores).detach().to("cpu", torch.float64)
-    labels = torch.as_tensor(labels).detach().to("cpu", torch.float64)
+    # CPU に写してから float64 に変換 (Mac の GPU は float64 を扱えないため)
+    scores = torch.as_tensor(scores).detach().cpu().to(torch.float64)
+    labels = torch.as_tensor(labels).detach().cpu().to(torch.float64)
 
     # 形の確認
     if scores.dim() != 1 or labels.dim() != 1:

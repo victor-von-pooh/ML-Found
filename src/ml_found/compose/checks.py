@@ -9,6 +9,7 @@ from torch import nn
 
 from ml_found.compose.parts import batch_count
 from ml_found.compose.ranges import shown
+from ml_found.training.optim import uses_named_optimizers
 from ml_modelcontrol.formula.book import PROGRESS, STEP
 from ml_modelcontrol.formula.syntax import normal_name
 
@@ -36,6 +37,9 @@ JOINED = ("LBFGS", "Adafactor", "Muon")
 # 繰り返しの途中で値が大きくなりすぎたとみなす, 直前の回の値の大きさの下限. 0 で
 # 割る所や log で止まった繰り返しとは, 直し方が違う
 RUNAWAY = 1e6
+
+# どの値の学習率も同じにする Scheduler
+LEVELING = ("OneCycleLR", "CyclicLR")
 
 # 分割の名前と, 文の中での呼び方
 SPLITS = {"train": "学習", "valid": "検証", "test": "テスト"}
@@ -663,9 +667,50 @@ def config_errors(
             "1 つの合計だけを小さくする方法なので、式ごとに動かすものを分けられ"
             "ません。Adam などにしてください。"
         )
+    if composition.settings["unknown_lr"] is not None and (
+        not composition.searched
+    ):
+        errors += rate_errors(cfg)
     if not whole(batch_size_of(cfg)):
         errors.append(f"data.batch_size には、1 以上の整数を書いてください "
                       f"({shown(batch_size_of(cfg))})。")
+
+    return errors
+
+
+def rate_errors(cfg: Any) -> list[str]:
+    """
+    求める値だけの学習率 (unknown_lr) と一緒には使えない, 学習の設定を伝える関数
+
+    Parameters
+    ----------
+    cfg: Any
+        config
+
+    Returns
+    ----------
+    errors: list[str]
+        直す所の文 (無ければ空)
+    """
+    if uses_named_optimizers(cfg):
+        return [
+            "optimizers に名前付きで書いた学習では、unknown_lr を使えません。求め"
+            "る値の学習率は、optimizers に unknowns を動かす行を足して、そこに書い"
+            "てください。unknown_lr は消してください。"
+        ]
+    errors, scheduler = [], cfg.scheduler.name
+    if cfg.optimizer.name == "LBFGS":
+        errors.append(
+            "optimizer が LBFGS の学習では、unknown_lr を使えません。LBFGS は、全て"
+            "の値を 1 つの学習率で動かします。Adam などにするか、unknown_lr を消し"
+            "てください。"
+        )
+    if scheduler in LEVELING:
+        errors.append(
+            f"scheduler が {scheduler} の学習では、unknown_lr を使えません。"
+            f"{scheduler} は、どの値の学習率も同じにします。CosineAnnealingLR など"
+            "にするか、unknown_lr を消してください。"
+        )
 
     return errors
 

@@ -35,7 +35,7 @@ from ml_found.compose.scales import (
     Scales, fit_sizes, scales_of, unsettled_names
 )
 from ml_found.compose.splitting import (
-    check_resumed, raised_note, row_optimizer, way_note
+    check_resumed, check_unknown_rate, raised_note, row_optimizer, way_note
 )
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
@@ -66,7 +66,7 @@ class Composer(Trainer):
         # ように外しておく
         fixed, joint.fixed = joint.fixed, {}
 
-        # 件と一緒に小分けに渡す値の学習率だけを上げた Optimizer を用意
+        # 求める値と, 件と一緒に小分けに渡す値の学習率を分けた Optimizer を用意
         optimizer, self.plan = row_optimizer(composition, joint,
                                              experiment.cfg, batches)
 
@@ -128,7 +128,8 @@ class Composer(Trainer):
 
     def extra_state_dict(self) -> dict:
         """
-        途中の状態に, 件と対応する値の渡し方と, 自動で決めた重みを加える関数
+        途中の状態に, 件と対応する値の渡し方, 求める値の学習率, 自動で決めた重みを
+        加える関数
 
         Parameters
         ----------
@@ -142,6 +143,8 @@ class Composer(Trainer):
         state = super(Composer, self).extra_state_dict()
         if self.composition.paired:
             state["rows"] = self.plan
+        if "unknown_lr" in self.plan:
+            state["unknown_lr"] = self.plan["unknown_lr"]
         if self.balanced:
             state["weights"] = {name: self.composition.terms[name].weight
                                 for name in self.balanced}
@@ -219,7 +222,8 @@ class Composer(Trainer):
 
     def resume_single(self, state: dict) -> None:
         """
-        値の渡し方が再開元と同じことを確かめてから, Optimizer の状態を戻す関数
+        値の渡し方と, 求める値の学習率の決め方が再開元と同じことを確かめてから,
+        Optimizer の状態を戻す関数
 
         Parameters
         ----------
@@ -230,12 +234,14 @@ class Composer(Trainer):
         ----------
         None
         """
+        extra = state.get("extra") or {}
+        notes = [check_unknown_rate(extra.get("unknown_lr"),
+                                    self.plan.get("unknown_lr"))]
         if self.composition.paired:
-            note = check_resumed((state.get("extra") or {}).get("rows"),
-                                 self.plan)
-            if note:
-                self.logger.warning(note)
-                warnings.warn(note, stacklevel=2)
+            notes.append(check_resumed(extra.get("rows"), self.plan))
+        for note in filter(None, notes):
+            self.logger.warning(note)
+            warnings.warn(note, stacklevel=2)
         super(Composer, self).resume_single(state)
 
     @property

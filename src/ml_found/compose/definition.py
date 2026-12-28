@@ -13,7 +13,7 @@ from torch import nn
 from ml_found.compose.breach import breach_share, written_amount
 from ml_found.compose.checks import (
     MAX_STARTS, RESERVED, batch_size_of, config_errors, count_texts,
-    data_names, growth_text, model_errors, part_errors, place_name,
+    data_names, growth_text, model_errors, number_of, part_errors, place_name,
     tensor_errors, unfinished_text, untouched, value_errors
 )
 from ml_found.compose.constants import constants_of, settled, starts_of
@@ -60,12 +60,13 @@ from ml_modelcontrol.formula.syntax import (
 # の数, trials は比べる相手を無作為に試す回数の上限 (書かなければ, 1 分を超え
 # る見込みのときに減らす), starts は始めの値を変えて同時に解く組の数, best は最
 # 良の時点を選ぶ測る式の名前, search は勾配を使わずに試しながら探す設定 (true
-# か, budget と method), uses は学習の後に使う値の式
+# か, budget と method), uses は学習の後に使う値の式, unknown_lr はモデルと一緒
+# に求める値だけの学習率 (書かなければ optimizer の学習率)
 DEFAULTS = {
     "places": {}, "sequences": {}, "unknowns": {}, "constants": {},
     "models": {}, "values": {}, "loops": {}, "terms": {}, "measures": {},
     "points": 512, "steps": 20, "check_points": 2000, "trials": 2000,
-    "starts": 1, "best": None, "search": None, "uses": {}
+    "starts": 1, "best": None, "search": None, "uses": {}, "unknown_lr": None
 }
 
 # それぞれの行に必ず書く項目と, 書いてもよい項目. measures の better を書かない
@@ -2299,6 +2300,10 @@ def row_errors(definition: Mapping) -> list[str]:
         elif name == "starts" and count is not None and count > MAX_STARTS:
             errors.append(f"starts は {MAX_STARTS:,} までにしてください "
                           f"({count:,})。")
+    rate = definition.get("unknown_lr")
+    if rate is not None and (number_of(rate) or 0) <= 0:
+        errors.append("unknown_lr には、0 より大きい数を書いてください "
+                      f"({rate})。例: 0.02。")
     rows = []
     for part, (needed, optional) in KEYS.items():
         rows += [(name, {} if item is None and part == "models" else item,

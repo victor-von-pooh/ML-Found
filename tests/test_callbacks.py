@@ -92,6 +92,136 @@ def test_early_stopping_state_dict() -> None:
     assert restored.step(1.5) is True
 
 
+def test_early_stopping_waits_while_starting() -> None:
+    """
+    指標が 0 のままでも loss が下がっている間は止まらないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 小さな傷を塗り分ける学習の, エポックごとの検証の IoU と loss
+    ious = [0.0012] + [0.0] * 21 + [0.1968, 0.4241]
+    losses = [
+        0.8595, 0.4669, 0.3735, 0.3562, 0.3336, 0.3292, 0.3236, 0.3181,
+        0.3205, 0.3112, 0.3034, 0.2971, 0.3009, 0.2927, 0.2766, 0.2664,
+        0.2682, 0.2596, 0.2427, 0.2296, 0.2130, 0.1949, 0.1655, 0.1444
+    ]
+    early_stopping = EarlyStopping(patience=10, mode="max")
+    results = [
+        early_stopping.step(iou, loss=loss)
+        for iou, loss in zip(ious, losses, strict=True)
+    ]
+    assert not any(results)
+    assert early_stopping.best == 0.4241
+
+    # loss を渡さない場合は, IoU が上がる前に停止
+    early_stopping = EarlyStopping(patience=10, mode="max")
+    results = [early_stopping.step(iou) for iou in ious]
+    assert results.index(True) == 10
+
+
+@pytest.mark.parametrize(
+    "mode, values, losses",
+    [
+        # 指標が 0 のままで, loss も下がらなくなった学習
+        ("max", [0.0, 0.0, 0.0, 0.0], [0.5, 0.4, 0.4, 0.4]),
+        # 直前の loss よりは下がったが, 最も低い loss には届かない学習
+        ("max", [0.0, 0.0, 0.0, 0.0], [0.5, 0.3, 0.4, 0.35]),
+        # 指標が 0 より大きい値で変わらなくなった学習
+        ("max", [0.8, 0.9, 0.9, 0.9], [0.5, 0.4, 0.3, 0.2]),
+        # 小さいほど良い指標が, 最も良い値の 0 になった学習
+        ("min", [0.1, 0.0, 0.0, 0.0], [0.5, 0.4, 0.3, 0.2])
+    ]
+)
+def test_early_stopping_stops_after_starting(
+    mode: str, values: list[float], losses: list[float]
+) -> None:
+    """
+    学び始めの途中とみなさない学習は, 今までどおり止まることを確かめる関数
+
+    Parameters
+    ----------
+    mode: str
+        良し悪しの向き
+    values: list[float]
+        エポックごとの指標の値
+    losses: list[float]
+        エポックごとの検証の loss
+
+    Returns
+    ----------
+    None
+    """
+    early_stopping = EarlyStopping(patience=2, mode=mode)
+    results = [
+        early_stopping.step(value, loss=loss)
+        for value, loss in zip(values, losses, strict=True)
+    ]
+    assert results == [False, False, False, True]
+
+
+@pytest.mark.parametrize(
+    "losses",
+    [
+        # 改善しない回を挟んで, 最も低い loss を更新する学習
+        [0.5, 0.6, 0.4, 0.45, 0.3],
+        # 初めの loss を求められなかった学習
+        [float("nan"), 0.5, 0.4, 0.3, 0.2]
+    ]
+)
+def test_early_stopping_counts_again(losses: list[float]) -> None:
+    """
+    最も低い loss を更新するたびに, 回数を数え直すことを確かめる関数
+
+    Parameters
+    ----------
+    losses: list[float]
+        エポックごとの検証の loss
+
+    Returns
+    ----------
+    None
+    """
+    early_stopping = EarlyStopping(patience=2, mode="max")
+    results = [early_stopping.step(0.0, loss=loss) for loss in losses]
+    assert not any(results)
+
+
+def test_early_stopping_restores_lowest_loss() -> None:
+    """
+    最も低い loss を戻せることと, 無い状態も読めることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    early_stopping = EarlyStopping(patience=1, mode="max")
+    early_stopping.step(0.0, loss=0.5)
+    early_stopping.step(0.0, loss=0.4)
+    state = early_stopping.state_dict()
+
+    # 再開の前より高い loss では, 学習が進んだとみなさずに停止
+    restored = EarlyStopping(patience=1, mode="max")
+    restored.load_state_dict(state)
+    assert restored.step(0.0, loss=0.45) is True
+
+    # 前の版のチェックポイントには最も低い loss が無い
+    del state["lowest_loss"]
+    older = EarlyStopping(patience=1, mode="max")
+    older.load_state_dict(state)
+    assert older.step(0.0, loss=0.45) is False
+    assert older.step(0.0, loss=0.45) is True
+
+
 def test_checkpoint_restores_best_weights(tmp_path: Path) -> None:
     """
     重みが書き換わってもベストモデルの重みに戻せることを確かめる関数

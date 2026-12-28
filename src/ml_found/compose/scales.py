@@ -179,10 +179,12 @@ def trial_of(
     trial: Trial
         まとめた結果 (どの組も計算できなければ, 値は無限大)
     """
-    # 動かすものを分けた課題では, 残りの式どうしが打ち消し合うので比べない
+    # 動かすものを分けた課題と stop を使う課題では, 残りの式の合計が良し悪しを表
+    # さないので比べない
     names, found = list(names), []
-    heavy = composition.settings["models"] or composition.grouped
     terms = [name for name in composition.terms if name not in names]
+    heavy = (composition.settings["models"] or composition.grouped
+             or composition.stopped(terms))
     for turn in range(SIZE_DRAWS):
         values = trial_values(joint.unknowns, begin, generator, turn % 2 == 1)
         with untouched(joint), torch.set_grad_enabled(composition.sloped):
@@ -329,7 +331,8 @@ def scales_at(
     """
     学習の 1 つの時点で, 条件と残りの式の大きさを測る関数
 
-    競い合う式は, 足すと打ち消し合う. 動かすものが違う式は分けて測る
+    競い合う式は, 足すと打ち消し合う. 動かすものが違う式と, stop を使う式のある
+    課題の式は, 分けて測る
 
     Parameters
     ----------
@@ -352,15 +355,16 @@ def scales_at(
         測った大きさ (いつも 0 の式では 0)
     """
     names, generator = list(names), generator_of("scale", seed)
-    sides = {
-        moves: [name for name in terms if name not in names]
-        for moves, terms in composition.groups().items()
-    }
-    sides = {moves: terms for moves, terms in sides.items() if terms} or {
-        None: []
-    }
+    sides = []
+    for moves, terms in composition.groups().items():
+        terms = [name for name in terms if name not in names]
+        parts = [terms] if not composition.stopped(terms) else [
+            [name] for name in terms
+        ]
+        sides += [(moves, part) for part in parts if part]
+    sides = sides or [(None, [])]
     gaps, slopes = {name: [] for name in names}, []
-    costs: dict = {moves: [] for moves in sides}
+    costs: list = [[] for _ in sides]
     for _ in range(SCALE_DRAWS):
         values = {name: value.requires_grad_() for name, value
                   in joint.unknowns.draw(generator).items()}
@@ -375,13 +379,15 @@ def scales_at(
                 ).detach()
                 gaps[name].append(gap)
             parts = []
-            for moves, terms in sides.items():
+            for (moves, terms), rows in zip(sides, costs):
                 cost = cost_of(composition, scope, terms)
-                costs[moves].append(cost.detach())
+                rows.append(cost.detach())
                 parts.append((cost, moved_parts(joint, values, moves)))
             slopes.append(slope_of(parts))
 
-    spreads = {moves: spread_of(rows) for moves, rows in costs.items()}
+    spreads: dict = {}
+    for (moves, _), rows in zip(sides, costs):
+        spreads[moves] = math.hypot(spreads.get(moves, 0.0), spread_of(rows))
     whole = math.hypot(*spreads.values())
     slopes = sorted(slope for slope in slopes if math.isfinite(slope))
     scales = Scales(

@@ -532,6 +532,95 @@ def test_competing_terms_do_not_cancel(tmp_path: Path) -> None:
     assert found["y"] == pytest.approx([0.9, 0.1], abs=1e-3)
 
 
+@pytest.mark.parametrize(("ends", "told"), [
+    ({}, True), ({"low": 0}, True), ({"low": 0, "high": 10}, False)
+])
+def test_stopped_terms_do_not_choose_size(
+    tmp_path: Path, ends: dict, told: bool
+) -> None:
+    """
+    stop を使う式の合計では大きさを選ばず, 範囲を書くとよいことをログと結果の説
+    明に書くことを確認する関数
+
+    2 本のばねの硬さの合計を 1 までにして, 力 F のする仕事を小さくする. 答えは硬
+    さが力に比例する分け方で, 伸びはどちらも 4. 伸びが大きいほど 2 つの式の合計は
+    小さくなるので, 合計で選ぶと 100 万倍になり, 答えから外れたまま止まる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    ends: dict
+        伸びの行に足す範囲
+    told: bool
+        範囲を書くとよいことを伝えるか
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "constants": {"F": [1.0, 3.0]},
+        "unknowns": {"k": {"shape": [2], "low": 0.01, "high": 1},
+                     "x": {"shape": [2], **ends}},
+        "values": {"硬さ": "stop(k)", "伸び": "stop(x)"},
+        "terms": {
+            "釣り合い": {"formula": "sum(硬さ * x^2) / 2 - sum(F * x)"},
+            "分け方": {"formula": "-sum(k * 伸び^2)"},
+            "材料": {"formula": "sum(k) <= 1"}
+        },
+        "steps": 50
+    }
+    composer, run_dir = learn(tmp_path, definition, epochs=60, rate=2e-2,
+                              settle=True)
+    found, near = solution(run_dir), 0.5 if told else 0.01
+    assert found["x"] == pytest.approx([4, 4], abs=near)
+    assert found["k"] == pytest.approx([0.25, 0.75], abs=near / 5)
+    if told:
+        assert composer.model.unknowns.size_of("x") == 1
+    log = (run_dir / "train.log").read_text(encoding="utf-8")
+    text = "low と high の両方を書いていない x は、大きさを自動で選ばず"
+    assert (text in log) == told
+    assert (text in evaluation(run_dir, "terms")["description"]) == told
+
+
+@pytest.mark.parametrize("unit", [1, 1e-4])
+def test_stopped_terms_do_not_cancel(tmp_path: Path, unit: float) -> None:
+    """
+    競い合う式を moves でなく stop で分けて書いても, 打ち消し合わずに大きさを測
+    り, 小さい式でも釣り合う値に届くことを確認する関数. 課題と答えは
+    test_competing_terms_do_not_cancel と同じ
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    unit: float
+        競い合う式に掛ける数
+
+    Returns
+    ----------
+    None
+    """
+    cost = ("{x}[0]^2 + 0.5 * {x}[1]^2 + 2 * {x}[0] * {y}[0] - {x}[1] * {y}[1]"
+            " - 0.5 * {y}[0]^2 - {y}[1]^2")
+    ends = {"shape": [2], "low": -3, "high": 3}
+    composer, run_dir = learn(tmp_path, {
+        "unknowns": {"x": ends, "y": ends},
+        "terms": {
+            "小": {"formula": f"{unit} * ({cost.format(x='x', y='stop(y)')})"},
+            "大": {"formula": f"-{unit} * ({cost.format(x='stop(x)', y='y')})"},
+            "x の合計": {"formula": "sum(x) = 1"},
+            "y の合計": {"formula": "sum(y) = 1"}
+        },
+        "steps": 50
+    }, epochs=60, rate=2e-2, settle=True)
+    assert composer.unit > unit
+    found = solution(run_dir)
+    assert found["x"] == pytest.approx([-0.3, 1.3], abs=1e-3)
+    assert found["y"] == pytest.approx([0.9, 0.1], abs=1e-3)
+
+
 @pytest.mark.parametrize("limit", [
     "1", "10^(3 * (1 - min(1.25 * progress, 1)))"
 ])

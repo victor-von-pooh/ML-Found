@@ -713,11 +713,12 @@ def train_composition(
         warnings.warn(note, stacklevel=2)
     scales = even_scales(composition, joint, loaders["train"],
                          data_names(tensors), experiment)
-    note = heavy_note(composition, joint)
-    if note:
-        notes = [*notes, note]
-        experiment.logger.warning(note)
-        warnings.warn(note, stacklevel=2)
+    for note in (heavy_note(composition, joint),
+                 "" if scales is None else stopped_note(composition, joint)):
+        if note:
+            notes = [*notes, note]
+            experiment.logger.warning(note)
+            warnings.warn(note, stacklevel=2)
     choose_best(composition, joint, experiment)
     composer = Composer(composition, joint, experiment, len(loaders["train"]))
     if composition.paired:
@@ -954,6 +955,41 @@ def heavy_note(composition: Composition, joint: Joint) -> str:
         "す。条件を守らせる強さは学習の前に自動で決めるので、ふつうは重みを上"
         "げる必要がありません。大きな重みを書くと、残りの式の答えが悪くなるこ"
         "とがあります。重みを消した結果とも比べてください。"
+    )
+
+    return note
+
+
+def stopped_note(composition: Composition, joint: Joint) -> str:
+    """
+    stop を使う課題で, 範囲を書くとよいことを伝える文を返す関数
+
+    範囲の無い値の大きさは, 式の合計が小さくなるものを選ぶ. stop を使う式の合
+    計は良し悪しを表さないので, 条件の破れで決まらなければ選べない
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値 (大きさと乗数を決めた後のもの)
+
+    Returns
+    ----------
+    note: str
+        結果の読み方の文 (無ければ空)
+    """
+    unknowns = joint.unknowns
+    terms = [name for name in composition.terms
+             if name not in joint.conditions]
+    names = [name for name in unknowns.loose() if unknowns.size_of(name) == 1]
+    if not names or not composition.stopped(terms):
+        return ""
+    note = (
+        "stop(…) を使う式は、足した値で良し悪しを比べられません。そのため、low "
+        f"と high の両方を書いていない {'、'.join(names)} は、大きさを自動で選"
+        "ばず、1 くらいの値として動かします。答えの入りそうな範囲を low と high"
+        " に書くと、答えに届きやすくなります。"
     )
 
     return note

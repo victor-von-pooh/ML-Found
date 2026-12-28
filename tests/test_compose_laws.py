@@ -154,6 +154,33 @@ def test_noisy_table_is_told(tmp_path: Path) -> None:
     assert 0.01 < row["error"] < 0.04 and 0.01 < row["error_train"] < 0.03
 
 
+def test_shorter_law_is_chosen_with_reason(tmp_path: Path) -> None:
+    """
+    とても小さい余分な項まで合わせた式より短い式を選び, その理由を伝えるかのテ
+    スト
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    tensors = made_data(double=True)
+    for data in tensors.values():
+        data["y"] = 2.1 * data["x"] + 1e-5 * data["z"] ** 2
+    formula = {"budget": 5000}
+    _, run_dir = learn(tmp_path, {
+        **TABLE, "models": {"f": {"inputs": ["x", "z"], "formula": formula}}
+    }, tensors=tensors, epochs=1)
+    row, laws = chosen_row(run_dir), evaluation(run_dir, "laws")
+    assert row["size"] <= 3 and not row["exact"] and row["error"] < 1e-4
+    assert laws["rows"][-1]["exact"] and "z^2" in laws["rows"][-1]["formula"]
+    assert "短い方を選びました" in laws["description"]
+
+
 def test_right_side_of_equation_is_found(tmp_path: Path) -> None:
     """
     範囲から引いた点で, 微分方程式の右辺を見つけるかのテスト

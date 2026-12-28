@@ -411,6 +411,39 @@ def test_found_formula_is_shortened(small: float, found: bool) -> None:
     assert result.exact and result.formula == "2.1 * x / z"
 
 
+@pytest.mark.parametrize(("share", "short"), [
+    # 差分の誤差ほどの大きさ
+    (3e-5, True),
+    # 小さいが, 元の式に本当にある項
+    (3e-4, False), (1e-2, False)
+])
+def test_tiny_term_is_not_chosen(share: float, short: bool) -> None:
+    """
+    とても小さい項は結果に使わず, 小さくても意味のある項は使うかのテスト
+
+    Parameters
+    ----------
+    share: float
+        元の値の標準偏差に対する, 足す項の標準偏差の割合
+    short: bool
+        足した項の無い式を選ぶか
+
+    Returns
+    ----------
+    None
+    """
+    columns = made_table("2.1 * x^2 / z")[0]
+    target, term = 2.1 * columns["x"], columns["z"] ** 2
+    target = target + share * target.std() / term.std() * term
+    result = find_formula(columns, target, budget=5000)
+    assert ("z" not in result.formula) == short
+    assert (result.size <= 3) == short and result.exact != short
+
+    # 選ばなかった長い式も, 一覧に残る
+    longest = result.choices[-1]
+    assert "z^2" in longest.formula and longest.error < 1e-6
+
+
 def test_values_without_law_are_reported() -> None:
     """
     列と関係のない値では, 平均を答えるのと同じ誤差を返すかのテスト

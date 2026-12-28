@@ -21,7 +21,7 @@ from ml_found.compose.plan import double_numbers, doubled, searched_batch
 from ml_found.compose.results import save_results
 from ml_found.compose.searcher import settle_device, settle_trainer
 from ml_found.experiment.results import save_evaluation
-from ml_found.search.formulas import FormulaChoice, FormulaSearch
+from ml_found.search.formulas import SAME, FormulaChoice, FormulaSearch
 from ml_found.utils.batch import move_to_device
 
 if TYPE_CHECKING:
@@ -174,9 +174,7 @@ class Finder(Composer):
             return
         self.found = found
         self.choices = choices = self.search.result().choices
-        ordered = sorted(choices, key=lambda choice: self.search.balance(
-            choice.error, choice.size
-        ))
+        ordered = self.search.ranked(choices)
         chosen = next((
             choice for choice in ordered if self.checked is None
             or table_error(choice.formula, self.checked, self.search.spread)
@@ -276,6 +274,14 @@ class Finder(Composer):
             "入っているか、元の式が見つかっていないかのどちらかです。測るときの"
             "誤差の大きさと比べて判断してください。"
         )
+        if self.passed is None and not search.is_exact(error) and (
+            search.is_exact(self.choices[-1].error)
+        ):
+            note += (
+                "候補の表には、全ての行に合う、もっと長い式もあります (exact が "
+                "true の行)。差分の誤差まで合わせた式のことがあるので、短い方を"
+                "選びました。"
+            )
         if self.passed is not None:
             note += (
                 f"探した中で一番良い式は {self.passed.formula} ですが、検証の値"
@@ -398,8 +404,9 @@ def report_law(
         title=f"{name} の式の候補",
         epoch=len(finder.history.records), better={"error": "lower"},
         description=f"{search.tried:,} 個の式を試し、長さごとに一番良かった "
-                    f"{name} の式を並べた表。{note}chosen は結果に使った式、"
-                    "size は長さ (列、数、四則、累乗、関数の数の合計) です。"
+                    f"{name} の式を並べた表。{note}chosen は結果に使った式で"
+                    f"す。誤差が {SAME} より小さい式どうしでは、短い方を選びま"
+                    "す。size は長さ (列、数、四則、累乗、関数の数の合計) です。"
                     "error は、ずれの 2 乗の平均の平方根を、学習用の値の標準偏差"
                     "で割った誤差です。0 なら全ての行に合い、1 ならいつも平均を"
                     "答えるのと同じくらいずれています。計算できない行がある式で"

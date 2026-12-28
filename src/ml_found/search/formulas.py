@@ -57,6 +57,12 @@ SKIPS = 2000
 GOAL = 1e-9
 EXACT = 1e-6
 
+# 結果に使う式を選ぶときに, 同じとみなす誤差. これより小さい誤差の式どうしは, 長
+# さだけで比較する. 値から差分で求めた速さや加速度には小さい誤差があり, その誤差
+# に合わせた余分な項の付いた式を選んでしまうため. 全ての行に合うとみなす式も, 差
+# 分の誤差まで合わせた別の式のことがあるので, 優先しない
+SAME = 1e-4
+
 # 短くした式と丸めた式を選んでよい, ずれの 2 乗の増え方の割合
 SHORTER = 0.03
 ROUNDED = 0.01
@@ -588,9 +594,7 @@ class FormulaSearch:
         choices = improving(found)
 
         # 誤差と長さの両方を見て 1 つを選択
-        chosen = min(choices, key=lambda choice: self.balance(
-            choice.error, choice.size
-        ))
+        chosen = self.ranked(choices)[0]
         exact = self.is_exact(chosen.error)
         result = FormulaResult(*chosen, exact, choices, self.tried, stopped)
 
@@ -629,19 +633,44 @@ class FormulaSearch:
             )
             if whole is None:
                 continue
-            for error, form in self.whole_forms(whole):
-                forms = [self.rounded(neat, error)
-                         for neat in neat_forms(form)]
-                short = [form for form in forms
-                         if form is not None and size_of(form) <= self.size]
-                choices += [FormulaChoice(
-                    written(form, self.names), size_of(form),
-                    self.error_of(form)
-                ) for form in short]
-                if short:
-                    break
+            # 一番正確な書き方と, 誤差が SAME より小さいままで短くなる書き方
+            exact = self.whole_forms(whole)
+            plain = sorted(exact, key=lambda form: self.balance(
+                max(form[0], SAME), size_of(form[1])
+            ))
+            for forms in (exact,) if plain[:1] == exact[:1] else (exact, plain):
+                choices += self.first_choices(forms)
 
         return choices
+
+    def first_choices(
+        self, forms: Sequence[tuple[float, Node]]
+    ) -> list[FormulaChoice]:
+        """
+        上限に収まる初めの書き方を, 読みやすい形にして誤差を測る関数
+
+        Parameters
+        ----------
+        forms: Sequence[tuple[float, Node]]
+            同じ式の書き方の, 誤差と式の木. 使いたい順
+
+        Returns
+        ----------
+        choices: list[FormulaChoice]
+            形をそろえ, 数を丸めた式 (どれも上限より長ければ空)
+        """
+        for error, form in forms:
+            neats = [self.rounded(neat, error) for neat in neat_forms(form)]
+            choices = [
+                FormulaChoice(written(neat, self.names), size_of(neat),
+                              self.error_of(neat))
+                for neat in neats
+                if neat is not None and size_of(neat) <= self.size
+            ]
+            if choices:
+                return choices
+
+        return []
 
     def whole_forms(
         self, fit: Fit, part: bool = False
@@ -750,6 +779,27 @@ class FormulaSearch:
                     + size * math.log(rows))
 
         return cost
+
+    def ranked(self, choices: Sequence[FormulaChoice]) -> list[FormulaChoice]:
+        """
+        見つけた式を, 結果に使うのに良い順に並べる関数
+
+        Parameters
+        ----------
+        choices: Sequence[FormulaChoice]
+            見つけた式
+
+        Returns
+        ----------
+        ranked: list[FormulaChoice]
+            誤差と長さの釣り合いが良い順の式. SAME より小さい誤差は同じとみな
+            す
+        """
+        ranked = sorted(choices, key=lambda choice: self.balance(
+            max(choice.error, SAME), choice.size
+        ))
+
+        return ranked
 
     def shortened(self, fit: Fit, rng: np.random.Generator) -> Fit:
         """

@@ -342,9 +342,10 @@ class Composer(Trainer):
                 losses = self.composition.losses(scope, multipliers)
                 loss = losses.pop("loss")
                 if phase == "train" and joint.holds is not None:
-                    joint.holds.record(self.composition.goal(
-                        losses, {*joint.holds.names, *joint.conditions}
-                    ).detach())
+                    joint.holds.record(torch.stack([
+                        self.composition.goal(losses, apart).detach()
+                        for apart in joint.holds.apart
+                    ]))
                 shares = self.composition.shares(
                     scope, losses, multipliers
                 ) if phase == "train" and self.composition.grouped else {}

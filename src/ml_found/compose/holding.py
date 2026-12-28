@@ -11,14 +11,16 @@ import ast
 from functools import partial
 from itertools import chain, combinations_with_replacement, islice
 import math
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Iterable, Mapping, NamedTuple, Optional
 
 import torch
 from torch import nn
 
 from ml_found.compose.balance import SAMPLES, fewer_points
 from ml_found.compose.checks import untouched
-from ml_found.compose.definition import STAGES, Composition
+from ml_found.compose.definition import (
+    STAGES, Composition, learned_models
+)
 from ml_found.compose.parts import Batch, Joint, batch_count
 from ml_found.compose.streams import generator_of
 from ml_modelcontrol.formula.compute import Formula, compute, tensor_of
@@ -390,21 +392,28 @@ class Hold(nn.Module):
 
 
 class Holds(nn.Module):
-    # 強さを見直しながら守らせる条件をまとめ, 小さくする式の値の動きを記録する部分
-    def __init__(self, holds: Mapping[str, Hold]):
+    # 強さを見直しながら守らせる条件をまとめ, 小さくする式の値の動きを, 同じもの
+    # を動かす組ごとに記録する部分
+    def __init__(self, sides: list[tuple[Mapping[str, Hold], Iterable[str]]]):
         # 親クラスのコンストラクタを呼び出す
         super(Holds, self).__init__()
 
-        # 式の名前には . も使えるので, 条件は番号で持つ
-        self.names = list(holds)
-        self.parts = nn.ModuleList(holds.values())
+        # 組ごとの, 強さを決める条件と, 小さくする式の合計に入れない式の名前. 式
+        # の名前には . も使えるので, 条件は番号で持つ
+        self.names = [name for holds, _ in sides for name in holds]
+        self.parts = nn.ModuleList(
+            hold for holds, _ in sides for hold in holds.values()
+        )
+        self.sides = [side for side, (holds, _) in enumerate(sides)
+                      for _ in holds]
+        self.apart = [frozenset(apart) for _, apart in sides]
 
         # 見直すまでの, 小さくする式の値の合計と回数, 見直しごとの平均の最小と最
         # 大を定義 (再開できるように一緒に保存する)
-        self.register_buffer("total", torch.tensor(0.0))
+        self.register_buffer("total", torch.zeros(len(sides)))
         self.register_buffer("count", torch.tensor(0.0))
-        self.register_buffer("least", torch.tensor(math.inf))
-        self.register_buffer("most", torch.tensor(-math.inf))
+        self.register_buffer("least", torch.full((len(sides),), math.inf))
+        self.register_buffer("most", torch.full((len(sides),), -math.inf))
 
     def pressures(self, batch: Mapping) -> dict:
         """
@@ -433,7 +442,7 @@ class Holds(nn.Module):
         Parameters
         ----------
         goal: torch.Tensor
-            強さを決める条件を除いた式の, 重みを掛けた合計
+            組ごとの, 強さを決める条件を除いた式の, 重みを掛けた合計
 
         Returns
         ----------
@@ -472,8 +481,9 @@ class Holds(nn.Module):
         span = self.most - self.least
         rival = goal - self.least > PRICE * span
         goal = torch.minimum(span, goal.abs())
-        for hold in self.parts:
-            hold.update(goal, span, step >= UNTIL * total, rival)
+        for hold, side in zip(self.parts, self.sides):
+            hold.update(goal[side], span[side], step >= UNTIL * total,
+                        rival[side])
         self.total.zero_()
         self.count.zero_()
 
@@ -502,9 +512,17 @@ def gentle_waves(width: int) -> list[list[int]]:
     return turns
 
 
-def held_terms(composition: Composition, joint: Joint) -> list[str]:
+class Side(NamedTuple):
+    # 同じものを動かす式の組. 動かすものの名前 (None なら全て), 式の名前, そのう
+    # ち学習しながら強さを決める条件の名前
+    moves: Optional[list[str]]
+    terms: list[str]
+    names: list[str]
+
+
+def held_sides(composition: Composition, joint: Joint) -> list[Side]:
     """
-    学習しながら強さを決める守る条件を返す関数
+    学習しながら強さを決める守る条件を, 同じものを動かす組ごとに返す関数
 
     Parameters
     ----------
@@ -515,28 +533,104 @@ def held_terms(composition: Composition, joint: Joint) -> list[str]:
 
     Returns
     ----------
-    names: list[str]
-        1 つの合計で学習し, 小さくする式がある課題の, 重みを書いていない条件の
-        名前. 1 と書いたものも, 書いた重みのまま使うので除く
+    sides: list[Side]
+        小さくする式と, 重みを書いていない条件の両方がある組. 1 と書いた重みも,
+        書いたとおりに使うので除く
     """
     terms, written = composition.terms, composition.settings["terms"]
-    names = [name for name, term in terms.items()
-             if term.formula.relation is not None]
 
     # 競わせるモデルや stop を使う課題では, 式の合計が良さを表さない. 文章の課題
     # と値を作り替える課題では, 1 回ごとに式の意味が変わる
-    special = (
-        composition.searched or composition.grouped or composition.several
+    if (
+        composition.searched or composition.several
         or composition.remake is not None
         or bool(composition.settings["sequences"])
         or bool(composition.stopped(terms))
-    )
-    if special or len(names) == len(terms):
+    ):
         return []
-    names = [name for name in names if name not in joint.conditions
-             and "weight" not in written[name] and terms[name].weight == 1]
+    parts = lone_sides(composition) if composition.grouped else [
+        (None, list(terms))
+    ]
+    sides = []
+    for moves, group in parts:
+        names = [name for name in group
+                 if terms[name].formula.relation is not None]
+        if len(names) == len(group):
+            continue
+        names = [name for name in names if name not in joint.conditions
+                 and "weight" not in written[name]
+                 and terms[name].weight == 1]
+        if names:
+            sides.append(Side(moves, group, names))
 
-    return names
+    return sides
+
+
+def lone_sides(composition: Composition) -> list[tuple[list[str], list[str]]]:
+    """
+    式ごとに動かすものを分けた課題で, ほかと競い合わない組を返す関数
+
+    モデルにまねさせ, そのモデルを使って設計を探す課題では, 設計の側がモデルを
+    見るだけなので, どちらの側でも, 式の合計が良さを表す. 敵対的な学習のよう
+    に, 互いに相手の動かすものを使う組では, 相手が動くと合計の意味が変わるので
+    除く
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+
+    Returns
+    ----------
+    sides: list[tuple[list[str], list[str]]]
+        動かすものの名前と, それを動かす式の名前
+    """
+    models = composition.settings["models"]
+    learned = {*learned_models(models), *composition.settings["unknowns"]}
+
+    # 追いかけるモデルは, 相手のモデルと一緒に動く
+    leaders = {name: item["follows"] for name, item in models.items()
+               if (item or {}).get("follows")}
+    used, moved = {}, {}
+    for name, term in composition.terms.items():
+        used[name] = learned & {
+            leaders.get(one, one) for one in composition.uses(term.formula)
+        }
+        moved[name] = used[name] & (
+            learned if term.moves is None else {*term.moves}
+        )
+
+    # 動かすものが重なる式を, 1 つの組にまとめる
+    sides: list[tuple[set, list]] = []
+    for name in composition.terms:
+        joined = [side for side in sides if side[0] & moved[name]]
+        sides = [side for side in sides if not side[0] & moved[name]]
+        sides.append((
+            moved[name].union(*(moves for moves, _ in joined)),
+            [*chain.from_iterable(names for _, names in joined), name]
+        ))
+
+    lone = []
+    for moves, names in sides:
+        # 組の動かすものを使うのに動かさない式があると, 更新の向きが合計の勾配と
+        # 違う
+        if any(used[name] & moves - moved[name] for name in names):
+            continue
+
+        # 組が使うものと, それを動かす組が使うものを順にたどり, 自分に戻るかを見る
+        seen: set = set().union(*(used[name] for name in names)) - moves
+        while True:
+            wider = seen.union(*(
+                used[name] for others, terms in sides if others & seen
+                for name in terms
+            ))
+            if wider == seen:
+                break
+            seen = wider
+        if not seen & moves:
+            lone.append((sorted(moves), names))
+
+    return lone
 
 
 def hold_terms(
@@ -568,7 +662,8 @@ def hold_terms(
     texts: list[str]
         条件の強さをどう決めるかを伝える, ログの文
     """
-    names, data = held_terms(composition, joint), set(data)
+    sides, data = held_sides(composition, joint), set(data)
+    names = [name for side in sides for name in side.names]
     if not names:
         return []
     if updates < LEAST_TOTAL:
@@ -576,8 +671,8 @@ def hold_terms(
                 f"れないので、守る条件の {'、'.join(names)} は重み 1 のまま学習"
                 "します。守れていなければ、エポック数を増やすか、terms の weight "
                 "に大きな値を書いてください。"]
-    params = [param for param in joint.parameters() if param.requires_grad]
-    choice, holds = generator_of("hold", seed), {}
+    choice = generator_of("hold", seed)
+    kept, light, fitted = [], [], []
     with untouched(joint), torch.enable_grad():
         batch = fewer_points(composition, loader.even())
         made = composition.prepared(joint, batch)
@@ -585,51 +680,63 @@ def hold_terms(
                                   generator_of("hold terms", seed))
         single = {name: is_single(composition, joint, name, batch, data, seed)
                   for name in names}
+        losses = composition.losses(scope)
+        for side in sides:
+            # 件ごとにデータと等しくする式は, 測った値に合わせる式. 強くすると,
+            # 測ったときの誤差にまで合わせてしまうので, 小さくする式と同じに扱う
+            equal = [name for name in side.names if not single[name]
+                     and composition.terms[name].formula.relation == "=="
+                     and composition.uses(composition.terms[name].formula)
+                     & data]
+            names = [name for name in side.names if name not in equal]
+            apart = {*names, *joint.conditions, *(
+                name for name in composition.terms if name not in side.terms
+            )}
+            params = joint.movable(side.moves)
+            force = slope_size(composition.goal(losses, apart), params)
+            holds, enough = {}, []
+            for name in names:
+                formula = composition.terms[name].formula
+                used = composition.uses(formula)
+                inner = composition.scope_of(name, scope)
+                gap = formula.gap(inner)
+                left, right = formula.sizes(inner)
+                size = float((left + right).square().mean().sqrt())
+                pull = pull_of(gap, params, choice)
 
-        # 件ごとにデータと等しくする式は, 測った値に合わせる式. 強くすると, 測っ
-        # たときの誤差にまで合わせてしまうので, 小さくする式と同じに扱う
-        fitted = [name for name in names if not single[name]
-                  and composition.terms[name].formula.relation == "=="
-                  and composition.uses(composition.terms[name].formula) & data]
-        names = [name for name in names if name not in fitted]
-        goal = composition.goal(composition.losses(scope),
-                                {*names, *joint.conditions})
-        force, enough = slope_size(goal, params), []
-        for name in names:
-            formula = composition.terms[name].formula
-            used = composition.uses(formula)
-            inner = composition.scope_of(name, scope)
-            gap = formula.gap(inner)
-            left, right = formula.sizes(inner)
-            size = float((left + right).square().mean().sqrt())
-            pull = pull_of(gap, params, choice)
-
-            # 左も右も 0 の条件は, 比べる値の大きさが決まらない
-            needed = (size or pull) * pull
-            enough.append(PLAIN * needed > ENOUGH * force)
-            holds[name] = Hold(
-                gap.detach(), formula.relation,
-                start_strength(force, needed), single[name],
-                None if single[name] else waves_of(
-                    composition, used - data, made, gap, bool(used & data)
-                ),
-                even_pace(force, pull), fixed_size(formula, composition, inner)
-            )
+                # 左も右も 0 の条件は, 比べる値の大きさが決まらない
+                needed = (size or pull) * pull
+                enough.append(PLAIN * needed > ENOUGH * force)
+                holds[name] = Hold(
+                    gap.detach(), formula.relation,
+                    start_strength(force, needed), single[name],
+                    None if single[name] else waves_of(
+                        composition, used - data, made, gap, bool(used & data)
+                    ),
+                    even_pace(force, pull),
+                    fixed_size(formula, composition, inner)
+                )
+            fitted += equal
+            if holds and all(enough) and not equal and is_light(
+                composition, scope, side.terms
+            ):
+                light += holds
+            elif holds:
+                kept.append((holds, apart))
     texts = []
-    light = all(enough) and not fitted and is_light(composition, scope)
-    if holds and light:
+    if light:
         texts.append(
-            f"守る条件の {'、'.join(holds)} は、小さくする式よりずっと強く効くの"
+            f"守る条件の {'、'.join(light)} は、小さくする式よりずっと強く効くの"
             "で、学習しながら強くはしません。守れていなければ、terms の weight "
             "に大きな値を書いてください。"
         )
-    elif holds:
-        joint.holds = Holds(holds)
+    if kept:
+        joint.holds = Holds(kept)
         texts.append(
-            f"守る条件の {'、'.join(holds)} は、学習しながら、守れていない分だけ"
-            "強さを上げます。途中の時点では条件を守れていないので、最良の時点は"
-            "選ばず、最後の時点を残します。強さを自分で決めるときは、terms の "
-            "weight に書いてください。"
+            f"守る条件の {'、'.join(joint.holds.names)} は、学習しながら、守れて"
+            "いない分だけ強さを上げます。途中の時点では条件を守れていないので、最"
+            "良の時点は選ばず、最後の時点を残します。強さを自分で決めるときは、"
+            "terms の weight に書いてください。"
         )
     if fitted:
         texts.append(
@@ -641,7 +748,9 @@ def hold_terms(
     return texts
 
 
-def is_light(composition: Composition, scope: Any) -> bool:
+def is_light(
+    composition: Composition, scope: Any, names: Iterable[str]
+) -> bool:
     """
     小さくする式の全てに, 小さな係数を書いたかを返す関数
 
@@ -651,6 +760,8 @@ def is_light(composition: Composition, scope: Any) -> bool:
         並べた行
     scope: Any
         名前から値を引くもの
+    names: Iterable[str]
+        調べる組の, 式の名前
 
     Returns
     ----------
@@ -661,7 +772,8 @@ def is_light(composition: Composition, scope: Any) -> bool:
         abs(term.weight) * coefficient_of(
             term.formula.tree, composition, scope
         ) <= LIGHT
-        for term in composition.terms.values() if term.formula.relation is None
+        for term in map(composition.terms.get, names)
+        if term.formula.relation is None
     )
 
     return light

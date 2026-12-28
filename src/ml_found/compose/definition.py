@@ -13,8 +13,8 @@ from torch import nn
 from ml_found.compose.breach import breach_share, written_amount
 from ml_found.compose.checks import (
     MAX_STARTS, RESERVED, batch_size_of, config_errors, count_texts,
-    data_names, model_errors, part_errors, place_name, tensor_errors,
-    unfinished_text, untouched, value_errors
+    data_names, growth_text, model_errors, part_errors, place_name,
+    tensor_errors, unfinished_text, untouched, value_errors
 )
 from ml_found.compose.constants import constants_of, settled, starts_of
 from ml_found.compose.each import fill_rows
@@ -1915,7 +1915,10 @@ def batch_errors(
                 if name in formulas or (
                     composition.law not in composition.uses(formula)
                 ):
-                    errors.append(unfinished_text(name, place))
+                    errors.append(growth_text(
+                        composition, name, formula,
+                        composition.scope_of(name, scope), place
+                    ) or unfinished_text(name, place))
             elif learned and name in formulas:
                 found = moved_names(composition, joint, name, value)
                 moved |= found

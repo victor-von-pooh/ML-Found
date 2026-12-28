@@ -2,17 +2,18 @@
 # 験に残す部分
 from pathlib import Path
 import tempfile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Sequence, Union
 
 import numpy as np
 import torch
 
 from ml_found.compose.surfaces import Surface, doubtful_cells, surface_of
-from ml_found.compose.uses import DATA, MOST_CELLS, Viewer
+from ml_found.compose.uses import DATA, MOST_CELLS, Use, Viewer
 from ml_modelcontrol.formula.syntax import FormulaError
 
 if TYPE_CHECKING:
     from ml_found.compose.figures import Album
+    from ml_found.compose.voxels import Voxels
 
 # 1 回に計算する点の数. 格子の全ての点を一度に渡すと, モデルの途中の値でメモリが
 # 足りなくなる
@@ -22,8 +23,9 @@ CHUNK = 65_536
 # 点の数
 CHECKED, INNER = 4_096, 4
 
-# 図に描く三角形の数の上限と, 超えたときに格子を粗くする倍率
-DRAWN_FACES, STEPS = 200_000, (1, 2, 4)
+# 図に描く三角形の数の上限と, 超えたときに格子を粗くする倍率, 粗くしても残す軸 1
+# つの分け方の数
+DRAWN_FACES, STEPS, LEAST_DRAWN = 200_000, (2, 4), 16
 
 # 図の 1 辺の画素の数, 見る向き (見上げる角と回す角), 光の来る向き, 面の色
 PIXELS, ANGLES, LIGHT = 600, (25, -60), (0.3, -0.5, 0.8)
@@ -31,19 +33,120 @@ COLOR = (0.35, 0.55, 0.85)
 
 
 class Body:
-    # 使う値の式を格子の点で計算し, 立体の表面を取り出す部分
-    def __init__(self, viewer: Viewer, name: str):
-        # 使う値を計算するものと, 式, 3 つの軸を保存
-        self.viewer = viewer
-        self.use = viewer.uses[name]
-        self.spans = viewer.spans(name)
+    # 立体にする式と, 値を計算した格子
+    def __init__(self, use: Use, axes: Sequence[np.ndarray]):
+        # 使う値の式と, 軸ごとの格子の座標を保存
+        self.use = use
+        self.axes = axes
 
-        # 中の詰まった立体か (式が不等号か) と, 軸ごとの格子の座標を保存
-        self.solid = self.use.formula.relation != "=="
-        self.axes = [
-            np.linspace(span.low, span.high, self.use.cells + 1)
+        # 中の詰まった立体か (式が不等号か) を保存
+        self.solid = use.formula.relation != "=="
+
+    def surface(self, values: np.ndarray) -> Surface:
+        """
+        格子の点ごとの値から, 残す面を取り出す関数
+
+        Parameters
+        ----------
+        values: np.ndarray
+            格子の点ごとの値. 条件を満たす側で負になる
+
+        Returns
+        ----------
+        surface: Surface
+            取り出した面
+        """
+        surface = surface_of(values, self.axes, self.solid)
+
+        return surface
+
+    def is_empty(self, values: np.ndarray, surface: Surface) -> bool:
+        """
+        形が決まらなかったかを返す関数
+
+        Parameters
+        ----------
+        values: np.ndarray
+            格子の点ごとの値
+        surface: Surface
+            取り出した面
+
+        Returns
+        ----------
+        empty: bool
+            面が無いか, 全ての点が中なら True
+        """
+        empty = not len(surface.faces) or self.solid and (values < 0).all()
+
+        return bool(empty)
+
+    def ends_inside(self, values: np.ndarray) -> bool:
+        """
+        条件を満たす点が, 範囲の端にもあるかを返す関数
+
+        Parameters
+        ----------
+        values: np.ndarray
+            格子の点ごとの値
+
+        Returns
+        ----------
+        inside: bool
+            あれば True
+        """
+        inside = any(
+            (values.take(end, axis=axis) < 0).any()
+            for axis in range(3) for end in (0, -1)
+        )
+
+        return inside
+
+    def coarse(self, values: np.ndarray, surface: Surface) -> Surface:
+        """
+        図に描ける数の三角形になるまで, 格子を粗くして取り出し直す関数
+
+        Parameters
+        ----------
+        values: np.ndarray
+            格子の点ごとの値
+        surface: Surface
+            全ての点から取り出した面
+
+        Returns
+        ----------
+        drawn: Surface
+            図に描く面
+        """
+        drawn = surface
+        for step in STEPS:
+            if len(drawn.faces) <= DRAWN_FACES:
+                break
+            lasts = [len(axis) - 1 for axis in self.axes]
+            chosen = [
+                np.linspace(0, last, max(last // step, min(
+                    last, LEAST_DRAWN
+                )) + 1).round().astype(int) for last in lasts
+            ]
+            drawn = surface_of(
+                values[np.ix_(*chosen)],
+                [axis[places] for axis, places in zip(self.axes, chosen)],
+                self.solid
+            )
+
+        return drawn
+
+
+class Field(Body):
+    # 座標の式を格子の点で計算し, 立体の表面を取り出す部分
+    def __init__(self, viewer: Viewer, name: str):
+        # 使う値を計算するものと, 3 つの軸を保存
+        self.viewer = viewer
+        self.spans = viewer.spans(name)
+        use = viewer.uses[name]
+        super(Field, self).__init__(use, [
+            np.linspace(span.low, span.high, use.cells + 1)
             for span in self.spans
-        ]
+        ])
 
     def measured(self, points: np.ndarray) -> np.ndarray:
         """
@@ -159,60 +262,102 @@ class Body:
 
         return lossy
 
-    def ends_inside(self, values: np.ndarray) -> bool:
+    def range_text(self) -> str:
         """
-        条件を満たす点が, 範囲の端にもあるかを返す関数
+        立体を調べた範囲の文を返す関数
 
         Parameters
         ----------
-        values: np.ndarray
-            格子の点ごとの値
+        None
 
         Returns
         ----------
-        inside: bool
-            あれば True
+        text: str
+            文. データの名前や列を使う軸には, 図の x, y, z との対応も書く
         """
-        inside = any(
-            (values.take(end, axis=axis) < 0).any()
-            for axis in range(3) for end in (0, -1)
+        names = [span.name for span in self.spans]
+        titles = [
+            name if names.count(name) == 1 else f"{name} {span.column + 1}"
+            for name, span in zip(names, self.spans)
+        ]
+        ranges = "、".join(
+            f"{letter if title == letter else f'{letter} ({title})'} が "
+            f"{span.low:.4g} から {span.high:.4g}"
+            for letter, title, span in zip("xyz", titles, self.spans)
         )
+        text = (f"{ranges} の範囲を、軸 1 つにつき {self.use.cells} に分けて調べ"
+                "ました。")
+        if self.viewer.kind(self.use.formula) == DATA:
+            text += ("範囲は、データの最小から最大に、両側へ 1 割ずつ足したもの"
+                     "です。")
 
-        return inside
+        return text
 
-    def coarse(self, values: np.ndarray, surface: Surface) -> Surface:
+    def loss_text(self, values: np.ndarray, surface: Surface) -> str:
         """
-        図に描ける数の三角形になるまで, 格子を粗くして取り出し直す関数
+        元の形と違う所があることを伝える文を返す関数
 
         Parameters
         ----------
         values: np.ndarray
             格子の点ごとの値
         surface: Surface
-            全ての点から取り出した面
+            取り出した面 (使わない)
 
         Returns
         ----------
-        drawn: Surface
-            図に描く面
+        text: str
+            文 (無ければ空)
         """
-        drawn = surface
-        for step in STEPS[1:]:
-            if len(drawn.faces) <= DRAWN_FACES:
-                break
-            chosen = np.linspace(0, self.use.cells,
-                                 self.use.cells // step + 1).round()
-            chosen = chosen.astype(int)
-            drawn = surface_of(values[np.ix_(chosen, chosen, chosen)],
-                               [axis[chosen] for axis in self.axes],
-                               self.solid)
+        text = ""
+        if self.is_lossy(values):
+            widths = [(span.high - span.low) / self.use.cells
+                      for span in self.spans]
+            text = (
+                f"1 マス (幅 {max(widths):.3g}) より細い所があり、その一部が消え"
+                "ています。" + ("分ける数を増やすと残ります。"
+                               if self.use.cells < MOST_CELLS
+                               else "範囲を狭めると残ります。")
+            )
+        broken = int(np.isnan(values).sum())
+        if broken:
+            text += f"値にならない点が {broken:,} 個あり、外とみなしました。"
 
-        return drawn
+        return text
+
+    def empty_text(self, values: np.ndarray) -> str:
+        """
+        範囲の中に表面が無いことを伝える文を返す関数
+
+        Parameters
+        ----------
+        values: np.ndarray
+            格子の点ごとの値
+
+        Returns
+        ----------
+        text: str
+            直す所の文
+        """
+        spread = spread_text(self.use, values)
+        if not spread:
+            text = "どの点でも値になりませんでした。"
+        elif not self.solid:
+            text = (f"この範囲に、表面がありません ({spread})。表面の両側で正と"
+                    "負に分かれる式にするか、範囲を変えてください。")
+        elif (values < 0).all():
+            text = (f"範囲の全ての点が条件を満たすので、形が決まりません ("
+                    f"{spread})。範囲を広げるか、比べる数を変えてください。")
+        else:
+            text = (f"この範囲に、条件を満たす点がありません ({spread})。範囲か"
+                    "、比べる数を変えてください。")
+
+        return text
 
 
 def save_solid(album: "Album", name: str, label: str) -> None:
     """
-    使う値の式が決める立体を, 影を付けた図と STL のファイルにして残す関数
+    座標の式が決める立体を, 影を付けた図と STL のファイルにして残す関数
 
     Parameters
     ----------
@@ -232,106 +377,100 @@ def save_solid(album: "Album", name: str, label: str) -> None:
     FormulaError
         範囲の中に表面が無い場合
     """
-    body = Body(album.viewer, name)
+    body = Field(album.viewer, name)
     values = body.grid()
-    surface = surface_of(values, body.axes, body.solid)
-    text = f"{name} ({body.use.formula.text.replace('==', '=')})"
-    if not len(surface.faces) or body.solid and (values < 0).all():
-        raise FormulaError(empty_text(body, values))
+    surface = body.surface(values)
+    if body.is_empty(values, surface):
+        raise FormulaError(body.empty_text(values))
+    save_body(album, body, values, surface, (name, label))
 
-    notes = "".join(shape_notes(body, values, surface))
+
+def save_body(
+    album: "Album", body: Union[Field, "Voxels"], values: np.ndarray,
+    surface: Surface, names: tuple[str, str], place: str = "",
+    note: str = ""
+) -> None:
+    """
+    取り出した立体 1 つを, 影を付けた図と STL のファイルにして残す関数
+
+    Parameters
+    ----------
+    album: Album
+        使う値の見本を残していく部分
+    body: Union[Field, Voxels]
+        立体にする式と格子
+    values: np.ndarray
+        格子の点ごとの値
+    surface: Surface
+        取り出した面
+    names: tuple[str, str]
+        使う値の名前と, 見本の名前
+    place: str = ""
+        何の何件目か (件の無い値なら空)
+    note: str = ""
+        図の説明に足す文
+
+    Returns
+    ----------
+    None
+    """
+    name, label = names
+    text = f"{name} ({body.use.formula.text.replace('==', '=')})"
+    notes = notes_text(body, values, surface)
     album.save_file(
         label, picture_of(body.coarse(values, surface)),
-        f"{text}。{range_text(body)}{notes}", kind="image"
+        f"{text}。{f'{place}。' if place else ''}{body.range_text()}{notes}"
+        f"{note}", kind="image"
     )
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "surface.stl"
         surface.save_stl(path)
         album.save_file(
             f"{label}_stl", path,
-            f"{name} の STL のファイルです ({size_text(surface)})。{notes}座標の"
-            "数をそのまま書いています。STL には単位が無く、1 を 1 mm として開くソ"
-            "フトが多いので、開いた後に大きさを確認してください。"
+            f"{name}{f' ({place})' if place else ''} の STL のファイルです ("
+            f"{size_text(surface)})。{notes}座標の数をそのまま書いています。STL "
+            "には単位が無く、1 を 1 mm として開くソフトが多いので、開いた後に大"
+            "きさを確認してください。"
         )
 
 
-def empty_text(body: Body, values: np.ndarray) -> str:
+def spread_text(use: Use, values: np.ndarray) -> str:
     """
-    範囲の中に表面が無いことを伝える文を返す関数
+    比べる式の, 左の値から右の値を引いた数の範囲を書いた文を返す関数
 
     Parameters
     ----------
-    body: Body
-        使う値の式を計算したもの
+    use: Use
+        使う値の式
     values: np.ndarray
-        格子の点ごとの値
+        条件を満たす側で負になる値
 
     Returns
     ----------
     text: str
-        直す所の文
+        文 (値になる所が無ければ空)
     """
     held = values[np.isfinite(values)]
     if not len(held):
-        text = "どの点でも値になりませんでした。"
-        return text
+        return ""
     low, high = float(held.min()), float(held.max())
-    if body.use.formula.relation == ">=":
+    if use.formula.relation == ">=":
         low, high = -high, -low
-    spread = f"左から右を引いた値は {low:.3g} から {high:.3g} です"
-    if not body.solid:
-        text = (f"この範囲に、表面がありません ({spread})。表面の両側で正と負に分"
-                "かれる式にするか、範囲を変えてください。")
-    elif (values < 0).all():
-        text = (f"範囲の全ての点が条件を満たすので、形が決まりません ({spread})。"
-                "範囲を広げるか、比べる数を変えてください。")
-    else:
-        text = (f"この範囲に、条件を満たす点がありません ({spread})。範囲か、比べ"
-                "る数を変えてください。")
+    text = f"左から右を引いた値は {low:.3g} から {high:.3g} です"
 
     return text
 
 
-def range_text(body: Body) -> str:
-    """
-    立体を調べた範囲の文を返す関数
-
-    Parameters
-    ----------
-    body: Body
-        使う値の式を計算したもの
-
-    Returns
-    ----------
-    text: str
-        文. データの名前や列を使う軸には, 図の x, y, z との対応も書く
-    """
-    names = [span.name for span in body.spans]
-    titles = [name if names.count(name) == 1 else f"{name} {span.column + 1}"
-              for name, span in zip(names, body.spans)]
-    ranges = "、".join(
-        f"{letter if title == letter else f'{letter} ({title})'} が "
-        f"{span.low:.4g} から {span.high:.4g}"
-        for letter, title, span in zip("xyz", titles, body.spans)
-    )
-    text = (f"{ranges} の範囲を、軸 1 つにつき {body.use.cells} に分けて調べまし"
-            "た。")
-    if body.viewer.kind(body.use.formula) == DATA:
-        text += "範囲は、データの最小から最大に、両側へ 1 割ずつ足したものです。"
-
-    return text
-
-
-def shape_notes(
-    body: Body, values: np.ndarray, surface: Surface
-) -> list[str]:
+def notes_text(
+    body: Union[Field, "Voxels"], values: np.ndarray, surface: Surface
+) -> str:
     """
     取り出した形を使う前に知っておくことの文を返す関数
 
     Parameters
     ----------
-    body: Body
-        使う値の式を計算したもの
+    body: Union[Field, Voxels]
+        立体にする式と格子
     values: np.ndarray
         格子の点ごとの値
     surface: Surface
@@ -339,32 +478,18 @@ def shape_notes(
 
     Returns
     ----------
-    notes: list[str]
+    text: str
         文 (無ければ空)
     """
-    notes = []
+    text = ""
     if body.solid and body.ends_inside(values):
-        notes.append("形が範囲の端まで届いているので、端を平らな面でふさぎました"
-                     "。")
+        text = "形が範囲の端まで届いているので、端を平らな面でふさぎました。"
     elif not surface.is_closed():
-        notes.append(
-            "面が範囲の端で切れていて、閉じた立体になっていません。= を <= か >= "
-            "に替えて中の側を決めると、端をふさいだ立体になります。"
-        )
-    if body.is_lossy(values):
-        widths = [(span.high - span.low) / body.use.cells
-                  for span in body.spans]
-        notes.append(
-            f"1 マス (幅 {max(widths):.3g}) より細い所があり、その一部が消えてい"
-            "ます。" + ("分ける数を増やすと残ります。"
-                       if body.use.cells < MOST_CELLS
-                       else "範囲を狭めると残ります。")
-        )
-    broken = int(np.isnan(values).sum())
-    if broken:
-        notes.append(f"値にならない点が {broken:,} 個あり、外とみなしました。")
+        text = ("面が範囲の端で切れていて、閉じた立体になっていません。= を <= か"
+                " >= に替えて中の側を決めると、端をふさいだ立体になります。")
+    text += body.loss_text(values, surface)
 
-    return notes
+    return text
 
 
 def size_text(surface: Surface) -> str:

@@ -203,7 +203,14 @@ class Album:
         ----------
         None
         """
-        if way_of(shown[-1].value)[0] == "image":
+        listed = found.total == len(shown[-1].value)
+        if listed and way_of(shown[-1].value[0])[0] == "image":
+            # 画像 1 枚ごとの値 (潜在変数から戻した画像など) は, 始めの何枚かを
+            # 横に並べる
+            self.save_images(found, [
+                Shown(item.title, item.value[:PICTURED]) for item in shown
+            ], f"{label}_picture")
+        elif way_of(shown[-1].value)[0] == "image":
             self.save_images(
                 found, [Shown(item.title, item.value[None]) for item in shown],
                 f"{label}_picture"
@@ -229,7 +236,7 @@ class Album:
         """
         # 図より多くの件を書くので, 件の数を増やして計算し直す
         titles = [item.title for item in shown]
-        found = self.viewer.found(found.name, LISTED)
+        found = self.viewer.found(found.name, max(LISTED, self.viewer.count))
         if found.sizes is not None:
             # 始めの何件かだけが 1 行の値 (辺が 1 本のグラフなど)
             self.save_groups(found, label)
@@ -388,9 +395,11 @@ class Album:
                 })
         picture, text = joined_picture(rows)
         titles = [item.title for item in shown]
-        place = "" if found.kind == FIXED else (
-            self.source_text(found, titles, items_text(count))
-        )
+        place = self.source_text(found._replace(total=0), titles,
+                                 items_text(count))
+        if found.kind == FIXED and not found.matched:
+            # 1 行が 1 件とは言い切れない値は, 何行目かだけを書く
+            place = f"1〜{count} 行目" if found.total and count > 1 else ""
         order = f"上から {'、'.join(rows)}。" if len(rows) > 1 else ""
         order += f"左から {place}。" if place else ""
         self.save_file(
@@ -610,8 +619,11 @@ class Album:
         split, titles = self.viewer.split, list(titles)
         if split in self.viewer.composition.replaced:
             split = "train"
-        split = f"{place_name(split)}用の"
-        data = f"{split} {items}"
+        # 分割に分けずに毎回渡す表には, 分割の名前を付けない
+        split = "" if self.viewer.handed is not None else (
+            f"{place_name(split)}用の "
+        )
+        data = f"{split}{items}"
         drawn = [title for title in titles if found.sources[title] == DRAWN]
         given = [title for title in titles if found.sources[title] == DATA]
         if found.total and not self.is_matched(found, items):
@@ -619,7 +631,7 @@ class Album:
             names = "" if len(given) == len(titles) else (
                 f"{'、'.join(given)}は、"
             )
-            text = (f"{names}{split} {found.total:,} 件を全て使って計算した値"
+            text = (f"{names}{split}{found.total:,} 件を全て使って計算した値"
                     if given else "")
         elif not drawn:
             text = data if given else ""

@@ -35,6 +35,9 @@ from ml_found.utils.batch import move_to_device
 if TYPE_CHECKING:
     from ml_found.experiment import Experiment
 
+# 守る条件の重みがこれ以上なら, 重みを上げなくてよいことを伝える
+HEAVY = 10.0
+
 
 class Composer(Trainer):
     def __init__(
@@ -638,6 +641,11 @@ def train_composition(
         warnings.warn(note, stacklevel=2)
     scales = even_scales(composition, joint, loaders["train"],
                          data_names(tensors), experiment)
+    note = heavy_note(composition, joint)
+    if note:
+        notes = [*notes, note]
+        experiment.logger.warning(note)
+        warnings.warn(note, stacklevel=2)
     choose_best(composition, joint, experiment)
     composer = Composer(composition, joint, experiment)
     limit_gradients(composer, scales)
@@ -840,6 +848,39 @@ def limit_gradients(composer: Composer, scales: Optional[Scales]) -> None:
         "を大きく破っている間の大きな勾配で、学習が進まなくなるのを防ぎます。"
         "上限を自分で決めるときは trainer.grad_clip_norm を書いてください。"
     )
+
+
+def heavy_note(composition: Composition, joint: Joint) -> str:
+    """
+    守る条件に大きな重みを書いた課題で, 重みが要らないことを伝える文を返す関数
+
+    書いた重みは, 学習の前にそろえた強さにさらに掛かる. 条件だけが強くなり過ぎ
+    ると, 残りの式が小さくならない
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値 (乗数を用意した後のもの)
+
+    Returns
+    ----------
+    note: str
+        結果の読み方の文 (無ければ空)
+    """
+    names = [name for name in joint.conditions
+             if composition.terms[name].weight >= HEAVY]
+    if not names:
+        return ""
+    note = (
+        f"守る条件の {'、'.join(names)} に、{HEAVY:g} 以上の重みを書いていま"
+        "す。条件を守らせる強さは学習の前に自動で決めるので、ふつうは重みを上"
+        "げる必要がありません。大きな重みを書くと、残りの式の答えが悪くなるこ"
+        "とがあります。重みを消した結果とも比べてください。"
+    )
+
+    return note
 
 
 def unsettled_note(

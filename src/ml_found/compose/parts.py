@@ -42,14 +42,17 @@ CHUNK = 1024
 # 直すと, 求める値が追いつく前に強さだけが上がり, 条件を破ったまま止まる
 SETTLE_STEPS = 20
 
-# 破った量がこれより小さければ満たしたとみなし, 強さを上げない. 条件の値の散
-# らばりと, 今までに破った量の最大の, 小さい方に対する割合
+# 破った量がこれより小さければ満たしたとみなし, 強さを上げない. 比べる大きさ
+# (Multiplier.size) に対する割合
 MET = 1e-3
 
+# 一番大きく破った量が散らばりの何倍を超えたら, 散らばりが小さく出過ぎたとみな
+# すか. 3 倍や 5 倍では, 散らばりで足りている課題の強さまで変わる
+APART = 10
+
 # 乗数を 1 回直したときの変化が, 今の乗数の MOVING 倍より大きい間は, 強さを上げ
-# ない. 強くしなくても条件に近づくため. ただし, 今までで一番大きく破ったときに
-# 押し戻す力 (散らばりより大きく破ったら, 散らばりの分の力) が乗数の FIRM 倍に
-# 届くまでは, 弱過ぎるとみなして上げる
+# ない. 強くしなくても条件に近づくため. ただし, 比べる大きさの分だけ破ったとき
+# に押し戻す力が乗数の FIRM 倍に届くまでは, 弱過ぎるとみなして上げる
 MOVING = 0.3
 FIRM = 10
 
@@ -589,7 +592,7 @@ class Multiplier(nn.Module):
             ) for part in (broken, self.value)
         )
         self.most.copy_(torch.fmax(self.most, worst))
-        size = torch.minimum(self.most, self.spread)
+        size = self.size()
         met = worst <= MET * size
         weak = self.strength * size <= FIRM * held
         moving = (self.strength * worst > MOVING * held) & ~weak
@@ -599,6 +602,29 @@ class Multiplier(nn.Module):
         ))
         self.last.copy_(worst)
         self.waited.zero_()
+
+    def size(self) -> torch.Tensor:
+        """
+        破った量が小さいか大きいかを決めるときに, 比べる大きさを返す関数
+
+        ふだんは, 学習を通して一番大きく破った量と, 値の散らばりの小さい方. 無
+        作為に引いた値が打ち消し合う式 (たくさんの力を足した位置など) では, 散
+        らばりが, 実際に縮める差よりずっと小さく出る. その散らばりで比べると,
+        満たした後の揺れでも強さが上がり続けるので, 一番大きく破った量を使う
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        size: torch.Tensor
+            大きさ (組を並べたときは, 組ごと)
+        """
+        size = torch.where(self.most > APART * self.spread, self.most,
+                           torch.minimum(self.most, self.spread))
+
+        return size
 
     def broken(self) -> torch.Tensor:
         """
@@ -614,8 +640,7 @@ class Multiplier(nn.Module):
             組の順に並べた真偽 (1 組だけなら長さ 1). まだ 1 度も直していなけ
             れば True
         """
-        size = torch.minimum(self.most, self.spread)
-        broken = (self.last > MET * size).reshape(-1)
+        broken = (self.last > MET * self.size()).reshape(-1)
 
         return broken
 

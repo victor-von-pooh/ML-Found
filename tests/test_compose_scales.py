@@ -566,6 +566,81 @@ def test_small_limit_in_wide_range_is_reached(
     assert solution(run_dir)["x"] == pytest.approx([1] * 3, abs=1e-2)
 
 
+def test_small_spread_does_not_raise_strength_forever(tmp_path: Path) -> None:
+    """
+    決めた所で止まる, 一番小さい力の並びに届くことを確かめる関数. 無作為に引い
+    た力は打ち消し合うので, 行き先の散らばりは, 縮める差よりずっと小さい. その
+    散らばりで比べると, 満たした後も強さが上がり続ける. 答えは連立方程式で計算
+    した
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    count, span = 50, 0.02
+    moves = torch.stack([
+        span ** 2 * torch.arange(count - 1, -1, -1, dtype=torch.float64),
+        torch.full((count,), span, dtype=torch.float64)
+    ])
+    answer = moves.T @ torch.linalg.solve(
+        moves @ moves.T, torch.tensor([1.0, 0.0], dtype=torch.float64)
+    )
+    definition = {
+        "unknowns": {"力": {"shape": [count]}},
+        "loops": {"動き": {"steps": count, "state": {
+            "x": {"start": "0", "next": f"x + {span} * v"},
+            "v": {"start": "0", "next": f"v + {span} * 力[step]"}
+        }}},
+        "terms": {"合計": {"formula": "sum(力^2)"},
+                  "着く": {"formula": "x[-1] = 1"},
+                  "止まる": {"formula": "v[-1] = 0"}},
+        "steps": 50
+    }
+    _, run_dir = learn(tmp_path, definition, epochs=60, rate=2e-2,
+                       settle=True, seed=2)
+    found = torch.tensor(solution(run_dir)["力"], dtype=torch.float64)
+    assert (found - answer).abs().max() < 0.01 * answer.abs().max()
+
+
+@pytest.mark.parametrize(("weight", "told"), [(1, False), (10, True)])
+def test_heavy_conditions_are_told(
+    tmp_path: Path, weight: float, told: bool
+) -> None:
+    """
+    守る条件に大きな重みを書いたときだけ, 重みが要らないことをログと結果の説明
+    に書くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    weight: float
+        条件の重み
+    told: bool
+        書くか
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "unknowns": {"x": {"low": 0, "high": 5}},
+        "terms": {"小さく": {"formula": "x^2", "weight": 20},
+                  "下限": {"formula": "x >= 2", "weight": weight}},
+        "steps": 5
+    }
+    _, run_dir = learn(tmp_path, definition, epochs=2)
+    text = "守る条件の 下限 に、10 以上の重みを書いています"
+    log = (run_dir / "train.log").read_text(encoding="utf-8")
+    assert (text in log) == told
+    assert (text in evaluation(run_dir, "terms")["description"]) == told
+
+
 def test_flat_cost_is_not_slowed_by_strength(tmp_path: Path) -> None:
     """
     条件の中で費用の差が小さい課題でも, 条件を守らせる強さが上がり過ぎず, 費用

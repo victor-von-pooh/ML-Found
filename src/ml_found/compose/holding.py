@@ -22,7 +22,7 @@ from ml_found.compose.definition import STAGES, Composition
 from ml_found.compose.parts import Batch, Joint, batch_count
 from ml_found.compose.streams import generator_of
 from ml_modelcontrol.formula.compute import Formula, compute, tensor_of
-from ml_modelcontrol.formula.syntax import DRAWS, constant_number
+from ml_modelcontrol.formula.syntax import DRAWS, FUNCTIONS
 
 # 学習を通して強さを見直す回数と, 見直すまでに重ねる更新の回数の下限
 ROUNDS = 50
@@ -49,6 +49,12 @@ PLAIN = 2.0
 # かもしれないので, 力だけでは決めない
 LIGHT = 0.01
 ENOUGH = 1000.0
+
+# 中の値を何倍かすると, 結果も同じ倍率の, 決まった乗の倍になる関数と, その乗
+SCALED = {
+    "mean": 1, "sum": 1, "max": 1, "min": 1, "abs": 1, "relu": 1, "norm": 1,
+    "std": 1, "var": 2, "sqrt": 0.5, "d": 1
+}
 
 # 守れたとみなす, 一番大きく破った量に対する割合. 足される値が小さくする式の FAR
 # 倍より大きければ, まだ守れていないとみなす (始めだけ大きく破った課題では, 一番
@@ -610,7 +616,8 @@ def hold_terms(
                 even_pace(force, pull), fixed_size(formula, inner)
             )
     texts = []
-    if holds and all(enough) and not fitted and is_light(composition):
+    light = all(enough) and not fitted and is_light(composition, scope)
+    if holds and light:
         texts.append(
             f"守る条件の {'、'.join(holds)} は、小さくする式よりずっと強く効くの"
             "で、学習しながら強くはしません。守れていなければ、terms の weight "
@@ -634,7 +641,7 @@ def hold_terms(
     return texts
 
 
-def is_light(composition: Composition) -> bool:
+def is_light(composition: Composition, scope: Any) -> bool:
     """
     小さくする式の全てに, 小さな係数を書いたかを返す関数
 
@@ -642,6 +649,8 @@ def is_light(composition: Composition) -> bool:
     ----------
     composition: Composition
         並べた行
+    scope: Any
+        名前から値を引くもの
 
     Returns
     ----------
@@ -649,47 +658,109 @@ def is_light(composition: Composition) -> bool:
         重みと係数の積が, どの式でも LIGHT 以下なら True
     """
     light = all(
-        abs(term.weight) * coefficient_of(term.formula.tree) <= LIGHT
+        abs(term.weight) * coefficient_of(
+            term.formula.tree, composition, scope
+        ) <= LIGHT
         for term in composition.terms.values() if term.formula.relation is None
     )
 
     return light
 
 
-def coefficient_of(node: ast.AST) -> float:
+def coefficient_of(
+    node: ast.AST, composition: Composition, scope: Any
+) -> float:
     """
-    式の全体に掛けた数の大きさを返す関数
+    式の値の全体に掛かる, 決まった数の大きさを返す関数
+
+    同じ計算の式なら, 係数に名前を付けても, 途中の量に分けても, 平均や合計の中
+    に書いても, 同じ大きさになる
 
     Parameters
     ----------
     node: ast.AST
         式の構文木
+    composition: Composition
+        並べた行
+    scope: Any
+        名前から値を引くもの
 
     Returns
     ----------
     size: float
-        例: 1e-6 * mean(u^2) / 2 は 5e-7, mean(u^2) は 1. いくつかの式の和では,
-        一番大きいもの
+        例: 1e-6 * mean(u^2) / 2 は 5e-7, mean((0.1 * u)^2) は 0.01, mean(u^2)
+        は 1. いくつかの式の和では, 一番大きいもの (足しただけの決まった数は,
+        学習で変わらないので数えない)
     """
-    number, size = constant_number(node), 1.0
-    if number is not None:
-        size = abs(number)
+    value = fixed_value(node, composition, scope)
+    if value is not None:
+        return float(value.abs().max())
+    rows, inner = composition.book.rows, []
+    if isinstance(node, ast.Name) and node.id in rows:
+        inner = [rows[node.id]]
     elif isinstance(node, ast.UnaryOp):
-        size = coefficient_of(node.operand)
+        inner = [node.operand]
+    elif isinstance(node, ast.Subscript):
+        inner = [node.value]
     elif isinstance(node, ast.BinOp):
-        left, right = coefficient_of(node.left), coefficient_of(node.right)
+        inner = [node.left, node.right]
+    elif isinstance(node, ast.Call) and node.func.id in SCALED:
+        # d(f, x) の x のような 2 つ目からの引数は, 結果に掛からない
+        inner = node.args[:None if node.func.id in ("max", "min") else 1]
+    sizes = [coefficient_of(item, composition, scope) for item in inner]
+    size = max(sizes, default=1.0)
+    if isinstance(node, ast.Call):
+        size **= SCALED.get(node.func.id, 1)
+    elif isinstance(node, ast.BinOp):
+        fixed = [fixed_value(item, composition, scope) for item in inner]
         if isinstance(node.op, ast.Mult):
-            size = left * right
+            size = sizes[0] * sizes[1]
         elif isinstance(node.op, ast.Div):
-            size = left / (right or 1.0)
+            size = sizes[0] / (sizes[1] or 1.0)
         elif isinstance(node.op, (ast.Add, ast.Sub)):
-            size = max(left, right)
-        elif isinstance(node.op, ast.Pow) and (
-            constant_number(node.left) is not None
-        ):
-            size = left ** (constant_number(node.right) or 0)
+            size = max(one for one, still in zip(sizes, fixed)
+                       if still is None)
+        elif isinstance(node.op, ast.Pow):
+            power = fixed[1]
+            size = sizes[0] ** float(power) if (
+                power is not None and power.numel() == 1 and sizes[0] > 0
+            ) else 1.0
 
     return size
+
+
+def fixed_value(
+    node: ast.AST, composition: Composition, scope: Any
+) -> Optional[torch.Tensor]:
+    """
+    学習で変わらない式の値を返す関数
+
+    Parameters
+    ----------
+    node: ast.AST
+        式の構文木
+    composition: Composition
+        並べた行
+    scope: Any
+        名前から値を引くもの
+
+    Returns
+    ----------
+    value: Optional[torch.Tensor]
+        実数の値. 学習で変わる値, 点やデータで変わる値, 乱数, 複素数, 空の値を
+        使う式なら None
+    """
+    names = composition.reached(node)
+    if names & {*DRAWS} or (
+        names - {*composition.fixed, *composition.book.rows, *FUNCTIONS}
+    ):
+        return None
+    value = tensor_of(compute(node, scope))
+    if value.is_complex() or not value.numel():
+        return None
+
+    # Mac の GPU は倍精度の計算に対応しない
+    return value.cpu().double()
 
 
 def fixed_size(formula: Formula, scope: Any) -> float:

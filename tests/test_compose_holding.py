@@ -315,13 +315,15 @@ def test_only_light_goal_leaves_strength() -> None:
     for terms, held in (
         ({"小さく": {"formula": f"1e-6 * {goal}"}, **ends}, False),
         ({"小さく": {"formula": goal, "weight": 1e-6}, **ends}, False),
+        ({"小さく": {"formula": f"弱さ * {goal}"}, **ends}, False),
         ({"小さく": {"formula": goal}, **wide}, True),
         ({"小さく": {"formula": f"0.01 * {goal}"}, **ends}, True),
         ({"小さく": {"formula": f"1e-6 * {goal}"}, "別": {
             "formula": "1e-3 * mean(u) + mean(u^2)"
         }, **ends}, True)
     ):
-        joint = held_of({**STRING, "terms": terms})
+        joint = held_of({**STRING, "terms": terms,
+                         "constants": {"弱さ": 1e-6}})
         assert (joint.holds is not None) == held, terms
     x = torch.linspace(0, 1, 40)[:, None]
     joint = held_of({
@@ -336,15 +338,37 @@ def test_only_light_goal_leaves_strength() -> None:
 @pytest.mark.parametrize("formula, size", [
     ("mean(u^2)", 1), ("1e-6 * mean(u^2)", 1e-6),
     ("-0.5 * mean(u^2) / 2", 0.25), ("mean(u^2) * 0.001 * 2", 0.002),
-    ("10^-4 * mean(u^2)", 1e-4),
-    ("0.1 * mean(u) + 1e-6 * mean(u^2)", 0.1), ("mean(1e-6 * u)", 1)
+    ("10^-4 * mean(u^2)", 1e-4), ("mean(u^2) / 1000", 1e-3),
+    ("0.1 * mean(u) + 1e-6 * mean(u^2)", 0.1), ("1e-6 * mean(u^2) + 5", 1e-6),
+    # 名前を付けた係数と, 途中の量に分けた式
+    ("弱さ * mean(u^2)", 1e-4), ("弱さ^2 * mean(u^2)", 1e-8),
+    ("mean(u^2) / 強さ", 1e-3), ("曲がり", 1e-4), ("弱さ * 半分", 5e-5),
+    ("重み[0] * mean(u^2)", 0.01), ("mean(重み * u)", 0.02),
+    # 平均や合計や微分の中の係数
+    ("mean(1e-6 * u)", 1e-6), ("mean((0.01 * u)^2)", 1e-4),
+    ("sum(1e-6 * abs(u))", 1e-6), ("var(0.1 * u)", 0.01),
+    ("mean(d(弱さ * u, x)^2)", 1e-8), ("max(1e-6 * mean(u), mean(u^2))", 1),
+    # 式の全体には掛からない数と, 学習で変わる値を掛けた式
+    ("mean(sin(1e-6 * u))", 1), ("mean(u^2) * mean(u)", 1),
+    ("progress * mean(u^2)", 1), ("mean(1e-6 * x * u)", 1e-6)
 ])
 def test_coefficient_is_read(formula: str, size: float) -> None:
     """
-    式の全体に掛けた数を読む. mean の中に掛けた数は, 式の全体に掛けた数とみなさ
-    ない
+    式の全体に掛かる数を読む. 同じ計算の式なら, 数に名前を付けても, 途中の量に分
+    けても, 平均や微分の中に書いても, 同じ大きさになる
     """
-    found = holding.coefficient_of(Formula(formula, ("u",)).tree)
+    composition = Composition({
+        **STRING, "constants": {"弱さ": 1e-4, "強さ": 1000, "重み": [0.01, 0.02]},
+        "values": {"曲がり": "弱さ * mean(d(u, x)^2)", "半分": "mean(u^2) / 2"},
+        "terms": {"小さく": {"formula": "弱さ * mean(u^2) * 強さ * 重み[0]"}}
+    })
+    joint = joint_of(composition, {"u": Curve(high=1.0)}, 0)
+    loaders = loaders_of(composition, None, 32)
+    scope = composition.scope(joint, composition.prepared(
+        joint, next(iter(loaders["train"]))
+    ))
+    tree = Formula(formula, ("u",)).tree
+    found = holding.coefficient_of(tree, composition, scope)
     assert found == pytest.approx(size)
 
 

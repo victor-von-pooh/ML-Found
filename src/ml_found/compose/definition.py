@@ -263,6 +263,28 @@ class Composition:
 
         return staged
 
+    def stopped(self, names: Iterable[str]) -> list[str]:
+        """
+        決めた式のうち, stop を使うものを返す関数
+
+        stop は, ほかの式で動かすものを決まった数として扱うときに使う. 式ごとに
+        別のものを良くするので, 足した値は良し悪しを表さない
+
+        Parameters
+        ----------
+        names: Iterable[str]
+            小さくする式と満たす式の名前
+
+        Returns
+        ----------
+        stopped: list[str]
+            途中の量や繰り返しを通して使うものも含めた, 式の名前
+        """
+        stopped = [name for name in names
+                   if "stop" in self.uses(self.terms[name].formula)]
+
+        return stopped
+
     @property
     def several(self) -> bool:
         """

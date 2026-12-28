@@ -11,7 +11,9 @@ import numpy as np
 import torch
 
 from ml_found.compose.checks import place_name
-from ml_found.compose.labels import row_title, table_size
+from ml_found.compose.labels import (
+    first_number, named_values, row_title, table_size
+)
 from ml_found.compose.solids import save_solid
 from ml_found.compose.uses import (
     DATA, DRAWN, FIXED, LISTED, PLACES, Found, Shown, Viewer
@@ -37,8 +39,8 @@ IMAGE_SIDE, TABLE_SIDE, TABLE_SIZE = 8, 16, 64
 # 図にする 1 つの値の列の数の上限
 COLUMNS = 4
 
-# グラフの頂点ごとの値などの, 番号の列の見出しと, 線の図にする行の数の上限
-ORDER, GROUP_POINTS = "番号 (0 から)", 1_000
+# グラフの頂点ごとの値などの, 線の図にする行の数の上限
+GROUP_POINTS = 1_000
 
 # 0 から 1 の画像とみなす値の下限と上限 (学んだモデルの出力は少しはみ出す)
 BRIGHT = (-0.25, 1.25)
@@ -60,6 +62,9 @@ class Album:
         self.epoch = epoch
         self.note = note
         self.title = ""
+
+        # 表と図の番号を何から数えるか (答えが 0 から数えた番号になる課題は 0)
+        self.first = first_number(viewer.composition.settings["unknowns"])
 
     def save(self, name: str, label: str) -> None:
         """
@@ -148,15 +153,15 @@ class Album:
             value = item.value.reshape(1) if item.value.ndim == 0 else (
                 item.value
             )
-            columns.update(columns_of(item.title, value))
+            columns.update(self.named_columns(found, item.title, value))
         count = len(next(iter(columns.values())))
         text = formula_text(found, shown[-1].title)
         titles = [item.title for item in shown]
-        place = self.source_text(found, titles, items_text(count))
+        place = self.source_text(found, titles, count)
 
         # 求めた値とデータを並べた表は, 1 行が 1 件. 行の意味を取り違えないよう
         # に, 上からの順で並べたことも書く
-        matched = self.is_matched(found, items_text(count))
+        matched = self.is_matched(found, count)
         order = "件" if matched else "番号"
         note = f"{place}です。" if place else ""
         if matched:
@@ -166,14 +171,64 @@ class Album:
         if count >= TABLE_SIDE and len(columns) <= COLUMNS:
             self.save_curve(label, numbered(order, count, {
                 name: column.tolist() for name, column in columns.items()
-            }), f"{text} ({place})" if place else text)
+                if isinstance(column, torch.Tensor)
+            }, self.first), f"{text} ({place})" if place else text)
         # 並べ替えた値などもある表では, 行の名前がどの値のものか分からないので
         # 付けない
         names = {} if place and not matched else (
             self.row_names(found, titles, columns, count)
         )
-        self.save_table(label, numbered(order, count, {**names, **columns}),
-                        f"{text}。{note}")
+        self.save_table(label, numbered(order, count, {**names, **columns},
+                                        self.first), f"{text}。{note}")
+
+    def unknown_of(self, found: Found, title: str) -> Mapping:
+        """
+        表に並べた値が求める値そのものなら, その設定を返す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        title: str
+            表に並べる値の見出し
+
+        Returns
+        ----------
+        item: Mapping
+            求める値の設定 (求める値を使って計算した値なら空)
+        """
+        text = found.text if title == found.name else title
+        item = self.viewer.composition.settings["unknowns"].get(text, {})
+
+        return item
+
+    def named_columns(
+        self, found: Found, title: str, value: torch.Tensor
+    ) -> dict[str, Any]:
+        """
+        値を列に分け, 番号の列の横に, 番号が指すものの名前の列を足す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        title: str
+            見出し
+        value: torch.Tensor
+            先頭の軸に行が並ぶ値
+
+        Returns
+        ----------
+        columns: dict[str, Any]
+            列の名前から値 (名前の列は文字の並び)
+        """
+        item = self.unknown_of(found, title)
+        columns: dict[str, Any] = {}
+        for name, column in columns_of(title, value, self.first).items():
+            columns[name] = column
+            columns.update(named_values(item, name, column))
+
+        return columns
 
     def row_names(
         self, found: Found, titles: Iterable[str], columns: Mapping[str, Any],
@@ -199,13 +254,11 @@ class Album:
             見出しから名前 (求める値そのものを並べない表と, 行に名前の無い求める
             値なら空)
         """
-        unknowns = self.viewer.composition.settings["unknowns"]
-        texts = [found.text if title == found.name else title
-                 for title in titles]
+        items = [self.unknown_of(found, title) for title in titles]
         names = next((
-            {row_title(columns): list(map(str, unknowns[text]["rows"]))}
-            for text in texts if unknowns.get(text, {}).get("rows") is not None
-            and table_size(unknowns[text])[0] == count
+            {row_title(columns): list(map(str, item["rows"]))}
+            for item in items if item.get("rows") is not None
+            and table_size(item)[0] == count
         ), {})
 
         return names
@@ -271,16 +324,17 @@ class Album:
         count = min(len(item.value) for item in shown)
         columns: dict = {}
         for item in shown:
-            columns.update(columns_of(item.title, item.value[:count]))
+            columns.update(columns_of(item.title, item.value[:count],
+                                      self.first))
         if self.viewer.composition.followed:
             # 件と対応する求める値の行に付けた名前も並べる
             names = self.row_names(found, titles, columns,
                                    self.viewer.full.count)
             columns = {**{title: values[:count] for title, values
                           in names.items()}, **columns}
-        place = self.source_text(found, titles, items_text(count))
+        place = self.source_text(found, titles, count)
         self.save_table(
-            label, numbered("件", count, columns),
+            label, numbered("件", count, columns, self.first),
             f"{formula_text(found, titles[-1])}。1 行が 1 件です ({place})。"
         )
 
@@ -303,21 +357,21 @@ class Album:
         found = self.viewer.found(found.name, LISTED)
         columns: dict = {}
         for item in found.shown:
-            columns.update(columns_of(item.title, item.value))
+            columns.update(columns_of(item.title, item.value, self.first))
         titles = [item.title for item in found.shown]
         count = len(found.shown[-1].value)
         text = formula_text(found)
 
         # 番号は, 辺の両端に書く頂点の番号と同じく 0 から数える
         sizes = found.sizes
-        order = titled(ORDER, columns)
+        order = titled(counted("番号", 0), columns)
         places = torch.cat([torch.arange(size) for size in sizes])
-        items = torch.arange(1, len(sizes) + 1).repeat_interleave(
+        items = self.first + torch.arange(len(sizes)).repeat_interleave(
             torch.tensor(sizes)
         )
-        table = {titled("件", columns): items[:count], order: places[:count],
-                 **columns}
-        place = self.source_text(found, titles, items_text(len(sizes)))
+        table = {titled(counted("件", self.first), columns): items[:count],
+                 order: places[:count], **columns}
+        place = self.source_text(found, titles, len(sizes))
         notes = [f"1 件 (1 枚のグラフなど) が何行かになります ({place})。"
                  "番号は、件の中の上からの順です。"]
         if len(sizes) < self.viewer.data.count:
@@ -334,7 +388,7 @@ class Album:
         lined: dict = {}
         for item in (*(item for item in others
                        if item.title not in self.viewer.data.numbered), last):
-            lined.update(columns_of(item.title, item.value))
+            lined.update(columns_of(item.title, item.value, self.first))
         drawn = dict(list(lined.items())[-2 * COLUMNS:])
         start = 0
         for index, size in enumerate(sizes[:PICTURED]):
@@ -344,7 +398,7 @@ class Album:
             length = len(lines[next(iter(lines))])
             if length < 2:
                 continue
-            place = self.source_text(found, titles, f"{index + 1} 件目")
+            place = self.source_text(found, titles, 1, index)
             cut = f"、始めの {length:,} 行" if length < size else ""
             self.save_curve(f"{label}_{index + 1}", {
                 order: list(range(length)),
@@ -380,13 +434,14 @@ class Album:
                     value = value.T
                 columns.update({
                     name: column.tolist() for name, column
-                    in columns_of(item.title, value).items()
+                    in columns_of(item.title, value, self.first).items()
                 })
-            place = self.source_text(found, titles, f"{index + 1} 件目")
+            place = self.source_text(found, titles, 1, index)
             text = formula_text(found, titles[-1])
             count = len(next(iter(columns.values())))
             self.save_curve(
-                f"{label}_{index + 1}", numbered("番号", count, columns),
+                f"{label}_{index + 1}",
+                numbered("番号", count, columns, self.first),
                 f"{text} ({place})" if place else text
             )
 
@@ -422,16 +477,18 @@ class Album:
             else:
                 # 色とみなせない数のチャンネルは, 1 つずつの絵にする
                 rows.update({
-                    f"{title} {channel + 1}": value[:, channel, None].float()
+                    f"{title} {channel + self.first}":
+                    value[:, channel, None].float()
                     for channel in range(value.shape[1])
                 })
         picture, text = joined_picture(rows)
         titles = [item.title for item in shown]
-        place = self.source_text(found._replace(total=0), titles,
-                                 items_text(count))
+        place = self.source_text(found._replace(total=0), titles, count)
         if found.kind == FIXED and not found.matched:
             # 1 行が 1 件とは言い切れない値は, 何行目かだけを書く
-            place = f"1〜{count} 行目" if found.total and count > 1 else ""
+            place = "" if not found.total or count == 1 else (
+                f"1〜{count} 行目" if self.first else f"始めの {count} 行"
+            )
         order = f"上から {'、'.join(rows)}。" if len(rows) > 1 else ""
         order += f"左から {place}。" if place else ""
         self.save_file(
@@ -459,8 +516,7 @@ class Album:
         None
         """
         for index, item in enumerate(reversed(shown)):
-            place = self.source_text(found, [item.title],
-                                     items_text(len(item.value)))
+            place = self.source_text(found, [item.title], len(item.value))
             text = formula_text(found, item.title)
             shape = " × ".join(map(str, item.value.shape))
             with tempfile.TemporaryDirectory() as folder:
@@ -606,7 +662,7 @@ class Album:
             write_csv(path, columns)
             self.save_file(label, path, caption)
 
-    def is_matched(self, found: Found, items: str) -> bool:
+    def is_matched(self, found: Found, count: int) -> bool:
         """
         全ての件を一度に渡して計算した値の, 1 行が 1 件かを返す関数
 
@@ -614,20 +670,21 @@ class Album:
         ----------
         found: Found
             計算した結果
-        items: str
-            「1〜4 件目」のような件の番号 (行の数)
+        count: int
+            図か表に並べた行の数
 
         Returns
         ----------
         matched: bool
             1 行が 1 件なら True
         """
-        matched = found.matched and items == items_text(found.total)
+        matched = found.matched and count == found.total
 
         return matched
 
     def source_text(
-        self, found: Found, titles: Iterable[str], items: str
+        self, found: Found, titles: Iterable[str], count: int,
+        index: Optional[int] = None
     ) -> str:
         """
         何の何件目かの文を返す関数
@@ -638,8 +695,10 @@ class Album:
             計算した結果
         titles: Iterable[str]
             図か表に並べた値の見出し
-        items: str
-            「1〜4 件目」のような件の番号
+        count: int
+            図か表に並べた件の数
+        index: Optional[int] = None
+            1 件だけを図にしたときの, 0 から数えた件の番号
 
         Returns
         ----------
@@ -653,24 +712,27 @@ class Album:
             split = "train"
         # 分割に分けずに毎回渡す表には, 分割の名前を付けない
         split = "" if self.viewer.handed is not None else (
-            f"{place_name(split)}用の "
+            f"{place_name(split)}用の"
         )
-        data = f"{split}{items}"
+        full = self.viewer.full
+        total = None if full is None else full.count
+        data = joined(split, items_text(count, index, self.first, total))
+        made = joined("作った", items_text(count, index, self.first))
         drawn = [title for title in titles if found.sources[title] == DRAWN]
         given = [title for title in titles if found.sources[title] == DATA]
-        if found.total and not self.is_matched(found, items):
+        if found.total and not self.is_matched(found, count):
             # 1 行が 1 件でない表では, どの値にデータを使ったかを書く
             names = "" if len(given) == len(titles) else (
                 f"{'、'.join(given)}は、"
             )
-            text = (f"{names}{split}{found.total:,} 件を全て使って計算した値"
-                    if given else "")
+            used = joined(split, f"{found.total:,} 件")
+            text = f"{names}{used}を全て使って計算した値" if given else ""
         elif not drawn:
             text = data if given else ""
         elif not given:
-            text = f"作った {items}"
+            text = made
         else:
-            text = (f"{'、'.join(drawn)}は作った {items}、"
+            text = (f"{'、'.join(drawn)}は{made}、"
                     f"{'、'.join(given)}は{data}")
 
         return text
@@ -741,23 +803,62 @@ def beside_label(label: str, index: int) -> str:
     return name
 
 
-def items_text(count: int) -> str:
+def items_text(
+    count: int, index: Optional[int] = None, first: int = 1,
+    total: Optional[int] = None
+) -> str:
     """
-    始めから何件目までかの文を返す関数
+    どの件かの文を返す関数
 
     Parameters
     ----------
     count: int
-        件の数
+        始めから並べた件の数
+    index: Optional[int] = None
+        1 件だけのときの, 0 から数えた件の番号
+    first: int = 1
+        件を何から数えるか. 0 なら, 答えの番号と読み違える「1 件目」を書かない
+    total: Optional[int] = None
+        データの件の数 (作った値なら None)
 
     Returns
     ----------
     text: str
-        文
+        「1〜4 件目」か「全 7 件」のような文
     """
-    text = "1 件目" if count == 1 else f"1〜{count} 件目"
+    if first and index is not None:
+        text = f"{index + first} 件目"
+    elif first:
+        text = "1 件目" if count == 1 else f"1〜{count} 件目"
+    elif index is not None:
+        text = f"0 から数えて {index} 番の件"
+    elif total is None:
+        text = f"{count:,} 件"
+    else:
+        text = f"{'全' if count == total else '始めの'} {count:,} 件"
 
     return text
+
+
+def joined(text: str, items: str) -> str:
+    """
+    「テスト用の」のような言葉の後に, 件の文をつなぐ関数
+
+    Parameters
+    ----------
+    text: str
+        前に置く言葉 (無ければ空)
+    items: str
+        件の文
+
+    Returns
+    ----------
+    joined: str
+        つないだ文. 数で始まる文の前だけに空白を入れる
+    """
+    space = " " if text and items[0].isdigit() else ""
+
+    return f"{text}{space}{items}"
 
 
 def formula_text(found: Found, title: Optional[str] = None) -> str:
@@ -841,7 +942,9 @@ def answer_way(value: torch.Tensor) -> tuple:
     return way
 
 
-def columns_of(title: str, value: torch.Tensor) -> dict[str, torch.Tensor]:
+def columns_of(
+    title: str, value: torch.Tensor, first: int = 1
+) -> dict[str, torch.Tensor]:
     """
     先頭の軸に並んだ値を, 実数の列に分ける関数
 
@@ -851,12 +954,14 @@ def columns_of(title: str, value: torch.Tensor) -> dict[str, torch.Tensor]:
         見出し
     value: torch.Tensor
         先頭の軸に件か点が並ぶ値
+    first: int = 1
+        列の番号を何から数えるか
 
     Returns
     ----------
     columns: dict[str, torch.Tensor]
-        列の名前から値. 列が 2 つ以上なら 1 からの番号を付け, 複素数は実部と
-        虚部に分ける
+        列の名前から値. 列が 2 つ以上なら番号を付け, 複素数は実部と虚部に
+        分ける
     """
     value = value.cpu()
     shape = value.shape[1:]
@@ -865,7 +970,7 @@ def columns_of(title: str, value: torch.Tensor) -> dict[str, torch.Tensor]:
     for index in range(table.shape[1]):
         places = np.unravel_index(index, shape) if shape else ()
         name = title if table.shape[1] == 1 else (
-            f"{title} {'-'.join(str(place + 1) for place in places)}"
+            f"{title} {'-'.join(str(place + first) for place in places)}"
         )
         column = table[:, index]
         if column.is_complex():
@@ -898,9 +1003,32 @@ def titled(name: str, columns: Mapping[str, Any]) -> str:
     return title
 
 
-def numbered(name: str, count: int, columns: Mapping[str, Any]) -> dict:
+def counted(name: str, first: int) -> str:
     """
-    列の前に, 1 からの番号の列を足す関数
+    番号の列の見出しに, 0 から数えることを書き足す関数
+
+    Parameters
+    ----------
+    name: str
+        番号の列の見出し
+    first: int
+        何から数えるか
+
+    Returns
+    ----------
+    title: str
+        見出し (1 から数えるならそのまま)
+    """
+    title = name if first else f"{name} (0 から)"
+
+    return title
+
+
+def numbered(
+    name: str, count: int, columns: Mapping[str, Any], first: int = 1
+) -> dict:
+    """
+    列の前に, 番号の列を足す関数
 
     Parameters
     ----------
@@ -910,13 +1038,16 @@ def numbered(name: str, count: int, columns: Mapping[str, Any]) -> dict:
         行の数
     columns: Mapping[str, Any]
         列の名前から値の並び
+    first: int = 1
+        何から数えるか
 
     Returns
     ----------
     table: dict
         番号の列を足した並び
     """
-    table = {titled(name, columns): list(range(1, count + 1)), **columns}
+    title = titled(counted(name, first), columns)
+    table = {title: list(range(first, first + count)), **columns}
 
     return table
 

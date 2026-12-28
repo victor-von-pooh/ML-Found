@@ -16,7 +16,7 @@ from torch import nn
 from ml_found import load_evaluations
 from ml_found.compose import definition_errors
 from ml_found.compose.figures import (
-    joined_picture, number_text, numbered, way_of
+    items_text, joined_picture, number_text, numbered, way_of
 )
 from ml_found.compose.uses import LISTED
 from ml_found.experiment.results import load_samples
@@ -570,7 +570,7 @@ def test_answers_beside_data(tmp_path: Path) -> None:
     item, path = sample(run_dir, "use_1")
     with path.open(encoding="utf-8-sig") as file:
         lines = list(csv.reader(file))
-    assert lines[0] == ["件", "名前", "値段", "重さ", "入れる物"]
+    assert lines[0] == ["件 (0 から)", "名前", "値段", "重さ", "入れる物"]
     assert [line[1] for line in lines[1:]] == (
         PACKING["unknowns"]["入れる"]["rows"]
     )
@@ -578,45 +578,45 @@ def test_answers_beside_data(tmp_path: Path) -> None:
         [[float(cell) for cell in line[2:]] for line in lines[1:]],
         np.stack([price, weight, kept], 1)
     )
-    assert "1 行が 1 件です (テスト用の 1〜6 件目)。求めた値も、" in (
+    assert "1 行が 1 件です (テスト用の全 6 件)。求めた値も、" in (
         item["caption"]
     )
 
     # 全体で 1 つになる値は, 決まった 1 つの値として残す
     total = table(run_dir, "use_1_beside_1")[1]
-    np.testing.assert_allclose(total, [[1, (weight * kept).sum()]])
+    np.testing.assert_allclose(total, [[0, (weight * kept).sum()]])
     np.testing.assert_allclose(table(run_dir, "use_3")[1],
-                               [[1, (price * kept).sum()]])
+                               [[0, (price * kept).sum()]])
     assert "テスト用の 6 件を全て使って計算した値です" in (
         sample(run_dir, "use_3")[0]["caption"]
     )
     head, rows = table(run_dir, "use_2")
-    assert head == ["件", "値段", "払う値段"]
+    assert head == ["件 (0 から)", "値段", "払う値段"]
     np.testing.assert_allclose(rows[:, 2], price * kept)
     np.testing.assert_allclose(table(run_dir, "use_4")[1][:, 1],
                                price / price.sum(), rtol=1e-6)
 
     # 順番の並びの値には, 件の順の値を黙って並べない
     head, rows = table(run_dir, "use_5")
-    assert head == ["番号", "重さ[順番]", "回る順"]
+    assert head == ["番号 (0 から)", "重さ[順番]", "回る順"]
     np.testing.assert_allclose(rows[:, 1:], np.stack([weight[order], order],
                                                      1))
     assert "重さ[順番]は、テスト用の 6 件を" in (
         sample(run_dir, "use_5")[0]["caption"]
     )
-    assert table(run_dir, "use_6")[0] == ["番号", "並べた値段"]
+    assert table(run_dir, "use_6")[0] == ["番号 (0 から)", "並べた値段"]
     head, rows = table(run_dir, "use_7")
-    assert head == ["件", "値段", "着く時刻"]
+    assert head == ["件 (0 から)", "値段", "着く時刻"]
     np.testing.assert_allclose(rows[order, 2], weight[order].cumsum())
-    assert table(run_dir, "use_8")[0] == ["件", "値段", "二倍"]
+    assert table(run_dir, "use_8")[0] == ["件 (0 から)", "値段", "二倍"]
     head, rows = table(run_dir, "use_9")
-    assert head == ["件", "値段", "回る番"]
+    assert head == ["件 (0 から)", "値段", "回る番"]
     np.testing.assert_allclose(rows[order, 2], range(6))
-    assert table(run_dir, "use_10")[0] == ["件", "値段", "分け前"]
+    assert table(run_dir, "use_10")[0] == ["件 (0 から)", "値段", "分け前"]
 
     # 並べ替えた値と並べた表を, 1 行が 1 件とは言わない
     head, rows = table(run_dir, "use_11")
-    assert head == ["番号", "値段", "入れる", "安い順"]
+    assert head == ["番号 (0 から)", "値段", "入れる", "安い順"]
     np.testing.assert_allclose(rows[:, 3], np.sort(price))
     assert "1 行が 1 件" not in sample(run_dir, "use_11")[0]["caption"]
 
@@ -812,7 +812,14 @@ def test_rows_of_items(
     caption = sample(run_dir, "use_1")[0]["caption"]
     assert ("1 行が 1 件です" in caption) == matched, caption
     assert ("テスト用の" in caption) == (way == "tensors"), caption
-    assert head[0] == ("件" if matched else "番号"), head
+
+    # 番号の答えと読み違えないように, 番号を求める課題は表も 0 から数える
+    first = 1 if problem == "充電する" else 0
+    title = "件" if matched else "番号"
+    assert head[0] == (title if first else f"{title} (0 から)"), head
+    assert rows[:, 0].tolist() == [first + index for index in range(6)]
+    if matched:
+        assert ("1〜6 件目" if first else "全 6 件") in caption, caption
 
     # 表の値は, 答えとデータから直に計算した値と同じ
     answer = {name: value.numpy() for name, value
@@ -828,6 +835,73 @@ def test_rows_of_items(
         np.testing.assert_allclose(
             rows[:, -1], data["費用"][np.arange(6), answer["仕事"]]
         )
+
+
+@pytest.mark.parametrize("way", ["tensors", "given"])
+def test_names_in_uses(tmp_path: Path, way: str) -> None:
+    """
+    使う値の表でも, 順番と番号の横に, 番号が指すものの名前を並べることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    way: str
+        データの渡し方
+
+    Returns
+    ----------
+    None
+    """
+    people = ["佐藤", "鈴木", "田中", "高橋", "伊藤", "渡辺"]
+    definition = {
+        **ANSWERS["拠点を開く"], "search": {"budget": 30},
+        "uses": {"答え": {"formula": "担当", "beside": ["荷物"]},
+                 "始めの 1 つ": {"formula": "担当[:1]"}}
+    }
+    definition["unknowns"] = {
+        **definition["unknowns"],
+        "担当": {"shape": [6], "choice": 6, "names": people}
+    }
+    composer, run_dir = learn(tmp_path, definition, epochs=1, **passed(way))
+    with open(sample(run_dir, "use_1")[1], encoding="utf-8-sig",
+              newline="") as file:
+        head, *rows = csv.reader(file)
+    assert head == ["件 (0 から)", "荷物", "答え", "答え (名前)"]
+    answer = composer.model.unknowns.actual()["担当"].tolist()
+    assert [row[2:] for row in rows] == [
+        [str(index), people[index]] for index in answer
+    ]
+    caption = sample(run_dir, "use_1")[0]["caption"]
+    where = "テスト用の全 6 件" if way == "tensors" else "全 6 件"
+    assert f"1 行が 1 件です ({where})。" in caption, caption
+
+    # 求める値を使って計算した値には, 名前を付けない
+    assert table(run_dir, "use_2")[0] == ["番号 (0 から)", "始めの 1 つ"]
+
+
+@pytest.mark.parametrize("values, text", [
+    ((1,), "1 件目"), ((4,), "1〜4 件目"), ((1, 2), "3 件目"),
+    ((7, None, 0, 7), "全 7 件"), ((200, None, 0, 1500), "始めの 200 件"),
+    ((1, 2, 0, 7), "0 から数えて 2 番の件"), ((4, None, 0), "4 件")
+])
+def test_items_text(values: tuple, text: str) -> None:
+    """
+    どの件かの文が, 件を何から数えるかで変わることを確かめる関数
+
+    Parameters
+    ----------
+    values: tuple
+        件の数, 1 件だけのときの番号, 何から数えるか, データの件の数
+    text: str
+        文
+
+    Returns
+    ----------
+    None
+    """
+    assert items_text(*values) == text
 
 
 @pytest.mark.parametrize("way", ["tensors", "given"])

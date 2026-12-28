@@ -418,9 +418,11 @@ def place_text(album: "Album", found: Found, index: int) -> str:
         文
     """
     matched = found.kind != FIXED or found.matched
-    text = album.source_text(found._replace(total=0), [found.name],
-                             f"{index + 1} 件目") if matched else (
-        f"先頭の軸の {index + 1} 番目"
+    text = album.source_text(
+        found._replace(total=0), [found.name], 1, index
+    ) if matched else (
+        f"先頭の軸の {index + 1} 番目" if album.first
+        else f"先頭の軸で 0 から数えて {index} 番"
     )
 
     return text

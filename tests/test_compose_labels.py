@@ -192,11 +192,64 @@ def test_searched_table(tmp_path: Path) -> None:
     assert head == ["名前", "担当"] and "0 から数えた番号" in caption
     assert "最良とは限りません" in caption
     head, rows, caption = found["solution_2"]
-    assert (head, rows) == (["番号", "人数"], [["1", "2"]])
+    assert (head, rows) == (["番号 (0 から)", "人数"], [["0", "2"]])
     assert "0 から数えた番号" not in caption
     head, rows, caption = found["solution_3"]
-    assert head == ["番号", "回る店"] and rows[0] == ["1", "0"]
+    assert head == ["番号 (0 から)", "回る店"] and rows[0] == ["0", "0"]
     assert "0 から数えた番号" in caption
+
+
+def test_named_numbers(tmp_path: Path) -> None:
+    """
+    順番と番号の答えの横に, 番号が指すものの名前を並べることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "constants": {"費用": [[3.0, 1.0], [1.0, 3.0], [2.0, 5.0]],
+                      "日": [0, 1, 2], "望み": [2, 0, 1]},
+        "unknowns": {
+            "道順": {"order": 3, "names": ["倉庫", "店 1", "店 2"]},
+            "担当": {"choice": 2, "shape": [3], "names": ["佐藤", "鈴木"],
+                   "rows": ["月", "火", "水"]},
+            "当番": {"choice": 2, "shape": [2, 2], "names": [2024, 2025]}
+        },
+        "terms": {"費用の合計": {"formula": (
+            "sum(費用[日, 担当]) + sum((道順 - 望み)**2) + sum(当番[:, 0]) - "
+            "sum(当番[:, 1])"
+        )}},
+        "search": {"budget": 800}
+    }
+    _, run_dir = learn(tmp_path, definition, epochs=1)
+    found = tables(run_dir)
+    head, rows, caption = found["solution_1"]
+    assert head == ["番号 (0 から)", "道順", "道順 (名前)"]
+    assert rows == [["0", "2", "店 2"], ["1", "0", "倉庫"], ["2", "1", "店 1"]]
+    assert caption.startswith(
+        "求めた値 道順。値は、0 から数えた番号です。その番号が指すものの名前を、"
+        "すぐ右の列に書いています。"
+    )
+    head, rows, _ = found["solution_2"]
+    assert head == ["名前", "担当", "担当 (名前)"]
+    assert rows == [["月", "1", "鈴木"], ["火", "0", "佐藤"], ["水", "0", "佐藤"]]
+    head, rows, _ = found["solution_3"]
+    assert head == ["番号 (0 から)", "当番 0", "当番 0 (名前)", "当番 1",
+                    "当番 1 (名前)"]
+    assert rows == [["0", "0", "2024", "1", "2025"],
+                    ["1", "0", "2024", "1", "2025"]]
+
+    # 式と solution.json の値は, 番号のまま
+    assert solution(run_dir)["道順"] == [2, 0, 1]
+    item = evaluation(run_dir, "solution")
+    assert item["columns"][:3] == ["index", "道順", "道順 (名前)"]
+    assert item["rows"][1]["道順 (名前)"] == "倉庫"
 
 
 @pytest.mark.parametrize("item, words", [
@@ -228,3 +281,58 @@ def test_label_errors(item: dict, words: str) -> None:
                   "terms": {"大きさ": {"formula": "mean(p**2)"}}}
     errors = definition_errors(definition)
     assert len(errors) == 1 and words in errors[0] and "「p」" in errors[0]
+
+
+@pytest.mark.parametrize("item, words", [
+    ({"order": 3, "names": ["東", "西"]},
+     "names は 2 個ですが、order は 3 です。番号 0 から順に、3 個の名前を"),
+    ({"choice": 2, "names": ["東", "西", "南"]},
+     "names は 3 個ですが、choice は 2 です。番号 0 から順に、2 個の名前を"),
+    ({"order": 3, "names": ["店", "店", "駅"]},
+     "同じ名前が 2 つ以上あります (店)。どちらのことか分からないので、"),
+    ({"order": 3, "names": "店"}, "[東, 西] のように並べて"),
+    ({"order": 3, "names": []}, "[東, 西] のように並べて"),
+    ({"binary": True, "names": ["しない", "する"]},
+     "names は、順番 (order) か番号 (choice) の求める値だけに書けます。"),
+    ({"names": ["東", "西"]},
+     "行の名前は rows に、列の名前は columns に書いてください。")
+])
+def test_names_errors(item: dict, words: str) -> None:
+    """
+    番号が指すものの名前の間違いを, 直し方と一緒に断ることを確かめる関数
+
+    Parameters
+    ----------
+    item: dict
+        求める値の書き方
+    words: str
+        文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    definition = {"unknowns": {"p": item},
+                  "terms": {"大きさ": {"formula": "sum(p * 2.0)"}}}
+    errors = definition_errors(definition)
+    assert len(errors) == 1 and words in errors[0] and "「p」" in errors[0]
+
+
+@pytest.mark.parametrize("item", [{"order": "3"}, {"choice": 2.5}])
+def test_names_of_broken_counts(item: dict) -> None:
+    """
+    順番と番号の数が整数でない間違いを, 名前を付けても伝えることを確かめる関数
+
+    Parameters
+    ----------
+    item: dict
+        求める値の書き方
+
+    Returns
+    ----------
+    None
+    """
+    definition = {"unknowns": {"p": {**item, "names": ["東", "西", "南"]}},
+                  "terms": {"大きさ": {"formula": "sum(p * 2.0)"}}}
+    errors = definition_errors(definition)
+    assert errors and all("names は 3 個" not in error for error in errors)

@@ -3,6 +3,7 @@
 元の式が分かっている表を作り, 見つけた式の値と比べる
 """
 
+import io
 import math
 import random
 import subprocess
@@ -14,7 +15,7 @@ import numpy as np
 import pytest
 import torch
 
-from ml_found.search import FormulaSearch, find_formula
+from ml_found.search import FormulaSearch, find_formula, formulas
 from ml_found.search.fitting import Fit
 from ml_found.search.notation import neat_forms, written
 from ml_found.search.trees import (
@@ -141,6 +142,138 @@ def test_same_seed_gives_same_result() -> None:
         search.result()
     assert search.result() == whole
     assert whole.tried == 600
+
+
+def saved_state(search: FormulaSearch) -> dict:
+    """
+    チェックポイントと同じ読み方で, 途中の状態を保存して読み直す関数
+
+    Parameters
+    ----------
+    search: FormulaSearch
+        探している途中のもの
+
+    Returns
+    ----------
+    state: dict
+        読み直した状態
+    """
+    file = io.BytesIO()
+    torch.save(search.state_dict(), file)
+    file.seek(0)
+    state = torch.load(file, weights_only=True)
+
+    return state
+
+
+@pytest.mark.parametrize("stops", [(0,), (1, 299), (700, 2100)])
+def test_search_continues_from_saved_state(
+    monkeypatch: pytest.MonkeyPatch, stops: tuple[int, ...]
+) -> None:
+    """
+    途中の状態を保存して別の FormulaSearch で続けても, 止めずに探したときと同
+    じ結果になるかのテスト
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        始めから探し直す間隔を短くする
+    stops: tuple[int, ...]
+        保存して読み直すときの, 試した式の数
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setattr(formulas, "START_LENGTH", 1000)
+    table = made_table("3 * sin(2 * x) + 0.5 * z", noise=0.05, count=60)
+    whole = FormulaSearch(*table, budget=2400, seed=3)
+    whole.advance()
+    search = FormulaSearch(*table, budget=2400, seed=3)
+    for stop in stops:
+        search.advance(stop - search.tried)
+        state = saved_state(search)
+
+        # 状態を渡した後に元の方を進めても, 続ける方は変わらない
+        search.advance(50)
+        search = FormulaSearch(*table, budget=2400, seed=3)
+        search.load_state_dict(state)
+        assert search.tried == stop
+    search.advance()
+    assert search.result() == whole.result()
+    assert search.state_dict() == whole.state_dict()
+
+
+def test_saved_search_continues_with_larger_budget() -> None:
+    """
+    試す数の上限を増やして, 終えた所から続けられるかのテスト
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    table = made_table("2.1 * x^2 / z", noise=0.01, count=60)
+    short = FormulaSearch(*table, budget=300)
+    short.advance()
+    search = FormulaSearch(*table, budget=700)
+    search.load_state_dict(saved_state(short))
+    assert short.done and search.advance() == 400
+    assert search.result() == find_formula(*table, budget=700)
+
+
+@pytest.mark.parametrize(("change", "part"), [
+    ({"size": 9}, "式の長さの上限"), ({"seed": 1}, "乱数の種"),
+    ({"functions": ["sin"]}, "使う関数"), ({"times": 1.01}, "表の値"),
+    ({"names": ("x", "w")}, "列の名前")
+])
+def test_changed_problem_is_not_continued(change: dict, part: str) -> None:
+    """
+    表か設定を変えたら, 違う所を伝えて続きから探さないかのテスト
+
+    Parameters
+    ----------
+    change: dict
+        変える所 (times は合わせる値に掛ける数, names は列の名前. ほかは
+        FormulaSearch の引数)
+    part: str
+        エラーの文に出る呼び方
+
+    Returns
+    ----------
+    None
+    """
+    columns, target = made_table("2.1 * x^2 / z", count=60)
+    state = FormulaSearch(columns, target).state_dict()
+    settings = {"names": tuple(columns), "times": 1.0, **change}
+    columns = dict(zip(settings.pop("names"), columns.values()))
+    target = settings.pop("times") * target
+    search = FormulaSearch(columns, target, **settings)
+    with pytest.raises(ValueError, match=f"保存したときと {part} が違う"):
+        search.load_state_dict(state)
+
+
+def test_rounding_of_table_is_not_a_change() -> None:
+    """
+    丸めの分だけ違う表なら, 続きから探せるかのテスト
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    columns, target = made_table("2.1 * x^2 / z", noise=0.01, count=60)
+    search = FormulaSearch(columns, target)
+    search.advance(100)
+    other = FormulaSearch(columns, target * (1 + 1e-12))
+    other.load_state_dict(search.state_dict())
+    assert other.advance(100) == 100 and other.tried == 200
 
 
 def test_noisy_values_are_reported() -> None:

@@ -105,6 +105,32 @@ def test_tasks_without_data(
     assert list(value.shape) == shape
 
 
+@pytest.mark.parametrize(("formula", "shape"), [
+    ("m", [2, 7]), ("cat(m, c, dim=1)", [2, 11]), ("c", [2, 4]),
+    ("m * reshape(w, -1, 1)", [2, 7])
+])
+def test_values_for_each_row(formula: str, shape: list[int]) -> None:
+    """
+    件の数を書かない求める値も, 特徴と同じ始めの 2 件の分だけを使って計算できる
+    """
+    definition = {**DEFINITION, "unknowns": {
+        "c": {"each": True, "shape": [4]}, "w": {"each": True}
+    }}
+    value = sample_value(definition, formula, {"E": Patches()}, TENSORS)
+    assert list(value.shape) == shape
+
+
+def test_rows_without_data_are_told() -> None:
+    """
+    データが無くて件の数が決まらなければ, 学習の前と同じ文で止める
+    """
+    definition = {"unknowns": {"c": {"each": True}},
+                  "terms": {"a": {"formula": "mean(c ^ 2)"}}}
+    with pytest.raises(FormulaError) as error:
+        sample_value(definition, "c")
+    assert "「c」の each は、件の数だけ値を求める印です。" in str(error.value)
+
+
 @pytest.mark.parametrize(("formula", "words"), [
     ("z", "先にモデル P を組み立ててください。"),
     ("cat(P(m), m, dim=1)", "先にモデル P を組み立ててください。"),

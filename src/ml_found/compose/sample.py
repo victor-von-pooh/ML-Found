@@ -8,6 +8,7 @@ from torch import nn
 from ml_found.compose.definition import (
     Composition, loaders_of, normal_definition, normal_keys, plain
 )
+from ml_found.compose.each import fill_rows
 from ml_found.compose.parts import Unknowns
 from ml_found.compose.streams import generator_of
 from ml_found.compose.tuning import quiet
@@ -51,7 +52,12 @@ def sample_value(
     FormulaError
         式を計算できない場合と, まだ渡していないモデルを使う場合
     """
-    composition = Composition(normal_definition(plain(definition)))
+    filled, errors = fill_rows(
+        normal_definition(plain(definition)), tensors, None
+    )
+    if errors:
+        raise FormulaError("\n".join(errors))
+    composition = Composition(filled)
     settings, networks = composition.settings, normal_keys(networks)
     tree = parse_formula(formula, composition.book.models, mixed=True)
     called = composition.reached(tree) & set(composition.book.models)
@@ -66,10 +72,15 @@ def sample_value(
     loaders = loaders_of(composition, None if not tensors else {
         "valid": tensors["train"]
     }, ROWS)
-    unknowns = Unknowns(settings["unknowns"])
+
+    # 件と 1 つずつ対応する求める値も, 渡す件の分だけにそろえる
+    solved = {
+        name: value[:ROWS] if settings["unknowns"][name].get("each") else value
+        for name, value in Unknowns(settings["unknowns"]).actual(None).items()
+    }
     scope = Scope(
-        {**composition.fixed, **next(iter(loaders["valid"])),
-         **unknowns.actual(None), PROGRESS: 1.0},
+        {**composition.fixed, **next(iter(loaders["valid"])), **solved,
+         PROGRESS: 1.0},
         composition.book, networks, generator_of("sample")
     )
     with quiet(nn.ModuleDict(networks)):

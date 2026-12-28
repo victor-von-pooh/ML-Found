@@ -920,7 +920,8 @@ def number_text(value: Any) -> str:
         # なる. 直す前の値と同じなら, 直す前の桁で書く
         if digits == 15 and bool(value == value.float()):
             short = str(np.float32(value.item()))
-            text = text if "e" in short else min(text, short, key=len)
+            # (1e+18 のような書き方は, 大きい整数の桁が落ちるので使わない)
+            text = text if "e+" in short else min(text, short, key=len)
     else:
         text = str(int(value))
 

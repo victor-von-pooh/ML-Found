@@ -651,6 +651,156 @@ def test_answer_errors(use: dict, words: str) -> None:
     assert words in errors[0], errors
 
 
+# 行がデータの件と対応するかを確かめる課題. 緯度と経度で回る順を決める, 荷物を車
+# に載せる (荷物も車も 6), 一番重い車を軽くする (どの車も同じ重さになる), 人に
+# 仕事を 1 つずつ割り当てる, 時刻ごとに充電する
+ANSWERS = {
+    "回る": {
+        "unknowns": {"順番": {"order": 6}},
+        "terms": {"道のり": {"formula": (
+            "sum(((緯度[順番] - roll(緯度[順番], 1))^2 + (経度[順番] - "
+            "roll(経度[順番], 1))^2)^0.5)"
+        )}}
+    },
+    "載せる": {
+        "unknowns": {"車": {"shape": [6], "choice": 6},
+                    "上限": {"shape": [6], "low": 0, "high": 900}},
+        "constants": {"容量": "300 + arange(6)"},
+        "terms": {"上限の合計": {"formula": "sum(上限)"},
+                  "守る": {"formula": "sum_at(荷物, 車, 6) <= 上限"},
+                  "容量まで": {"formula": "sum_at(荷物, 車, 6) <= 容量"}}
+    },
+    "分ける": {
+        "unknowns": {"車": {"shape": [6], "choice": 6}},
+        "terms": {"一番重い車": {"formula": "max(sum_at(荷物, 車, 6))"}},
+        "search": {"budget": 4000}
+    },
+    "割り当てる": {
+        "unknowns": {"仕事": {"order": 6}},
+        "terms": {"費用": {"formula": "sum(費用[arange(6), 仕事])"}}
+    },
+    "充電する": {
+        "unknowns": {"充電": {"shape": [6], "low": 0, "high": 3}},
+        "terms": {"電気代": {"formula": "sum(荷物 * 充電)"},
+                  "足りる": {"formula": "cumsum(充電 - 0.001 * 荷物) >= 0"}}
+    }
+}
+PLACED = {
+    "緯度": torch.tensor([35.681, 35.690, 35.658, 35.710, 35.665, 35.698]),
+    "経度": torch.tensor([139.767, 139.7, 139.745, 139.811, 139.73, 139.774]),
+    "荷物": torch.tensor([100.01, 100.02, 100.05, 100.03, 100.04, 100.0]),
+    "同じ": torch.full((6,), 2.0),
+    "費用": torch.tensor([
+        [9.0, 1.0, 9.0, 9.0, 9.0, 9.0], [9.0, 9.0, 1.0, 9.0, 9.0, 9.0],
+        [9.0, 9.0, 9.0, 1.0, 9.0, 9.0], [9.0, 9.0, 9.0, 9.0, 1.0, 9.0],
+        [9.0, 9.0, 9.0, 9.0, 9.0, 1.0], [1.0, 9.0, 9.0, 9.0, 9.0, 9.0]
+    ])
+}
+
+
+@pytest.mark.parametrize("problem, formula, beside, matched", [
+    ("回る", "順番", "緯度[順番]", False), ("回る", "順番", "同じ[順番]", False),
+    ("回る", "argsort(順番)", "緯度", True),
+    ("回る", "緯度[順番]", None, False),
+    ("分ける", "sum_at(荷物, 車, 6)", "荷物", False),
+    ("分ける", "sum_at(同じ, 車, 6)", "同じ", False),
+    ("載せる", "車", "荷物", True), ("載せる", "上限", "荷物", False),
+    ("載せる", "容量[車]", "荷物", True), ("載せる", "容量", "荷物", False),
+    ("割り当てる", "仕事", "荷物", True),
+    ("割り当てる", "費用[arange(6), 仕事]", "荷物", True),
+    ("割り当てる", "argsort(仕事)", "荷物", False),
+    ("割り当てる", "mean(費用, dim=0)", "荷物", False),
+    ("充電する", "充電", "荷物", True), ("充電する", "荷物 * 充電", None, True),
+    ("充電する", "cumsum(充電)", "荷物", False)
+])
+def test_rows_of_items(
+    tmp_path: Path, problem: str, formula: str, beside: Optional[str],
+    matched: bool
+) -> None:
+    """
+    値の行がデータの件と対応するときだけ, 1 行が 1 件と書くことを確かめる関数
+
+    件の数とほかの物の数が同じ課題, 大きさに比べて差の小さい緯度や重さ, 全ての
+    行が同じ値になるデータでも, 取り違えないことを見る
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    problem: str
+        課題の名前
+    formula: str
+        使う値の式
+    beside: Optional[str]
+        横に並べる式 (None なら書かない)
+    matched: bool
+        1 行が 1 件か
+
+    Returns
+    ----------
+    None
+    """
+    use = {"formula": formula, **({} if beside is None else {
+        "beside": [beside]
+    })}
+    composer, run_dir = learn(tmp_path, {
+        "search": {"budget": 30}, **ANSWERS[problem], "uses": {"答え": use}
+    }, tensors={"train": PLACED, "test": PLACED}, epochs=1)
+    head, rows = table(run_dir, "use_1")
+    caption = sample(run_dir, "use_1")[0]["caption"]
+    assert ("1 行が 1 件です" in caption) == matched, caption
+    assert head[0] == ("件" if matched else "番号"), head
+
+    # 表の値は, 答えとデータから直に計算した値と同じ
+    answer = {name: value.numpy() for name, value
+              in composer.model.unknowns.actual().items()}
+    data = {name: value.numpy() for name, value in PLACED.items()}
+    if formula in answer:
+        np.testing.assert_allclose(rows[:, -1], answer[formula])
+    if beside in data:
+        np.testing.assert_allclose(rows[:, -2], data[beside], rtol=1e-6)
+    if problem == "分ける":
+        np.testing.assert_allclose(rows[:, -1], rows[0, -1], rtol=1e-3)
+    if formula.startswith("費用["):
+        np.testing.assert_allclose(
+            rows[:, -1], data["費用"][np.arange(6), answer["仕事"]]
+        )
+
+
+@pytest.mark.parametrize("problem, formula, beside, words", [
+    ("回る", "緯度[順番]", "緯度", "並べた順の値は 緯度[順番]、件ごとの順位は"),
+    ("回る", "順番", "荷物", "並べた順の値は 荷物[順番]、件ごとの順位は"),
+    ("回る", "2 * 荷物", "順番", "並べた順の値は (2 * 荷物)[順番]、")
+])
+def test_reordered_rows(
+    problem: str, formula: str, beside: str, words: str
+) -> None:
+    """
+    順番に並べた値と件の順の値の組を, 並べようとしたデータの名前の入った直し方
+    と一緒に, 探す前に止めることを確かめる関数
+
+    Parameters
+    ----------
+    problem: str
+        課題の名前
+    formula: str
+        使う値の式
+    beside: str
+        横に並べる式
+    words: str
+        文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    errors = definition_errors({
+        **ANSWERS[problem], "search": {"budget": 30},
+        "uses": {"答え": {"formula": formula, "beside": [beside]}}
+    }, tensors={"train": PLACED, "test": PLACED})
+    assert len(errors) == 1 and words in errors[0], errors
+
+
 @pytest.mark.parametrize("formula, right", [
     ("sort(時刻)", False), ("argsort(時刻)", False),
     ("F(時刻) - sort(時刻, dim=0)", False), ("sort(波, dim=1)", True),
@@ -1589,3 +1739,4 @@ def test_number_text() -> None:
     assert number_text(torch.tensor(1234567.5).double()) == "1234567.5"
     assert number_text(torch.tensor(2.0**30).double()) == "1073741824"
     assert number_text(torch.tensor(1e300, dtype=torch.float64)) == "1e+300"
+    assert number_text(torch.tensor(1e-5).double()) == "1e-05"

@@ -256,10 +256,95 @@ def test_lost_value_is_told_in_the_result(tmp_path: Path) -> None:
         "measures": {"高さ": {"formula": "x[-1]"}}
     })
     assert "「高さ」の式の値が、有限の数になりません。" in error
-    assert error.endswith("のように 1 回に足す量を小さくしてください。")
+    assert "のように 1 回に足す量を小さくしてください。" in error
+    assert error.endswith("その分だけ回数を増やしてください。")
 
     run_dir = calculate(tmp_path, definition, faults=1)
     table = next(item for item in load_evaluations(run_dir)
                  if item["name"] == "measures")
     assert table["rows"] == [{"割合": None, "合計": 1.0}]
     assert "「割合」は、NaN か無限大になりました。" in table["description"]
+
+
+@pytest.mark.parametrize(("formula", "steps", "part"), [
+    # 刻みが大きすぎて, 隣との差から決まる変化が回ごとに大きくなる計算
+    ("熱", 2.0, "99 回のうち "),
+    ("熱[-1]", 2.0, "その分だけ回数を増やしてください。"),
+    ("mean(熱[-1]) * x", 2.0, "99 回のうち "),
+    # 壊れる前の回だけを使う値と, 刻みの小さい計算は止めない
+    ("熱[:3]", 2.0, None),
+    ("熱", 0.2, None),
+    # 全てが値にならないときは止め, 一部だけのときは図や表で伝える
+    ("sqrt(-1 - arange(8))", 0.2, "0 で割る所や、log と sqrt"),
+    ("1 / arange(8)", 0.2, None)
+])
+def test_lost_use_is_told_before_the_calculation(
+    formula: str, steps: float, part: Optional[str]
+) -> None:
+    """
+    計算だけの課題では, 学習の後に使う値しか書いていなくても, 値が大きくなりすぎ
+    る計算を始める前に伝えることを確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        使う値の式
+    steps: float
+        1 回に進む時間の刻み
+    part: Optional[str]
+        伝える文の一部 (止めないなら None)
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "constants": {"刻み": steps},
+        "loops": {"進める": {"steps": 99, "state": {"熱": {
+            "start": "one_hot(3, 8) * 1.0",
+            "next": "熱 + 刻み * (roll(熱, 1) + roll(熱, -1) - 2 * 熱)"
+        }}}},
+        "uses": {"様子": {"formula": formula}}
+    }
+    if "x" in formula.split():
+        definition["places"] = {"x": [0, 1]}
+    errors = definition_errors(definition)
+    if part is None:
+        assert errors == []
+    else:
+        assert len(errors) == 1 and part in errors[0], errors
+        assert "「様子」の式の値が、有限の数になりません。" in errors[0]
+
+
+@pytest.mark.parametrize("handed", [False, True])
+def test_lost_use_of_data_is_told(handed: bool) -> None:
+    """
+    入れたデータから始める計算でも, 値が大きくなりすぎることを始める前に伝えるこ
+    とを確かめる関数
+
+    Parameters
+    ----------
+    handed: bool
+        始めの値を, 毎回渡すデータにするか (しなければ, 件ごとのデータ)
+
+    Returns
+    ----------
+    None
+    """
+    start = torch.eye(8)[:6]
+    definition = {
+        "loops": {"進める": {"steps": 99, "state": {"熱": {
+            "start": "初め",
+            "next": "熱 + 刻み * (roll(熱, 1) + roll(熱, -1) - 2 * 熱)"
+        }}}},
+        "uses": {"様子": {"formula": "熱[-1]"}}
+    }
+    tensors, given = ({}, {"初め": start}) if handed else (
+        {split: {"初め": start} for split in ("train", "valid")}, None
+    )
+    for steps, count in ((0.2, 0), (2.0, 1)):
+        errors = definition_errors(
+            {**definition, "constants": {"刻み": steps}}, None, tensors, given
+        )
+        assert len(errors) == count, errors
+        assert all("99 回のうち " in error for error in errors)

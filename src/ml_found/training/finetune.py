@@ -575,6 +575,43 @@ def complete_weights(
     return weights
 
 
+def unmatched_weights(model: nn.Module, weights: dict) -> str:
+    """
+    再開元の重みのうち, 今のモデルに合わない所を並べる関数
+
+    Parameters
+    ----------
+    model: nn.Module
+        重みを読むモデル
+    weights: dict
+        再開元の重み (モデルの state_dict と同じ名前)
+
+    Returns
+    ----------
+    text: str
+        再開元に無い重み, 今のモデルに無い重み, 形の違う重みの順に並べた文
+        (名前も形もそろっていれば空)
+    """
+    state = model.state_dict()
+    reshaped = [
+        f"{key} (再開元 {tuple(weights[key].shape)}、今のモデル "
+        f"{tuple(value.shape)})" for key, value in state.items()
+        if isinstance(value, torch.Tensor)
+        and isinstance(weights.get(key), torch.Tensor)
+        and weights[key].shape != value.shape
+    ]
+    text = "。".join(
+        f"{label}: {listed(keys)}" for label, keys in (
+            ("再開元に無い重み", [key for key in state if key not in weights]),
+            ("今のモデルに無い重み",
+             [key for key in weights if key not in state]),
+            ("形の違う重み", reshaped)
+        ) if keys
+    )
+
+    return text
+
+
 def weight_record(value: torch.Tensor) -> dict:
     """
     重みが同じかを後で比べるための, 形, 型, 中身の sha256 を求める関数

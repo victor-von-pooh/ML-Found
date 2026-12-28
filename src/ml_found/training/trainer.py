@@ -27,7 +27,7 @@ from ml_found.training.ema import (
 from ml_found.training.finetune import (
     SAME_RANGE, TRAINED_WEIGHTS_FILE, autocast_context, complete_weights,
     frozen_parameters, frozen_records, listed, load_init_weights, omit_keys,
-    range_difference, trained_weights
+    range_difference, trained_weights, unmatched_weights
 )
 from ml_found.training.history import (
     History, LrSteps, MetricTracker, to_float
@@ -2527,7 +2527,7 @@ class Trainer:
         # Scheduler が Optimizer に書き込む値 (OneCycleLR の max_lr など) も
         # config と比べるため, 読み込む前の値を保持
         # (パラメータを持たないモデルは Optimizer と Scheduler が無し)
-        self.model.load_state_dict(state["model"])
+        self.resume_model(state["model"])
         self.start_shared()
         if self.named:
             self.resume_named(state)
@@ -2594,6 +2594,36 @@ class Trainer:
         self.epoch = state["epoch"]
         self.global_step = state["global_step"]
         self.logger.info(f"再開元: {path} (エポック {state['epoch']})")
+
+    def resume_model(self, weights: dict) -> None:
+        """
+        再開元の重みをモデルに戻す関数
+
+        Parameters
+        ----------
+        weights: dict
+            再開元のモデルの重み
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        ValueError
+            再開元の重みの名前か形が, 今のモデルと違う場合
+        """
+        try:
+            self.model.load_state_dict(weights)
+        except RuntimeError as error:
+            unmatched = unmatched_weights(self.model, weights)
+            if not unmatched:
+                raise
+            raise ValueError(
+                "再開元と今のモデルが違うので、続きから学習できません。モデル"
+                "や式の設定を再開元と同じに戻すか、trainer.resume_from を外し"
+                f"て始めから学習してください。{unmatched}"
+            ) from error
 
     def resume_single(self, state: dict) -> None:
         """

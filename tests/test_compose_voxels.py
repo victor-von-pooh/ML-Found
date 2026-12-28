@@ -387,11 +387,11 @@ def test_missing_solid(tmp_path: Path, text: str, words: str) -> None:
 @pytest.mark.parametrize("use, words", [
     ({"formula": "b >= 0.5", "surface": 64},
      "細かさは、配列の大きさで決まります。surface には true"),
-    ({"formula": "b >= 0.5", "cell": 2}, "surface: true も書いてください"),
+    ({"formula": "b >= 0.5", "cell": 2}, "立体なら surface: true、平面の形の輪郭なら"),
     ({"formula": "b >= 0.5", "surface": True, "cell": 0},
      "0 より大きい数で書いてください"),
     ({"formula": "b >= 0.5", "surface": True, "cell": [1, 2]},
-     "[1, 1, 2.5] のように 3 つ並べます"),
+     "[1, 1, 2.5] のように x, y, z の順に並べます"),
     ({"formula": "b >= 0.5", "surface": True, "cell": True},
      "0 より大きい数で書いてください"),
     ({"formula": "板 >= 0.5", "surface": True},

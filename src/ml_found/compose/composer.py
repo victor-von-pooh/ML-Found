@@ -766,9 +766,9 @@ def choose_best(
     最良の時点の選び方を, 書いた行に合わせて決める関数
 
     動かすものを式ごとに分けた課題では, 式の合計は良さを表さない (競い合う式
-    は打ち消し合う) ので, 選ぶ測る式が無ければ最後の時点を使う. 条件ごとの
-    乗数を使う課題では, 途中に値が良くても条件を破った時点があるので, 必ず
-    最後の時点を使う
+    は打ち消し合う) ので, 選ぶ測る式が無ければ最後の時点を使う. 求める値だけの
+    課題を stop で分けて書いたときも同じ. 条件ごとの乗数を使う課題では, 途中に
+    値が良くても条件を破った時点があるので, 必ず最後の時点を使う
 
     Parameters
     ----------
@@ -794,7 +794,12 @@ def choose_best(
         item = composition.settings["measures"][best]
         trainer.monitor = f"valid/{best}"
         trainer.mode = "max" if item["better"] == "higher" else "min"
-    elif composition.grouped and not trainer.early_stopping.use:
+    elif not trainer.early_stopping.use and (
+        composition.grouped or not composition.settings["models"]
+        and composition.stopped(composition.terms)
+    ):
+        # モデルを学習する課題では, stop を使う式の合計でも過学習に気付けるので,
+        # 今までどおり最良の時点を選ぶ
         trainer.select_best = False
 
 

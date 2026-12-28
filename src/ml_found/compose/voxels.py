@@ -1,16 +1,20 @@
-# 3 つの軸を持つ配列 (材料の置き方を求めた密度の表や, モデルが出す立体など) から,
-# 立体の表面を取り出して残す部分
+# 3 つの軸を持つ配列 (材料の置き方を求めた密度の表や, モデルが出す立体など) から
+# 立体の表面を, 縦と横の 2 つの軸を持つ配列から平面の形の輪郭を取り出して残す部分
 #
 # 値は 1 マスの真ん中のものとみなし, 端のマスは外側の面まで同じ値が続くとみなす.
-# 配列の軸は, 並びの順に x, y, z にする
-from typing import TYPE_CHECKING
+# 立体では, 配列の軸を並びの順に x, y, z にする. 平面の形は, 画像として見たとき
+# と同じ向きになるように, 横を x, 縦を下からの y にする
+from typing import TYPE_CHECKING, Union
 
 import numpy as np
 import torch
 
+from ml_found.compose.outlines import Outline
 from ml_found.compose.solids import Body, save_body, spread_text
 from ml_found.compose.surfaces import Surface
-from ml_found.compose.uses import FIXED, MOST_CELLS, Found, Use, voxels_of
+from ml_found.compose.uses import (
+    FIXED, MOST_CELLS, OUTLINE, Found, Use, voxels_of
+)
 from ml_modelcontrol.formula.syntax import FormulaError
 
 if TYPE_CHECKING:
@@ -26,12 +30,14 @@ UNEVEN, TOLD = 0.05, 0.1
 
 
 class Voxels(Body):
-    # 3 つの軸を持つ配列の値から, 立体の表面を取り出す部分
+    # 3 つか 2 つの軸を持つ配列の値から, 立体の表面か平面の形の輪郭を取り出す部分
     def __init__(self, use: Use, gaps: np.ndarray):
         # 式の差の値 (条件を満たす側で負) と, 1 マスの大きさを保存. 大きな配列で
         # メモリを使い切らないように, 途中の値も 32 bit で持つ
         self.gaps = np.asarray(gaps, dtype=np.float32)
-        self.widths = use.widths or (1, 1, 1)
+        if use.shape is OUTLINE:
+            self.gaps = self.gaps[::-1].T
+        self.widths = use.widths or (1,) * use.shape.size
         super(Voxels, self).__init__(use, self.places(1))
 
         # 整数どうしを == で比べる式 (分類した番号など) は, 等しいマスの集まりを
@@ -129,11 +135,13 @@ class Voxels(Body):
         Returns
         ----------
         values: np.ndarray
-            3 つの軸に並ぶ値. 条件を満たす側で負になる
+            軸ごとに並ぶ値. 条件を満たす側で負になる
         """
         values = np.pad(self.values, 1, mode="edge")
-        fine = max(self.values.shape) * FINER <= MOST_CELLS
-        if fine and abs(self.share(self.surface(values)) - 1) > UNEVEN:
+
+        # 平面の形では, 細い所も元の幅のまま取り出せるので分けない
+        fine = not self.flat and max(self.values.shape) * FINER <= MOST_CELLS
+        if fine and abs(self.share(self.extracted(values)) - 1) > UNEVEN:
             values = self.values
             for axis in range(3):
                 values = finer(values, axis)
@@ -142,22 +150,25 @@ class Voxels(Body):
 
         return values
 
-    def share(self, surface: Surface) -> float:
+    def share(self, found: Union[Surface, Outline]) -> float:
         """
-        取り出した形の体積の, 条件を満たすマスの体積の合計に対する割合を返す関数
+        取り出した形の体積か面積の, 条件を満たすマスの合計に対する割合を返す関数
 
         Parameters
         ----------
-        surface: Surface
-            取り出した面
+        found: Union[Surface, Outline]
+            取り出した面か輪郭
 
         Returns
         ----------
         share: float
-            割合 (面だけの式と, 条件を満たすマスが無いときは 1)
+            割合 (面や線だけの式と, 条件を満たすマスが無いときは 1)
         """
-        size = (self.values < 0).sum() * np.prod(self.widths)
-        share = surface.volume() / float(size) if self.solid and size else 1.0
+        size = float((self.values < 0).sum() * np.prod(self.widths))
+        if not self.solid or not size:
+            return 1.0
+        share = (float(found.areas().sum()) if self.flat
+                 else found.volume()) / size
 
         return share
 
@@ -181,15 +192,25 @@ class Voxels(Body):
             f"{letter} が 0 から {size * width:.4g}"
             for letter, size, width in zip("xyz", sizes, self.widths)
         )
-        text = (f"配列の 3 つの軸 ({' x '.join(map(str, sizes))}) を、並びの順に "
-                f"x、y、z にしました。1 マスの大きさは {cell} なので、{ranges} で"
-                "す。")
+        placed = (
+            f"配列 (縦 {sizes[1]} x 横 {sizes[0]}) を画像と同じ向きに置き、横を x"
+            "、縦を下からの y にしました。"
+        ) if self.flat else (
+            f"配列の 3 つの軸 ({' x '.join(map(str, sizes))}) を、並びの順に x、"
+            "y、z にしました。"
+        )
+        text = f"{placed}1 マスの大きさは {cell} なので、{ranges} です。"
         if self.alike:
-            text += "等しいマスの集まりを、中の詰まった立体にしています。"
+            text += "等しいマスの集まりを、" + (
+                "中を塗った形にしています。" if self.flat
+                else "中の詰まった立体にしています。"
+            )
 
         return text
 
-    def loss_text(self, values: np.ndarray, surface: Surface) -> str:
+    def loss_text(
+        self, values: np.ndarray, found: Union[Surface, Outline]
+    ) -> str:
         """
         元の形と違う所があることを伝える文を返す関数
 
@@ -197,21 +218,24 @@ class Voxels(Body):
         ----------
         values: np.ndarray
             格子の点ごとの値 (使わない)
-        surface: Surface
-            取り出した面
+        found: Union[Surface, Outline]
+            取り出した面か輪郭
 
         Returns
         ----------
         text: str
             文 (無ければ空)
         """
-        share, text = self.share(surface), ""
+        share, text = self.share(found), ""
         if abs(share - 1) > TOLD:
+            thin, narrow = ("所は角が落ち", "すき間は角が埋まり") if self.flat else (
+                "所は細くなり", "すき間は狭くなり"
+            )
             text = (
-                f"幅が 1 マスか 2 マスの"
-                f"{'所は細く' if share < 1 else 'すき間は狭く'}なり、体積は条件"
-                f"を満たすマスの合計の {share:.0%} です。もっと細かい配列で求める"
-                "と、差が小さくなります。"
+                f"幅が 1 マスか 2 マスの{thin if share < 1 else narrow}、"
+                f"{'面積' if self.flat else '体積'}は条件を満たすマスの合計の "
+                f"{share:.0%} です。もっと細かい配列で求めると、差が小さくなりま"
+                "す。"
             )
         broken = int(np.isnan(self.gaps).sum())
         if broken:
@@ -279,7 +303,7 @@ def save_voxels(
     album: "Album", found: Found, label: str, count: int
 ) -> None:
     """
-    配列が決める立体を, 件ごとの図と STL のファイルにして残す関数
+    配列が決める立体か平面の形を, 件ごとの図とファイルにして残す関数
 
     Parameters
     ----------
@@ -301,8 +325,11 @@ def save_voxels(
     FormulaError
         どの件でも形が決まらない場合
     """
-    single = found.kind == FIXED and found.shown[-1].value.ndim == 3
-    use, items = album.viewer.uses[found.name], voxels_of(found)[:count]
+    use = album.viewer.uses[found.name]
+    items = voxels_of(found, use.shape)[:count]
+    single = found.kind == FIXED and (
+        found.shown[-1].value.ndim == use.shape.size
+    )
 
     # 取り出した面を件の数だけ同時に持つとメモリが足りなくなるので, 先に形が決ま
     # るかだけを調べ, 後で 1 件ずつ取り出して残す
@@ -333,7 +360,7 @@ def missing_text(use: Use, gaps: torch.Tensor) -> str:
     use: Use
         使う値の式
     gaps: torch.Tensor
-        1 件の, 3 つの軸に並ぶ式の差の値
+        1 件の, 軸ごとに並ぶ式の差の値
 
     Returns
     ----------
@@ -351,7 +378,7 @@ def save_voxel(
     words: tuple[str, str]
 ) -> None:
     """
-    形が決まる 1 件の立体を取り出し, 図と STL のファイルにして残す関数
+    形が決まる 1 件を取り出し, 図と STL か DXF のファイルにして残す関数
 
     Parameters
     ----------
@@ -369,12 +396,12 @@ def save_voxel(
     None
     """
     values = body.grid()
-    save_body(album, body, values, body.surface(values), names, *words)
+    save_body(album, body, values, body.extracted(values), names, *words)
 
 
 def place_text(album: "Album", found: Found, index: int) -> str:
     """
-    立体が何の何件目かの文を返す関数
+    形が何の何件目かの文を返す関数
 
     Parameters
     ----------

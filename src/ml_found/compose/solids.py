@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING, Sequence, Union
 import numpy as np
 import torch
 
+from ml_found.compose.drawings import COLOR, save_drawing, split_text
+from ml_found.compose.outlines import Outline, outline_of
 from ml_found.compose.surfaces import Surface, doubtful_cells, surface_of
-from ml_found.compose.uses import DATA, MOST_CELLS, Use, Viewer
+from ml_found.compose.uses import DATA, OUTLINE, Use, Viewer
 from ml_modelcontrol.formula.syntax import FormulaError
 
 if TYPE_CHECKING:
@@ -27,24 +29,24 @@ CHECKED, INNER = 4_096, 4
 # つの分け方の数
 DRAWN_FACES, STEPS, LEAST_DRAWN = 200_000, (2, 4), 16
 
-# 図の 1 辺の画素の数, 見る向き (見上げる角と回す角), 光の来る向き, 面の色
+# 図の 1 辺の画素の数, 見る向き (見上げる角と回す角), 光の来る向き
 PIXELS, ANGLES, LIGHT = 600, (25, -60), (0.3, -0.5, 0.8)
-COLOR = (0.35, 0.55, 0.85)
 
 
 class Body:
-    # 立体にする式と, 値を計算した格子
+    # 立体か平面の形にする式と, 値を計算した格子
     def __init__(self, use: Use, axes: Sequence[np.ndarray]):
         # 使う値の式と, 軸ごとの格子の座標を保存
         self.use = use
         self.axes = axes
 
-        # 中の詰まった立体か (式が不等号か) を保存
+        # 平面の形か (立体でないか) と, 中の詰まった形か (式が不等号か) を保存
+        self.flat = use.shape is OUTLINE
         self.solid = use.formula.relation != "=="
 
-    def surface(self, values: np.ndarray) -> Surface:
+    def extracted(self, values: np.ndarray) -> Union[Surface, Outline]:
         """
-        格子の点ごとの値から, 残す面を取り出す関数
+        格子の点ごとの値から, 残す面か輪郭を取り出す関数
 
         Parameters
         ----------
@@ -53,14 +55,17 @@ class Body:
 
         Returns
         ----------
-        surface: Surface
-            取り出した面
+        found: Union[Surface, Outline]
+            取り出した面か輪郭
         """
-        surface = surface_of(values, self.axes, self.solid)
+        take = outline_of if self.flat else surface_of
+        found = take(values, self.axes, self.solid)
 
-        return surface
+        return found
 
-    def is_empty(self, values: np.ndarray, surface: Surface) -> bool:
+    def is_empty(
+        self, values: np.ndarray, found: Union[Surface, Outline]
+    ) -> bool:
         """
         形が決まらなかったかを返す関数
 
@@ -68,15 +73,16 @@ class Body:
         ----------
         values: np.ndarray
             格子の点ごとの値
-        surface: Surface
-            取り出した面
+        found: Union[Surface, Outline]
+            取り出した面か輪郭
 
         Returns
         ----------
         empty: bool
-            面が無いか, 全ての点が中なら True
+            面も線も無いか, 全ての点が中なら True
         """
-        empty = not len(surface.faces) or self.solid and (values < 0).all()
+        parts = found.lines if self.flat else found.faces
+        empty = not len(parts) or self.solid and (values < 0).all()
 
         return bool(empty)
 
@@ -96,7 +102,7 @@ class Body:
         """
         inside = any(
             (values.take(end, axis=axis) < 0).any()
-            for axis in range(3) for end in (0, -1)
+            for axis in range(values.ndim) for end in (0, -1)
         )
 
         return inside
@@ -137,9 +143,9 @@ class Body:
 
 
 class Field(Body):
-    # 座標の式を格子の点で計算し, 立体の表面を取り出す部分
+    # 座標の式を格子の点で計算し, 立体の表面か平面の形の輪郭を取り出す部分
     def __init__(self, viewer: Viewer, name: str):
-        # 使う値を計算するものと, 3 つの軸を保存
+        # 使う値を計算するものと, 3 つか 2 つの軸を保存
         self.viewer = viewer
         self.spans = viewer.spans(name)
         use = viewer.uses[name]
@@ -155,7 +161,7 @@ class Field(Body):
         Parameters
         ----------
         points: np.ndarray
-            (点の数, 3) の座標
+            (点の数, 軸の数) の座標
 
         Returns
         ----------
@@ -186,12 +192,12 @@ class Field(Body):
         Parameters
         ----------
         points: torch.Tensor
-            (点の数, 3) の座標
+            (点の数, 軸の数) の座標
 
         Returns
         ----------
         rows: dict[str, torch.Tensor]
-            名前から値. 立体の軸でない座標は範囲の真ん中
+            名前から値. 形の軸でない座標は範囲の真ん中
         """
         count, rows = len(points), {}
         for name, item in self.viewer.composition.places.items():
@@ -216,7 +222,7 @@ class Field(Body):
         Returns
         ----------
         values: np.ndarray
-            3 つの軸に並ぶ値
+            軸ごとに並ぶ値
         """
         # 点の座標も, 全ての点の分を一度に作るとメモリを使うので, 分けて作る
         shape = tuple(map(len, self.axes))
@@ -250,9 +256,10 @@ class Field(Body):
         cells = cells[chosen]
         if not len(cells):
             return False
-        inner = (np.stack(np.meshgrid(*[np.arange(INNER)] * 3), axis=-1)
-                 .reshape(-1, 3) + 0.5) / INNER
-        places = (cells[:, None] + inner).reshape(-1, 3)
+        count = values.ndim
+        inner = (np.stack(np.meshgrid(*[np.arange(INNER)] * count), axis=-1)
+                 .reshape(-1, count) + 0.5) / INNER
+        places = (cells[:, None] + inner).reshape(-1, count)
         points = np.stack([
             np.interp(place, np.arange(len(axis)), axis)
             for place, axis in zip(places.T, self.axes)
@@ -264,7 +271,7 @@ class Field(Body):
 
     def range_text(self) -> str:
         """
-        立体を調べた範囲の文を返す関数
+        形を調べた範囲の文を返す関数
 
         Parameters
         ----------
@@ -293,7 +300,9 @@ class Field(Body):
 
         return text
 
-    def loss_text(self, values: np.ndarray, surface: Surface) -> str:
+    def loss_text(
+        self, values: np.ndarray, found: Union[Surface, Outline]
+    ) -> str:
         """
         元の形と違う所があることを伝える文を返す関数
 
@@ -301,8 +310,8 @@ class Field(Body):
         ----------
         values: np.ndarray
             格子の点ごとの値
-        surface: Surface
-            取り出した面 (使わない)
+        found: Union[Surface, Outline]
+            取り出した面か輪郭 (使わない)
 
         Returns
         ----------
@@ -316,7 +325,7 @@ class Field(Body):
             text = (
                 f"1 マス (幅 {max(widths):.3g}) より細い所があり、その一部が消え"
                 "ています。" + ("分ける数を増やすと残ります。"
-                               if self.use.cells < MOST_CELLS
+                               if self.use.cells < self.use.shape.most
                                else "範囲を狭めると残ります。")
             )
         broken = int(np.isnan(values).sum())
@@ -343,8 +352,9 @@ class Field(Body):
         if not spread:
             text = "どの点でも値になりませんでした。"
         elif not self.solid:
-            text = (f"この範囲に、表面がありません ({spread})。表面の両側で正と"
-                    "負に分かれる式にするか、範囲を変えてください。")
+            part = "線" if self.flat else "表面"
+            text = (f"この範囲に、{part}がありません ({spread})。{part}の両側で"
+                    "正と負に分かれる式にするか、範囲を変えてください。")
         elif (values < 0).all():
             text = (f"範囲の全ての点が条件を満たすので、形が決まりません ("
                     f"{spread})。範囲を広げるか、比べる数を変えてください。")
@@ -357,7 +367,7 @@ class Field(Body):
 
 def save_solid(album: "Album", name: str, label: str) -> None:
     """
-    座標の式が決める立体を, 影を付けた図と STL のファイルにして残す関数
+    座標の式が決める立体か平面の形を, 図と STL か DXF のファイルにして残す関数
 
     Parameters
     ----------
@@ -375,34 +385,34 @@ def save_solid(album: "Album", name: str, label: str) -> None:
     Raises
     ----------
     FormulaError
-        範囲の中に表面が無い場合
+        範囲の中に表面も線も無い場合
     """
     body = Field(album.viewer, name)
     values = body.grid()
-    surface = body.surface(values)
-    if body.is_empty(values, surface):
+    found = body.extracted(values)
+    if body.is_empty(values, found):
         raise FormulaError(body.empty_text(values))
-    save_body(album, body, values, surface, (name, label))
+    save_body(album, body, values, found, (name, label))
 
 
 def save_body(
     album: "Album", body: Union[Field, "Voxels"], values: np.ndarray,
-    surface: Surface, names: tuple[str, str], place: str = "",
-    note: str = ""
+    found: Union[Surface, Outline], names: tuple[str, str],
+    place: str = "", note: str = ""
 ) -> None:
     """
-    取り出した立体 1 つを, 影を付けた図と STL のファイルにして残す関数
+    取り出した立体か平面の形 1 つを, 図と STL か DXF のファイルにして残す関数
 
     Parameters
     ----------
     album: Album
         使う値の見本を残していく部分
     body: Union[Field, Voxels]
-        立体にする式と格子
+        形にする式と格子
     values: np.ndarray
         格子の点ごとの値
-    surface: Surface
-        取り出した面
+    found: Union[Surface, Outline]
+        取り出した面か輪郭
     names: tuple[str, str]
         使う値の名前と, 見本の名前
     place: str = ""
@@ -416,12 +426,13 @@ def save_body(
     """
     name, label = names
     text = f"{name} ({body.use.formula.text.replace('==', '=')})"
-    notes = notes_text(body, values, surface)
-    album.save_file(
-        label, picture_of(body.coarse(values, surface)),
-        f"{text}。{f'{place}。' if place else ''}{body.range_text()}{notes}"
-        f"{note}", kind="image"
-    )
+    told = (f"{text}。{f'{place}。' if place else ''}{body.range_text()}", note)
+    if body.flat:
+        save_drawing(album, body, values, found, names, place, told)
+        return
+    surface, notes = found, notes_text(body, values, found)
+    album.save_file(label, picture_of(body.coarse(values, surface)),
+                    f"{told[0]}{notes}{told[1]}", kind="image")
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "surface.stl"
         surface.save_stl(path)
@@ -515,13 +526,7 @@ def piece_text(surface: Surface) -> str:
             len(volumes) > 1
         ) else ""
         return text
-    blocks, text = volumes[volumes > 0], ""
-    if len(blocks) > 1:
-        # 残りが小さな粒だけのときに, 100% と書いて 1 つの塊に見せない
-        share = blocks[0] / blocks.sum()
-        said = f"{share:.1%}" if share < 0.9995 else "99.9% 以上"
-        text = (f"つながっていない {len(blocks):,} 個の塊に分かれています (一番"
-                f"大きな塊は、体積の {said})。")
+    text = split_text(volumes[volumes > 0], "塊", "体積")
     holes = int((volumes < 0).sum())
     if holes:
         text += f"外からふさがった空洞が、中に {holes:,} 個あります。"

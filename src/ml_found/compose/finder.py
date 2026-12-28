@@ -35,10 +35,12 @@ class Finder(Composer):
     def __init__(
         self, composition: Composition, joint: Joint,
         experiment: "Experiment", batch: Mapping[str, Any],
-        search: FormulaSearch, checked: Optional[Table] = None
+        search: FormulaSearch, checked: Optional[Table] = None,
+        settled: Optional[Mapping[str, Any]] = None
     ):
         # 親クラスのコンストラクタを呼び出す
-        super(Finder, self).__init__(composition, joint, experiment)
+        super(Finder, self).__init__(composition, joint, experiment,
+                                     settled=settled)
 
         # 探すときに毎回使う値と, 式を探す部品, 検証の値の表を保存
         self.given = doubled(move_to_device(dict(batch), self.device))
@@ -326,7 +328,9 @@ def find_composition(
         探し終えた Finder
     """
     settle_device(experiment)
-    settle_trainer(experiment, f"求める式 {composition.law} の行の budget")
+    settled = settle_trainer(
+        experiment, f"求める式 {composition.law} の行の budget"
+    )
     seed = int(experiment.cfg.experiment.seed)
 
     with double_numbers():
@@ -342,7 +346,7 @@ def find_composition(
             composition, table_of(composition, joint, batch), seed
         )
         finder = Finder(composition, joint, experiment, batch, search,
-                        tables.get("valid"))
+                        tables.get("valid"), settled)
 
         # 学習では探す続きを進めるだけなので, 値の無い区切りだけを渡す
         finder.fit(Points({}, 1, int(composition.settings["steps"])),

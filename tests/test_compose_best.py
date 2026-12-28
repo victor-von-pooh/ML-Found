@@ -1,6 +1,8 @@
 # stop で動かすものを分けた課題で, 学習が届いた答えを保存するかのテスト
+import json
 from pathlib import Path
 
+from omegaconf import OmegaConf
 import pytest
 from test_compose import Net, evaluation, learn, solution
 
@@ -164,3 +166,83 @@ def test_resume_drops_the_old_best(
     assert solution(last_dir) == whole
     assert not (last_dir / "best.pt").exists()
     assert whole["甲"] == pytest.approx([30], abs=0.05)
+
+
+@pytest.mark.parametrize("written", [{}, {"monitor": "valid/甲の損"}])
+def test_config_keeps_only_written_choice(
+    tmp_path: Path, written: dict
+) -> None:
+    """
+    config.yaml には使う人が書いた選び方だけを残し, 自動で決めた選び方は
+    run.json にだけ残すことを確認する関数
+
+    config.yaml は, Scheduler の引数を補ったときに書き直す. 自動で決めた値が入る
+    と, 設定を引き継いだ別の課題でも使われる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    written: dict
+        使う人が書いた trainer の項目
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, firms("式", best="離れ方"), epochs=2,
+                              settle=True, **written)
+    config = OmegaConf.load(run_dir / "config.yaml")
+    assert config.scheduler.params.T_max == 2
+    assert config.trainer.monitor == written.get("monitor")
+    assert composer.experiment.cfg.trainer.monitor == written.get("monitor")
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert run["monitor"] == written.get("monitor", "valid/離れ方")
+    assert run["select_best"] and run["mode"] == "min"
+
+
+def test_config_keeps_choice_of_last_moment(tmp_path: Path) -> None:
+    """
+    最後の時点を残すと自動で決めた課題でも, config.yaml の select_best は変えな
+    いことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, firms("式"), epochs=2, settle=True)
+    assert OmegaConf.load(run_dir / "config.yaml").trainer.select_best
+    assert not composer.trainer_cfg.select_best
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert not run["select_best"]
+
+
+def test_direction_reaches_the_scheduler(tmp_path: Path) -> None:
+    """
+    大きいほど良い値で選ぶ課題では, 最良の時点と, 伸びが止まったら学習率を下げ
+    る Scheduler の両方が, 大きい方を良いとみなすことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = firms("式", best="近さ", measures={
+        "近さ": {"formula": "-abs(甲 - 30)", "better": "higher"}
+    })
+    composer, run_dir = learn(tmp_path, definition, epochs=2,
+                              scheduler={"name": "ReduceLROnPlateau"})
+    assert composer.scheduler.mode == "max"
+    assert composer.checkpoint.mode == "max"
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert run["mode"] == "max"
+    assert OmegaConf.load(run_dir / "config.yaml").trainer.mode == "min"

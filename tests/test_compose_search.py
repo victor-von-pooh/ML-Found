@@ -670,8 +670,8 @@ def test_unsolvable_choices_are_avoided(tmp_path: Path) -> None:
 
 def test_unused_settings_are_told(tmp_path: Path) -> None:
     """
-    早く終える設定などを書いた config でも最後まで探し, 使わないことを伝える
-    ことを確かめる関数
+    早く終える設定などを書いた config でも最後まで探し, 使わないことを伝え,
+    書いた設定は config に残すことを確かめる関数
 
     Parameters
     ----------
@@ -690,6 +690,11 @@ def test_unused_settings_are_told(tmp_path: Path) -> None:
         )
     assert searcher.searches["found"].done
     assert searcher.searches["found"].best_cost == best
+    used, written = searcher.trainer_cfg, searcher.experiment.cfg.trainer
+    assert not used.early_stopping.use and used.ema.decay is None
+    assert used.early_stopping.patience == 1 and not used.select_best
+    assert written.early_stopping.use and written.ema.decay == 0.9
+    assert written.select_best
 
 
 def test_finished_search_is_told(tmp_path: Path) -> None:

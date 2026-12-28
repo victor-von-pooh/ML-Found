@@ -67,10 +67,12 @@ PROBLEM_LABELS = {
 class Searcher(Composer):
     def __init__(
         self, composition: Composition, joint: Joint,
-        experiment: "Experiment", batch: Mapping[str, Any]
+        experiment: "Experiment", batch: Mapping[str, Any],
+        settled: Optional[Mapping[str, Any]] = None
     ):
         # 親クラスのコンストラクタを呼び出す
-        super(Searcher, self).__init__(composition, joint, experiment)
+        super(Searcher, self).__init__(composition, joint, experiment,
+                                       settled=settled)
 
         # 全ての組を同じ条件で比べるために, 毎回渡す値を保存. 続きから探すと
         # きに同じ課題かを確かめる値も, ここで計算
@@ -558,9 +560,9 @@ class Searcher(Composer):
 
 def settle_trainer(
     experiment: "Experiment", place: str = "compose の search の budget"
-) -> None:
+) -> dict[str, Any]:
     """
-    trainer の設定のうち, 試しながら探す課題では意味の無いものを外す関数
+    trainer の設定のうち, 試しながら探す課題では意味の無いものを外す値を返す関数
 
     探す回数は初めに決めるので, 途中で早く終える設定は使わない. 最も良い組は
     探す部品が選んで持ち続けるので, エポックの記録からは選ばず, 最後の時点を
@@ -575,15 +577,17 @@ def settle_trainer(
 
     Returns
     ----------
-    None
+    settled: dict[str, Any]
+        自動で決めた trainer の値 (Trainer にだけ渡し, config には書かない)
     """
     trainer = experiment.cfg.trainer
+    settled: dict[str, Any] = {"select_best": False, "monitor_tiebreak": None}
     unused = []
     if trainer.early_stopping.use:
-        trainer.early_stopping.use = False
+        settled["early_stopping"] = {"use": False}
         unused.append("early_stopping")
     if trainer.ema.decay is not None:
-        trainer.ema.decay = None
+        settled["ema"] = {"decay": None}
         unused.append("ema")
     if unused:
         message = (
@@ -592,8 +596,8 @@ def settle_trainer(
         )
         experiment.logger.warning(message)
         warnings.warn(message, stacklevel=2)
-    trainer.select_best = False
-    trainer.monitor_tiebreak = None
+
+    return settled
 
 
 def settle_device(experiment: "Experiment") -> None:
@@ -703,13 +707,13 @@ def search_composition(
         探し終えた Searcher
     """
     settle_device(experiment)
-    settle_trainer(experiment)
+    settled = settle_trainer(experiment)
 
     with double_numbers():
         joint = joint_of(composition, None,
                          int(experiment.cfg.experiment.seed))
         searcher = Searcher(composition, joint, experiment,
-                            searched_batch(composition, tensors))
+                            searched_batch(composition, tensors), settled)
         loaders = whole_loaders(composition, tensors)
 
         # 学習では探す続きを進めるだけなので, 値の無い区切りだけを渡す

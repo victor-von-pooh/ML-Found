@@ -231,7 +231,8 @@ def learn(
     epochs: int = 40, rate: float = 5e-3, settle: bool = False,
     device: str = "cpu", optimizer: str = "Adam", seed: int = 42,
     batch_size: Optional[int] = None, remake: Optional[Callable] = None,
-    row_names: Optional[dict] = None, **trainer: object
+    row_names: Optional[dict] = None, scheduler: Optional[dict] = None,
+    **trainer: object
 ) -> tuple[Composer, Path]:
     """
     定義を config に書いて学習する関数
@@ -266,6 +267,8 @@ def learn(
         1 歩分の値を作り替える関数
     row_names: Optional[dict] = None
         使う値の表に並べる, 行の名前
+    scheduler: Optional[dict] = None
+        config の scheduler (settle を書いたときは使わない)
     trainer: object
         config の trainer に足す項目
 
@@ -285,8 +288,9 @@ def learn(
     if batch_size is not None:
         config["data"] = {"batch_size": batch_size}
     if settle:
-        config["scheduler"] = {"name": "CosineAnnealingLR",
-                               "params": {"T_max": "auto"}}
+        scheduler = {"name": "CosineAnnealingLR", "params": {"T_max": "auto"}}
+    if scheduler is not None:
+        config["scheduler"] = scheduler
     (folder / "configs/default/train.yaml").write_text(
         yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
         encoding="utf-8"

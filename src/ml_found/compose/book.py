@@ -164,13 +164,13 @@ class Book:
 
         return self.found[name, held]
 
-    def takes_step(self, name: str, tree: ast.expr) -> bool:
+    def step_uses(self, name: str, tree: ast.expr) -> tuple[list, list]:
         """
-        式が, 繰り返しの状態を 1 歩分の値として使うかを返す関数
+        式が繰り返しの状態を使う所を, 歩の番号を選ぶ所と, 選ばない所に分ける
+        関数
 
-        繰り返しの中で計算する途中の量は, いつも 1 歩分の値を使う. ほかの所で
-        w[-1] のように歩の番号を選んでいれば, 全ての歩が並んだ値を使う式とみ
-        なす
+        繰り返しの中で計算する途中の量は, いつも 1 歩分の値を使うので, その式
+        の中の添字は歩の番号とみなさない
 
         Parameters
         ----------
@@ -181,29 +181,78 @@ class Book:
 
         Returns
         ----------
-        single: bool
-            1 歩分の値として使うなら True
+        uses: tuple[list, list]
+            w[-1] のように歩の番号を選ぶ式と, 番号を選ばずに使う名前 (状態か,
+            繰り返しの中で計算する途中の量)
         """
         loop = self.owners[name]
         states = frozenset([*loop.starts, STEP])
-        inside, outside = (
-            {found for part in parts for child in formula_names(part)
-             for found in self.reach(child, states)}
-            for parts in (loop.nexts.values(), [tree])
-        )
-        trees = [tree]
-        for child in outside - inside - states:
-            if child in self.rows:
-                trees.append(self.rows[child])
-            elif child in self.owners:
-                other = self.owners[child]
-                trees += [*other.starts.values(), *other.nexts.values()]
-        single = not any(
-            isinstance(node, ast.Subscript) and self.picks_step(name, node)
-            for part in trees for node in ast.walk(part)
-        )
+        inside = {found for part in loop.nexts.values()
+                  for child in formula_names(part)
+                  for found in self.reach(child, states)}
+        every = frozenset([*self.owners, STEP])
 
-        return single
+        # 式と, それを囲む歩の番号の式 (無ければ空) を, 順にたどる
+        picked, plain, seen = [], [], set()
+        waiting = [(tree, "")]
+        while waiting:
+            node, pick = waiting.pop()
+            if isinstance(node, ast.Subscript):
+                if not pick and self.picks_step(name, node):
+                    pick = ast.unparse(node)
+                waiting += [(node.value, pick), (node.slice, "")]
+            elif isinstance(node, ast.Call):
+                # 中の at が替える名前は, その at の中では使わない
+                inner = {item.arg for item in node.keywords}
+                if node.func.id != "at" or name not in inner:
+                    waiting += [(item, pick) for item in node.args]
+                waiting += [(item.value, "") for item in node.keywords]
+            elif not isinstance(node, ast.Name):
+                waiting += [(item, pick)
+                            for item in ast.iter_child_nodes(node)]
+            elif node.id == name or node.id in inside:
+                if name in self.reach(node.id, every):
+                    (picked if pick else plain).append(pick or node.id)
+            elif (node.id, bool(pick)) not in seen:
+                seen.add((node.id, bool(pick)))
+                waiting += self.parts(node.id, loop, pick)
+
+        return picked, plain
+
+    def parts(self, name: str, loop: Loop, pick: str) -> list[tuple]:
+        """
+        名前の値を計算する式を, 1 段だけたどって返す関数
+
+        Parameters
+        ----------
+        name: str
+            名前
+        loop: Loop
+            たどらない繰り返し
+        pick: str
+            名前を囲む, 歩の番号の式 (無ければ空)
+
+        Returns
+        ----------
+        parts: list[tuple]
+            式と, それを囲む歩の番号の式. 別の繰り返しの状態に付けた番号は, そ
+            の繰り返しの歩を選ぶので, 囲む式から除く
+        """
+        if name in self.rows:
+            parts = [(self.rows[name], pick)]
+        elif name in self.outputs or name in self.models:
+            names = [self.outputs[name]] if name in self.outputs else (
+                self.models[name]
+            )
+            parts = [(ast.Name(id=item), pick) for item in names]
+        elif name in self.owners and self.owners[name] is not loop:
+            other = self.owners[name]
+            parts = [(item, "") for part in (other.starts, other.nexts)
+                     for item in part.values()]
+        else:
+            parts = []
+
+        return parts
 
     def picks_step(self, name: str, tree: ast.Subscript) -> bool:
         """

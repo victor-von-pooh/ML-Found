@@ -513,7 +513,8 @@ class Scope:
         Raises
         ----------
         FormulaError
-            モデルの名前の場合
+            モデルの名前の場合と, 繰り返しの状態を 1 歩分の値と全ての歩の値の
+            どちらに替えるのかを決められない場合
         """
         changed, single = {}, set()
         for name, value in places.items():
@@ -524,7 +525,7 @@ class Scope:
                 )
             old = self[name]
             if name in self.book.owners and name not in self.values and (
-                self.book.takes_step(name, tree)
+                self.takes_step(name, value, tree)
             ):
                 single.add(name)
             if isinstance(old, torch.Tensor):
@@ -532,6 +533,8 @@ class Scope:
                 if old.requires_grad and not value.requires_grad:
                     value.requires_grad_()
             changed[name] = value
+        self.check_steps({name for name in single
+                          if changed[name].ndim < self[name].ndim}, tree)
 
         # ほかの値から計算した場所を渡したときは, 動かす値を全てつなぎ直す.
         # at(d(u, x), t=x) が, t を通さない x だけの微分になるように
@@ -554,6 +557,88 @@ class Scope:
             )
 
         return scope
+
+    def takes_step(self, name: str, value: Any, tree: ast.expr) -> bool:
+        """
+        at の中の式が, 繰り返しの状態を 1 歩分の値として使うかを返す関数
+
+        w[-1] のように歩の番号を選ぶ式なら, 全ての歩が並んだ値を使うとみなす
+
+        Parameters
+        ----------
+        name: str
+            状態の名前
+        value: Any
+            at で渡した値
+        tree: ast.expr
+            at の中の式
+
+        Returns
+        ----------
+        single: bool
+            1 歩分の値として使うなら True
+
+        Raises
+        ----------
+        FormulaError
+            1 歩分の値か全ての歩の値かを決められない場合 (どちらかに決めると,
+            歩の数だけ倍になった合計などが, 止まらずに答えになるため)
+        """
+        picked, plain = self.book.step_uses(name, tree)
+        given, row = tensor_of(value), self[name].shape[1:]
+        if plain and given.numel() != 1 and given.shape == (1, *row):
+            raise FormulaError(
+                f"at の {name}= に渡した値は、1 歩だけの並び "
+                f"({shape_text(given)}) です。1 歩分の値は、{name}[-1:] でなく"
+                f" {name}[-1] のように、番号を 1 つ書いて選んでください。"
+            )
+        if picked and plain and (given.numel() == 1 or given.shape == row):
+            raise FormulaError(
+                f"at で {name} を 1 歩分の値に替える式に、歩の番号を選ぶ "
+                f"{picked[0]} と、番号を選ばない {plain[0]} の両方があります。"
+                f"別の at に分けて書いてください。例: "
+                f"at({plain[0]}, {name}=…) と at({picked[0]}, {name}=…)。"
+            )
+
+        return not picked
+
+    def check_steps(self, single: set, tree: ast.expr) -> None:
+        """
+        1 歩分の値に替えた状態と一緒に進む状態が, 全ての歩の値のまま残ってい
+        ないかを確かめる関数
+
+        データの件数と歩の数が同じだと, 件と歩を取り違えた計算が止まらない
+
+        Parameters
+        ----------
+        single: set
+            1 歩分の値に替えた状態の名前
+        tree: ast.expr
+            at の中の式
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        FormulaError
+            全ての歩の値のまま使う状態がある場合
+        """
+        for name in sorted(single):
+            if not self.book.step_uses(name, tree)[1]:
+                continue
+            for other in self.book.owners[name].starts:
+                if other in single or other in self.values or (
+                    not self.book.step_uses(other, tree)[1]
+                ):
+                    continue
+                raise FormulaError(
+                    f"at で {name} を 1 歩分の値に替えた式の中で、{other} は"
+                    f"全ての歩の値のままです。{other}={other}[-1] のように "
+                    f"1 歩分の値も渡すか、{other} を使う所を at の外に書いてく"
+                    "ださい。"
+                )
 
     def counted(self) -> dict:
         """

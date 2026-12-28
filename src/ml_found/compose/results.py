@@ -6,7 +6,9 @@ import math
 from pathlib import Path
 from statistics import median
 import tempfile
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Union
+from typing import (
+    TYPE_CHECKING, Any, Iterable, Mapping, Optional, Union
+)
 
 import torch
 
@@ -61,7 +63,7 @@ def noted(text: str, note: str) -> str:
 
 def save_results(
     composer: "Composer", loader: Any, split: str, after: dict, before: dict,
-    rival: str, note: str = "", rates: str = ""
+    rival: str, note: str = "", rates: str = "", epoch: Optional[int] = None
 ) -> None:
     """
     式の値, 満たす式を破った量, 求めた値を実験に書く関数
@@ -84,6 +86,9 @@ def save_results(
         説明に足す, 結果の読み方の文
     rates: str = ""
         評価の説明だけに足す, 学習率の文
+    epoch: Optional[int] = None
+        測った重みのエポック (None なら最良の時点. 学習を始めた解を答えにした課
+        題では 0)
 
     Returns
     ----------
@@ -91,7 +96,8 @@ def save_results(
     """
     composition, experiment = composer.composition, composer.experiment
     # 最良の時点を選ばない課題では, 最後のエポック
-    epoch = composer.checkpoint.best_epoch or len(composer.history.records)
+    if epoch is None:
+        epoch = composer.checkpoint.best_epoch or len(composer.history.records)
 
     # 式ごとの値. scale は, 学習の前に測った条件の値の散らばり
     scales = {name: float(multiplier.spread) for name, multiplier
@@ -145,7 +151,10 @@ def save_results(
         )
 
 
-def save_starts(composer: "Composer", found: Mapping[str, Any]) -> None:
+def save_starts(
+    composer: "Composer", found: Mapping[str, Any],
+    epoch: Optional[int] = None
+) -> None:
     """
     始めの値の違う組ごとの値を, 評価の表に書く関数
 
@@ -157,6 +166,8 @@ def save_starts(composer: "Composer", found: Mapping[str, Any]) -> None:
         学習を終えた Composer
     found: Mapping[str, Any]
         組ごとの値 (Composer.choose_start の結果)
+    epoch: Optional[int] = None
+        測った重みのエポック (None なら最良の時点)
 
     Returns
     ----------
@@ -177,7 +188,7 @@ def save_starts(composer: "Composer", found: Mapping[str, Any]) -> None:
             for index in range(count)]
     save_evaluation(
         composer.experiment, "starts", rows, "valid",
-        epoch=composer.checkpoint.best_epoch,
+        epoch=composer.checkpoint.best_epoch if epoch is None else epoch,
         description="始めの値の違う組ごとの値。chosen が結果に使った組、total "
                     "が小さくする式の合計、worst が満たす式を最も大きく破った"
                     "量",

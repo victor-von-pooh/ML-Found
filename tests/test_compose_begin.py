@@ -1,4 +1,5 @@
 # 値を直接求める課題を, 無作為に試した中で最も良い解から始めるテスト
+import json
 import math
 from pathlib import Path
 
@@ -20,6 +21,24 @@ PITCH = {
     }},
     "steps": 20
 }
+
+# 3 つの音の高さと強さを, 重ねた音に合わせる課題. 学習率 0.05 では 1 回の更新
+# で高さが 20 Hz ほど動くので, 良い解から始めても谷を飛び出す
+CHORD = {
+    "constants": {
+        "t": "reshape(arange(800), 1, 800) / 8000",
+        "y": "0.7 * sin(440 * pi * t) + 0.5 * sin(894 * pi * t) "
+             "+ 0.9 * sin(1462 * pi * t)"
+    },
+    "unknowns": {"f": {"shape": [3, 1], "low": 100, "high": 1000},
+                 "a": {"shape": [3, 1], "low": 0, "high": 2}},
+    "values": {"gap": "sum(a * sin(2 * pi * f * t), dim=0) - y"},
+    "terms": {"音のずれ": {"formula": "mean(gap^2)"}},
+    "steps": 20
+}
+
+# 学習で始めの解より悪くなったときの文の初め
+RETURNED = "学習しても、無作為に試した中で最も良い解より良くならなかったので、"
 
 
 def tried_of(
@@ -69,9 +88,12 @@ def test_pitch_is_found_with_any_seed(tmp_path: Path, seed: int) -> None:
     found = solution(run_dir)
     assert found["f"][0] == pytest.approx(220, abs=0.1)
     assert found["a"][0] == pytest.approx(0.7, abs=0.01)
-    assert "比べる相手の解から始めています" in (
+    assert "学習は、無作為に 1,000 回試した中で最も良い解から始めました。" in (
         evaluation(run_dir, "terms")["description"]
     )
+    assert "無作為に 1,000 回試した中で最も良い解から始めます。" in (
+        run_dir / "train.log"
+    ).read_text(encoding="utf-8")
 
 
 def test_written_start_is_kept(tmp_path: Path) -> None:
@@ -92,14 +114,15 @@ def test_written_start_is_kept(tmp_path: Path) -> None:
     }}
     _, run_dir = learn(tmp_path, written, rate=1e-3, epochs=1)
     assert solution(run_dir)["f"][0] == pytest.approx(197, abs=2)
-    assert "解から始めています" not in (
-        evaluation(run_dir, "terms")["description"] or ""
+    assert "解から始めました" not in (
+        evaluation(run_dir, "terms")["description"]
     )
 
 
 def test_only_last_start_is_replaced() -> None:
     """
-    始めの値の違う組を同時に解く課題では, 最後の組だけを替えることを確かめる関数
+    始めの値の違う組を同時に解く課題では, 最後の組だけを替えることを確かめる関
+    数
 
     Parameters
     ----------
@@ -176,8 +199,8 @@ def test_solutions_without_value_are_not_used() -> None:
 
 def test_conditions_keep_drawn_start(tmp_path: Path) -> None:
     """
-    守る条件のある課題では, 試した解に替えないことを確かめる関数. 試した中で最も
-    良い解は, 条件を余裕を持って守る所に偏る
+    守る条件のある課題では, 試した解に替えないことを確かめる関数. 試した中で最
+    も良い解は, 条件を余裕を持って守る所に偏る
 
     Parameters
     ----------
@@ -195,6 +218,165 @@ def test_conditions_keep_drawn_start(tmp_path: Path) -> None:
     }, epochs=1, rate=1e-6)
     drawn = joint_of(composer.composition, None, 42).unknowns.scaled["x"]
     assert torch.allclose(composer.begin["x"], drawn)
-    assert "から、学習を始めます" not in (
+    assert "解から始めます" not in (
+        run_dir / "train.log"
+    ).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("starts, seed", [(1, 0), (1, 1), (3, 1)])
+def test_answer_is_not_worse_than_tried(
+    tmp_path: Path, starts: int, seed: int
+) -> None:
+    """
+    学習で始めの解より悪くなった課題では, 始めの解を答えに戻し, 保存した重みと
+    結果の説明もそれに合わせることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    starts: int
+        同時に解く組の数
+    seed: int
+        実験の種
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, {**CHORD, "starts": starts},
+                              epochs=20, rate=5e-2, seed=seed)
+    table = evaluation(run_dir, "terms")
+    row, text = table["rows"][0], table["description"]
+    assert row["value"] == pytest.approx(row["value_baseline"])
+    assert table["epoch"] == 0
+    if starts == 1:
+        whose, advice = "学習は", "starts を書いてください。"
+    else:
+        whose, advice = "3 組のうち 1 組は", "starts を増やしてください。"
+        rows = evaluation(run_dir, "starts")["rows"]
+        assert [item["chosen"] for item in rows] == [False, False, True]
+        assert rows[-1]["total"] == pytest.approx(row["value"])
+    count = f"{400 * starts:,}"
+    assert f"{whose}、無作為に {count} 回試した中で最も良い解から" in text
+    assert RETURNED in text and text.endswith(advice)
+
+    # 保存した重みと, 書き出した答えが同じ
+    state = torch.load(run_dir / "final_model.pt", weights_only=True)
+    saved = state["unknowns.scaled.f"]
+    saved = saved[-1] if starts > 1 else saved
+    assert torch.allclose(550 + 450 * saved,
+                          torch.tensor(solution(run_dir)["f"]))
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert run["final_weights"] == composer.final_weights == "begin"
+    assert run["status"] == "completed"
+
+
+def test_answer_is_judged_by_best_measure(tmp_path: Path) -> None:
+    """
+    best を書いた課題では, 始めの解より悪くなったかをその測る式で決めることを確
+    かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    _, run_dir = learn(tmp_path, {
+        **CHORD, "best": "近さ",
+        "measures": {"近さ": {"formula": "-mean(gap^2)", "better": "higher"}}
+    }, epochs=20, rate=5e-2, seed=0)
+    table = evaluation(run_dir, "measures")
+    row = table["rows"][0]
+    assert row["近さ"] == pytest.approx(row["近さ_baseline"])
+    assert RETURNED in table["description"]
+
+
+def test_last_epoch_is_kept_when_best_is_not_chosen(tmp_path: Path) -> None:
+    """
+    最良の時点を選ばないと書いた課題では, 始めの解より悪くても最後の時点を答え
+    にすることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, CHORD, epochs=20, rate=5e-2, seed=0,
+                              select_best=False)
+    table = evaluation(run_dir, "terms")
+    row = table["rows"][0]
+    assert row["value"] > row["value_baseline"]
+    assert composer.final_weights == "last" and table["epoch"] == 20
+    assert RETURNED not in table["description"]
+
+
+def test_lucky_solution_is_not_kept(tmp_path: Path) -> None:
+    """
+    式に乱数のある課題では, 同じ乱数で選んだためにたまたま良く見える解を, 答え
+    に戻さないことを確かめる関数. 乱数の平均は 0 なので, 答えは w = 0
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, {
+        "unknowns": {"w": {"low": -3, "high": 3}},
+        "terms": {"ずれ": {"formula": "mean((w + normal(4))^2)"}}
+    }, epochs=30, rate=1e-2)
+    table = evaluation(run_dir, "terms")
+    row = table["rows"][0]
+    assert row["value"] > row["value_baseline"]
+    assert composer.final_weights == "best"
+    assert RETURNED not in table["description"]
+
+
+@pytest.mark.parametrize("resumed", [True, False])
+def test_loaded_weights_are_not_replaced(
+    tmp_path: Path, resumed: bool
+) -> None:
+    """
+    途中から再開した課題と, 保存した重みから始めた課題では, その重みを使い,
+    試した解から始めたとは書かないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    resumed: bool
+        再開するか (しなければ, 始めの重みとして読む)
+
+    Returns
+    ----------
+    None
+    """
+    written = {**PITCH, "unknowns": {
+        **PITCH["unknowns"], "f": {"low": 180, "high": 260, "start": 197}
+    }}
+    _, before = learn(tmp_path / "before", written, epochs=1, rate=1e-4)
+    trainer = {"resume_from": str(before / "last.pt")} if resumed else {
+        "init_weights": {"path": str(before / "final_model.pt")}
+    }
+    _, run_dir = learn(tmp_path / "after", PITCH, epochs=2, rate=1e-4,
+                       **trainer)
+    assert solution(run_dir)["f"][0] == pytest.approx(197, abs=1)
+    table = evaluation(run_dir, "terms")
+    assert table["rows"][0]["value"] > table["rows"][0]["value_baseline"]
+    assert "解から始めました" not in table["description"]
+    assert RETURNED not in table["description"]
+    assert "解から始めます" not in (
         run_dir / "train.log"
     ).read_text(encoding="utf-8")

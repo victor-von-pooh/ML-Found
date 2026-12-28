@@ -159,7 +159,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 | `select_best` | 真偽値 | ベストモデルを選ぶか |
 | `best_epoch`, `best_value` | 整数と数か null | ベストのエポックと値. まだ無い場合と, ベストモデルを選ばない場合は null |
 | `early_stopped_epoch` | 整数か null | Early Stopping で止めたエポック |
-| `final_weights` | 文字か null | `final_model.pt` か `trained_weights.pt` の重み (`best`, `last`, `partial`) |
+| `final_weights` | 文字か null | `final_model.pt` か `trained_weights.pt` の重み. `best` (ベストモデル), `last` (最後のエポック), `partial` (途中で止めたエポックの途中まで), `begin` (値を直接求める課題で, 学習しても良くならず, 学習を始めた解に戻したもの) |
 | `seed` | 整数か null | 乱数のシード |
 | `device` | 文字 | 学習したデバイス |
 | `optimizers` | リストか null | Optimizer ごとの辞書. `name` (名前付きの Optimizer の名前, 1 つの場合は null), `optimizer` (クラスの名前), `modules` (その Optimizer が更新する部分の名前のリスト, 1 つの場合は null), `scheduler` (クラスの名前, 使わない場合は null), `scheduler_params` (Scheduler の主な引数の辞書, 使わない場合は null. 下の「Scheduler の引数」). `Trainer` を作れなかった場合は null. パラメータが無いモデルでは空のリスト |

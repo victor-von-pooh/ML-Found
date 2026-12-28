@@ -1,4 +1,5 @@
 # 満たす式を破った量を, 比べる値に対する割合でも残すことのテスト
+import math
 from pathlib import Path
 from typing import Any, Optional
 
@@ -101,6 +102,46 @@ def test_share_is_relative_to_compared_values(
     assert share == (wanted if wanted is None else (
         pytest.approx(wanted, rel=1e-2)
     ))
+
+
+@pytest.mark.parametrize(("formula", "wanted"), [
+    ("x * y = 500", 500), ("500 = x * y", 500), ("x * y - 500 = 0", 500),
+    ("500 - x * y >= 0", 500), ("-(x * y - 500) = 0", 500),
+    ("2 * (x * y - 量) / 4 = 0", 250), ("積 - 量 = 0", 500),
+    ("差 = 0", 500), ("x + 2 = y + 5", 3), ("x * y <= 量 - 100", 400),
+    # 要素ごとに違う量と, 量を書いていない所
+    ("p <= 上限", [600, 400, math.inf]),
+    ("cat(x, y) = 上限[:2]", [600, 400]),
+    # 差の中に書いた量は, 求める値の大きさで決まり, 条件の量にはならない
+    ("(x - 3)^2 = 0", math.inf), ("x = y", math.inf), ("x = 0", math.inf),
+    ("500 / x = y", math.inf), ("x = sin(pi)", math.inf),
+    ("x * y = 500 * t", math.inf)
+])
+def test_written_amount_is_read(formula: str, wanted: Any) -> None:
+    """
+    条件に書いた量を, 片側に寄せても数を掛けても読めることを確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        満たす式
+    wanted: Any
+        書いた量 (無ければ無限大)
+
+    Returns
+    ----------
+    None
+    """
+    composition = Composition({
+        "unknowns": {"x": {"low": 1, "high": 9}, "y": {"low": 1, "high": 9},
+                     "p": {"shape": [3], "low": 0, "high": 900}},
+        "constants": {"量": 500, "上限": [600, 400, 0]},
+        "values": {"積": "x * y", "差": "積 - 量"},
+        "terms": {"条件": {"formula": formula.replace(" t", " progress")}}
+    })
+    joint = joint_of(composition, None, 0)
+    amount = composition.written("条件", composition.scope(joint, {}))
+    assert amount.squeeze().tolist() == wanted
 
 
 @pytest.mark.parametrize(("formula", "values"), [

@@ -20,14 +20,16 @@
 #
 # 打ち消し合う前の値の大きさは, Sizer が求める
 import ast
+import math
 import operator
-from typing import TYPE_CHECKING, Any, Mapping, Optional
+from functools import partial
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 
 import torch
 
 from ml_modelcontrol.formula.compute import (
-    COMPUTERS, Formula, compute, index_value, matrix_product, tensor_of,
-    with_axis
+    COMPUTERS, Formula, aligned, compute, index_value, matrix_product,
+    tensor_of, with_axis
 )
 from ml_modelcontrol.formula.syntax import DRAWS, option_value
 
@@ -45,6 +47,10 @@ COMBINED = {
     ast.Add: operator.add, ast.Sub: operator.add, ast.Mult: operator.mul,
     ast.Div: operator.truediv, ast.MatMult: matrix_product
 }
+
+# 足した値の合計を求めるときに, 中へ入る計算
+ACTIONS = {ast.Add: operator.add, ast.Sub: operator.sub,
+           ast.Mult: operator.mul, ast.Div: operator.truediv}
 
 # 値を足し合わせるか並べ替えるだけの関数と, 大きさに替えて渡す引数の数. 中身の
 # 大きさを渡すと, 打ち消し合う前の大きさになる
@@ -252,6 +258,95 @@ class Sizer:
             size = with_axis(size, inputs, options.get("dim"))
 
         return size
+
+
+def written_amount(
+    formula: Formula, scope: "Scope", rows: Mapping[str, ast.AST],
+    fixed: Callable[[ast.AST], bool]
+) -> torch.Tensor:
+    """
+    条件に書いた量の大きさを, 要素ごとに返す関数
+
+    pi * r^2 * h = 500 と pi * r^2 * h - 500 = 0 は, どちらも 500 になる
+
+    Parameters
+    ----------
+    formula: Formula
+        満たす式
+    scope: Scope
+        名前から値を引くもの
+    rows: Mapping[str, ast.AST]
+        途中の量の名前から構文木
+    fixed: Callable[[ast.AST], bool]
+        構文木が, 学習で動かない値だけでできているかを返す関数
+
+    Returns
+    ----------
+    amount: torch.Tensor
+        左と右の差に足した, 動かない値の絶対値 (差と同じ形). 書いていないか,
+        ほぼ 0 の所は無限大
+    """
+    left, right = (
+        fixed_part(side, scope, rows, fixed)
+        for side in (formula.tree.left, formula.tree.comparators[0])
+    )
+    gap = formula.gap(scope).detach()
+    amount = tensor_of(aligned(operator.sub, left, right)).detach().abs().to(
+        gap.device
+    )
+    top = float(amount.max()) if formula.relation == "==" else 1.0
+    amount = torch.where(amount > NEAR_ZERO * max(1.0, top), amount,
+                         math.inf).expand(gap.shape)
+
+    return amount
+
+
+def fixed_part(
+    tree: ast.AST, scope: "Scope", rows: Mapping[str, ast.AST],
+    fixed: Callable[[ast.AST], bool]
+) -> Any:
+    """
+    式に足した, 学習で動かない値の合計を返す関数
+
+    Parameters
+    ----------
+    tree: ast.AST
+        構文木
+    scope: Scope
+        名前から値を引くもの
+    rows: Mapping[str, ast.AST]
+        途中の量の名前から構文木
+    fixed: Callable[[ast.AST], bool]
+        構文木が, 学習で動かない値だけでできているかを返す関数
+
+    Returns
+    ----------
+    part: Any
+        合計 (足した値が無ければ 0)
+    """
+    inner = partial(fixed_part, scope=scope, rows=rows, fixed=fixed)
+    part: Any = 0.0
+    if fixed(tree):
+        part = compute(tree, scope)
+    elif isinstance(tree, ast.Name) and tree.id in rows:
+        part = inner(rows[tree.id])
+    elif isinstance(tree, ast.UnaryOp) and isinstance(tree.op, ast.USub):
+        part = -inner(tree.operand)
+    elif isinstance(tree, ast.BinOp):
+        # 差の全体に数を掛けた式 (2 * (x * y - 500) など) では, 足した値にも
+        # 同じ数が掛かる
+        sides = {
+            ast.Add: (True, True), ast.Sub: (True, True),
+            ast.Mult: (fixed(tree.right), fixed(tree.left)),
+            ast.Div: (fixed(tree.right), False)
+        }.get(type(tree.op), (False, False))
+        if any(sides):
+            part = aligned(ACTIONS[type(tree.op)], *(
+                inner(side) if entered else compute(side, scope)
+                for side, entered in zip((tree.left, tree.right), sides)
+            ))
+
+    return part
 
 
 def draws(tree: ast.AST) -> bool:

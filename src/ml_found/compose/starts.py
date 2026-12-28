@@ -357,8 +357,8 @@ class Starts:
         Returns
         ----------
         slack: torch.Tensor
-            量. 片側が 0 の所は, 比べる相手の大きさが無いので, 学習の前の
-            値の大きさから決める
+            量. 片側が 0 の所は, 条件に書いた量か, 学習の前の値の大きさから
+            決める
         """
         left, right = self.composition.terms[name].formula.sizes(scope)
         size = torch.maximum(left, right)
@@ -381,8 +381,8 @@ class Starts:
         Returns
         ----------
         scales: dict
-            満たす式の名前から, 要素ごとの, 左右の大きい方の絶対値の中央値
-            (0 か, 計算できない所は 1)
+            満たす式の名前から, 要素ごとの, 条件に書いた量. 書いていない所は,
+            左右の大きい方の絶対値の中央値 (0 か, 計算できない所は 1)
         """
         generator = generator_of("scale")
 
@@ -411,14 +411,21 @@ class Starts:
                   for name, value in joint.unknowns.scaled.items()}
         with torch.set_grad_enabled(self.composition.sloped):
             sizes = self.each(sizes_of, scaled, generator=generator)
+            scope = self.composition.scope(joint, batch, generator, {
+                name: value[0] for name, value in scaled.items()
+            })
         scales = {}
         for name, size in sizes.items():
             # nanmedian は, 古い PyTorch では Mac の GPU で計算できない
             known = torch.where(size.isfinite(), size, math.nan).cpu()
             middle = known.nanmedian(dim=0).values.nan_to_num(nan=0.0)
-            scales[name] = torch.where(
-                middle > 0, middle, torch.ones_like(middle)
-            ).to(size.device)
+            middle = torch.where(middle > 0, middle, 1.0).to(size.device)
+
+            # 条件に書いた量があれば, その量と比べる. 範囲の広い課題では学習の
+            # 前の値が大き過ぎ, 体積を 500 にする条件で体積が 0 の組も守ったこ
+            # とになるため
+            amount = self.composition.written(name, scope)
+            scales[name] = torch.where(amount.isfinite(), amount, middle)
 
         return scales
 

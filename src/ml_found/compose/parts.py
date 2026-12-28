@@ -411,15 +411,64 @@ class Unknowns(nn.Module):
         None
         """
         for name, value in self.scaled.items():
-            ends = self.ends(name) if name in self.loose() else (-1.0, 1.0)
-            double = value.is_complex()
-            limits = {
-                key: end[..., None] if double and torch.is_tensor(end) else end
-                for key, end in zip(("min", "max"), ends) if end is not None
-            }
+            parts, limits = self.bounds(name, value)
             if limits:
-                parts = torch.view_as_real(value) if double else value
                 parts.clamp_(**limits)
+
+    @torch.no_grad()
+    def inner(self, away: Mapping[str, float]) -> dict:
+        """
+        範囲の端と, その近くにいる値を, 内側へ動かした値を返す関数
+
+        Parameters
+        ----------
+        away: Mapping[str, float]
+            求める値の名前から, 端から離す幅 (範囲を -1 から 1 に直した幅. 範
+            囲の片側だけを書いた値では, 1 として動かす大きさが 1)
+
+        Returns
+        ----------
+        values: dict
+            名前から, 範囲を -1 から 1 に直した値 (今の値は変えない)
+        """
+        values = {}
+        for name, value in self.scaled.items():
+            values[name] = value.detach().clone()
+            parts, limits = self.bounds(name, values[name])
+            if limits:
+                parts.clamp_(**{
+                    key: end + (away[name] if key == "min" else -away[name])
+                    for key, end in limits.items()
+                })
+
+        return values
+
+    def bounds(self, name: str, value: torch.Tensor) -> tuple:
+        """
+        値を範囲の中に収めるときに使う, 実数の並びと端を返す関数
+
+        Parameters
+        ----------
+        name: str
+            求める値の名前
+        value: torch.Tensor
+            範囲を -1 から 1 に直した値
+
+        Returns
+        ----------
+        bounds: tuple[torch.Tensor, dict]
+            実数の並び (複素数なら, 実部と虚部を最後の軸に並べたもの. 書き換え
+            ると元の値も変わる) と, clamp に渡す端 (範囲が無ければ空)
+        """
+        ends = self.ends(name) if name in self.loose() else (-1.0, 1.0)
+        double = value.is_complex()
+        limits = {
+            key: end[..., None] if double and torch.is_tensor(end) else end
+            for key, end in zip(("min", "max"), ends) if end is not None
+        }
+        parts = torch.view_as_real(value) if double else value
+
+        return parts, limits
 
 
 class Team(Unknowns):
@@ -491,7 +540,8 @@ class Multiplier(nn.Module):
     # 大きくしなくても条件を満たす解に近づく
     def __init__(
         self, gap: torch.Tensor, relation: str, weight: float,
-        groups: Optional[int] = None, spread: float = 1.0, rest: float = 1.0
+        groups: Optional[int] = None, spread: float = 1.0, rest: float = 1.0,
+        written: Union[float, torch.Tensor] = math.inf
     ):
         # 親クラスのコンストラクタを呼び出す
         super(Multiplier, self).__init__()
@@ -518,6 +568,13 @@ class Multiplier(nn.Module):
         self.register_buffer("waited", torch.tensor(0))
         self.register_buffer("spread", torch.tensor(float(spread)))
         self.register_buffer("limit", torch.tensor(strength * STRENGTH_LIMIT))
+
+        # 条件に書いた量 (無い所は無限大) と, 前に乗数を直したときに条件を破っ
+        # ていたかを定義. 書いた量は config で決まり, 破っていたかは更新のたび
+        # に決め直すので, 保存しない
+        written = torch.as_tensor(written, device=gap.device)
+        self.register_buffer("written", written, persistent=False)
+        self.missed = torch.ones(groups or 1, dtype=torch.bool)
 
     def forward(self, gap: torch.Tensor) -> torch.Tensor:
         """
@@ -614,6 +671,9 @@ class Multiplier(nn.Module):
         ))
         self.last.copy_(worst)
         self.waited.zero_()
+        self.missed = (broken.abs() > MET * torch.minimum(
+            size, self.written
+        )).reshape(self.last.numel(), -1).any(1)
 
     def size(self) -> torch.Tensor:
         """
@@ -642,6 +702,10 @@ class Multiplier(nn.Module):
         """
         前に乗数を直したときに, 条件を破っていたかを返す関数
 
+        値の散らばりだけでなく, 条件に書いた量とも比べる. 範囲の広い課題では,
+        散らばりの MET 倍が, 書いた量より大きくなる. 半径と高さが 0 から 200 で
+        体積を 500 にする条件では, 体積が 0 でも守ったことになってしまう
+
         Parameters
         ----------
         None
@@ -652,9 +716,24 @@ class Multiplier(nn.Module):
             組の順に並べた真偽 (1 組だけなら長さ 1). まだ 1 度も直していなけ
             れば True
         """
-        broken = (self.last > MET * self.size()).reshape(-1)
+        return self.missed
 
-        return broken
+    def raised(self) -> torch.Tensor:
+        """
+        始めの強さを上げてやり直したことがあるかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        raised: torch.Tensor
+            組の順に並べた真偽 (1 組だけなら長さ 1)
+        """
+        raised = (self.base * STRENGTH_LIMIT > 2 * self.limit).reshape(-1)
+
+        return raised
 
     def raisable(self, factor: float) -> torch.Tensor:
         """
@@ -699,6 +778,7 @@ class Multiplier(nn.Module):
         self.last.masked_fill_(rows, math.inf)
         self.most.masked_fill_(rows, 0)
         self.value.masked_fill_(rows, 0)
+        self.missed = self.missed.to(rows.device) | rows.reshape(-1)
 
 
 class Joint(nn.Module):

@@ -27,11 +27,14 @@ CHUNK = 65_536
 # 点の数
 CHECKED, INNER = 4_096, 4
 
-# どの点でも整数になる式 (分類した番号など) かを調べる点の数. 格子の点だけだと, x
-# == y のような線の式も, 範囲の書き方によって全て整数になる. 桁の大きい値 (Pa で書
-# いた応力など) も, 小数の桁が足りずに全て整数になるので, 範囲に対してこの割合だけ
-# ずらした点と比べ, 値の変わらない点が少なければ番号とみなさない
-PROBES, NUDGE, LEAST_KEPT = 4_096, 0.01, 0.5
+# 番号の式 (分類の結果など) かを調べる点の数と, 比べる隣の点を範囲に対してずらす割
+# 合. 格子の点だけだと, x == y のような線の式も, 範囲の書き方によって全て整数になる
+PROBES, NUDGE = 4_096, 0.01
+
+# 整数を番号とみなす, 値の幅の上限と, 隣も同じ値になる割合の下限. 桁の大きい値
+# (Pa で書いた応力など) も, 小数の桁が足りずに全て整数になるが, 幅は広く, 隣とは違
+# う値になる
+NARROW, LEAST_KEPT = 64, 0.5
 
 # 図に描く三角形の数の上限と, 超えたときに格子を粗くする倍率, 粗くしても残す軸 1
 # つの分け方の数
@@ -185,8 +188,7 @@ class Field(Body):
         Returns
         ----------
         whole: bool
-            乱数で選んだ点の値が全て整数で, 少しずらしてもほとんど変わらなければ
-            True
+            乱数で選んだ点の値が番号なら True
         """
         lows, highs = np.transpose([(axis[0], axis[-1]) for axis in self.axes])
         steps = (highs - lows) * NUDGE
@@ -196,10 +198,7 @@ class Field(Body):
         pairs = self.gaps_at(np.concatenate([points, points + steps]))
         pairs = pairs.reshape(2, PROBES)
         first, second = pairs[:, np.isfinite(pairs).all(axis=0)]
-        whole = len(first) > 0 and bool(
-            (first == np.round(first)).all()
-            and np.mean(first == second) >= LEAST_KEPT
-        )
+        whole = len(first) > 0 and is_numbered(first, first, second)
 
         return whole
 
@@ -537,6 +536,39 @@ def save_body(
             "には単位が無く、1 を 1 mm として開くソフトが多いので、開いた後に大"
             "きさを確認してください。"
         )
+
+
+def is_numbered(
+    gaps: np.ndarray, first: np.ndarray, second: np.ndarray
+) -> bool:
+    """
+    比べる値の差が, 場所ごとに決まる番号 (分類の結果など) の差かを返す関数
+
+    Parameters
+    ----------
+    gaps: np.ndarray
+        左と右の差
+    first: np.ndarray
+        隣どうしを比べる, 選んだ点の差
+    second: np.ndarray
+        選んだ点の隣の差
+
+    Returns
+    ----------
+    numbered: bool
+        全ての値が整数で, 値の幅が狭いか, 隣も同じ値なら True (値にならない所
+        があれば False)
+    """
+    if not (gaps == np.round(gaps)).all():
+        return False
+
+    # 外側を 0 にした応力のように, 1 つの値だけが広く続くこともあるので, 割合は値
+    # の種類ごとに求めて平均する
+    kinds = np.unique(first, return_inverse=True)[1]
+    shares = np.bincount(kinds, first == second) / np.bincount(kinds)
+    numbered = bool(np.ptp(gaps) <= NARROW or shares.mean() >= LEAST_KEPT)
+
+    return numbered
 
 
 def spread_text(use: Use, values: np.ndarray) -> str:

@@ -1,0 +1,568 @@
+# 学習の後に使う値 (compose.uses) を, 学習のコードが無くても計算できる形で実験
+# に残す部分. 使う値ごとの定義 (ML-ModelControl の定義のバージョン 4) と, 全体
+# で 1 つの重みを書く. 書けない値は, 後で画面が伝えられるように理由を残す
+import ast
+from functools import partial
+from pathlib import Path
+import shutil
+from typing import TYPE_CHECKING, Any, Mapping, Optional
+
+import torch
+from torch import nn
+
+from ml_found.compose.checks import untouched
+from ml_found.compose.laws import Law
+from ml_found.compose.pieces import replaced
+from ml_found.compose.sequences import Padded
+from ml_found.compose.uses import (
+    COUNT, DATA, DRAWN, FIXED, TRIED, Part, Viewer
+)
+from ml_found.experiment.results import write_json_file
+from ml_modelcontrol import build_model, dump_spec, validate
+from ml_modelcontrol.formula.syntax import (
+    DRAWS, FormulaError, parse_formula
+)
+
+if TYPE_CHECKING:
+    from ml_found.compose.composer import Composer
+
+# 実験の中の置き場所と, 使う値の一覧, 重みのファイルの名前
+PLACE, INDEX, WEIGHTS = "formulas", "index.json", "weights.pt"
+
+# 一覧の形のバージョン
+INDEX_FORMAT_VERSION = 1
+
+# 確かめるときに引く乱数の種と, 同じとみなす差の割合. 同じ機器で同じ計算をする
+# ので, 丸めの分だけを許す
+CHECK_SEED, CLOSE = 0, 1e-5
+
+# 書き出さない理由 (画面に出る文)
+REASONS = {
+    "fixed": (
+        "新しいデータや座標から計算する値ではありません。答えは、"
+        "学習の結果で見られます。"
+    ),
+    "remade": (
+        "学習のスクリプトが、式に渡す前にデータを作り替えています。"
+        "その計算は式に書いていないので、"
+        "新しいデータでは計算できません。"
+    ),
+    "rows": (
+        "1 件ごとに行の数が違うデータ (グラフの頂点や、"
+        "長さの違う列など) を使う式は、"
+        "まだ新しいデータで計算できません。"
+    ),
+    "paired": (
+        "求める値 {name} は、学習用の件と 1 つずつ対応しているので、"
+        "新しいデータでは計算できません。"
+    ),
+    "whole": (
+        "全ての件を一度に渡して計算する値なので、"
+        "新しいデータでは計算できません。"
+    ),
+    "model": (
+        "モデル {name} は、"
+        "部品をつないだ定義から組み立てたものではないので、"
+        "定義を残せません。"
+    ),
+    "tuned": (
+        "モデル {name} は、既製のモデルに LoRA "
+        "などを足して調整したものなので、"
+        "まだ新しいデータで計算できません。"
+    ),
+    "axis": (
+        "計算した値の先頭に件が並ばないので、"
+        "まだ新しいデータで計算できません。transpose(…) などで、"
+        "件を先頭に並べる式にしてください。"
+    ),
+    "changed": (
+        "残した定義で計算した値が、学習のときの値と違いました。"
+        "間違った答えを出さないように、定義を残していません。"
+    )
+}
+
+
+class Unportable(FormulaError):
+    # 使う値を書き出せない理由
+    pass
+
+
+def save_formulas(viewer: Viewer, composer: "Composer") -> None:
+    """
+    使う値ごとの定義と, 重みと, 書けなかった理由を実験に残す関数
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    composer: Composer
+        学習を終えた Composer
+
+    Returns
+    ----------
+    None
+    """
+    place = Path(composer.experiment.run_dir) / PLACE
+    if place.exists():
+        shutil.rmtree(place)
+    try:
+        write_formulas(viewer, composer, place)
+    except Exception as error:
+        # ディスクの空きが足りないときなども, 終わった学習の結果は残す. 途中ま
+        # で書いたものは, 読む側が間違えないように消す
+        shutil.rmtree(place, ignore_errors=True)
+        composer.logger.warning(
+            "使う値を、新しいデータで計算できる形に残せませんでした: "
+            f"{type(error).__name__}: {error}", exc_info=True
+        )
+
+
+def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
+    """
+    使う値ごとの定義と, 重みと, 書けなかった理由を書く関数
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    composer: Composer
+        学習を終えた Composer
+    place: Path
+        書くディレクトリ (無いもの)
+
+    Returns
+    ----------
+    None
+    """
+    place.mkdir()
+    sources = sources_of(composer.experiment)
+    items, state = [], {}
+    for index, (name, use) in enumerate(viewer.uses.items(), 1):
+        item = {"name": name, "formula": use.formula.text, "spec": None,
+                "reason": None}
+        try:
+            with untouched(viewer.joint):
+                spec, weights = portable(viewer, name, sources)
+        except Exception as error:
+            # 書けなくても, 終わった学習の結果は残す. 理由の分からないエラー
+            # は, 起きた場所もログに書く
+            known = isinstance(error, FormulaError)
+            item["reason"] = str(error) if known else (
+                f"{type(error).__name__}: {error}"
+            )
+            composer.logger.warning(
+                f"使う値「{name}」は、新しいデータで計算できる形に残せません"
+                f"でした: {item['reason']}", exc_info=not known
+            )
+        else:
+            item["spec"] = f"{index}.yaml"
+            dump_spec(spec, place / item["spec"])
+            state.update(weights)
+        items.append(item)
+    if state:
+        torch.save(state, place / WEIGHTS)
+    # 読む側が書きかけを読まないように, 一覧は最後に書く
+    write_json_file(place / INDEX, {
+        "format_version": INDEX_FORMAT_VERSION,
+        "weights": WEIGHTS if state else None, "formulas": items
+    })
+
+
+def sources_of(experiment: Any) -> dict:
+    """
+    式の名前から, データセットの中の名前を返す関数
+
+    Parameters
+    ----------
+    experiment: Any
+        実験 (config の data.names に, 式の名前からデータの中の名前がある)
+
+    Returns
+    ----------
+    sources: dict
+        名前の組 (書いていなければ空)
+    """
+    data = (getattr(experiment, "cfg", None) or {}).get("data") or {}
+    names = data.get("names") if isinstance(data, Mapping) or hasattr(
+        data, "get"
+    ) else None
+    sources = {str(name): str(source)
+               for name, source in (names or {}).items()}
+
+    return sources
+
+
+def portable(
+    viewer: Viewer, name: str, sources: Mapping[str, str]
+) -> tuple[dict, dict]:
+    """
+    使う値 1 つの定義と重みを作り, 学習のときと同じ値になるかを確かめる関数
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    name: str
+        使う値の名前
+    sources: Mapping[str, str]
+        式の名前から, データセットの中の名前
+
+    Returns
+    ----------
+    spec: dict
+        定義
+    weights: dict
+        定義に要る重み (名前から tensor)
+
+    Raises
+    ----------
+    FormulaError
+        書き出せない場合 (文は, 画面に出す理由)
+    """
+    formula = viewer.uses[name].formula
+    composition = viewer.composition
+    kind = viewer.kind(formula)
+    if kind == FIXED:
+        raise Unportable(REASONS["fixed"])
+    if composition.remake is not None and kind == DATA:
+        raise Unportable(REASONS["remade"])
+
+    # 学習用の件ごとに決めた値は, 新しいデータの件には対応しない
+    used = composition.uses(formula)
+    paired = [name for name in composition.paired if name in used]
+    if paired and kind == DATA:
+        raise Unportable(REASONS["paired"].format(name="、".join(paired)))
+
+    # 確かめに使う何件か (座標は範囲の中の無作為な点) と, 名前の値
+    rows, count = rows_of(viewer, kind)
+    if kind == DATA and (viewer.loose or any(
+        isinstance(value, Padded) for key, value in viewer.data.tensors.items()
+        if key in used
+    )):
+        raise Unportable(REASONS["rows"])
+    try:
+        axis = viewer.item_axis(Part(name, formula, kind), rows, count, True)
+    except FormulaError:
+        # 件ごとに決まる値かは学習の前に確認してあるので, ここで止まるのは,
+        # 全ての件を一度に渡す課題だけ
+        if kind == DATA and viewer.whole:
+            raise Unportable(REASONS["whole"])
+        raise
+    if axis != 0:
+        raise Unportable(REASONS["axis"])
+    scope = viewer.scope(viewer.picked(rows, torch.arange(count)), count,
+                         torch.Generator().manual_seed(CHECK_SEED))
+    # 件に依らず毎回渡す表は, 1 行を 1 件とみなす式でだけ, 新しいデータにする
+    names = viewer.given() if kind == DATA else composition.places
+    given = {key: scope.values[key] for key in names if key in used}
+    fixed = {key: scope.values[key] for key in (
+        *composition.fixed, *composition.settings["unknowns"]
+    ) if key in used and key not in given}
+
+    # 定義と重み. 式で使うものだけを入れる
+    laws = {key: network for key, network in viewer.joint.callables.items()
+            if key in used and isinstance(network, Law)}
+    spec: dict = {"format_version": 4, "name": name, "formula": formula.text}
+    shape = viewer.uses[name].shape
+    if shape or laws:
+        spec["formula"] = ast.unparse(spelled(formula.tree, laws))
+    if shape:
+        # 立体の表面や平面の形の輪郭は, 満たすかどうかの 0 か 1 でなく, 左右の
+        # 差で残す
+        spec["description"] = (
+            f"{formula.text} の左右の差. 条件を満たす側 ({shape.whole}の中) で"
+            "負になる"
+        )
+    spec["inputs"] = {
+        key: input_of(key, value, composition.places, sources)
+        for key, value in given.items()
+    }
+    networks, spec["models"] = models_of(viewer, used - {*laws})
+    spec["fixed"] = {key: fixed_of(value) for key, value in fixed.items()}
+    settings = composition.settings
+    spec["values"] = {
+        key: str(text) if not laws else ast.unparse(spelled(
+            parse_formula(str(text), settings["models"], mixed=True), laws
+        )) for key, text in settings["values"].items() if key in used
+    }
+    spec["loops"] = {
+        key: {"steps": int(item["steps"]), "state": {
+            state: {part: str(row[part]) for part in ("start", "next")}
+            for state, row in item["state"].items()
+        }} for key, item in settings["loops"].items()
+        if used & {*item["state"]}
+    }
+    spec["needs"] = [need for need, needed in (
+        ("generator", bool(used & {*DRAWS})),
+        ("count", COUNT in used and COUNT not in fixed)
+    ) if needed]
+    weights = {f"models.{key}.{part}": value.detach().cpu().clone()
+               for key, network in networks.items()
+               for part, value in network.state_dict().items()}
+    weights.update({f"fixed.{key}": value.detach().cpu().clone()
+                    for key, value in fixed.items()
+                    if isinstance(value, torch.Tensor)})
+
+    # 書いた定義だけで計算し直し, 学習のコードで計算した値と比較
+    value = viewer.value(formula, scope)
+    spec["outputs"] = {"value": {"shape": [2, *value.shape[1:]],
+                                 "dtype": type_text(value)}}
+    spec = {key: item for key, item in spec.items()
+            if item not in ({}, []) or key == "inputs"}
+    check_same(spec, weights, given, count, value)
+
+    return spec, weights
+
+
+def spelled(tree: ast.expr, laws: Mapping[str, Law]) -> ast.expr:
+    """
+    学習で見つけた式の呼び出しを, 見つけた式に書き換える関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の構文木 (変えない)
+    laws: Mapping[str, Law]
+        名前から, 見つけた式
+
+    Returns
+    ----------
+    made: ast.expr
+        書き換えた構文木
+    """
+    made = replaced(tree, partial(spelled, laws=laws))
+    called = isinstance(tree, ast.Call)
+    name = tree.func if called else tree
+    law = laws.get(name.id) if isinstance(name, ast.Name) else None
+    if law is not None:
+        # 括弧なしで書いた式には, 同じ名前の値が渡る
+        rows = dict(zip(law.input_names, made.args)) if called else {}
+        made = placed(law.formula.tree, rows)
+
+    return made
+
+
+def placed(tree: ast.expr, rows: Mapping[str, ast.expr]) -> ast.expr:
+    """
+    式の中の名前を, 渡した式に書き換える関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の構文木 (変えない)
+    rows: Mapping[str, ast.expr]
+        名前から, 替わりに入れる式
+
+    Returns
+    ----------
+    made: ast.expr
+        書き換えた構文木
+    """
+    made = rows.get(tree.id, tree) if isinstance(tree, ast.Name) else (
+        replaced(tree, partial(placed, rows=rows))
+    )
+
+    return made
+
+
+def rows_of(viewer: Viewer, kind: str) -> tuple[Optional[dict], int]:
+    """
+    確かめに使う座標か件を選ぶ関数
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    kind: str
+        使う値が何から決まるか
+
+    Returns
+    ----------
+    rows: Optional[dict]
+        座標の名前から値 (データの件を使うなら None. どちらも使わなければ空)
+    count: int
+        件か点の数
+    """
+    if kind == DATA:
+        return None, min(viewer.count, TRIED)
+    if kind == DRAWN:
+        return {}, TRIED
+    generator = torch.Generator().manual_seed(CHECK_SEED)
+    rows = {
+        name: item["low"] + (item["high"] - item["low"]) * torch.rand(
+            TRIED, item["size"], generator=generator
+        ) for name, item in viewer.composition.places.items()
+    }
+
+    return rows, TRIED
+
+
+def input_of(
+    name: str, value: torch.Tensor, places: Mapping[str, Mapping],
+    sources: Mapping[str, str]
+) -> dict:
+    """
+    定義の入力 1 つを作る関数
+
+    Parameters
+    ----------
+    name: str
+        名前
+    value: torch.Tensor
+        何件かの値
+    places: Mapping[str, Mapping]
+        範囲から引く座標
+    sources: Mapping[str, str]
+        式の名前から, データセットの中の名前
+
+    Returns
+    ----------
+    item: dict
+        形 (件の数は 2 とする) と型と, 座標なら学習した範囲, データならデータ
+        セットの中の名前
+    """
+    item = {"shape": [2, *value.shape[1:]], "dtype": type_text(value)}
+    if name in places:
+        item.update({key: places[name][key] for key in ("low", "high")})
+    elif name in sources:
+        item["source"] = sources[name]
+
+    return item
+
+
+def fixed_of(value: Any) -> dict:
+    """
+    定義の決まった値 1 つを作る関数
+
+    Parameters
+    ----------
+    value: Any
+        数か tensor
+
+    Returns
+    ----------
+    item: dict
+        1 つの数ならそのまま, tensor なら形と型 (中身は重みに入れる)
+    """
+    if isinstance(value, torch.Tensor):
+        item = {"shape": list(value.shape), "dtype": type_text(value)}
+    else:
+        item = {"value": value}
+
+    return item
+
+
+def type_text(value: torch.Tensor) -> str:
+    """
+    型の名前を返す関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        値
+
+    Returns
+    ----------
+    text: str
+        float32 のような名前
+    """
+    text = str(value.dtype).removeprefix("torch.")
+
+    return text
+
+
+def models_of(
+    viewer: Viewer, used: frozenset
+) -> tuple[dict[str, nn.Module], dict]:
+    """
+    式で使うモデルと, その定義を返す関数
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    used: frozenset
+        式の値に関わる名前
+
+    Returns
+    ----------
+    networks: dict[str, nn.Module]
+        名前からモデル
+    items: dict
+        名前から, 定義 (spec) と, 渡す名前 (inputs), 出力の名前 (outputs)
+
+    Raises
+    ----------
+    FormulaError
+        定義の無いモデルか, 既製のモデルを調整したものの場合
+    """
+    settings = viewer.composition.settings["models"]
+    networks, items = {}, {}
+    for name, network in viewer.joint.callables.items():
+        if name not in used:
+            continue
+        item = settings.get(name) or {}
+        if any(item.get(key) for key in ("lora", "of")):
+            raise Unportable(REASONS["tuned"].format(name=name))
+        spec = getattr(network, "spec", None)
+        if not isinstance(spec, dict) or "nodes" not in spec:
+            raise Unportable(REASONS["model"].format(name=name))
+        networks[name] = network
+        items[name] = {"spec": spec, **{
+            key: dict(item[key]) if isinstance(item[key], Mapping)
+            else list(item[key]) for key in ("inputs", "outputs")
+            if item.get(key)
+        }}
+
+    return networks, items
+
+
+def check_same(
+    spec: dict, weights: Mapping[str, torch.Tensor],
+    given: Mapping[str, torch.Tensor], count: int, expected: torch.Tensor
+) -> None:
+    """
+    書いた定義と重みだけで計算した値が, 学習のときの値と同じかを確かめる関数
+
+    Parameters
+    ----------
+    spec: dict
+        定義
+    weights: Mapping[str, torch.Tensor]
+        重み
+    given: Mapping[str, torch.Tensor]
+        何件かの値
+    count: int
+        件の数
+    expected: torch.Tensor
+        学習のコードで計算した値
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    FormulaError
+        定義を組み立てられないか, 値が違う場合
+    """
+    errors = [issue["message"] for issue in validate(spec)
+              if issue["severity"] == "error"]
+    if errors:
+        raise Unportable("定義を書けませんでした: " + "".join(errors))
+    model = build_model(spec, load_weights=False)
+    model.load_state_dict(weights)
+    model = model.to(expected.device).eval()
+    needed = {
+        "generator": torch.Generator().manual_seed(CHECK_SEED), "count": count
+    }
+    with torch.no_grad():
+        value = model(**given, **{
+            key: needed[key] for key in model.needs
+        })
+    size = expected.abs().nan_to_num(0.0, 0.0, 0.0).max()
+    if value.shape != expected.shape or value.dtype != expected.dtype or (
+        not torch.isclose(value, expected, rtol=CLOSE,
+                          atol=CLOSE * float(size), equal_nan=True).all()
+    ):
+        raise Unportable(REASONS["changed"])

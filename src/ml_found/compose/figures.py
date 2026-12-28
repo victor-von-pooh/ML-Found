@@ -1,6 +1,6 @@
 # 学習の後に使う値の見本を, 今の画面で見られる図と表にして実験に残す部分. 図に
-# するか表にするかは, 1 件分の形から決める (画像は絵, 信号と波形は線の図,
-# 数値が少ないものは表)
+# するか表にするかは, 1 件分の形から決める (画像は絵, 立体の格子は断面の絵, 信号
+# と波形は線の図, 数値が少ないものは表)
 import csv
 import math
 from pathlib import Path
@@ -14,6 +14,7 @@ from ml_found.compose.checks import place_name
 from ml_found.compose.labels import (
     first_number, named_values, row_title, table_size
 )
+from ml_found.compose.slices import is_layered, sheet_rows, sheets_text
 from ml_found.compose.solids import save_solid
 from ml_found.compose.uses import (
     DATA, DRAWN, FIXED, LISTED, PLACES, Found, Shown, Viewer
@@ -94,7 +95,8 @@ class Album:
             self.save_groups(found, label)
             return
         savers = {"table": self.save_rows, "curve": self.save_curves,
-                  "image": self.save_images, "file": self.save_arrays,
+                  "image": self.save_images, "sheets": self.save_layers,
+                  "file": self.save_arrays,
                   "answer": self.save_answer, "whole": self.save_whole}
 
         # 見せ方と大きさが同じ値を 1 つの図か表にまとめ, 使う値の分から残す
@@ -282,15 +284,19 @@ class Album:
         ----------
         None
         """
+        savers = {"image": self.save_images, "sheets": self.save_sheets}
         listed = found.total == len(shown[-1].value)
-        if listed and way_of(shown[-1].value[0])[0] == "image":
+        each, whole = (savers.get(way_of(value)[0]) for value in (
+            shown[-1].value[0], shown[-1].value
+        ))
+        if listed and each:
             # 画像 1 枚ごとの値 (潜在変数から戻した画像など) は, 始めの何枚かを
-            # 横に並べる
-            self.save_images(found, [
+            # 並べる
+            each(found, [
                 Shown(item.title, item.value[:PICTURED]) for item in shown
             ], f"{label}_picture")
-        elif way_of(shown[-1].value)[0] == "image":
-            self.save_images(
+        elif whole:
+            whole(
                 found, [Shown(item.title, item.value[None]) for item in shown],
                 f"{label}_picture"
             )
@@ -491,6 +497,63 @@ class Album:
             )
         order = f"上から {'、'.join(rows)}。" if len(rows) > 1 else ""
         order += f"左から {place}。" if place else ""
+        self.save_file(
+            label, picture, f"{formula_text(found, titles[-1])}。{order}{text}",
+            kind="image"
+        )
+
+    def save_layers(
+        self, found: Found, shown: list[Shown], label: str
+    ) -> None:
+        """
+        立体の格子になる値を, 断面の絵と NumPy の配列にして残す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        shown: list[Shown]
+            残す値 (形は同じ)
+        label: str
+            見本の名前
+
+        Returns
+        ----------
+        None
+        """
+        self.save_sheets(found, shown, f"{label}_picture")
+        self.save_arrays(found, shown, label)
+
+    def save_sheets(
+        self, found: Found, shown: list[Shown], label: str
+    ) -> None:
+        """
+        断面を横に, 件と値を縦に並べた 1 枚の絵を残す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        shown: list[Shown]
+            並べる値 (先頭の軸に件が並び, 1 件の形は同じ)
+        label: str
+            見本の名前
+
+        Returns
+        ----------
+        None
+        """
+        rows, count = sheet_rows(shown, self.first)
+        picture, text = joined_picture(rows)
+        titles = [item.title for item in shown]
+        order = sheets_text(shown[-1].value.shape[-3], self.first)
+        order += f"上から {'、'.join(rows)}。" if len(rows) > 1 else ""
+
+        # 1 行が 1 件とは言い切れない値では, 何の何件目かを書かない
+        place = "" if found.kind == FIXED and not found.matched else (
+            self.source_text(found._replace(total=0), titles, count)
+        )
+        order += f"{place}です。" if place else ""
         self.save_file(
             label, picture, f"{formula_text(found, titles[-1])}。{order}{text}",
             kind="image"
@@ -899,8 +962,9 @@ def way_of(value: torch.Tensor) -> tuple:
     Returns
     ----------
     way: tuple
-        image (絵) と縦と横, table (表), curve (線の図) と点の数, file
-        (NumPy の配列) と形のどれか. 同じなら 1 つの図か表に並べられる
+        image (絵) と縦と横, table (表), curve (線の図) と点の数, sheets (断面
+        の絵と NumPy の配列) と形, file (NumPy の配列) と形のどれか. 同じなら
+        1 つの図か表に並べられる
     """
     shape = tuple(value.shape)
     # 複素数は, 1 つを実部と虚部の 2 つの列に書く
@@ -915,7 +979,7 @@ def way_of(value: torch.Tensor) -> tuple:
     elif len(shape) == 1 or len(shape) == 2 and min(shape) < IMAGE_SIDE:
         way = ("curve", max(shape))
     else:
-        way = ("file", *shape)
+        way = ("sheets" if is_layered(shape) else "file", *shape)
 
     return way
 

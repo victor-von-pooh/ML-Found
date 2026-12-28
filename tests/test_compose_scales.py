@@ -544,7 +544,8 @@ def test_stopped_terms_do_not_choose_size(
 
     2 本のばねの硬さの合計を 1 までにして, 力 F のする仕事を小さくする. 答えは硬
     さが力に比例する分け方で, 伸びはどちらも 4. 伸びが大きいほど 2 つの式の合計は
-    小さくなるので, 合計で選ぶと 100 万倍になり, 答えから外れたまま止まる
+    小さくなるので, 合計で選ぶと 100 万倍になり, 答えから外れたまま止まる. 範囲を
+    書かないと, 値は答えの周りを回りながら近づくので, 回り終わるまで長く学習する
 
     Parameters
     ----------
@@ -571,11 +572,11 @@ def test_stopped_terms_do_not_choose_size(
         },
         "steps": 50
     }
-    composer, run_dir = learn(tmp_path, definition, epochs=60, rate=2e-2,
-                              settle=True)
-    found, near = solution(run_dir), 0.5 if told else 0.01
-    assert found["x"] == pytest.approx([4, 4], abs=near)
-    assert found["k"] == pytest.approx([0.25, 0.75], abs=near / 5)
+    composer, run_dir = learn(tmp_path, definition, epochs=240 if told else 60,
+                              rate=2e-2, settle=True)
+    found = solution(run_dir)
+    assert found["x"] == pytest.approx([4, 4], abs=0.02)
+    assert found["k"] == pytest.approx([0.25, 0.75], abs=0.005)
     if told:
         assert composer.model.unknowns.size_of("x") == 1
     log = (run_dir / "train.log").read_text(encoding="utf-8")

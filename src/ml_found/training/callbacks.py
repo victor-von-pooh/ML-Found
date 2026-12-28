@@ -251,7 +251,13 @@ class EarlyStopping:
         self.tiebreak_mode = tiebreak_mode
         self.best_tiebreak: Optional[float] = None
 
-    def step(self, value: float, tiebreak: Optional[float] = None) -> bool:
+        # 指標が 0 のままでも学習が進んでいるかを見る, 最も低い loss を保存
+        self.lowest_loss: Optional[float] = None
+
+    def step(
+        self, value: float, tiebreak: Optional[float] = None,
+        loss: Optional[float] = None
+    ) -> bool:
         """
         指標の値を受け取って学習を止めるかどうかを判定する関数
 
@@ -261,6 +267,8 @@ class EarlyStopping:
             今回の指標の値
         tiebreak: Optional[float] = None
             同じ値の場合に比べる指標の値, 使わない場合は None
+        loss: Optional[float] = None
+            今回の検証の loss, 無い場合は None
 
         Returns
         ----------
@@ -276,14 +284,48 @@ class EarlyStopping:
             self.best = value
             self.best_tiebreak = tiebreak
             self.counter = 0
+        elif self.is_starting(value, loss):
+            self.counter = 0
         else:
             self.counter += 1
+
+        # 最も低い loss の更新
+        if loss is not None and is_improved(loss, self.lowest_loss, "min"):
+            self.lowest_loss = loss
 
         # patience 回続けて改善しなかったら停止
         should_stop = self.counter >= self.patience
         self.stopped = should_stop
 
         return should_stop
+
+    def is_starting(self, value: float, loss: Optional[float]) -> bool:
+        """
+        指標は 0 のままだが, 学習は進んでいる途中かどうかを判定する関数
+
+        小さな領域の塗り分けの IoU や, 件数の少ないクラスの F1 は, 学び始めに 0
+        が続いてから上がることがある. その間も loss は下がるので, 改善しなかっ
+        た回数に数えると, 指標が上がる前に止まる
+
+        Parameters
+        ----------
+        value: float
+            今回の指標の値
+        loss: Optional[float]
+            今回の検証の loss, 無い場合は None
+
+        Returns
+        ----------
+        starting: bool
+            大きいほど良い指標が 0 で, loss が最も低い値を更新したかどうか
+        """
+        # 小さいほど良い指標の 0 は最も良い値なので, 対象外
+        starting = (
+            self.mode == "max" and value == 0 and loss is not None
+            and is_improved(loss, self.lowest_loss, "min")
+        )
+
+        return starting
 
     def state_dict(self) -> dict:
         """
@@ -296,12 +338,13 @@ class EarlyStopping:
         Returns
         ----------
         state: dict
-            最良値, 改善しなかった回数, 既に止めたかどうか
+            最良値, 改善しなかった回数, 既に止めたかどうか, 最も低い loss
         """
-        # 最良値, 回数, 止めたかどうかを集約
+        # 最良値, 回数, 止めたかどうか, 最も低い loss を集約
         state = {
             "best": self.best, "counter": self.counter,
-            "stopped": self.stopped, "best_tiebreak": self.best_tiebreak
+            "stopped": self.stopped, "best_tiebreak": self.best_tiebreak,
+            "lowest_loss": self.lowest_loss
         }
 
         return state
@@ -324,6 +367,9 @@ class EarlyStopping:
         self.counter = state["counter"]
         self.stopped = state["stopped"]
         self.best_tiebreak = state.get("best_tiebreak")
+
+        # 前の版のチェックポイントには無いので, 無ければ次の値から記録
+        self.lowest_loss = state.get("lowest_loss")
 
 
 def without_best_model(state: dict) -> dict:

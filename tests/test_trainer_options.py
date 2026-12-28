@@ -918,6 +918,31 @@ def test_monitor_tiebreak_early_stopping(tmp_path: Path) -> None:
     assert tied.checkpoint.best_epoch == 5
 
 
+def test_early_stopping_waits_for_zero_metric(tmp_path: Path) -> None:
+    """
+    指標が 0 のままでも検証の loss が下がれば, 学習が続くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # score が 0 のまま続いてから上がる学習
+    stop = "  early_stopping:\n    use: true\n    patience: 2\n"
+    scores = [0.1, 0.0, 0.0, 0.0, 0.0, 0.5]
+    trainer = run_scripted(tmp_path, stop, scores, [1.0] * 6)
+
+    # 検証の loss が毎エポック下がっていることの確認
+    losses = [record["valid/loss"] for record in trainer.history.records]
+    assert losses == sorted(losses, reverse=True)
+    assert len(losses) == 6
+    assert trainer.checkpoint.best_epoch == 6
+
+
 def test_progress_bar_batches(tmp_path: Path) -> None:
     """
     バッチ単位の進捗バーを出しても学習できることを確かめる関数

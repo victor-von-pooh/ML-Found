@@ -4556,7 +4556,9 @@ class Trainer:
                     )
                     should_stop = (
                         self.early_stopping is not None
-                        and self.early_stopping.step(value, tiebreak)
+                        and self.early_stopping.step(
+                            value, tiebreak, record.get("valid/loss")
+                        )
                     )
 
                 # 登録した関数にエポックの結果を渡し, 止める要求があるかの確認

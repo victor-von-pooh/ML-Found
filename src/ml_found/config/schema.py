@@ -60,6 +60,7 @@ class NamedOptimizerConfig:
 @dataclass
 class EarlyStoppingConfig:
     # 監視する指標が patience 回続けて改善しなければ学習の停止
+    # (大きいほど良い指標が 0 のままで, 検証の loss が下がった回は数えない)
     use: bool = False
     patience: int = 10
 

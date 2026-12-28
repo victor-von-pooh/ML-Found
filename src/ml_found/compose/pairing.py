@@ -11,8 +11,8 @@ import torch
 from ml_found.compose.checks import place_name
 from ml_found.compose.parts import Batch, Batches, Points
 from ml_found.compose.streams import generator_of
-from ml_found.formula import Formula
-from ml_found.formula_syntax import FormulaError
+from ml_modelcontrol.formula.compute import Formula
+from ml_modelcontrol.formula.syntax import FormulaError
 
 if TYPE_CHECKING:
     from ml_found.compose.definition import Composition

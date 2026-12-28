@@ -9,7 +9,7 @@ from torch import nn
 
 from ml_found.compose.parts import batch_count
 from ml_found.compose.ranges import shown
-from ml_found.formula_syntax import normal_name
+from ml_modelcontrol.formula.syntax import normal_name
 
 if TYPE_CHECKING:
     from ml_found.compose.definition import Composition

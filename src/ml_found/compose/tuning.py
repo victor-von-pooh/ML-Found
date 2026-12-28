@@ -10,14 +10,12 @@ import torch
 from torch import nn
 
 from ml_found.compose.streams import generator_of
-from ml_found.formula_syntax import FormulaError
 from ml_found.utils.requirements import require
+from ml_modelcontrol.formula.scope import HALVES
+from ml_modelcontrol.formula.syntax import FormulaError
 
 # lora に書ける項目
 LORA_KEYS = ("rank", "alpha", "dropout", "targets")
-
-# 重みに使うと, 学習の小さな更新が丸めで消える型
-HALVES = (torch.float16, torch.bfloat16)
 
 # 途中の結果を計算し直す設定の, transformers での名前 (新しい順)
 RECOMPUTES = ("activation_checkpointing", "gradient_checkpointing")

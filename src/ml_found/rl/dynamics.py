@@ -7,13 +7,13 @@ from typing import Any, Callable, Iterable, Mapping, Optional, Union
 import numpy as np
 import torch
 
-from ml_found.compose.book import STEP, Book
 from ml_found.compose.constants import constants_of
 from ml_found.compose.definition import normal_keys
-from ml_found.compose.scope import RowError, Scope, chances_of
-from ml_found.formula import compute, shape_text, tensor_of
-from ml_found.formula_syntax import FormulaError
 from ml_found.rl.rules import CHOICE_KEY, OUTCOMES, Rules
+from ml_modelcontrol.formula.book import STEP, Book
+from ml_modelcontrol.formula.compute import compute, shape_text, tensor_of
+from ml_modelcontrol.formula.scope import RowError, Scope, chances_of
+from ml_modelcontrol.formula.syntax import FormulaError
 
 # 状態の値の型 (整数か小数か) が決まるまで, 試しに進める回数の上限
 SETTLE_STEPS = 4

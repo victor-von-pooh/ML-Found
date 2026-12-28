@@ -9,12 +9,12 @@ from gymnasium import spaces
 from gymnasium.utils import seeding
 from torch import nn
 
-from ml_found.formula_syntax import FormulaError
 from ml_found.rl.buffer import ExperienceBuffer
 from ml_found.rl.dynamics import Dynamics, Group, pull
 from ml_found.rl.rollout import Exploration
 from ml_found.rl.together import run_together
 from ml_found.rl.trajectory import Trajectory
+from ml_modelcontrol.formula.syntax import FormulaError
 
 
 class FormulaEnv(gymnasium.Env):

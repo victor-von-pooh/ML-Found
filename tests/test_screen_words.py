@@ -14,7 +14,7 @@ import tokenize
 from collections.abc import Iterator
 from pathlib import Path
 
-from ml_found.formula_syntax import FUNCTIONS as FORMULA_FUNCTIONS
+from ml_modelcontrol.formula.syntax import FUNCTIONS as FORMULA_FUNCTIONS
 
 # リポジトリの根
 ROOT = Path(__file__).resolve().parents[1]

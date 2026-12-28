@@ -12,7 +12,6 @@ import pytest
 import torch
 from torch import nn
 
-from ml_found import formula
 from ml_found.compose import Composition, definition_errors
 from ml_found.compose.definition import joint_of
 from ml_found.compose.sequences import columns_of
@@ -20,6 +19,7 @@ from ml_found.compose.tuning import (
     WithoutLora, add_lora, length_limit, lora_layers
 )
 from ml_found.training import load_trained_weights
+from ml_modelcontrol.formula.compute import Formula
 from test_compose import evaluation, learn, solution
 from test_requirements import hide_modules
 
@@ -263,7 +263,7 @@ def test_sequences_are_padded_with_masks_and_labels() -> None:
     }) == []
     composition = Composition(definition)
     joint = joint_of(composition, {"lm": network}, 0)
-    row = formula.Formula("mean(logp(lm, text_labels))", ("lm",))
+    row = Formula("mean(logp(lm, text_labels))", ("lm",))
     whole = row.value(composition.scope(joint, batch))
     alone = [row.value(composition.scope(joint, {
         name: value[torch.tensor([index])] for name, value in columns.items()
@@ -332,7 +332,7 @@ def test_measures_use_all_rows_of_uneven_sequences(tmp_path: Path) -> None:
     # 1 件ずつ計算した, 答えの対数尤度, 数える番号の数, 列の長さ
     composition, network = Composition(definition), network.eval()
     joint = joint_of(composition, {"lm": network}, 0)
-    row, rows = formula.Formula(f"mean({sums})", ("lm",)), []
+    row, rows = Formula(f"mean({sums})", ("lm",)), []
     for index in range(64):
         batch = {name: value[torch.tensor([index])]
                  for name, value in columns.items()}
@@ -732,7 +732,7 @@ def test_half_precision_outputs_are_summed_in_full(
     }
     composition = Composition(definition)
     joint = joint_of(composition, {"policy": network}, 0)
-    row = formula.Formula("mean(logp(policy, text_labels))", ("policy",))
+    row = Formula("mean(logp(policy, text_labels))", ("policy",))
     value = row.value(composition.scope(joint, batch))
 
     logits = network(rows[:, :-1]).logits.float().log_softmax(-1)

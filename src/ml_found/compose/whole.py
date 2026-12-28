@@ -13,12 +13,12 @@ from ml_found.compose.pieces import (
     FIXED, PLACE, WHOLE, Coupled, Reader, check_joined, check_single,
     inputs_of, named, replaced
 )
-from ml_found.compose.scope import Scope
 from ml_found.compose.streams import generator_of
-from ml_found.formula import (
+from ml_modelcontrol.formula.compute import (
     Formula, check_count, compute, plain_tensor, shape_text, tensor_of
 )
-from ml_found.formula_syntax import FormulaError, formula_names
+from ml_modelcontrol.formula.scope import Scope
+from ml_modelcontrol.formula.syntax import FormulaError, formula_names
 
 if TYPE_CHECKING:
     from ml_found.compose.definition import Composition

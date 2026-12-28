@@ -4,9 +4,9 @@ from typing import Any, Mapping, Optional
 import numpy as np
 import torch
 
-from ml_found.formula_syntax import FormulaError
 from ml_found.rl.dynamics import Dynamics, Group
 from ml_found.rl.rules import OUTCOMES, equal_sides, plain, rule_errors
+from ml_modelcontrol.formula.syntax import FormulaError
 
 # エピソードが終わる条件の項目
 ENDINGS = ("success", "failure")

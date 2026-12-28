@@ -77,6 +77,43 @@ def test_names_without_torch(hide_torch: bool) -> None:
     assert result.stdout.split() == ["False", "True", "True", "True"]
 
 
+@pytest.mark.parametrize("used", [
+    "from ml_found.compose import train_composition",
+    "from ml_found.compose import definition_errors",
+    "from ml_found.rl import environment_errors"
+])
+@pytest.mark.parametrize("hidden", [
+    "ml_modelcontrol", "ml_modelcontrol.formula"
+])
+def test_formulas_tell_what_to_install(hidden: str, used: str) -> None:
+    """
+    式の計算に使う ML-ModelControl が無いか古い環境でも, パッケージとほかの
+    強化学習は読めて, 式を使う所では入れ方を伝えて止まることを確かめる関数
+
+    Parameters
+    ----------
+    hidden: str
+        無いことにするもの (formula だけなら, 式の計算が入る前の古いもの)
+    used: str
+        式を使う名前の import
+
+    Returns
+    ----------
+    None
+    """
+    code = (
+        f"import sys; sys.modules['{hidden}'] = None; "
+        "import ml_found.compose; "
+        f"from ml_found.rl import ReinforceStep, make_env; {used}"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
+    assert result.returncode != 0
+    assert "MissingRequirementError" in result.stderr
+    assert 'pip install "ml-modelcontrol @ git+' in result.stderr
+
+
 def test_unknown_name_is_attribute_error() -> None:
     """
     公開していない名前は AttributeError になり, サブモジュールは from と

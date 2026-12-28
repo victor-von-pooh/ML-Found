@@ -241,6 +241,21 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
         },
         "note": None
     },
+    # 式の計算が入る前の ML-ModelControl も, 足りないものとして伝える
+    "formula": {
+        "description": "式の計算 (config に書いた式を ML-ModelControl で計算する)",
+        "checks": [{"kind": "module", "name": "ml_modelcontrol.formula"}],
+        "match": "all",
+        "install": {
+            "kind": "pip",
+            "extra": None,
+            "packages": [
+                f"ml-modelcontrol @ git+{GITHUB}/ML-ModelControl.git"
+            ],
+            "url": f"{GITHUB}/ML-ModelControl"
+        },
+        "note": None
+    },
     "inference": {
         "description": "推論 (ML-Inference で学習したモデルを使って予測し、判断に使う)",
         "checks": [

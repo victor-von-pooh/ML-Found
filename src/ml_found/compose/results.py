@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, Union
 
 import torch
 
-from ml_found.compose.book import STEP
 from ml_found.compose.definition import Composition
 from ml_found.compose.figures import (
     heat_map, numbered, save_uses, write_csv
@@ -18,11 +17,12 @@ from ml_found.compose.figures import (
 from ml_found.compose.labels import is_labeled, labeled_columns
 from ml_found.compose.parts import Unknowns
 from ml_found.compose.plan import kind_of
-from ml_found.compose.scope import Outputs
 from ml_found.experiment.results import (
     NAME_PATTERN, save_evaluation, save_sample
 )
 from ml_found.utils.batch import move_to_device
+from ml_modelcontrol.formula.book import STEP
+from ml_modelcontrol.formula.scope import Outputs
 
 if TYPE_CHECKING:
     from ml_found.compose.composer import Composer

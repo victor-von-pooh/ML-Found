@@ -1,10 +1,10 @@
 from importlib import import_module
 from importlib.util import find_spec
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 
 def lazy_attributes(
-    package: str, sources: dict[str, str]
+    package: str, sources: dict[str, str], feature: Optional[str] = None
 ) -> tuple[Callable[[str], Any], Callable[[], list[str]]]:
     """
     パッケージの公開の名前を, 初めて使うときにモジュールから読む関数を作る
@@ -19,6 +19,9 @@ def lazy_attributes(
         パッケージの名前 (例: "ml_found.experiment")
     sources: dict[str, str]
         公開の名前から, その名前を持つモジュールの名前への辞書
+    feature: Optional[str] = None
+        公開の名前を読むのに要る機能 (utils.requirements の名前). 入っていな
+        ければ, 入れ方を示して止める
 
     Returns
     ----------
@@ -45,6 +48,10 @@ def lazy_attributes(
         # 属性で読む書き方を, 全てを読んでいた頃と同じく使えるように).
         # どちらでもなければ属性の無いエラー
         if name in sources:
+            if feature is not None:
+                from ml_found.utils.requirements import require
+
+                require(feature)
             value = getattr(import_module(sources[name]), name)
         elif find_spec(f"{package}.{name}") is not None:
             value = import_module(f"{package}.{name}")

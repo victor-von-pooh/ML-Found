@@ -21,8 +21,8 @@
 import ast
 from typing import Any, Callable, Iterable, Optional
 
-from ml_found.compose.book import Book
-from ml_found.formula_syntax import DRAWS
+from ml_modelcontrol.formula.book import Book
+from ml_modelcontrol.formula.syntax import DRAWS
 
 # 中の値が 0 なら, 結果も 0 になる関数
 ZERO_KEEPERS = ("at", "sum", "mean", "abs")

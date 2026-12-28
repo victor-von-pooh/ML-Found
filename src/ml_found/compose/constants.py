@@ -3,12 +3,12 @@ from typing import Any, Mapping, Optional
 
 import torch
 
-from ml_found.compose.book import Book
 from ml_found.compose.ranges import outside_text, shape_of
-from ml_found.compose.scope import RowError, Scope
 from ml_found.compose.streams import generator_of
-from ml_found.formula import compute, shape_text, tensor_of
-from ml_found.formula_syntax import FormulaError, parse_formula
+from ml_modelcontrol.formula.book import Book
+from ml_modelcontrol.formula.compute import compute, shape_text, tensor_of
+from ml_modelcontrol.formula.scope import RowError, Scope
+from ml_modelcontrol.formula.syntax import FormulaError, parse_formula
 
 
 def constants_of(

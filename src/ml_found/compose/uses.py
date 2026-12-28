@@ -986,6 +986,9 @@ class Viewer:
         near = ROUNDED if (
             self.composition.uses(formula) & {*self.composition.book.models}
         ) else CLOSE
+        layouts = self.squared(self.expanded(self.layouts, formula))
+        if not layouts:
+            return None
         moves = []
         try:
             values = [self.value(formula, self.shifted(None, guess))
@@ -993,7 +996,7 @@ class Viewer:
             if all(is_close(value.roll(1, 0), value, near)
                    for value in values):
                 return None
-            for layout in self.layouts:
+            for layout in layouts:
                 moves.append(all(is_close(
                     value.roll(1, 0),
                     self.value(formula, self.shifted(layout, guess)), near
@@ -1003,7 +1006,7 @@ class Viewer:
         orders = self.orders(formula)
         numbers = bool(orders) and all(
             layout.get(name) == NUMBERS_OF_ITEMS
-            for layout in self.layouts for name in orders
+            for layout in layouts for name in orders
         )
         aligned = True if all(moves) else (
             False if numbers and not any(moves) else None
@@ -1057,45 +1060,34 @@ class Viewer:
         ----------
         layouts: list[dict]
             並び方ごとの, 名前から件の順に並ぶ軸 (順番の求める値が件の番号の並び
-            なら NUMBERS_OF_ITEMS). 式から絞れなければ, 順番でない求める値と決ま
-            っている値は件の順に並ぶとみなす
+            なら NUMBERS_OF_ITEMS). 式から絞れなかった名前は書かない
         """
-        terms = [term.formula for term in self.composition.terms.values()
-                 if self.composition.uses(term.formula) & self.given()]
-        choices, layouts = self.choices(terms), []
-        if math.prod(map(len, choices.values())) <= LAYOUTS:
-            layouts = self.unchanged(terms, [
-                dict(zip(choices, picks))
-                for picks in product(*choices.values())
-            ])
-        if not layouts:
-            layouts = [dict(zip(choices, picks)) for picks in product(*(
-                options if name in self.full.tensors
-                or NUMBERS_OF_ITEMS in options else options[-1:]
-                for name, options in choices.items()
-            ))]
+        given, rest = [], []
+        for term in self.composition.terms.values():
+            used = self.composition.uses(term.formula) & self.given()
+            (given if used else rest).append(term.formula)
 
-        # 行と列を入れ替えても同じ距離の表は, 列も件の順に並ぶとみなす
-        square = [
-            name for name, value in self.full.tensors.items()
-            if name in choices and value.ndim == 2
-            and is_close(value, value.transpose(0, 1), CLOSE)
-        ]
-        whole = [layout for layout in layouts if all(
-            layout[name] == choices[name][-1] for name in square
-        )]
-        layouts = whole or layouts
+        # データを使う式どうしで残る並び方が食い違えば, 何も言い切らない
+        layouts: list[dict] = [{}]
+        for formula in given:
+            layouts = self.narrowed(layouts, formula)
+            if not layouts:
+                return [{}]
 
-        return layouts
+        # データを使わない式 (開く[担当] >= 1 など) は, さらに絞れるときだけ使う
+        for formula in rest:
+            layouts = self.narrowed(layouts, formula) or layouts
 
-    def choices(self, terms: Iterable[Formula]) -> dict:
+        return self.squared(layouts)
+
+    @cached_property
+    def choices(self) -> dict:
         """
         データの件の数と同じ長さの軸を持つ値の, 並び方の候補を返す関数
 
         Parameters
         ----------
-        terms: Iterable[Formula]
-            データを使う, 小さくする式と条件
+        None
 
         Returns
         ----------
@@ -1105,7 +1097,6 @@ class Viewer:
         """
         composition, count = self.composition, self.full.count
         settings = composition.settings["unknowns"]
-        used = frozenset().union(*map(composition.uses, terms))
         choices = {}
         for name, value in {
             **composition.fixed, **self.joint.unknowns.actual(),
@@ -1116,69 +1107,141 @@ class Viewer:
             data = name in self.full.tensors
             axes = [axis for axis, size in enumerate(value.shape)
                     if size == count and not (data and axis == 0)]
-            options = [picks for size in range(len(axes) + 1)
-                       for picks in combinations(axes, size)]
             if settings.get(name, {}).get("order") == count:
-                options = [NUMBERS_OF_ITEMS, (0,)]
-            elif not data and normal_name(name) not in used:
-                options = options[-1:]
-            if axes:
-                choices[name] = options
+                choices[name] = [NUMBERS_OF_ITEMS, (0,)]
+            elif axes:
+                choices[name] = [picks for size in range(len(axes) + 1)
+                                 for picks in combinations(axes, size)]
 
         return choices
 
-    def unchanged(
-        self, terms: Sequence[Formula], layouts: Sequence[dict]
+    def narrowed(
+        self, layouts: Iterable[dict], formula: Formula
     ) -> list[dict]:
         """
-        データの件を 1 つずつずらしても, 小さくする式と条件の値が変わらない並び
-        方を返す関数
-
-        前の時刻までの合計のように, 件の順番に意味がある式は, どの並び方でも値が
-        変わるので, 比べる式から除く
+        並び方のうち, 1 つの式の値が変わらないものだけを残す関数
 
         Parameters
         ----------
-        terms: Sequence[Formula]
-            データを使う, 小さくする式と条件
-        layouts: Sequence[dict]
-            並び方の候補
+        layouts: Iterable[dict]
+            これまでに残った並び方
+        formula: Formula
+            小さくする式か条件
 
         Returns
         ----------
         kept: list[dict]
-            残った並び方 (比べられる式が無いときと, 式によって残る並び方が違うと
-            きは空)
+            残った並び方 (この式で決まる名前を足す. 食い違うときと, 多過ぎるとき
+            は空)
         """
-        before = [self.amounts(terms, None, guess) for guess in self.guesses]
-        fits: list[set] = [set() for _ in terms]
-        for index, layout in enumerate(layouts):
-            after = [self.amounts(terms, layout, guess)
-                     for guess in self.guesses]
-            for order, held in enumerate(fits):
-                pairs = [(first[order], second[order])
-                         for first, second in zip(before, after)]
-                if all(first is not None and second is not None
-                       and is_close(first, second, CLOSE)
-                       for first, second in pairs):
-                    held.add(index)
-        fits = [held for held in fits if held]
-        kept = [layouts[index] for index in sorted(set.intersection(*fits))
-                ] if fits else []
+        kept = [
+            {**layout, **fit} for layout, fit
+            in product(layouts, self.unchanged(formula))
+            if all(layout.get(name, pick) == pick
+                   for name, pick in fit.items())
+        ]
 
-        return kept
+        return kept if len(kept) <= LAYOUTS else []
 
-    def amounts(
-        self, terms: Iterable[Formula], layout: Optional[Mapping],
-        guess: Mapping[str, torch.Tensor]
-    ) -> list[Optional[torch.Tensor]]:
+    def unchanged(self, formula: Formula) -> list[dict]:
         """
-        小さくする式と条件の値を, 行の並ぶ順に依らない形で返す関数
+        データの件を 1 つずつずらしても, 式の値が変わらない並び方を返す関数
 
         Parameters
         ----------
-        terms: Iterable[Formula]
-            小さくする式と条件
+        formula: Formula
+            小さくする式か条件
+
+        Returns
+        ----------
+        fits: list[dict]
+            式が使う名前の並び方. 前の時刻までの合計のように, 件の順番に意味があ
+            る式はどの並び方でも値が変わり, 手がかりにならないので, 何も決めない
+            並び方 1 つだけ. 候補が多過ぎる式も同じ
+        """
+        layouts = self.expanded([{}], formula)
+        before = [self.amounts(formula, None, guess) for guess in self.guesses]
+        fits = []
+        for layout in layouts:
+            pairs = zip(before, (self.amounts(formula, layout, guess)
+                                 for guess in self.guesses))
+            if all(first is not None and second is not None
+                   and is_close(first, second, CLOSE)
+                   for first, second in pairs):
+                fits.append(layout)
+
+        return fits or [{}]
+
+    def expanded(
+        self, layouts: Iterable[dict], formula: Formula
+    ) -> list[dict]:
+        """
+        式が使う名前だけの並び方にし, 決まっていない名前は候補の全てを試す形に
+        する関数
+
+        Parameters
+        ----------
+        layouts: Iterable[dict]
+            並び方
+        formula: Formula
+            式
+
+        Returns
+        ----------
+        expanded: list[dict]
+            式が使う名前の全てを決めた並び方 (多過ぎれば空)
+        """
+        used = self.composition.uses(formula)
+        options = {name: picks for name, picks in self.choices.items()
+                   if normal_name(name) in used}
+        found: dict = {}
+        for layout in layouts:
+            free = [[layout[name]] if name in layout else picks
+                    for name, picks in options.items()]
+            if math.prod(map(len, free)) > LAYOUTS:
+                return []
+            found.update(dict.fromkeys(product(*free)))
+        expanded = [dict(zip(options, picks)) for picks in found]
+
+        return expanded if len(expanded) <= LAYOUTS else []
+
+    def squared(self, layouts: list[dict]) -> list[dict]:
+        """
+        行と列を入れ替えても同じ距離の表は, 列も件の順に並ぶとみなす関数
+
+        Parameters
+        ----------
+        layouts: list[dict]
+            並び方
+
+        Returns
+        ----------
+        kept: list[dict]
+            列も件の順に並ぶ並び方 (無ければ渡したまま)
+        """
+        square = [
+            name for name, value in self.full.tensors.items()
+            if name in self.choices and value.ndim == 2
+            and is_close(value, value.transpose(0, 1), CLOSE)
+        ]
+        kept = [layout for layout in layouts if all(
+            layout.get(name, self.choices[name][-1]) == self.choices[name][-1]
+            for name in square
+        )]
+
+        return kept or layouts
+
+    def amounts(
+        self, formula: Formula, layout: Optional[Mapping],
+        guess: Mapping[str, torch.Tensor]
+    ) -> Optional[torch.Tensor]:
+        """
+        小さくする式か条件の値を, 行の並ぶ順に依らない形で返す関数
+
+        Parameters
+        ----------
+        formula: Formula
+            小さくする式か条件
         layout: Optional[Mapping]
             件を 1 つずつずらすときの並び方 (None ならずらさない)
         guess: Mapping[str, torch.Tensor]
@@ -1186,26 +1249,22 @@ class Viewer:
 
         Returns
         ----------
-        amounts: list[Optional[torch.Tensor]]
-            式ごとの, 小さい順に並べた値 (条件なら左と右の差. 計算できなければ
-            None)
+        amounts: Optional[torch.Tensor]
+            小さい順に並べた値 (条件なら左と右の差. 計算できなければ None)
         """
-        composition, amounts = self.composition, []
+        composition = self.composition
         scope = self.shifted(layout, guess)
         with double_numbers(composition.searched), torch.set_grad_enabled(
             composition.sloped
         ):
-            for term in terms:
-                try:
-                    value = (term.value if term.relation is None
-                             else term.gap)(scope).detach()
-                except (FormulaError, *FAILURES):
-                    amounts.append(None)
-                    continue
-                value = value.abs() if value.is_complex() else value
-                amounts.append(value.flatten().sort().values)
+            try:
+                value = (formula.value if formula.relation is None
+                         else formula.gap)(scope).detach()
+            except (FormulaError, *FAILURES):
+                return None
+        value = value.abs() if value.is_complex() else value
 
-        return amounts
+        return value.flatten().sort().values
 
     def shifted(
         self, layout: Optional[Mapping], guess: Mapping[str, torch.Tensor]

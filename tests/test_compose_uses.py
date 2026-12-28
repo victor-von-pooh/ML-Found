@@ -683,6 +683,33 @@ ANSWERS = {
         "unknowns": {"充電": {"shape": [6], "low": 0, "high": 3}},
         "terms": {"電気代": {"formula": "sum(荷物 * 充電)"},
                   "足りる": {"formula": "cumsum(充電 - 0.001 * 荷物) >= 0"}}
+    },
+    "拠点を開く": {
+        "unknowns": {"開く": {"shape": [6], "binary": True},
+                    "担当": {"shape": [6], "choice": 6}},
+        "constants": {"固定費": [20, 5, 9, 14, 7, 30]},
+        "terms": {
+            "運ぶ": {"formula": "sum(荷物 * 費用[arange(6), 担当])"},
+            "開ける": {"formula": "sum(固定費 * 開く)"},
+            "開いた所": {"formula": "開く[担当] >= 1"}
+        }
+    },
+    "車を出す": {
+        "unknowns": {"車": {"shape": [6], "choice": 6},
+                    "出す": {"shape": [6], "binary": True}},
+        "constants": {
+            f"c{index}": f"{index + 1} + arange(6)^{index + 1}"
+            for index in range(6)
+        },
+        "terms": {
+            "費用": {"formula": "sum(荷物 * (c0 + c1 * c2)[車]) + "
+                              "sum((c3 + c4 * c5) * 出す)"},
+            "出した車": {"formula": "sum_at(荷物, 車, 6) <= 700 * 出す"}
+        }
+    },
+    "仕事を頼む": {
+        "unknowns": {"担当": {"shape": [6], "choice": 6}},
+        "terms": {"払う": {"formula": "sum(荷物 * 緯度[担当])"}}
     }
 }
 PLACED = {
@@ -711,7 +738,15 @@ PLACED = {
     ("割り当てる", "argsort(仕事)", "荷物", False),
     ("割り当てる", "mean(費用, dim=0)", "荷物", False),
     ("充電する", "充電", "荷物", True), ("充電する", "荷物 * 充電", None, True),
-    ("充電する", "cumsum(充電)", "荷物", False)
+    ("充電する", "cumsum(充電)", "荷物", False),
+    ("拠点を開く", "開く", "荷物", False),
+    ("拠点を開く", "固定費 * 開く", "荷物", False),
+    ("拠点を開く", "担当", "荷物", True),
+    ("拠点を開く", "開く[担当]", "荷物", True),
+    ("車を出す", "出す", "荷物", False), ("車を出す", "車", "荷物", True),
+    ("車を出す", "c0 * 出す", "荷物", False),
+    # 緯度は人ごと, 荷物は仕事ごとの値で, 1 行が 1 件の表ではない
+    ("仕事を頼む", "担当", "緯度", False)
 ])
 def test_rows_of_items(
     tmp_path: Path, problem: str, formula: str, beside: Optional[str],
@@ -720,8 +755,9 @@ def test_rows_of_items(
     """
     値の行がデータの件と対応するときだけ, 1 行が 1 件と書くことを確かめる関数
 
-    件の数とほかの物の数が同じ課題, 大きさに比べて差の小さい緯度や重さ, 全ての
-    行が同じ値になるデータでも, 取り違えないことを見る
+    件の数とほかの物の数が同じ課題, 決まっている値の種類が多い課題, 大きさに比べ
+    て差の小さい緯度や重さ, 全ての行が同じ値になるデータでも, 取り違えないことを
+    見る
 
     Parameters
     ----------

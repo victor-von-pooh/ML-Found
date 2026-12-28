@@ -16,6 +16,7 @@ from ml_found.compose.checks import (
     unfinished_text, untouched, value_errors
 )
 from ml_found.compose.constants import constants_of, settled, starts_of
+from ml_found.compose.each import fill_rows
 from ml_found.compose.labels import label_errors
 from ml_found.compose.pairing import (
     CROWDED, crowd_advice, is_same, paired_names
@@ -70,7 +71,7 @@ KEYS = {
     "sequences": ((), ("column", "prompt", "answer", "scored")),
     "unknowns": ((), ("shape", "low", "high", "log", "complex", "start",
                       "order", "choice", "binary", "integer", "rows",
-                      "columns")),
+                      "columns", "each")),
     "models": ((), ("inputs", "outputs", "follows", "rate", "frozen", "lora",
                     "checkpointing", "of")),
     "loops": (("steps", "state"), ()),
@@ -164,6 +165,15 @@ class Composition:
 
         # 測る式ごとの, 分けて計算する部分の入れ物を用意 (1 回だけ調べる)
         self.divisions: dict = {}
+
+        # 件と 1 つずつ対応すると書いた求める値の名前を保存 (形には, fill_rows で
+        # 件の数を足してある)
+        self.written = [name for name, item
+                        in self.settings["unknowns"].items()
+                        if item.get("each")]
+        if any(self.settings["unknowns"][name]["each"] is True
+               for name in self.written):
+            raise ValueError("each と書いた値の形に、件の数が足してありません。")
 
         # 学習用の件と 1 つずつ対応する値の名前と, 代わりに学習用の件で測る分割
         # の入れ物を用意 (pair_rows で決める)
@@ -1103,7 +1113,8 @@ def definition_errors(
         return errors
     definition = normal_definition(definition)
     networks = normal_keys(networks)
-    errors = column_errors(definition, tensors)
+    definition, errors = fill_rows(definition, tensors, given)
+    errors = errors or column_errors(definition, tensors)
     if errors:
         return errors
     names = value_names(definition["sequences"], tensors, given)

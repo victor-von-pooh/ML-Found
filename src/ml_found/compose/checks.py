@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 NUMBERS = {"places": ("low", "high"), "unknowns": ("low", "high"),
            "models": ("rate",), "terms": ("weight",)}
 LISTS = {"models": ("inputs", "outputs"), "terms": ("moves",)}
-FLAGS = {"unknowns": ("log", "complex"),
+FLAGS = {"unknowns": ("log", "complex", "each"),
          "models": ("frozen", "checkpointing"),
          "measures": ("final",)}
 

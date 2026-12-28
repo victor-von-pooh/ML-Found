@@ -32,6 +32,7 @@ from ml_found.compose.sequences import (
 )
 from ml_found.compose.slopes import Slopes
 from ml_found.compose.streams import generator_of
+from ml_found.compose.stuck import is_moving, largest, stuck_errors
 from ml_found.compose.tuning import (
     HALVES, add_lora, length_limit, lora_layers, lora_of, misplaced_mask,
     quiet, restored, save_memory, tuning_errors
@@ -88,6 +89,10 @@ CHECKS = ("valid", "test")
 
 # 勾配が 0 でないかを見る所の数
 FLAT_TRIALS = 8
+
+# 丸めで違うだけかもしれない差の, 式が使う最も大きい数に対する割合 (単精度で
+# 1,000 個ほどを足したときの丸めより大きい数)
+FLAT_ROOM = 1e-4
 
 # 長さの違う列を渡す課題で, 定義を確かめるときに渡す件数. 大きな言語モデルを
 # CPU で計算することがあるので少なくする
@@ -1410,6 +1415,8 @@ def trial_errors(
                                         False, stage)
     errors = errors or batch_errors(composition, joint, first, "", True,
                                     not parted, last)
+    if composition.searchable:
+        errors = errors or stuck_errors(composition, joint, first)
     if errors:
         return errors + unused_errors(composition, used)
     seen = {(batch_shape(first), not parted)}
@@ -1501,6 +1508,7 @@ def searched_errors(
         first = searched_batch(composition, tensors)
         loaders = whole_loaders(composition, tensors)
         errors += sample_errors(composition, joint, first)
+        errors = errors or stuck_errors(composition, joint, first)
         if errors:
             return errors
 
@@ -1829,7 +1837,15 @@ def flat_errors(
                for slope in slopes):
             return []
         found.add(float(value.detach()))
-    if len(found) == 1:
+
+    # どこでも同じ値の式は, ほかの式と合わせて後で確認. 差が小さいときは, 足した
+    # 値が丸めの分だけ違うこともあるので, 倍精度で確かめる
+    spread = max(found) - min(found)
+    room = FLAT_ROOM * largest({**composition.fixed, **batch})
+    if spread == 0 or spread <= room and not any(
+        is_moving(composition, joint, batch, target, [formula])
+        for target in composition.settings["unknowns"]
+    ):
         return []
     errors = [
         f"「{name}」の式は、個数や四捨五入のように値がとびとびに変わるので、"

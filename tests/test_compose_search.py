@@ -780,7 +780,7 @@ def test_formulas_get_whole_numbers() -> None:
 ROUTE = {
     "unknowns": {"r": {"order": 4}, "x": {"low": 0, "high": 1}},
     "constants": {"cost": [1, 2, 3, 4]},
-    "terms": {"差": {"formula": "sum(cost[r] * x)"}}
+    "terms": {"差": {"formula": "sum(cost[r] * cost * x)"}}
 }
 
 
@@ -1193,7 +1193,7 @@ def test_numbers_are_computed_in_groups(tmp_path: Path, formula: str) -> None:
                      "n": {"integer": True, "low": 0, "high": 4},
                      "x": {"low": 0, "high": 1, "shape": [5]}},
         "terms": {"費用": {
-            "formula": f"sum({formula}) + 0 * x[0] * n * order[0]"
+            "formula": f"sum({formula}) + x[0] * n * order[0]"
         }},
         "search": {"budget": 100}
     }

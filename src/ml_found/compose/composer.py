@@ -17,6 +17,7 @@ from ml_found.compose.definition import (
     zero_slopes
 )
 from ml_found.compose.each import fill_rows
+from ml_found.compose.endings import Midway, midway_of, moving_note
 from ml_found.compose.once import keep_fixed
 from ml_found.compose.pairing import crowd_told, paired_note
 from ml_found.compose.parts import (
@@ -104,6 +105,10 @@ class Composer(Trainer):
         self.begin = {name: value.detach().clone() for name, value
                       in joint.unknowns.scaled.items()} if joint.conditions \
             else {}
+
+        # 学習の途中で 1 回だけ写す求める値. 動いている途中で終わったかを, 学習
+        # の後に調べる
+        self.midway: Optional[Midway] = None
 
     def extra_state_dict(self) -> dict:
         """
@@ -363,6 +368,8 @@ class Composer(Trainer):
         """
         データを分けて計算した検証の後に, 測る式の全件での値を返す関数
 
+        学習の途中の決まったエポックでは, 求める値も写す
+
         Parameters
         ----------
         phase: str
@@ -374,6 +381,8 @@ class Composer(Trainer):
             測る式の名前から値 (分けていなければ空)
         """
         metrics = super(Composer, self).on_epoch_end(phase)
+        if phase == "train" and self.midway is None:
+            self.midway = midway_of(self)
         if self.gauge is not None:
             with torch.set_grad_enabled(self.composition.sloped):
                 metrics = {**metrics, **self.gauge.values()}
@@ -740,6 +749,7 @@ def train_composition(
         rival = f"無作為に {count:,} 回試した中で最も良い解"
         before = best_trial(composition, loaders[split], split, count, seed,
                             composer.device, joint.unknowns)
+        notes = [*notes, rival_note(composition, joint)]
     else:
         rival = "学習する前の状態"
         before = totals_of(composition, composer.model, loaders[split], split,
@@ -751,7 +761,9 @@ def train_composition(
         save_starts(composer, composer.choose_start(composer.model))
     after = totals_of(composition, composer.model, loaders[split], split,
                       composer.device)
-    unsettled = unsettled_note(composer, data_names(tensors), scales)
+    names = data_names(tensors)
+    unsettled = unsettled_note(composer, names, scales) \
+        or moving_note(composer, names)
     save_results(composer, loaders[split], split, after, before,
                  rival, "".join([*notes, unsettled]),
                  raised_note(composer.plan))
@@ -999,6 +1011,37 @@ def stopped_note(composition: Composition, joint: Joint) -> str:
         f"と high の両方を書いていない {'、'.join(names)} は、大きさを自動で選"
         "ばず、1 くらいの値として動かします。答えの入りそうな範囲を low と high"
         " に書くと、答えに届きやすくなります。"
+    )
+
+    return note
+
+
+def rival_note(composition: Composition, joint: Joint) -> str:
+    """
+    無作為に試した解と比べても, 良し悪しが分からないことを伝える文を返す関数
+
+    比べる相手は, 小さくする式の合計で選ぶ. stop を使う式の合計は良し悪しを表さ
+    ない
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値
+
+    Returns
+    ----------
+    note: str
+        結果の読み方の文 (合計で選んでよい課題では空)
+    """
+    terms = [name for name in composition.terms
+             if name not in joint.conditions]
+    if not composition.stopped(terms):
+        return ""
+    note = (
+        "比べる相手は、小さくする式の値の合計で選んだ解です。stop(…) を使う式の"
+        "合計は良し悪しを表さないので、良し悪しの目安にはなりません。"
     )
 
     return note

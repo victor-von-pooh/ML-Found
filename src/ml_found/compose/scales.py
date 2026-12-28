@@ -11,6 +11,7 @@ import torch
 
 from ml_found.compose.checks import untouched
 from ml_found.compose.definition import STAGES, Composition
+from ml_found.compose.endings import is_steady
 from ml_found.compose.parts import Joint, Unknowns
 from ml_found.compose.streams import generator_of
 from ml_modelcontrol.formula.scope import Scope
@@ -517,19 +518,8 @@ def unsettled_names(
         求める値の名前. モデル, 点, データ, 乱数を使う課題では調べない (空)
     """
     composition, joint = composer.composition, composer.model
-    unknowns, moving = joint.unknowns, composition.moving(data)
-    if not unknowns.loose() or any(
-        composition.uses(term.formula) & moving
-        for term in composition.terms.values()
-    ):
-        return []
-
-    # 条件だけの課題では, 守れていれば, その値が答え
-    leader = 0 if composer.starts is None else int(unknowns.leader)
-    pressures = joint.pressures
-    if set(composition.terms) == set(pressures) and not any(
-        bool(item.broken()[leader]) for item in pressures.values()
-    ):
+    unknowns = joint.unknowns
+    if not unknowns.loose() or not is_steady(composer, data):
         return []
 
     # 始めの値の違う組を同時に解いたときは, 一番良い組の値と勾配を使う
@@ -549,7 +539,7 @@ def unsettled_names(
             continue
         pull = ((value - unknowns.edge(name)) * slope).detach().abs()
         if composer.starts is not None:
-            pull = pull[leader]
+            pull = pull[int(unknowns.leader)]
         if float(pull.max()) > least:
             names.append(name)
 

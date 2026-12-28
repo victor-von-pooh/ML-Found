@@ -45,6 +45,19 @@ STEERING = {
     "points": 128, "steps": 20
 }
 
+# x^2 をモデルでまねながら, まねたモデルの値が 1 を超えない, 一番大きい s を探す.
+# 答えは 1
+DESIGN = {
+    "places": {"x": [0, 2]}, "models": {"u": {"inputs": ["x"]}},
+    "unknowns": {"s": {"low": 0, "high": 2}},
+    "terms": {
+        "まねる": {"formula": "mean((u - x^2)^2)", "moves": ["u"]},
+        "大きく": {"formula": "-s", "moves": ["s"]},
+        "上限": {"formula": "at(u, x=s) <= 1", "moves": ["s"]}
+    },
+    "points": 128, "steps": 20
+}
+
 
 def held_of(
     definition: dict, networks: Optional[dict] = None,
@@ -70,13 +83,16 @@ def held_of(
         学習する前のモデルと求める値
     """
     composition = Composition(definition)
-    joint = joint_of(composition, networks or {"u": Curve(high=1.0)}, 0)
+    joint = joint_of(composition, networks or {
+        name: Curve(high=1.0) for name in definition["models"]
+    }, 0)
     tensors = None if data is None else {"train": data, "valid": data}
     loaders = loaders_of(composition, tensors, 32)
     texts = holding.hold_terms(composition, joint, loaders["train"],
                                data or {}, 0, updates)
-    assert joint.holds is None or (
-        f"守る条件の {'、'.join(joint.holds.names)} は、学習しながら" in texts[0]
+    assert joint.holds is None or any(
+        f"守る条件の {'、'.join(joint.holds.names)} は、学習しながら、" in text
+        for text in texts
     )
 
     return joint
@@ -183,6 +199,144 @@ def test_law_does_not_stop_fitting(tmp_path: Path) -> None:
         assert hold.strength < max(holding.RAISES) * even
 
 
+def test_limit_seen_through_model_is_kept(tmp_path: Path) -> None:
+    """
+    モデルにまねさせ, そのモデルを使って設計を探す課題でも, 設計の側の条件が守ら
+    れる. 重み 1 の罰では, 上限を大きく超えたまま終わる. まねる側は条件に引かれ
+    ない
+    """
+    found = []
+    for name, definition in (("held", DESIGN),
+                             ("even", weighted(DESIGN, 上限=1))):
+        composer, run_dir = learn(tmp_path / name, definition,
+                                  {"u": Curve(high=2.0)}, epochs=60,
+                                  settle=True)
+        found += solution(run_dir)["s"]
+        with torch.no_grad():
+            x = torch.linspace(0, 2, 50)[:, None]
+            learned = composer.model.networks["u"](x)
+        assert torch.allclose(learned, x ** 2, atol=0.1)
+        assert not composer.trainer_cfg.select_best
+    assert found[0] == pytest.approx(1, abs=0.03) and found[1] > 1.1
+
+
+def pair_of(**sizes: float) -> dict:
+    """
+    動かすものが別の組を並べた定義を作る関数
+
+    Parameters
+    ----------
+    **sizes: float
+        モデルの名前から, 小さくする式の係数
+
+    Returns
+    ----------
+    definition: dict
+        モデルごとに, x に近づけながら, 左端の値を 1 にする課題
+    """
+    terms = {}
+    for name, size in sizes.items():
+        terms[f"{name} 近く"] = {
+            "formula": f"{size} * mean(({name} - x)^2)", "moves": [name]
+        }
+        terms[f"{name} 端"] = {
+            "formula": f"at({name}, x=0) = 1", "moves": [name]
+        }
+    definition = {**STRING, "terms": terms, "measures": {}, "models": {
+        name: {"inputs": ["x"]} for name in sizes
+    }}
+
+    return definition
+
+
+def test_strength_follows_own_side() -> None:
+    """
+    動かすものが別の 2 つの組を一緒に書いても, 組の強さは, その組だけを書いたと
+    きと同じように決まる
+    """
+    sizes = {"u": 1, "v": 1000}
+    both = held_of(pair_of(**sizes)).holds
+    assert both.names == ["u 端", "v 端"]
+
+    # 小さくする式の値に, 条件とほかの組の式を入れない
+    assert both.apart == [{"u 端", "v 近く", "v 端"}, {"v 端", "u 近く", "u 端"}]
+    for hold, (name, size) in zip(both.parts, sizes.items()):
+        alone, = held_of(pair_of(**{name: size})).holds.parts
+        assert hold.strength == alone.strength and hold.pace == alone.pace
+
+    # 設計の側の強さは, まねるモデルを学習しない課題と同じ (モデルを動かす力は入
+    # れない)
+    fixed = {**DESIGN, "models": {"u": {"inputs": ["x"], "frozen": True}},
+             "terms": {name: {"formula": DESIGN["terms"][name]["formula"]}
+                       for name in ("大きく", "上限")}}
+    model = Curve(high=2.0)
+    split, = held_of(DESIGN, {"u": model}).holds.parts
+    alone, = held_of(fixed, {"u": model.requires_grad_(False)}).holds.parts
+    assert split.strength == alone.strength and split.pace == alone.pace
+
+    # 小さくする式が弱い正則化の組だけは, 強さを変えない
+    assert held_of(pair_of(u=1e-6, v=1)).holds.names == ["v 端"]
+
+
+def test_goal_is_watched_by_side(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    小さくする式の値の動きは, 学習しながら組ごとに記録し, その組の条件だけに渡す
+    """
+    spans = []
+    monkeypatch.setattr(holding.Hold, "update", lambda hold, goal, span, *_:
+                        spans.append(float(span)))
+    composer, _ = learn(tmp_path, pair_of(u=1, v=1000),
+                        {name: Curve(high=1.0) for name in "uv"}, epochs=10)
+    holds = composer.model.holds
+    assert spans[-2:] == (holds.most - holds.least).tolist()
+    assert spans[-1] > 100 * spans[-2] > 0
+
+
+@pytest.mark.parametrize("terms, sides", [
+    # 設計 s がまねたモデル u を見る. 動かすものを書かない式は, 使うものを動かす
+    ({"まねる": ("mean((u - x)^2)", "u"), "重さ": ("s^2", "s"),
+      "上限": ("at(u, x=s) <= 1", "s")},
+     {"u": ["まねる"], "s": ["重さ", "上限"]}),
+    ({"まねる": ("mean((u - x)^2)", "u"), "重さ": ("s^2", None),
+      "上限": ("at(u, x=s) <= 1", "s")},
+     {"u": ["まねる"], "s": ["重さ", "上限"]}),
+    # 順に見る 3 つの組
+    ({"まねる": ("mean((u - x)^2)", "u"), "縮める": ("mean((v - u)^2)", "v"),
+      "重さ": ("s^2", "s"), "上限": ("at(v, x=s) <= 1", "s")},
+     {"u": ["まねる"], "v": ["縮める"], "s": ["重さ", "上限"]}),
+    # 上限を守るためにまねるモデルも動かす課題は, 1 つの合計と同じ
+    ({"まねる": ("mean((u - x)^2)", "u"), "重さ": ("s^2", "s"),
+      "上限": ("at(u, x=s) <= 1", None)},
+     {"s, u": ["まねる", "重さ", "上限"]}),
+    # 互いに相手を見る組. 見る相手をたどって自分に戻る場合も含む
+    ({"見分ける": ("mean(v * u)", "v"), "だます": ("-mean(v * u)", "u")}, {}),
+    ({"まねる": ("mean((at(u, x=s * x) - x)^2)", "u"), "重さ": ("s^2", "s"),
+      "上限": ("at(u, x=s) <= 1", "s")}, {}),
+    ({"一": ("mean((u - s)^2)", "u"), "二": ("mean((v - u)^2)", "v"),
+      "三": ("(s - at(v, x=0))^2", "s")}, {}),
+    # 追いかけるモデル w は, 相手の u と一緒に動く
+    ({"良さ": ("mean((u - v)^2)", "u"), "方策": ("-mean(w * v)", "v")}, {}),
+    # 使うものの一部だけを動かす式は, 合計の勾配の向きに動かない
+    ({"一": ("mean((u - s)^2)", "u"), "二": ("mean(u^2) + s^2", None)}, {})
+])
+def test_only_one_way_sides_are_held(terms: dict, sides: dict) -> None:
+    """
+    同じものを動かす式をまとめ, ほかの組と互いに使い合う組を除く
+    """
+    composition = Composition({
+        "places": {"x": [0, 1]}, "unknowns": {"s": {"low": 0, "high": 2}},
+        "models": {"u": {"inputs": ["x"]}, "v": {"inputs": ["x"]},
+                   "w": {"inputs": ["x"], "follows": "u"}},
+        "terms": {name: {"formula": formula} | (
+            {} if moves is None else {"moves": [moves]}
+        ) for name, (formula, moves) in terms.items()}
+    })
+    assert {", ".join(moves): names for moves, names
+            in holding.lone_sides(composition)} == sides
+
+
 def test_units_do_not_change_result(tmp_path: Path) -> None:
     """
     式や条件に何倍を掛けても, 同じ答えに届く
@@ -202,8 +356,8 @@ def test_units_do_not_change_result(tmp_path: Path) -> None:
     assert found[1] == pytest.approx(found[0], rel=0.2)
 
 
-@pytest.mark.parametrize("definition", [STRING, STEERING],
-                         ids=["ends", "points"])
+@pytest.mark.parametrize("definition", [STRING, STEERING, DESIGN],
+                         ids=["ends", "points", "sides"])
 def test_resume_goes_on(
     definition: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -254,9 +408,13 @@ def test_other_ways_are_not_resumed(
     {"terms": {name: STRING["terms"][name] for name in ("左", "右")}},
     # 1 と書いた重みも, 書いたとおりに使う
     {"terms": weighted(STRING, 左=1, 右=1)["terms"]},
-    # 式ごとに動かすものを分けた課題
-    {"terms": {**STRING["terms"],
-               "競う": {"formula": "-mean(u^2)", "moves": ["u"]}}},
+    # 互いに相手の動かすものを使い, 競い合う課題
+    {"models": {"u": {"inputs": ["x"]}, "v": {"inputs": ["x"]}}, "terms": {
+        "見分ける": {"formula": "mean(v * (u - sin(pi * x)) + v^2)",
+                 "moves": ["v"]},
+        "端": {"formula": "at(v, x=0) = 0", "moves": ["v"]},
+        "だます": {"formula": "-mean(v * u)", "moves": ["u"]}
+    }},
     # stop で, 式ごとに別のものを良くする課題
     {"terms": {**STRING["terms"], "競う": {"formula": "mean(stop(u) * u)"}}},
     # 始めの値の違う組を同時に解く課題
@@ -267,7 +425,7 @@ def test_other_ways_are_not_resumed(
     {"search": True, "models": {}, "unknowns": {"a": {}},
      "terms": {"小さく": {"formula": "mean(a * x)"},
                "上": {"formula": "a * x >= x^2"}}}
-], ids=["no goal", "written", "moves", "stop", "starts", "search"])
+], ids=["no goal", "written", "rivals", "stop", "starts", "search"])
 def test_other_problems_are_unchanged(change: dict) -> None:
     """
     対象でない課題では, 強さを決める部分を用意しない
@@ -638,10 +796,10 @@ def test_fixed_part_of_goal_does_not_matter(added: float) -> None:
     小さくする式に決まった数を足しても, 値が負になっても, 強さの動きは同じ
     """
     hold = holding.Hold(torch.zeros(()), "==", 1.0, True, pace=50.0)
-    holds, strengths = holding.Holds({"端": hold}), []
+    holds, strengths = holding.Holds([({"端": hold}, ())]), []
     for turn in range(1, 6):
         for _ in range(holding.LEAST_STEPS):
-            holds.record(torch.tensor(10.0 / turn + added))
+            holds.record(torch.tensor([10.0 / turn + added]))
             holds.pressures({})["端"](torch.tensor(0.8))
         holds.update(turn * holding.LEAST_STEPS, 1000)
         strengths.append(float(hold.strength))

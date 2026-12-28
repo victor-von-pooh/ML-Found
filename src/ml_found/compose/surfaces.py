@@ -477,3 +477,59 @@ def doubtful_cells(values: np.ndarray) -> np.ndarray:
                         | ((highs < 0) & (guess_highs > 0)))
 
     return cells
+
+
+def corner_ends(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """
+    マスごとの, 角の値の最小と最大を返す関数
+
+    Parameters
+    ----------
+    values: np.ndarray
+        格子の点ごとの値
+
+    Returns
+    ----------
+    ends: tuple[np.ndarray, np.ndarray]
+        最小と最大 (値にならない角があるマスは NaN)
+    """
+    lows = highs = values
+    for axis in range(values.ndim):
+        low, high = (np.moveaxis(part, axis, 0) for part in (lows, highs))
+        lows = np.moveaxis(np.minimum(low[:-1], low[1:]), 0, axis)
+        highs = np.moveaxis(np.maximum(high[:-1], high[1:]), 0, axis)
+
+    return lows, highs
+
+
+def hidden_cells(
+    values: np.ndarray, gaps: np.ndarray, count: int
+) -> np.ndarray:
+    """
+    整数になる式で, 中に別の番号が隠れているかを調べるマスを選ぶ関数
+
+    番号は境目で急に変わるので, 値の傾きからは, マスより細い所を探せない. 違う番
+    号の境目を先に選び, 残りは全体から乱数で選ぶ
+
+    Parameters
+    ----------
+    values: np.ndarray
+        格子の点ごとの値 (中で負)
+    gaps: np.ndarray
+        格子の点ごとの, 左と右の差
+    count: int
+        選ぶマスの数の上限
+
+    Returns
+    ----------
+    cells: np.ndarray
+        (マスの数, 軸の数) の, マスの始めの角の番号. 角は全て中か, 全て外
+    """
+    even = np.equal(*corner_ends(values))
+    edge = even & np.not_equal(*corner_ends(gaps))
+    draws = np.random.default_rng(0)
+    first = draws.permutation(np.argwhere(edge))[:count]
+    others = draws.integers(0, even.shape, (count - len(first), gaps.ndim))
+    cells = np.concatenate([first, others[even[tuple(others.T)]]])
+
+    return cells

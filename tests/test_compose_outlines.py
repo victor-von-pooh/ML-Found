@@ -5,7 +5,7 @@
 
 import math
 from pathlib import Path
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Sequence
 
 import numpy as np
 from PIL import Image
@@ -15,6 +15,7 @@ from torch import nn
 
 from ml_found.compose import definition_errors
 from ml_found.compose.outlines import Line, Outline, outline_of, thinned
+from ml_found.compose.surfaces import hidden_cells
 from ml_found.compose.uses import FLAT_CELLS, MOST_FLAT_CELLS
 from test_compose import learn
 from test_compose_uses import sample, use_names_in
@@ -24,6 +25,10 @@ LINE = np.linspace(-1, 1, 201)
 
 # 原点からの距離の式
 LENGTH = "sqrt(x^2 + y^2)"
+
+# 分類した番号の式と, 番号が替わる x の値
+NUMBER = "argmax(f(x, y), dim=1)"
+EDGES = (-0.3, 0.42)
 
 
 class Drawing(NamedTuple):
@@ -96,6 +101,38 @@ class Disc(nn.Module):
             距離
         """
         output = torch.sqrt(x ** 2 + y ** 2) - 0.6 + 0 * self.shift
+
+        return output
+
+
+class Bands(nn.Module):
+    # x の 3 つの帯で, 渡した番号の値が一番大きくなるモデル
+    def __init__(self, numbers: Sequence[int]):
+        # 親クラスのコンストラクタを呼び出す
+        super(Bands, self).__init__()
+
+        # 足しても 0 の重みと, 左の帯から並べた番号を用意
+        self.shift = nn.Parameter(torch.zeros(1))
+        self.numbers = torch.tensor(numbers)
+
+    def forward(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+        """
+        番号ごとの値を返す関数
+
+        Parameters
+        ----------
+        x: torch.Tensor
+            1 つ目の座標
+        y: torch.Tensor
+            2 つ目の座標 (使わない)
+
+        Returns
+        ----------
+        output: torch.Tensor
+            (点の数, 3) の値
+        """
+        band = (x > EDGES[0]).long() + (x > EDGES[1]).long()
+        output = torch.eye(3)[self.numbers[band.flatten()]] + 0 * self.shift
 
         return output
 
@@ -498,3 +535,133 @@ def test_outline_errors(use: dict, words: str) -> None:
                                given={"b": torch.zeros(4, 6)})
     assert len(errors) == 1, errors
     assert "「形」" in errors[0] and words in errors[0]
+
+
+@pytest.mark.parametrize("numbers", [(0, 1, 2), (0, 2, 1), (2, 0, 1)])
+def test_numbered_areas(tmp_path: Path, numbers: tuple) -> None:
+    """
+    座標ごとに分類した番号を == で比べる式が, 両側の番号の大きさに依らず, 中を
+    塗った形になることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    numbers: tuple
+        左の帯から並べた番号
+
+    Returns
+    ----------
+    None
+    """
+    run_dir = learn(tmp_path, shaped({
+        **{f"番号 {number}": f"{NUMBER} == {number}" for number in range(3)},
+        "1 以上": f"{NUMBER} >= 1"
+    }), {"f": Bands(numbers)}, epochs=1)[1]
+    ends = np.array([-1, *EDGES, 1])
+    areas = dict(zip(numbers, 2 * np.diff(ends)))
+    wanted = [areas[0], areas[1], areas[2], areas[1] + areas[2]]
+    for index, area in enumerate(wanted, 1):
+        item, path = sample(run_dir, f"use_{index}_dxf")
+        drawing = read_dxf(path)
+        assert all(drawing.closed)
+        # 境目は, 番号の替わる 2 つの点の真ん中になる
+        assert drawing.area() == pytest.approx(area, abs=2 * 2 / FLAT_CELLS)
+        caption = sample(run_dir, f"use_{index}")[0]["caption"]
+        assert ("値が等しい所を、中を塗った形にしています" in caption) == (
+            index < 4
+        )
+        assert "消えています" not in caption
+
+
+def test_whole_numbers_of_formulas(tmp_path: Path) -> None:
+    """
+    どの点でも整数になる式だけを塗った形にし, 格子の点でだけ整数になる式は線の
+    ままにすることを確認する関数. 1 マスより細くて消えた番号も伝える
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 左の広い所と, 0.17 の近くの幅 0.04 の帯が 2 になる番号
+    thin = "where(abs(x - 0.17) <= 0.02, 2, where(x <= -0.5, 2, 1)) == 2"
+    run_dir = learn(tmp_path, shaped({
+        "四捨五入": "round(2 * x) == 1", "切り捨て": "floor(3 * x) == 1",
+        "符号": "sign(f(x, y)) == -1",
+        "線": {"formula": "16 * x == 16 * y", "outline": 32},
+        "粗い": {"formula": thin, "outline": 16},
+        "細かい": {"formula": thin, "outline": 256}
+    }), {"f": Disc()}, epochs=1)[1]
+    drawings = [read_dxf(sample(run_dir, f"use_{index}_dxf")[1])
+                for index in range(1, 7)]
+    assert drawings[3].closed == [False]
+    areas = [drawing.area() for drawing in drawings]
+    assert areas[:3] == pytest.approx([1, 2 / 3, math.pi * 0.36], rel=1e-2)
+    assert areas[5] == pytest.approx(1.08, abs=0.02)
+    captions = [sample(run_dir, f"use_{index}")[0]["caption"]
+                for index in range(1, 7)]
+    assert ["値が等しい所を" in caption for caption in captions] == [
+        True, True, True, False, True, True
+    ]
+    assert ["その一部が消えています" in caption for caption in captions] == [
+        False, False, False, False, True, False
+    ]
+
+
+def test_large_values_are_not_numbers(tmp_path: Path) -> None:
+    """
+    小数の桁が足りずに全ての点で整数になる, 桁の大きい値の式を, 番号と取り違えず
+    に線のままにすることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # f は原点からの距離から 0.6 を引いた値. どの式も半径 0.8 の円になる
+    run_dir = learn(tmp_path, shaped({
+        "応力": "200000000000 * f(x, y) == 40000000000",
+        "差の小さい応力": "100000000 + 10000 * f(x, y) == 100002000",
+        "割り算の後": "(200000000000 * f(x, y) - 40000000000) / 1024 == 0",
+        "番号": "1000000 * round(f(x, y) + 0.3) == 0"
+    }), {"f": Disc()}, epochs=1)[1]
+    told = ["値が等しい所を" in sample(run_dir, f"use_{index}")[0]["caption"]
+            for index in range(1, 5)]
+    assert told == [False, False, False, True]
+    drawings = [read_dxf(sample(run_dir, f"use_{index}_dxf")[1])
+                for index in range(1, 5)]
+    assert [drawing.area() for drawing in drawings] == pytest.approx(
+        [math.pi * 0.64] * 4, rel=1e-2
+    )
+
+
+def test_hidden_cells() -> None:
+    """
+    番号の境目のマスを先に選び, 残りは, 角が全て中か全て外のマスから選ぶことを
+    確認する関数. 値にならない点の周りは選ばない
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    gaps = np.zeros((40, 40), dtype=np.float32)
+    gaps[10:], gaps[20:], gaps[25, 5] = 1, 3, np.nan
+    values = np.where(np.isnan(gaps), gaps, np.where(gaps == 0, -0.5, 0.5))
+    cells = hidden_cells(values, gaps, 30)
+    assert len(cells) == 30 and set(cells[:, 0]) == {19}
+    cells = hidden_cells(values, gaps, 2_000)
+    assert (cells[:39, 0] == 19).all() and len(cells) > 1_500
+    assert 9 not in cells[:, 0] and {0, 38} <= set(cells[:, 0])

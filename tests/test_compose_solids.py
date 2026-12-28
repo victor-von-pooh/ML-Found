@@ -191,6 +191,32 @@ def test_open_surface_is_told(tmp_path: Path) -> None:
     assert bounds[:, 2] == pytest.approx([-0.3, 0.3], abs=0.03)
 
 
+def test_whole_numbers_make_a_solid(tmp_path: Path) -> None:
+    """
+    どの点でも整数になる値を == で比べる式が, 中の詰まった立体になることを確認す
+    る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    run_dir = learn(tmp_path, shaped({
+        "球": {"formula": "sign(f(x, y, z)) == -1", "surface": 64},
+        "面": "f(x, y, z) == 0"
+    }), {"f": Ball()}, epochs=1)[1]
+    volume = read_stl(sample(run_dir, "use_1_stl")[1])[0]
+    assert volume == pytest.approx(4 / 3 * math.pi * BALL ** 3, rel=2e-2)
+    told = "値が等しい所を、中の詰まった立体にしています"
+    captions = [sample(run_dir, f"use_{index}")[0]["caption"]
+                for index in (1, 2)]
+    assert [told in caption for caption in captions] == [True, False]
+
+
 def test_thin_parts_are_told(tmp_path: Path) -> None:
     """
     1 マスより薄くて消えた所だけを伝え, 分ける数を増やすと残ることを確認する関数
@@ -326,6 +352,7 @@ def test_points_give_the_range(tmp_path: Path) -> None:
 @pytest.mark.parametrize("text, words", [
     (f"{LENGTH} == 3", "表面がありません (左から右を引いた値は -3 から -1.27"),
     (f"{LENGTH} <= -1", "条件を満たす点がありません (左から右を引いた値は 1 から"),
+    ("sign(x) == 5", "条件を満たす点がありません (左から右を引いた値は -6 から -4"),
     (f"{LENGTH} >= -1", "全ての点が条件を満たすので、形が決まりません (左から右"),
     ("abs(f(x, y, z)) == 0", "正と負に分かれる式にするか")
 ])

@@ -9,7 +9,9 @@ import torch
 
 from ml_found.compose.drawings import COLOR, save_drawing, split_text
 from ml_found.compose.outlines import Outline, outline_of
-from ml_found.compose.surfaces import Surface, doubtful_cells, surface_of
+from ml_found.compose.surfaces import (
+    Surface, doubtful_cells, hidden_cells, surface_of
+)
 from ml_found.compose.uses import DATA, OUTLINE, Use, Viewer
 from ml_modelcontrol.formula.syntax import FormulaError
 
@@ -24,6 +26,12 @@ CHUNK = 65_536
 # 1 マスより細い所を探すときに, 調べるマスの数の上限と, 1 マスの中で軸 1 つに置く
 # 点の数
 CHECKED, INNER = 4_096, 4
+
+# どの点でも整数になる式 (分類した番号など) かを調べる点の数. 格子の点だけだと, x
+# == y のような線の式も, 範囲の書き方によって全て整数になる. 桁の大きい値 (Pa で書
+# いた応力など) も, 小数の桁が足りずに全て整数になるので, 範囲に対してこの割合だけ
+# ずらした点と比べ, 値の変わらない点が少なければ番号とみなさない
+PROBES, NUDGE, LEAST_KEPT = 4_096, 0.01, 0.5
 
 # 図に描く三角形の数の上限と, 超えたときに格子を粗くする倍率, 粗くしても残す軸 1
 # つの分け方の数
@@ -43,6 +51,9 @@ class Body:
         # 平面の形か (立体でないか) と, 中の詰まった形か (式が不等号か) を保存
         self.flat = use.shape is OUTLINE
         self.solid = use.formula.relation != "=="
+
+        # 等しい所を中の詰まった形にするときに, 説明に書く言葉を用意
+        self.filling = "中を塗った形" if self.flat else "中の詰まった立体"
 
     def extracted(self, values: np.ndarray) -> Union[Surface, Outline]:
         """
@@ -154,9 +165,47 @@ class Field(Body):
             for span in self.spans
         ])
 
+        # 整数どうしを == で比べる式は, 配列と同じように, 等しい所を中の詰まった
+        # 形にする
+        self.whole = self.is_whole()
+        self.alike = self.whole and not self.solid
+        self.solid = self.solid or self.whole
+
+        # 格子の点ごとの, 左と右の差 (grid が計算する)
+        self.gaps = np.empty(0, dtype=np.float32)
+
+    def is_whole(self) -> bool:
+        """
+        左と右の差が, 場所ごとに同じ整数の続く番号になる式かを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        whole: bool
+            乱数で選んだ点の値が全て整数で, 少しずらしてもほとんど変わらなければ
+            True
+        """
+        lows, highs = np.transpose([(axis[0], axis[-1]) for axis in self.axes])
+        steps = (highs - lows) * NUDGE
+        points = np.random.default_rng(0).uniform(
+            lows, highs - steps, (PROBES, len(steps))
+        )
+        pairs = self.gaps_at(np.concatenate([points, points + steps]))
+        pairs = pairs.reshape(2, PROBES)
+        first, second = pairs[:, np.isfinite(pairs).all(axis=0)]
+        whole = len(first) > 0 and bool(
+            (first == np.round(first)).all()
+            and np.mean(first == second) >= LEAST_KEPT
+        )
+
+        return whole
+
     def measured(self, points: np.ndarray) -> np.ndarray:
         """
-        点ごとの式の値を, 何点かずつ計算する関数
+        点ごとの, 条件を満たす側で必ず負になる値を計算する関数
 
         Parameters
         ----------
@@ -166,7 +215,51 @@ class Field(Body):
         Returns
         ----------
         values: np.ndarray
-            点ごとの値. 条件を満たす側で負になる
+            点ごとの値
+        """
+        values = self.signed(self.gaps_at(points))
+
+        return values
+
+    def signed(self, gaps: np.ndarray) -> np.ndarray:
+        """
+        左と右の差を, 条件を満たす側で必ず負になる値にする関数
+
+        Parameters
+        ----------
+        gaps: np.ndarray
+            左と右の差
+
+        Returns
+        ----------
+        values: np.ndarray
+            値. 整数になる式では, 番号の差の大きさに依らず, 点と点の真ん中が境
+            目になるように, 中と外の 2 つの値だけにする
+        """
+        values = gaps
+        if self.whole:
+            inside = gaps == 0 if self.alike else gaps <= 0
+            values = np.where(inside, np.float32(-0.5), np.float32(0.5))
+            values[np.isnan(gaps)] = np.nan
+        elif self.solid:
+            # <= と >= は等しい所も満たすので, ちょうど 0 の点も中に入れる
+            values = np.where(gaps == 0, -np.finfo(gaps.dtype).tiny, gaps)
+
+        return values
+
+    def gaps_at(self, points: np.ndarray) -> np.ndarray:
+        """
+        点ごとの式の左と右の差を, 何点かずつ計算する関数
+
+        Parameters
+        ----------
+        points: np.ndarray
+            (点の数, 軸の数) の座標
+
+        Returns
+        ----------
+        gaps: np.ndarray
+            点ごとの差. 条件を満たす側で負か 0 になる
         """
         viewer = self.viewer
         generator = viewer.composition.generator(viewer.split)
@@ -177,13 +270,9 @@ class Field(Body):
                 self.rows(part), count, generator
             ))
             parts.append(value.reshape(count).float().cpu())
-        values = torch.cat(parts).numpy()
+        gaps = torch.cat(parts).numpy()
 
-        # <= と >= は等しい所も満たすので, ちょうど 0 の点も中に入れる
-        if self.solid:
-            values[values == 0] = -np.finfo(np.float32).tiny
-
-        return values
+        return gaps
 
     def rows(self, points: torch.Tensor) -> dict[str, torch.Tensor]:
         """
@@ -222,18 +311,19 @@ class Field(Body):
         Returns
         ----------
         values: np.ndarray
-            軸ごとに並ぶ値
+            軸ごとに並ぶ値. 条件を満たす側で負になる
         """
         # 点の座標も, 全ての点の分を一度に作るとメモリを使うので, 分けて作る
         shape = tuple(map(len, self.axes))
         numbers = np.arange(np.prod(shape))
-        values = np.concatenate([
-            self.measured(np.stack([
+        self.gaps = np.concatenate([
+            self.gaps_at(np.stack([
                 axis[place] for axis, place
                 in zip(self.axes, np.unravel_index(part, shape))
             ], axis=1))
             for part in np.split(numbers, range(CHUNK, len(numbers), CHUNK))
         ]).reshape(shape)
+        values = self.signed(self.gaps)
 
         return values
 
@@ -251,7 +341,9 @@ class Field(Body):
         lossy: bool
             角の値の符号がそろっているマスの中で, 符号が替われば True
         """
-        cells = doubtful_cells(values)
+        cells = hidden_cells(values, self.gaps, CHECKED) if self.whole else (
+            doubtful_cells(values)
+        )
         chosen = np.random.default_rng(0).permutation(len(cells))[:CHECKED]
         cells = cells[chosen]
         if not len(cells):
@@ -297,6 +389,8 @@ class Field(Body):
         if self.viewer.kind(self.use.formula) == DATA:
             text += ("範囲は、データの最小から最大に、両側へ 1 割ずつ足したもの"
                      "です。")
+        if self.alike:
+            text += f"値が等しい所を、{self.filling}にしています。"
 
         return text
 
@@ -348,7 +442,7 @@ class Field(Body):
         text: str
             直す所の文
         """
-        spread = spread_text(self.use, values)
+        spread = spread_text(self.use, self.gaps)
         if not spread:
             text = "どの点でも値になりませんでした。"
         elif not self.solid:

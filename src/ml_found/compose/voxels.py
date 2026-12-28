@@ -201,10 +201,7 @@ class Voxels(Body):
         )
         text = f"{placed}1 マスの大きさは {cell} なので、{ranges} です。"
         if self.alike:
-            text += "等しいマスの集まりを、" + (
-                "中を塗った形にしています。" if self.flat
-                else "中の詰まった立体にしています。"
-            )
+            text += f"等しいマスの集まりを、{self.filling}にしています。"
 
         return text
 

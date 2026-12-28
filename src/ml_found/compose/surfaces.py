@@ -409,7 +409,8 @@ def joined_faces(
     faces: np.ndarray
         (三角形の数, 3) の頂点の番号. 中から外への向きを表にする
     """
-    rows = np.full([size - 1 for size in inside.shape], -1)
+    # 全てのマスの分を持つので, 番号は 32 bit にしてメモリを減らす
+    rows = np.full([size - 1 for size in inside.shape], -1, dtype=np.int32)
     rows[tuple(cells.T)] = np.arange(len(cells))
     steps, faces = np.eye(3, dtype=int), []
     for axis in range(3):

@@ -4,16 +4,17 @@
 から決まる値と比べる
 """
 
+import gc
 import math
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import numpy as np
 import pytest
 import torch
 from torch import nn
 
-from ml_found.compose import definition_errors, uses
+from ml_found.compose import definition_errors, uses, voxels
 from ml_found.compose.figures import PICTURED
 from test_compose import learn
 from test_compose_solids import read_stl
@@ -193,6 +194,59 @@ def test_models_make_solids(tmp_path: Path) -> None:
     caption = sample(run_dir, "use_1_1")[0]["caption"]
     assert "テスト用の 2 件目は、条件を満たすマスがありません" in caption
     assert "2 件目は" not in sample(run_dir, "use_1_3")[0]["caption"]
+
+
+class Counter:
+    # 立体を残すたびに, メモリに残っている件の数を数える部分
+    def __init__(self, save: Callable):
+        # 立体を残す元の関数と, 数えた結果を保存
+        self.save = save
+        self.counts: list[int] = []
+
+    def __call__(self, *args: Any) -> None:
+        """
+        件の数を数えてから, 元の関数で残す関数
+
+        Parameters
+        ----------
+        args: Any
+            元の関数に渡す値
+
+        Returns
+        ----------
+        None
+        """
+        gc.collect()
+        self.counts.append(sum(type(item) is voxels.Voxels
+                               for item in gc.get_objects()))
+        self.save(*args)
+
+
+def test_solids_are_saved_one_by_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    何件かの立体を残すときに, 1 件を残し終えてから次を取り出すことを確認する関数
+
+    大きな配列では, 1 件の途中の計算だけで 1 GB ほどのメモリを使う
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        立体を残す関数を, 数えるものに替えるための部品
+
+    Returns
+    ----------
+    None
+    """
+    counter = Counter(voxels.save_body)
+    monkeypatch.setattr(voxels, "save_body", counter)
+    learn(tmp_path, solved({"棒": "b >= 0.5"}), given={"b": torch.stack([
+        block((1, 11), (6, 10), (4, 4 + length)) for length in (4, 8, 12)
+    ])}, epochs=1)
+    assert counter.counts == [1, 1, 1]
 
 
 def test_drawn_and_solved_inputs(tmp_path: Path) -> None:
@@ -399,6 +453,24 @@ def test_large_arrays_are_thinned(monkeypatch: pytest.MonkeyPatch) -> None:
     thinned = "G(normal(件数, 1))[:, :, ::2, ::2, ::2] >= 0.5"
     definition["uses"]["形"]["formula"] = thinned
     assert definition_errors(definition, {"G": Maker()}) == []
+
+
+def test_cells_beside_missing_values() -> None:
+    """
+    値にならないマスの隣のマスは, 間を補っても元の値のままであることを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    values = np.array([[[1.0, 4.0, math.nan, 2.0]]])
+    assert voxels.finer(values, 2)[0, 0] == pytest.approx([
+        1, 2, 3, 4, math.nan, math.nan, math.nan, math.nan, math.nan, 2
+    ], nan_ok=True)
 
 
 def test_cell_of_coordinates() -> None:

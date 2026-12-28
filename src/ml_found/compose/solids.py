@@ -519,7 +519,7 @@ def piece_text(surface: Surface) -> str:
     if len(blocks) > 1:
         # 残りが小さな粒だけのときに, 100% と書いて 1 つの塊に見せない
         share = blocks[0] / blocks.sum()
-        said = f"{share:.1%}" if share < 0.9995 else "99.9% より多く"
+        said = f"{share:.1%}" if share < 0.9995 else "99.9% 以上"
         text = (f"つながっていない {len(blocks):,} 個の塊に分かれています (一番"
                 f"大きな塊は、体積の {said})。")
     holes = int((volumes < 0).sum())

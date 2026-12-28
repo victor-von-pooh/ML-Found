@@ -270,7 +270,7 @@ def test_small_grains_are_told() -> None:
     axes = [np.arange(40.0)] * 3
     x, y, z = np.meshgrid(*axes, indexing="ij")
     block = np.sqrt((x - 20) ** 2 + (y - 20) ** 2 + (z - 20) ** 2) - 15
-    for size, words in ((3, "99.3%"), (0.6, "99.9% より多く")):
+    for size, words in ((3, "99.3%"), (0.6, "99.9% 以上")):
         grain = np.sqrt((x - 4) ** 2 + (y - 4) ** 2 + (z - 4) ** 2) - size
         surface = surface_of(np.minimum(block, grain), axes, solid=True)
         assert f"2 個の塊に分かれています (一番大きな塊は、体積の {words})。" in (

@@ -19,7 +19,8 @@ SAMPLES = 16
 # わらない
 MAX_POINTS = 512
 
-# 一番速く縮む条件に比べて, 重みを何倍まで大きくするか
+# 一番大きい重みの上限. メートルや秒のまま書いた課題では, 縮む速さの比が 1e28
+# にもなる. そのまま重みにすると, 勾配の 2 乗が 32 bit の数の範囲を超える
 WEIGHT_LIMIT = 1e6
 
 
@@ -133,13 +134,17 @@ def balance_weights(speeds: Mapping[str, float]) -> dict[str, float]:
     ----------
     weights: dict[str, float]
         式の名前から重み. 一番速く縮む式を 1 とし, 上から 3 桁に丸める (ログの
-        数を config に書けば, 同じ学習になる). 速さが 0 か数にならない式も 1
+        数を config に書けば, 同じ学習になる). 一番大きい重みが上限を超えると
+        きは, 比を保って全てを小さくする. 速さが 0 か数にならない式は, 一番速
+        く縮む式と同じ重み
     """
     known = [speed for speed in speeds.values()
-             if math.isfinite(speed) and speed > 0]
+             if math.isfinite(speed) and speed > 0] or [1.0]
+    share = min(1.0, WEIGHT_LIMIT * min(known) / max(known))
     weights = {
-        name: float(f"{min(max(known) / speed, WEIGHT_LIMIT):.3g}")
-        if speed in known else 1.0 for name, speed in speeds.items()
+        name: float(f"{share * max(known) / speed:.3g}"
+                    if speed in known else f"{share:.3g}")
+        for name, speed in speeds.items()
     }
 
     return weights

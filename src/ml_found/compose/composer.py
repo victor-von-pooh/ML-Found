@@ -158,7 +158,7 @@ class Composer(Trainer):
                              "重み 1 のまま続けます。")
         elif weights != now:
             self.logger.info("条件ごとの重みは、測り直さずに再開元の値を使いま"
-                             f"す: {listed(weights)}")
+                             f"す: {weights_text(weights)}")
 
     def resume_model(self, weights: dict) -> None:
         """
@@ -766,8 +766,9 @@ def train_composition(
                               seed)
         experiment.logger.info(
             "条件ごとの重みを、学習の前に測った縮む速さがそろうように決めまし"
-            f"た: {listed(weights)}。学習の記録の loss は、この重みを掛けた合"
-            "計です。自分で決めるときは、terms の weight に書いてください。"
+            f"た: {weights_text(weights)}。学習の記録の loss は、この重みを掛"
+            "けた合計です。自分で決めるときは、terms の weight に書いてくださ"
+            "い。"
         )
     composer = Composer(composition, joint, experiment, len(loaders["train"]),
                         balanced)
@@ -920,10 +921,31 @@ def weights_note(composer: Composer) -> str:
         return ""
     weights = {name: composer.composition.terms[name].weight
                for name in composer.balanced}
-    note = (f"条件ごとの重みは自動で決めました ({listed(weights)})。学習の記録"
-            "の loss は、この重みを掛けた合計です。")
+    note = (f"条件ごとの重みは自動で決めました ({weights_text(weights)})。"
+            "学習の記録の loss は、この重みを掛けた合計です。")
 
     return note
+
+
+def weights_text(weights: Mapping[str, float]) -> str:
+    """
+    式ごとの重みを, 1 行の文に並べる関数
+
+    Parameters
+    ----------
+    weights: Mapping[str, float]
+        式の名前から重み
+
+    Returns
+    ----------
+    text: str
+        並べた文. 数は, そのまま config の weight に写せるように, 3 桁ごとに区
+        切らない (12000 や 1.3e-22)
+    """
+    text = "、".join(f"{name} {weight:.10g}"
+                    for name, weight in weights.items())
+
+    return text
 
 
 def listed(sizes: Mapping[str, float]) -> str:

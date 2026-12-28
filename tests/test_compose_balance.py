@@ -5,14 +5,17 @@
 
 import copy
 import csv
+import math
 from pathlib import Path
 from typing import Optional
 
+from omegaconf import OmegaConf
 import pytest
 import torch
 from torch import nn
 
 from ml_found.compose import balance
+from ml_found.compose.composer import weights_text
 from ml_found.compose.definition import Composition, joint_of, loaders_of
 from ml_found.compose.parts import Joint
 from ml_found.training.callbacks import load_checkpoint
@@ -151,7 +154,7 @@ def test_slow_condition_is_learned(tmp_path: Path) -> None:
     weights = {name: term.weight
                for name, term in composer.composition.terms.items()}
     assert weights["始め"] == 1 and weights["冷める"] > 100
-    told = f"冷める {weights['冷める']:,.10g}、始め 1"
+    told = f"冷める {weights['冷める']:.10g}、始め 1"
     assert told in (run_dir / "train.log").read_text(encoding="utf-8")
     described = evaluation(run_dir, "terms")["description"]
     assert f"条件ごとの重みは自動で決めました ({told})" in described
@@ -167,6 +170,27 @@ def test_slow_condition_is_learned(tmp_path: Path) -> None:
     total = sum(weights[name] * float(row[f"train/{name}"])
                 for name in weights)
     assert float(row["train/loss"]) == pytest.approx(total, rel=1e-3)
+
+
+def test_seconds_and_volts_are_learned(tmp_path: Path) -> None:
+    """
+    100 万分の 5 秒で放電する電圧を, 秒のまま書いても解ける. 縮む速さの比は
+    1,000 億倍を超えるので, 重みの比が崩れると, 重み 1 と同じように解けない
+    """
+    composer, run_dir = learn(tmp_path, {
+        **COOLING, "places": {"t": [0, 5e-6]}, "terms": {
+            "放電": {"formula": "d(u, t) = -u / 1e-6"},
+            "始め": {"formula": "at(u, t=0) = 1"}
+        }, "measures": {"ずれ": {
+            "formula": "norm(u - exp(-t / 1e-6)) / norm(exp(-t / 1e-6))"
+        }}
+    }, {"u": Curve(high=5e-6)}, epochs=30, settle=True)
+    weights = [composer.composition.terms[name].weight
+               for name in ("放電", "始め")]
+    assert weights[1] == balance.WEIGHT_LIMIT
+    assert weights[1] / weights[0] > 1e11
+    found, = evaluation(run_dir, "measures")["rows"]
+    assert found["ずれ"] < 0.02
 
 
 def test_written_weights_give_same_result(tmp_path: Path) -> None:
@@ -205,7 +229,7 @@ def test_resume_uses_saved_weights(
     log = (again_dir / "train.log").read_text(encoding="utf-8")
     assert "測り直さずに再開元の値を使います: 冷める" in log
     told = evaluation(again_dir, "terms")["description"]
-    assert f"冷める {half.composition.terms['冷める'].weight:,.10g}" in told
+    assert f"冷める {half.composition.terms['冷める'].weight:.10g}" in told
 
 
 def test_older_runs_go_on_with_one(tmp_path: Path) -> None:
@@ -322,13 +346,32 @@ def test_speeds_are_mean_squared_slopes() -> None:
     }
 
 
-def test_weights_are_limited() -> None:
+def test_weights_keep_their_ratio() -> None:
     """
-    重みは上から 3 桁に丸め, 大きくしすぎない. 数にならない速さの式は 1 のまま
+    重みは上から 3 桁に丸める. 一番大きい重みが上限を超えるときは, 比を保って全
+    てを小さくする. 速さが数にならない式は, 一番速く縮む式と同じ重みにする
     """
-    assert balance.balance_weights({
-        "a": 1.0, "b": 1 / 1234.5, "c": 1e-30, "d": float("nan")
-    }) == {"a": 1.0, "b": 1230.0, "c": balance.WEIGHT_LIMIT, "d": 1.0}
+    speeds = {"a": 1.0, "b": 1 / 1234.5, "c": 0.0, "d": float("nan")}
+    assert balance.balance_weights(speeds) == {
+        "a": 1.0, "b": 1230.0, "c": 1.0, "d": 1.0
+    }
+    assert balance.balance_weights({**speeds, "e": 1e-22}) == {
+        "a": 1e-16, "b": 1.23e-13, "c": 1e-16, "d": 1e-16, "e": 1e6
+    }
+    assert balance.balance_weights({"a": 0.0, "b": math.inf}) == {
+        "a": 1.0, "b": 1.0
+    }
+
+
+def test_logged_weights_can_be_copied() -> None:
+    """
+    ログに書いた重みは, とても小さい数でも, config に写すと同じ数になる
+    """
+    weights = {"a": 1.3e-22, "b": 2e-7, "c": 12300.0, "d": 1e6, "e": 0.00012}
+    text = weights_text(weights)
+    assert text == "a 1.3e-22、b 2e-07、c 12300、d 1000000、e 0.00012"
+    config = OmegaConf.create(text.replace(" ", ": ").replace("、", "\n"))
+    assert config == weights
 
 
 def test_many_points_are_reduced() -> None:

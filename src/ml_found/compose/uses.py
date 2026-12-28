@@ -62,7 +62,10 @@ NUMBERS_OF_ITEMS = "numbers"
 # 途中の計算に使うメモリが 1 GB ほどに収まる数
 CELLS, LEAST_CELLS, MOST_CELLS = 128, 8, 256
 
-# 立体の表面を取り出せる配列の, 値の数の上限. 途中の計算に使うメモリが 2 GB ほど
+# 平面の形の輪郭を取り出すときに, 軸 1 つを分ける数の決まった値と上限
+FLAT_CELLS, MOST_FLAT_CELLS = 512, 2048
+
+# 形を取り出せる配列の, 値の数の上限. 途中の計算に使うメモリが 2 GB ほど
 # に収まる数
 MOST_VALUES = 64_000_000
 
@@ -111,6 +114,25 @@ GATHERED = (
     "値になっています)。1 {unit}ごとに値が決まる式にしてください。まとめた値を"
     "見たいときは、測る式に書いてください。"
 )
+
+
+class Shape(NamedTuple):
+    # 式の値から形を取り出す書き方. config の項目の名前, 座標の数, 軸 1 つを分け
+    # る数の決まった値と上限, 文に書く言葉 (取り出すもの, 形, 座標, 式の例)
+    key: str
+    size: int
+    cells: int
+    most: int
+    taken: str
+    whole: str
+    axes: str
+    call: str
+
+
+SURFACE = Shape("surface", 3, CELLS, MOST_CELLS, "立体の表面", "立体",
+                "x, y, z", "f(x, y, z)")
+OUTLINE = Shape("outline", 2, FLAT_CELLS, MOST_FLAT_CELLS, "平面の形の輪郭",
+                "形", "x, y", "f(x, y)")
 
 
 class Shown(NamedTuple):
@@ -193,7 +215,7 @@ class Draws(TorchFunctionMode):
 
 
 class Span(NamedTuple):
-    # 立体の軸 1 つ. 座標かデータの名前, 列の番号, 範囲の下限と上限
+    # 取り出す形の軸 1 つ. 座標かデータの名前, 列の番号, 範囲の下限と上限
     name: str
     column: int
     low: float
@@ -206,16 +228,18 @@ class Use:
         models = tuple(models)
         self.formula = read_formula(item["formula"], models)
 
-        # 立体の表面を取り出すなら, 軸 1 つを分ける数を保存 (取り出さなければ
-        # 0). 式は, 条件を満たす側で負になる差に替える
-        self.cells = cells_of(item)
-        if self.cells:
-            self.formula.tree = gap_of(self.formula)
+        # 立体の表面か平面の形の輪郭を取り出すなら, 書き方と, 軸 1 つを分ける数
+        # を保存 (取り出さなければ None と 0). 式は, 条件を満たす側で負になる差
+        # に替える
+        self.shape = shape_of(item)
+        self.cells = cells_of(item, self.shape)
+        if self.shape:
+            self.formula.tree = gap_of(self.formula, self.shape)
 
         # 分ける数を書いたかと, 配列の 1 マスの大きさを保存 (書いていなければ
         # None)
-        self.counted = bool(self.cells) and item["surface"] is not True
-        self.widths = widths_of(item)
+        self.counted = bool(self.shape) and item[self.shape.key] is not True
+        self.widths = widths_of(item, self.shape)
         beside = item.get("beside")
         self.beside = None if beside is None else [
             read_formula(text, models) for text in beside
@@ -882,9 +906,9 @@ class Viewer:
         beside = self.beside(name, kind)
         main = Part(name, use.formula, kind)
         if self.whole and DATA in (kind, *(part.kind for part in beside)):
-            # 毎回渡す表から取り出す立体は, 表の全体で 1 つの形になる
-            solid = self.handed is not None and use.cells
-            if solid or not self.is_separate(main, beside):
+            # 毎回渡す表から取り出す形は, 表の全体で 1 つになる
+            shaped = self.handed is not None and use.shape
+            if shaped or not self.is_separate(main, beside):
                 return self.whole_found(main, beside)
         rows, axes, size = {}, [], count
         if kind == PLACES:
@@ -1670,7 +1694,7 @@ class Viewer:
 
     def spans(self, name: str) -> list[Span]:
         """
-        立体の表面を取り出す式の, 3 つの軸を返す関数
+        形を取り出す式の, 3 つ (平面の形では 2 つ) の軸を返す関数
 
         Parameters
         ----------
@@ -1685,34 +1709,40 @@ class Viewer:
         Raises
         ----------
         FormulaError
-            座標が 3 つでない場合
+            座標の数が合わない場合
         """
-        formula = self.uses[name].formula
+        formula, shape = self.uses[name].formula, self.uses[name].shape
         used, kind = self.composition.uses(formula), self.kind(formula)
-        spans = self.data_spans(used) if kind == DATA else []
+        spans = self.data_spans(used, shape) if kind == DATA else []
         if kind == PLACES:
             spans = [Span(place, column, item["low"], item["high"])
                      for place, item in self.composition.places.items()
                      for column in range(item["size"])]
             # x^2 + y^2 <= 0.25 のように座標を 1 つ省いた式は, 省いた向きに長い
-            # 柱とみなす. 時刻などもあって 4 つ以上なら, 式の値を変えるものだけ
-            if len(spans) != 3:
+            # 柱とみなす. 時刻などもあって多過ぎるなら, 式の値を変えるものだけ
+            if len(spans) != shape.size:
                 spans = [span for span in spans if span.name in used]
-            if len(spans) > 3:
+            if len(spans) > shape.size:
                 moving = self.moving(formula)
                 spans = [span for span in spans if span[:2] in moving]
-        if len(spans) != 3:
+        if len(spans) != shape.size:
+            advice = (
+                "座標の 1 つに f(x, y, 0.5) のように数を入れると、その断面の輪郭"
+                "になります。" if shape is OUTLINE and kind == PLACES
+                and len(spans) > shape.size
+                else f"{shape.axes} の範囲を決めて、{shape.call} のような式にし"
+                "てください。"
+            )
             raise FormulaError(
-                "立体の表面を取り出すには、座標が 3 つ必要です (この式の座標は "
-                f"{len(spans)} つ)。x, y, z の範囲を決めて、f(x, y, z) のような"
-                "式にしてください。"
+                f"{shape.taken}を取り出すには、座標が {shape.size} つ必要です "
+                f"(この式の座標は {len(spans)} つ)。{advice}"
             )
 
         return spans
 
     def is_voxels(self, found: Found) -> bool:
         """
-        立体にする値が, 座標の式でなく 3 つの軸を持つ配列かを返す関数
+        形を取り出す値が, 座標の式でなく, 1 件が 1 つの形の配列かを返す関数
 
         Parameters
         ----------
@@ -1724,15 +1754,20 @@ class Viewer:
         voxels: bool
             配列なら True. 座標がデータの列の式は, 1 件が 1 つの値になる
         """
-        use = self.uses[found.name]
+        use, value = self.uses[found.name], found.shown[-1].value
         kind = self.kind(use.formula)
+
+        # 毎回渡す縦と横の表は, 表の全体で 1 つの平面の形になる
+        table = use.shape is OUTLINE and found.kind == FIXED and (
+            value.ndim == 2 and value.shape[1] > 1
+        )
         voxels = kind in (DRAWN, FIXED) or kind == DATA and (
-            use.widths is not None or found.shown[-1].value.ndim > 2
+            use.widths is not None or value.ndim > 2 or table
         )
 
         return voxels
 
-    def data_spans(self, used: frozenset) -> list[Span]:
+    def data_spans(self, used: frozenset, shape: Shape) -> list[Span]:
         """
         座標がデータの列の式の, 列ごとの軸を返す関数
 
@@ -1740,6 +1775,8 @@ class Viewer:
         ----------
         used: frozenset
             式が使う名前
+        shape: Shape
+            取り出す形の書き方 (文に使う)
 
         Returns
         ----------
@@ -1758,9 +1795,9 @@ class Viewer:
                 self.loose or value.is_complex()
             ):
                 raise FormulaError(
-                    f"{name} は 1 件が 1 点の座標ではないので、立体の範囲を決め"
-                    "られません。範囲を決めた座標 x, y, z を足して、その名前で式"
-                    "を書いてください。"
+                    f"{name} は 1 件が 1 点の座標ではないので、{shape.whole}の"
+                    f"範囲を決められません。範囲を決めた座標 {shape.axes} を足し"
+                    "て、その名前で式を書いてください。"
                 )
             rows = value.reshape(len(value), -1).double()
             for column, (low, high) in enumerate(zip(
@@ -1773,8 +1810,8 @@ class Viewer:
         flat = [span.name for span in spans if not span.low < span.high]
         if flat:
             raise FormulaError(
-                f"{flat[0]} の値がどの件でも同じなので、立体の範囲を決められませ"
-                "ん。"
+                f"{flat[0]} の値がどの件でも同じなので、{shape.whole}の範囲を決"
+                "められません。"
             )
 
         return spans
@@ -2081,14 +2118,46 @@ def use_formulas(composition: "Composition") -> list[tuple[str, Formula]]:
     return formulas
 
 
-def cells_of(item: Mapping) -> int:
+def shape_of(item: Mapping) -> Optional[Shape]:
     """
-    立体の表面を取り出すときに, 軸 1 つを分ける数を読む関数
+    式の値から取り出す形の書き方を読む関数
 
     Parameters
     ----------
     item: Mapping
         使う値の設定
+
+    Returns
+    ----------
+    shape: Optional[Shape]
+        立体の表面か, 平面の形の輪郭の書き方 (形を取り出さなければ None)
+
+    Raises
+    ----------
+    FormulaError
+        2 つとも書いている場合
+    """
+    shapes = [shape for shape in (SURFACE, OUTLINE) if item.get(shape.key)]
+    if len(shapes) > 1:
+        raise FormulaError(
+            "surface (立体の表面) と outline (平面の形の輪郭) は、どちらか 1 つだ"
+            "けを書いてください。"
+        )
+    shape = shapes[0] if shapes else None
+
+    return shape
+
+
+def cells_of(item: Mapping, shape: Optional[Shape]) -> int:
+    """
+    形を取り出すときに, 軸 1 つを分ける数を読む関数
+
+    Parameters
+    ----------
+    item: Mapping
+        使う値の設定
+    shape: Optional[Shape]
+        取り出す形の書き方 (取り出さなければ None)
 
     Returns
     ----------
@@ -2100,31 +2169,33 @@ def cells_of(item: Mapping) -> int:
     FormulaError
         使えない数か, ほかの値と並べている場合
     """
-    cells = item.get("surface") or 0
-    if cells is True:
-        cells = CELLS
-    if not isinstance(cells, int) or (
-        cells and not LEAST_CELLS <= cells <= MOST_CELLS
-    ):
+    if shape is None:
+        return 0
+    cells = shape.cells if item[shape.key] is True else item[shape.key]
+    if not isinstance(cells, int) or not LEAST_CELLS <= cells <= shape.most:
         raise FormulaError(
-            f"surface には、true か、軸 1 つを分ける数 ({LEAST_CELLS} から "
-            f"{MOST_CELLS} の整数) を書いてください。"
+            f"{shape.key} には、true か、軸 1 つを分ける数 ({LEAST_CELLS} から "
+            f"{shape.most} の整数) を書いてください。"
         )
-    if cells and item.get("beside") is not None:
-        raise FormulaError("立体の表面には、ほかの値を並べられません。beside を消"
-                           "してください。")
+    if item.get("beside") is not None:
+        raise FormulaError(f"{shape.taken}には、ほかの値を並べられません。beside"
+                           " を消してください。")
 
     return cells
 
 
-def widths_of(item: Mapping) -> Optional[tuple[float, ...]]:
+def widths_of(
+    item: Mapping, shape: Optional[Shape]
+) -> Optional[tuple[float, ...]]:
     """
-    配列から立体を取り出すときの, 1 マスの大きさを読む関数
+    配列から形を取り出すときの, 1 マスの大きさを読む関数
 
     Parameters
     ----------
     item: Mapping
         使う値の設定
+    shape: Optional[Shape]
+        取り出す形の書き方 (取り出さなければ None)
 
     Returns
     ----------
@@ -2134,85 +2205,93 @@ def widths_of(item: Mapping) -> Optional[tuple[float, ...]]:
     Raises
     ----------
     FormulaError
-        使えない大きさか, 立体にしない値に書いた場合
+        使えない大きさか, 形を取り出さない値に書いた場合
     """
     cell = item.get("cell")
     if cell is None:
         return None
-    widths = tuple(cell) if isinstance(cell, (list, tuple)) else (cell,) * 3
-    if len(widths) != 3 or not all(
+    if shape is None:
+        raise FormulaError(
+            "cell は、形を取り出す値の 1 マスの大きさです。立体なら surface: true"
+            "、平面の形の輪郭なら outline: true も書いてください。"
+        )
+    widths = tuple(cell) if isinstance(cell, (list, tuple)) else (
+        (cell,) * shape.size
+    )
+    if len(widths) != shape.size or not all(
         isinstance(width, (int, float)) and not isinstance(width, bool)
         and 0 < width < math.inf for width in widths
     ):
         raise FormulaError(
             "cell には、1 マスの大きさを 0 より大きい数で書いてください。軸ごとに"
-            "違うなら [1, 1, 2.5] のように 3 つ並べます。"
+            f"違うなら {[1, 1, 2.5][-shape.size:]} のように {shape.axes} の順に"
+            "並べます。"
         )
-    if not item.get("surface"):
-        raise FormulaError("cell は、立体にする値の 1 マスの大きさです。surface: "
-                           "true も書いてください。")
 
     return widths
 
 
-def voxels_of(found: Found) -> torch.Tensor:
+def voxels_of(found: Found, shape: Shape) -> torch.Tensor:
     """
-    3 つの軸を持つ配列の値を, 先頭の軸に件を並べた形にそろえる関数
+    1 件が 1 つの形の配列の値を, 先頭の軸に件を並べた形にそろえる関数
 
     Parameters
     ----------
     found: Found
         計算した結果
+    shape: Shape
+        取り出す形の書き方
 
     Returns
     ----------
     values: torch.Tensor
-        (立体の数, 3 つの軸) の値
+        (形の数, 3 つか 2 つの軸) の値
 
     Raises
     ----------
     FormulaError
-        1 件が 3 つの軸の配列でない場合と, 大きすぎる場合
+        1 件の軸の数が合わない場合と, 大きすぎる場合
     """
-    values = found.shown[-1].value
+    values, count = found.shown[-1].value, shape.size
     fixed = found.kind == FIXED
     shown = " x ".join(map(str, values.shape[0 if fixed else 1:])) or "1"
-    if fixed and values.ndim == 3:
+    if fixed and values.ndim == count:
         values = values[None]
     size = values.shape[1:]
-    if len(size) == 4 and size[0] == 1:
+    if len(size) == count + 1 and size[0] == 1:
         values = values[:, 0]
-    if len(size) == 4 and size[0] > 1:
+    if len(size) == count + 1 and size[0] > 1:
         raise FormulaError(
-            f"1 件に 3 つの軸の配列が {size[0]} 個あるので ({shown})、立体を決め"
-            "られません。G(z)[:, 0] のように、1 つを選んでください。"
+            f"1 件に {count} つの軸の配列が {size[0]} 個あるので ({shown})、"
+            f"{shape.whole}を決められません。G(z)[:, 0] のように、1 つを選んでく"
+            "ださい。"
         )
-    if values.ndim != 4 or found.sizes is not None:
+    if values.ndim != count + 1 or found.sizes is not None:
         raise FormulaError(
-            "立体の表面を取り出すには、座標が 3 つ必要です (この式の座標は 0 つ)"
-            "。x, y, z の範囲を決めて f(x, y, z) のような式にするか、1 件が 3 つ"
-            "の軸を持つ配列の式にしてください (この式の"
+            f"{shape.taken}を取り出すには、座標が {count} つ必要です (この式の座"
+            f"標は 0 つ)。{shape.axes} の範囲を決めて {shape.call} のような式にす"
+            f"るか、1 件が {count} つの軸を持つ配列の式にしてください (この式の"
             f"{'値' if fixed else ' 1 件'}の形は {shown})。"
         )
     if min(values.shape[1:]) < 2:
         raise FormulaError(
-            f"長さが 1 の軸があるので ({shown})、立体にできません。3 つの軸のど"
-            "れも、長さが 2 以上の配列にしてください。"
+            f"長さが 1 の軸があるので ({shown})、{shape.whole}にできません。"
+            f"{count} つの軸のどれも、長さが 2 以上の配列にしてください。"
         )
     if values[0].numel() > MOST_VALUES:
-        # 件とチャンネルの軸は残し, 3 つの軸だけを間引く書き方
-        kept = found.shown[-1].value.ndim - 3
-        thinned = ", ".join([":"] * kept + ["::2"] * 3)
+        # 件とチャンネルの軸は残し, 形の軸だけを間引く書き方
+        kept = found.shown[-1].value.ndim - count
+        thinned = ", ".join([":"] * kept + ["::2"] * count)
         raise FormulaError(
-            f"配列が大きすぎるので ({shown})、立体を取り出すとメモリが足りなくな"
-            f"ることがあります。配列の後ろに [{thinned}] を付けて 1 つおきに間引"
-            "き、1 マスの大きさ cell を 2 倍にしてください。"
+            f"配列が大きすぎるので ({shown})、{shape.whole}を取り出すとメモリが足"
+            f"りなくなることがあります。配列の後ろに [{thinned}] を付けて 1 つお"
+            "きに間引き、1 マスの大きさ cell を 2 倍にしてください。"
         )
 
     return values
 
 
-def gap_of(formula: Formula) -> ast.expr:
+def gap_of(formula: Formula, shape: Shape) -> ast.expr:
     """
     比べる式を, 条件を満たす側で負になる差の式に替える関数
 
@@ -2220,6 +2299,8 @@ def gap_of(formula: Formula) -> ast.expr:
     ----------
     formula: Formula
         読んだ式
+    shape: Shape
+        取り出す形の書き方
 
     Returns
     ----------
@@ -2232,9 +2313,12 @@ def gap_of(formula: Formula) -> ast.expr:
         比べる式でない場合
     """
     if formula.relation is None:
+        only, full = ("表面だけ", "中の詰まった立体") if (
+            shape is SURFACE
+        ) else ("線だけ", "中を塗った形")
         raise FormulaError(
-            "立体の表面を取り出す式は、f(x, y, z) == 0 (表面だけ) か f(x, y, z) "
-            "<= 0 (中の詰まった立体) のように、比べる形で書いてください。"
+            f"{shape.taken}を取り出す式は、{shape.call} == 0 ({only}) か "
+            f"{shape.call} <= 0 ({full}) のように、比べる形で書いてください。"
         )
     left, right = formula.tree.left, formula.tree.comparators[0]
     if formula.relation == ">=":
@@ -2244,9 +2328,9 @@ def gap_of(formula: Formula) -> ast.expr:
     return tree
 
 
-def check_solid(viewer: Viewer, found: Found) -> None:
+def check_shape(viewer: Viewer, found: Found) -> None:
     """
-    立体の表面を取り出せる値かを確かめる関数
+    立体の表面か平面の形の輪郭を取り出せる値かを確かめる関数
 
     Parameters
     ----------
@@ -2265,28 +2349,29 @@ def check_solid(viewer: Viewer, found: Found) -> None:
         取り出せない場合
     """
     use, value = viewer.uses[found.name], found.shown[-1].value
-    voxels = viewer.is_voxels(found)
+    shape, voxels = use.shape, viewer.is_voxels(found)
     if voxels:
-        voxels_of(found)
+        voxels_of(found, shape)
         if use.counted:
             raise FormulaError(
-                "配列から取り出す立体の細かさは、配列の大きさで決まります。"
-                "surface には true を書いてください。"
+                f"配列から取り出す{shape.whole}の細かさは、配列の大きさで決まりま"
+                f"す。{shape.key} には true を書いてください。"
             )
     else:
         viewer.spans(found.name)
         if use.widths is not None:
             raise FormulaError(
-                "cell は、3 つの軸を持つ配列の 1 マスの大きさです。この式の立体の"
-                "大きさは、座標の範囲で決まるので、cell を消してください。"
+                f"cell は、{shape.size} つの軸を持つ配列の 1 マスの大きさです。こ"
+                f"の式の{shape.whole}の大きさは、座標の範囲で決まるので、cell を消"
+                "してください。"
             )
     size = 1 if voxels else math.prod(value.shape[1:])
     if size != 1 or value.is_complex():
         raise FormulaError(
             ("値が複素数なので、" if value.is_complex()
              else f"1 点の値が {size} 個あるので、")
-            + "表面を決められません。abs(…) や f(x, y, z)[:, 0] のように、1 点に "
-            "1 つの実数にしてください。"
+            + f"{shape.taken}を決められません。abs(…) や {shape.call}[:, 0] の"
+            "ように、1 点に 1 つの実数にしてください。"
         )
 
 
@@ -2347,11 +2432,11 @@ def use_errors(
         for name in uses:
             try:
                 use = viewer.uses[name]
-                if use.cells and viewer.kind(use.formula) == PLACES:
+                if use.shape and viewer.kind(use.formula) == PLACES:
                     viewer.spans(name)
                 found = viewer.found(name, TRIED, alone=True)
-                if use.cells:
-                    check_solid(viewer, found)
+                if use.shape:
+                    check_shape(viewer, found)
             except FormulaError as error:
                 errors.append(f"使う値「{name}」: {error}")
 

@@ -7,7 +7,9 @@ from pathlib import Path
 import shutil
 import time
 import warnings
-from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional, Union
+from typing import (
+    TYPE_CHECKING, Any, Callable, Iterable, Mapping, Optional, Union
+)
 
 from omegaconf import DictConfig, OmegaConf
 import torch
@@ -551,18 +553,49 @@ def record_init_error(
         )
 
 
+def settled_config(
+    cfg: DictConfig, settled: Optional[Mapping[str, Any]] = None
+) -> DictConfig:
+    """
+    学習に使う trainer の設定を返す関数
+
+    課題を見て自動で決めた値を実験の config に書くと, 使う人が書いた値と見分け
+    られず, 設定を引き継いだ別の課題でも使われるので, 写しにだけ書く
+
+    Parameters
+    ----------
+    cfg: DictConfig
+        実験の config (変えない)
+    settled: Optional[Mapping[str, Any]] = None
+        自動で決めた trainer の値. 無ければ config の値のまま
+
+    Returns
+    ----------
+    trainer: DictConfig
+        学習に使う trainer の設定
+    """
+    if not settled:
+        return cfg.trainer
+    copied = copy.deepcopy(cfg)
+    copied.trainer = OmegaConf.merge(copied.trainer, dict(settled))
+
+    return copied.trainer
+
+
 class Trainer:
     def __init__(
         self, model: nn.Module, experiment: "Experiment",
         step_fn: Optional[Callable[[nn.Module, Any, str], dict]] = None,
         optimizer: Optional[optim.Optimizer] = None,
-        scheduler: Optional[optim.lr_scheduler.LRScheduler] = None
+        scheduler: Optional[optim.lr_scheduler.LRScheduler] = None,
+        settled: Optional[Mapping[str, Any]] = None
     ):
         # 作成で失敗した場合も, 出力先に記録を残してから投げ直し
         # (継承したクラスの setup などと重ならないように, 部品の用意は
         # _build_parts で実行)
         try:
-            self._build_parts(model, experiment, step_fn, optimizer, scheduler)
+            self._build_parts(model, experiment, step_fn, optimizer,
+                              scheduler, settled)
         except (Exception, KeyboardInterrupt) as error:
             record_init_error(experiment, error)
             raise
@@ -571,7 +604,8 @@ class Trainer:
         self, model: nn.Module, experiment: "Experiment",
         step_fn: Optional[Callable[[nn.Module, Any, str], dict]],
         optimizer: Optional[optim.Optimizer],
-        scheduler: Optional[optim.lr_scheduler.LRScheduler]
+        scheduler: Optional[optim.lr_scheduler.LRScheduler],
+        settled: Optional[Mapping[str, Any]] = None
     ) -> None:
         """
         学習に使う部品を用意する関数
@@ -588,6 +622,8 @@ class Trainer:
             自分で作った Optimizer, None の場合は config から作成
         scheduler: Optional[optim.lr_scheduler.LRScheduler]
             自分で作った Scheduler, None の場合は config から作成
+        settled: Optional[Mapping[str, Any]] = None
+            課題を見て自動で決めた trainer の値. config.yaml には残さない
 
         Returns
         ----------
@@ -595,7 +631,7 @@ class Trainer:
         """
         # 実験, 学習の config, ロガー, デバイスを保存
         self.experiment = experiment
-        self.trainer_cfg = experiment.cfg.trainer
+        self.trainer_cfg = settled_config(experiment.cfg, settled)
         self.logger = experiment.logger
         self.device = experiment.device
 
@@ -672,7 +708,7 @@ class Trainer:
         for _, scheduler_entry, _ in self.scheduler_entries():
             check_scheduler(
                 scheduler_entry, self.scheduler_interval,
-                experiment.cfg.trainer.mode
+                self.trainer_cfg.mode
             )
 
         # Early Stopping を使う場合は作成
@@ -905,7 +941,7 @@ class Trainer:
         )
         if scheduler is None and not self.pending_scheduler:
             scheduler = build_scheduler(
-                cfg.scheduler, self.optimizer, cfg.trainer.mode
+                cfg.scheduler, self.optimizer, self.trainer_cfg.mode
             )
         elif (
             scheduler is not None and scheduler.optimizer is not self.optimizer
@@ -984,7 +1020,8 @@ class Trainer:
                 continue
             with named_errors(name):
                 schedulers[name] = build_scheduler(
-                    entry.scheduler, optimizers[name], cfg.trainer.mode
+                    entry.scheduler, optimizers[name],
+                    self.trainer_cfg.mode
                 )
         self.pending_scheduler = bool(self.pending_named)
         self.scheduler = NamedSchedulers(schedulers)

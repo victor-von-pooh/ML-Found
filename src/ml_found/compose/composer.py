@@ -59,7 +59,8 @@ class Composer(Trainer):
     def __init__(
         self, composition: Composition, joint: Joint,
         experiment: "Experiment", batches: int = 1,
-        balanced: Iterable[str] = ()
+        balanced: Iterable[str] = (),
+        settled: Optional[Mapping[str, Any]] = None
     ):
         # 固定したモデルは重みが変わらないので, EMA のモデルに複製しない
         # ように外しておく
@@ -70,7 +71,8 @@ class Composer(Trainer):
                                              experiment.cfg, batches)
 
         # 親クラスのコンストラクタを呼び出す
-        super(Composer, self).__init__(joint, experiment, optimizer=optimizer)
+        super(Composer, self).__init__(joint, experiment, optimizer=optimizer,
+                                       settled=settled)
 
         # 固定したモデルを学習の機器に移し, EMA のモデルと共有
         joint.fixed = {name: network.to(self.device)
@@ -999,7 +1001,7 @@ def train_composition(
     for text in hold_terms(composition, joint, loaders["train"],
                            data_names(tensors), seed, updates):
         experiment.logger.info(text)
-    choose_best(composition, joint, experiment)
+    settled = choose_best(composition, joint, cfg.trainer)
     balanced = balanced_terms(composition, joint)
     if balanced and not cfg.trainer.get("resume_from"):
         weights = even_speeds(composition, joint, balanced, loaders["train"],
@@ -1046,7 +1048,7 @@ def train_composition(
             )
             notes = [*notes, f"{text}始めました。"]
     composer = Composer(composition, joint, experiment, len(loaders["train"]),
-                        balanced)
+                        balanced, settled)
     if composition.paired:
         count = len(next(iter(tensors["train"].values())))
         experiment.logger.info(way_note(composition, composer.plan, count))
@@ -1103,8 +1105,8 @@ def train_composition(
 
 
 def choose_best(
-    composition: Composition, joint: Joint, experiment: "Experiment"
-) -> None:
+    composition: Composition, joint: Joint, trainer: Any
+) -> dict[str, Any]:
     """
     最良の時点の選び方を, 書いた行に合わせて決める関数
 
@@ -1120,31 +1122,34 @@ def choose_best(
         並べた行
     joint: Joint
         学習するモデルと求める値
-    experiment: Experiment
-        実験. 条件ごとの乗数を使わない課題では, trainer.monitor を書いた
-        config は変えない
+    trainer: Any
+        使う人が書いた trainer の設定 (変えない). 条件ごとの乗数を使わない課題
+        では, 書いた monitor をそのまま使う
 
     Returns
     ----------
-    None
+    settled: dict[str, Any]
+        自動で決めた trainer の値 (Trainer にだけ渡し, config には書かない)
     """
-    trainer, best = experiment.cfg.trainer, composition.settings["best"]
+    best, written = composition.settings["best"], trainer.monitor is not None
+    settled: dict[str, Any] = {}
     if len(joint.multipliers) or joint.holds is not None:
-        trainer.select_best = False
-        return
-    if trainer.monitor is not None:
-        return
-    if best is not None:
+        settled = {"select_best": False}
+    elif best is not None and not written:
         item = composition.settings["measures"][best]
-        trainer.monitor = f"valid/{best}"
-        trainer.mode = "max" if item["better"] == "higher" else "min"
-    elif not trainer.early_stopping.use and (
+        settled = {
+            "monitor": f"valid/{best}",
+            "mode": "max" if item["better"] == "higher" else "min"
+        }
+    elif not (written or trainer.early_stopping.use) and (
         composition.grouped or not composition.settings["models"]
         and composition.stopped(composition.terms)
     ):
         # モデルを学習する課題では, stop を使う式の合計でも過学習に気付けるので,
         # 今までどおり最良の時点を選ぶ
-        trainer.select_best = False
+        settled = {"select_best": False}
+
+    return settled
 
 
 def even_scales(

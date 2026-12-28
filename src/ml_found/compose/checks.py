@@ -284,7 +284,13 @@ def model_errors(
     models = {name: item or {} for name, item in models.items()}
     errors = [f"モデル {name} が渡されていません。"
               for name, item in models.items()
-              if name not in networks and item.get("of") is None]
+              if name not in networks and item.get("of") is None
+              and item.get("formula") in (None, False)]
+    errors += [f"{name} は、formula を書いた求める式です。式はデータから探すの"
+               "で、モデルは渡さないでください。"
+               for name, item in models.items()
+               if name in networks
+               and item.get("formula") not in (None, False)]
     for name, item in models.items():
         leader, rate = item.get("follows"), number_of(item.get("rate", 0.01))
         if leader is None:

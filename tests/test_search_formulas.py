@@ -256,6 +256,28 @@ def test_changed_problem_is_not_continued(change: dict, part: str) -> None:
         search.load_state_dict(state)
 
 
+def test_moved_rows_are_not_continued() -> None:
+    """
+    合わせる値の行の対応だけを変えた表でも, 続きから探さないかのテスト
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    columns, target = made_table("2.1 * x^2 / z", count=2000)
+    state = FormulaSearch(columns, target).state_dict()
+
+    # 値は同じで, 隣り合う 2 行だけを入れ替えた表
+    moved = target.copy()
+    moved[[700, 701]] = target[[701, 700]]
+    with pytest.raises(ValueError, match="保存したときと 表の値 が違う"):
+        FormulaSearch(columns, moved).load_state_dict(state)
+
+
 def test_rounding_of_table_is_not_a_change() -> None:
     """
     丸めの分だけ違う表なら, 続きから探せるかのテスト

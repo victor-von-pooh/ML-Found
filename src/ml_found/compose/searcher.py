@@ -556,7 +556,9 @@ class Searcher(Composer):
             warnings.warn(message, stacklevel=2)
 
 
-def settle_trainer(experiment: "Experiment") -> None:
+def settle_trainer(
+    experiment: "Experiment", place: str = "compose の search の budget"
+) -> None:
     """
     trainer の設定のうち, 試しながら探す課題では意味の無いものを外す関数
 
@@ -568,6 +570,8 @@ def settle_trainer(experiment: "Experiment") -> None:
     ----------
     experiment: Experiment
         実験
+    place: str = "compose の search の budget"
+        試す回数を書く所の呼び方
 
     Returns
     ----------
@@ -584,7 +588,7 @@ def settle_trainer(experiment: "Experiment") -> None:
     if unused:
         message = (
             f"試しながら探す課題なので、trainer の {'、'.join(unused)} は使い"
-            "ません。試す回数は compose の search の budget で決めます。"
+            f"ません。試す回数は、{place} で決めます。"
         )
         experiment.logger.warning(message)
         warnings.warn(message, stacklevel=2)

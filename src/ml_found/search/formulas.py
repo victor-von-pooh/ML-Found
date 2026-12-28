@@ -81,6 +81,10 @@ SETTING_LABELS = {
 # た表は, 計算する機械が違うと丸めの分だけずれることがある
 SAME_TABLE = 1e-6
 
+# 行の並びの違いを見分けるために, 行の番号に掛ける数. 掛けて小数の部分だけを残
+# すと, 隣の行とも大きく違う 0 から 1 の重みになる
+ROW_RATIO = 0.6180339887498949
+
 # 途中の状態として, そのまま保存する FormulaSearch の属性の名前
 STATE_NAMES = ("tried", "starts", "made", "checks", "found", "empty")
 
@@ -216,12 +220,14 @@ class FormulaSearch:
         Returns
         ----------
         settings: dict
-            列の名前, 列と合わせる値の平均と標準偏差, 使う関数, 長さの上限,
-            乱数の種
+            列の名前, 列と合わせる値の特徴 (行の数, 平均, 標準偏差, 行ごとに
+            違う重みを掛けた平均), 使う関数, 長さの上限, 乱数の種
         """
+        weights = np.arange(len(self.target)) * ROW_RATIO % 1
         settings = {
             "names": list(self.names),
-            "table": [[len(values), float(values.mean()), float(values.std())]
+            "table": [[len(values), float(values.mean()), float(values.std()),
+                       float((weights * values).mean())]
                       for values in (*self.columns, self.target)],
             "functions": list(self.functions), "size": self.size,
             "seed": self.seed
@@ -921,7 +927,7 @@ def is_same_table(
     Parameters
     ----------
     current: Sequence[Sequence[float]]
-        今の表の, 列ごとの行の数, 平均, 標準偏差
+        今の表の, 列ごとの行の数, 平均, 標準偏差, 行ごとに違う重みを掛けた平均
     saved: Sequence[Sequence[float]]
         保存したときの表の値 (同じ形)
 

@@ -2,7 +2,7 @@
 # ける部分. 計算はエラーにならず, でたらめな答えが解として残ってしまうため
 import ast
 from typing import (
-    TYPE_CHECKING, Any, Iterable, Mapping, Optional, Sequence
+    TYPE_CHECKING, Any, Callable, Iterable, Mapping, Optional, Sequence
 )
 
 import torch
@@ -21,6 +21,10 @@ if TYPE_CHECKING:
 # ま値が変わらない式と, 書き方のせいで変わらない式を見分けるため)
 ROUNDS, DRAWS = 6, 4
 
+# 残りの件を調べるときに比べる回. 今のデータのままの回と, 大きさをばらばらにす
+# る回を 1 回ずつにして, 件数の多いデータでも時間がかからないようにする
+BRIEF = (0, ROUNDS // 2)
+
 # データの大きさを変える倍率の幅 (自然対数で. 7 なら 1,000 分の 1 から 1,000 倍)
 SPREAD = 7.0
 
@@ -38,7 +42,8 @@ ALONG = ("roll", "cumsum", "cumprod", "diff", "sort", "argsort")
 
 
 def stuck_errors(
-    composition: "Composition", joint: "Joint", batch: Mapping[str, Any]
+    composition: "Composition", joint: "Joint", batch: Mapping[str, Any],
+    rest: Callable[[], Iterable[Mapping[str, Any]]] = tuple
 ) -> list[str]:
     """
     どう変えても式の値が変わらない求める値を伝える関数
@@ -47,6 +52,9 @@ def stuck_errors(
     めったに出ない式でも, 探すうちに見つかることがあるため. 勾配で解く課題では,
     無作為に選んだ所で値が変わらなければ勾配も 0 で, 始めの値から動けない
 
+    データを小分けに渡す課題では, 一部の件だけで値が変わることがある. 1 回分の
+    件で変わらないときだけ, 残りの件も調べ, どの件でも変わらないときに伝える
+
     Parameters
     ----------
     composition: Composition
@@ -54,7 +62,9 @@ def stuck_errors(
     joint: Joint
         求める値
     batch: Mapping[str, Any]
-        毎回渡す値
+        1 回分の値
+    rest: Callable[[], Iterable[Mapping[str, Any]]] = tuple
+        残りの値を, 分けて順に返す関数
 
     Returns
     ----------
@@ -72,7 +82,10 @@ def stuck_errors(
     ]
     errors = []
     for name in names:
-        if is_moving(composition, joint, batch, name, formulas):
+        if is_moving(composition, joint, batch, name, formulas) or any(
+            is_moving(composition, joint, part, name, formulas, BRIEF)
+            for part in rest()
+        ):
             continue
         errors.append(
             f"求める値「{name}」を無作為に {ROUNDS * DRAWS} 通りに変えても、小"
@@ -85,7 +98,8 @@ def stuck_errors(
 
 def is_moving(
     composition: "Composition", joint: "Joint", batch: Mapping[str, Any],
-    name: str, formulas: Sequence[Formula]
+    name: str, formulas: Sequence[Formula],
+    rounds: Iterable[int] = range(ROUNDS)
 ) -> bool:
     """
     ほかの求める値を決めたまま 1 つだけを変えて, どれかの式の値が変わるかを返す
@@ -103,6 +117,8 @@ def is_moving(
         変える求める値の名前
     formulas: Sequence[Formula]
         値を見る式
+    rounds: Iterable[int] = range(ROUNDS)
+        比べる回 (後ろの半分の回では, データの大きさもばらばらにする)
 
     Returns
     ----------
@@ -115,7 +131,7 @@ def is_moving(
                       if key in used})
     changed: Optional[list[str]] = None
     with double_numbers():
-        for index in range(ROUNDS):
+        for index in rounds:
             draws = samples_of(joint, index)
             if index < ROUNDS // 2:
                 given = values

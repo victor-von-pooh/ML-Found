@@ -18,6 +18,10 @@ STRENGTH_LIMIT = 1000
 # 画像のように, 選ぶたびにファイルを読む入れ物もあるので, 全件は読まない
 INSPECTED = 64
 
+# 学習の前に全ての件を調べるときに, 少なくとも何件ずつまとめて計算するか. 1 回
+# に渡す件数が少ないと, 件数の多いデータで時間がかかり過ぎる
+CHUNK = 1024
+
 # 満たす式の乗数と強さを直してから, 次に直すまでに待つ更新の回数. 待たずに
 # 直すと, 求める値が追いつく前に強さだけが上がり, 条件を破ったまま止まる
 SETTLE_STEPS = 20
@@ -576,6 +580,38 @@ class Points:
 
         return samples
 
+    def even(self) -> dict:
+        """
+        式の値を学習の前に調べるときに使う, 1 回分の点を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        batch: dict
+            始めの回の点 (どの回も同じ範囲から引く)
+        """
+        batch = self.samples()[0]
+
+        return batch
+
+    def rest(self) -> Iterator[dict]:
+        """
+        even で値が変わらなかったときに, 続けて調べる値を順に返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        batches: Iterator[dict]
+            空 (データの件が無い)
+        """
+        yield from ()
+
 
 class Batch(dict):
     # 名前から 1 回分の値を引く辞書. 1 枚のグラフを 1 件とするデータでは, 頂点
@@ -797,6 +833,49 @@ class Batches:
             }, order[:1], self.numbered))
 
         return samples
+
+    def even(self) -> Batch:
+        """
+        式の値を学習の前に調べるときに使う, 1 回分の値を返す関数
+
+        始めの回だけを見ると, 時刻や値の順に並んだデータでは, 始めの方の件だけ
+        で全体を決めつけてしまう
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        batch: Batch
+            全体から同じ間隔で選んだ件 (1 回に渡す件数と同じ数)
+        """
+        index = torch.linspace(0, self.count - 1, min(self.size, self.count),
+                               dtype=torch.float64)
+        batch = self.picked(index.round().long())
+
+        return batch
+
+    def rest(self) -> Iterator[Batch]:
+        """
+        even で値が変わらなかったときに, 続けて調べる値を順に返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        batches: Iterator[Batch]
+            全ての件を分けた値 (even が全ての件なら空). 最後の回だけ件数が少な
+            いと計算できない式があるので, どの回も同じ件数にする
+        """
+        if self.count <= self.size:
+            return
+        size = min(max(self.size, CHUNK), self.count)
+        for start in range(0, self.count, size):
+            start = min(start, self.count - size)
+            yield self.picked(torch.arange(start, start + size))
 
 
 class Mixed:

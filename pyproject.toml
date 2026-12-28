@@ -45,6 +45,10 @@ huggingface = [
 peft = [
     "peft>=0.14"
 ]
+# 下限は ML-ModelControl の diffusers と同じ
+diffusers = [
+    "diffusers>=0.30"
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

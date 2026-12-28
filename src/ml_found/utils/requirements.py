@@ -206,6 +206,27 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "ないので、学習でも推論でも別に用意する"
         )
     },
+    # 下限は ML-ModelControl の追加の依存 diffusers と同じ
+    "diffusers": {
+        "description": (
+            "公開の VAE (diffusers で画像を潜在表現に移し、画像に戻す)"
+        ),
+        "checks": [
+            {"kind": "module", "name": "diffusers", "min_version": "0.30"}
+        ],
+        "match": "all",
+        "install": {
+            "kind": "pip",
+            "extra": "diffusers",
+            "packages": ["diffusers>=0.30"],
+            "url": "https://huggingface.co/docs/diffusers/installation"
+        },
+        "note": (
+            "VAE の重みは、初めて使うときに Hugging Face から取り、"
+            "Hugging Face のキャッシュ (HF_HOME) に置く。ネットワークの無い"
+            "計算機では先に取っておく"
+        )
+    },
     "eda": {
         "description": "データの分析 (ML-EDA でデータセットを読み込み、前処理する)",
         # 書き出したデータセットは parquet なので, 読む pyarrow の確認も

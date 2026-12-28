@@ -1092,3 +1092,48 @@ def test_require_peft(monkeypatch: pytest.MonkeyPatch) -> None:
         requirements, "module_version", FixedVersion("0.14.0")
     )
     require("peft")
+
+
+def test_require_diffusers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    diffusers が無いか古い場合に, 入れ方を添えて止まることを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        diffusers を隠すのと, バージョンが古いことにするのに使う
+
+    Returns
+    ----------
+    None
+    """
+    # 環境を作るときは pip の指定 1 つで入る
+    assert environment_packages(["diffusers"], include_found=False) == [
+        "diffusers>=0.30"
+    ]
+
+    # 入っていない場合
+    hide_modules(monkeypatch, {"diffusers"})
+    with pytest.raises(MissingRequirementError) as info:
+        require("diffusers")
+    message = str(info.value)
+    assert "インストールされていません: diffusers" in message
+    assert 'pip install -e "./ML-Found[diffusers]"' in message
+
+    # 潜在表現の大きさをそろえる値が VAE の設定にそろっていない, 古いバージョン
+    # の場合
+    monkeypatch.setattr(requirements, "module_found", FoundAll())
+    monkeypatch.setattr(
+        requirements, "module_version", FixedVersion("0.27.0")
+    )
+    with pytest.raises(MissingRequirementError) as info:
+        require("diffusers")
+    assert info.value.outdated == [
+        "diffusers (今は 0.27.0、0.30 以上が必要)"
+    ]
+
+    # 下限以上なら止まらない
+    monkeypatch.setattr(
+        requirements, "module_version", FixedVersion("0.30.0")
+    )
+    require("diffusers")

@@ -21,6 +21,7 @@ from ml_found.compose.each import fill_rows
 from ml_found.compose.endings import (
     Midway, is_steady, midway_of, moving_note
 )
+from ml_found.compose.holding import hold_terms
 from ml_found.compose.once import keep_fixed
 from ml_found.compose.pairing import crowd_told, paired_note
 from ml_found.compose.parts import (
@@ -183,7 +184,8 @@ class Composer(Trainer):
         Raises
         ----------
         ValueError
-            条件を守らせる強さの記録が, 前の ML-Found の形の場合
+            条件を守らせる強さの記録が, 前の ML-Found の形の場合と, 強さの決め
+            方が再開元と違う場合
         """
         # 乗数はあるのに, 始めの強さの記録が無ければ, 前の形で保存したもの
         if any(key.startswith("multipliers.") and key.endswith(".value")
@@ -193,6 +195,14 @@ class Composer(Trainer):
                 "再開元は、守る条件の強さの決め方が今と違う、前の ML-Found で"
                 "保存したものなので、続きから学習できません。"
                 "trainer.resume_from を外して、始めから学習してください。"
+            )
+        held = any(key.startswith("holds.") for key in weights)
+        if held != (self.model.holds is not None):
+            raise ValueError(
+                "再開元と今の学習では、守る条件の強さの決め方が違うので、続きか"
+                "ら学習できません。" + (
+                    "terms の守る条件に書いた weight を消すか、" if held else ""
+                ) + "trainer.resume_from を外して、始めから学習してください。"
             )
         super().resume_model(weights)
 
@@ -321,9 +331,15 @@ class Composer(Trainer):
             else:
                 scope = self.composition.scope(joint, made, self.generator,
                                                progress=progress)
-                multipliers = joint.pressures if phase == "train" else None
+                multipliers = None
+                if phase == "train":
+                    multipliers = joint.pressures if joint.holds is None else {
+                        **joint.pressures, **joint.holds.pressures(made)
+                    }
                 losses = self.composition.losses(scope, multipliers)
                 loss = losses.pop("loss")
+                if phase == "train" and joint.holds is not None:
+                    joint.holds.record(self.composition.goal(losses).detach())
                 shares = self.composition.shares(
                     scope, losses, multipliers
                 ) if phase == "train" and self.composition.grouped else {}
@@ -444,6 +460,9 @@ class Composer(Trainer):
         self.model.unknowns.settle()
         self.model.follow()
         self.press()
+        if self.model.holds is not None:
+            self.model.holds.update(self.global_step + 1,
+                                    self.end_epoch * self.per_epoch)
         super(Composer, self).after_update()
 
     def press(self) -> None:
@@ -889,6 +908,15 @@ def train_composition(
             notes = [*notes, note]
             experiment.logger.warning(note)
             warnings.warn(note, stacklevel=2)
+    held = hold_terms(composition, joint, loaders["train"],
+                      data_names(tensors), seed)
+    if held:
+        experiment.logger.info(
+            f"守る条件の {'、'.join(held)} は、学習しながら、守れていない分だけ"
+            "強さを上げます。途中の時点では条件を守れていないので、最良の時点は"
+            "選ばず、最後の時点を残します。自分で決めるときは、terms の weight "
+            "に書いてください。"
+        )
     choose_best(composition, joint, experiment)
     balanced = balanced_terms(composition, joint)
     if balanced and not cfg.trainer.get("resume_from"):
@@ -974,7 +1002,8 @@ def train_composition(
         save_starts(composer, found, epoch)
     save_results(composer, loaders[split], split, after, before,
                  rival, "".join([*notes, note]),
-                 raised_note(composer.plan) + weights_note(composer), epoch)
+                 raised_note(composer.plan) + weights_note(composer)
+                 + held_note(composer), epoch)
 
     return composer
 
@@ -988,7 +1017,8 @@ def choose_best(
     動かすものを式ごとに分けた課題では, 式の合計は良さを表さない (競い合う式
     は打ち消し合う) ので, 選ぶ測る式が無ければ最後の時点を使う. 求める値だけの
     課題を stop で分けて書いたときも同じ. 条件ごとの乗数を使う課題では, 途中に
-    値が良くても条件を破った時点があるので, 必ず最後の時点を使う
+    値が良くても条件を破った時点があるので, 必ず最後の時点を使う. 条件の強さを学
+    習しながら上げる課題でも同じ
 
     Parameters
     ----------
@@ -1005,7 +1035,7 @@ def choose_best(
     None
     """
     trainer, best = experiment.cfg.trainer, composition.settings["best"]
-    if len(joint.multipliers):
+    if len(joint.multipliers) or joint.holds is not None:
         trainer.select_best = False
         return
     if trainer.monitor is not None:
@@ -1096,6 +1126,31 @@ def weights_note(composer: Composer) -> str:
                for name in composer.balanced}
     note = (f"条件ごとの重みは自動で決めました ({weights_text(weights)})。"
             "学習の記録の loss は、この重みを掛けた合計です。")
+
+    return note
+
+
+def held_note(composer: Composer) -> str:
+    """
+    学習しながら強さを上げた条件を伝える, 結果の読み方の文を返す関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+
+    Returns
+    ----------
+    note: str
+        文 (そのような条件が無ければ空)
+    """
+    holds = composer.model.holds
+    if holds is None:
+        return ""
+    note = (f"守る条件の {'、'.join(holds.names)} は、学習しながら強さを上げて"
+            "守らせました。途中の時点では条件を守れていないので、最後の時点を残"
+            "しています。学習の記録の loss は、条件を守らせるために足した値を含"
+            "む合計です。")
 
     return note
 

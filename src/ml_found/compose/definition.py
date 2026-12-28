@@ -70,8 +70,11 @@ DEFAULTS = {
 
 # それぞれの行に必ず書く項目と, 書いてもよい項目. measures の better を書かない
 # 値 (使ったお金, 着いた位置など) は, 良し悪しを決めずに値だけを残す. terms の
-# weight を書かないと 1. ただし, 範囲から引いた点で微分方程式と境界などの条件を
-# 守らせる課題では, 条件ごとの重みを学習の前に自動で決める (balance.py)
+# weight を書かないと 1. ただし, 次の 2 つの課題では自動で決める
+# - 範囲から引いた点で, 微分方程式と境界などの条件だけを守らせる課題. 条件ごと
+#   の重みを学習の前に決める (balance.py)
+# - 小さくする式と守る条件を一緒に書いた課題. 条件を守らせる強さを, 学習しながら
+#   上げる (holding.py)
 KEYS = {
     "places": (("low", "high"), ("size",)),
     "sequences": ((), ("column", "prompt", "answer", "scored")),
@@ -703,6 +706,26 @@ class Composition:
         }
 
         return shares
+
+    def goal(self, parts: Mapping) -> torch.Tensor:
+        """
+        小さくする式だけの, 重みを掛けた合計を返す関数
+
+        Parameters
+        ----------
+        parts: Mapping
+            式の名前から, 重みを掛ける前の値 (losses の結果でよい)
+
+        Returns
+        ----------
+        goal: torch.Tensor
+            合計 (小さくする式が無ければ 0)
+        """
+        goal = sum((term.weight * parts[name]
+                    for name, term in self.terms.items()
+                    if term.formula.relation is None), torch.zeros(()))
+
+        return goal
 
     def known(self) -> dict:
         """

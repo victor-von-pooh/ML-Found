@@ -40,7 +40,8 @@ def balanced_terms(composition: Composition, joint: Joint) -> list[str]:
     names: list[str]
         範囲から点を引き, 1 つの合計でモデルを学習する課題の, 等しくする式の名
         前. ほかの課題と, 等しくする式が 1 つだけの課題と, どれかの式に重みを
-        書いた (1 と書いたものも含む) 課題と, 条件ごとの乗数を使う課題では空
+        書いた (1 と書いたものも含む) 課題と, 条件を守らせる強さを別に決める
+        課題では空
     """
     names = [name for name, term in composition.terms.items()
              if term.formula.relation == "=="]
@@ -52,7 +53,7 @@ def balanced_terms(composition: Composition, joint: Joint) -> list[str]:
     # 決める
     special = (
         composition.searched or composition.grouped
-        or len(joint.multipliers) > 0
+        or len(joint.multipliers) > 0 or joint.holds is not None
         or composition.remake is not None
         or bool(composition.settings["sequences"])
     )
@@ -165,10 +166,11 @@ def fewer_points(composition: Composition, batch: dict) -> dict:
     ----------
     batch: dict
         点だけを減らした値. 点と同じ長さのデータや決まった値があるときは, 点と
-        組にして計算する式があるかもしれないので減らさない
+        組にして計算する式があるかもしれないので減らさない. 範囲の無い課題では
+        そのまま返す
     """
     places = [name for name in composition.places if name in batch]
-    count = len(batch[places[0]])
+    count = len(batch[places[0]]) if places else 0
     others = [value for name, value in (*composition.fixed.items(),
                                         *batch.items()) if name not in places]
     if count <= MAX_POINTS or any(

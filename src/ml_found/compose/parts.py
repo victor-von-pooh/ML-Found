@@ -2,7 +2,7 @@
 # 点と, データの件)
 import math
 from typing import (
-    Any, Iterable, Iterator, Mapping, Optional, Sequence, Union
+    TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Optional, Sequence, Union
 )
 
 import torch
@@ -13,6 +13,9 @@ from ml_found.compose.sequences import Padded
 from ml_found.compose.streams import generator_of
 from ml_found.compose.tuning import WithoutLora
 from ml_found.utils.batch import move_to_device
+
+if TYPE_CHECKING:
+    from ml_found.compose.holding import Holds
 
 # 満たす式の強さを, 始めの強さの何倍まで上げるか (守れない条件で, 強さが数の
 # 範囲を超えるのを防ぐ)
@@ -815,6 +818,9 @@ class Joint(nn.Module):
         # 保存する. 名前には . も使えるように, 乗数は番号で持つ)
         self.conditions: list[str] = []
         self.multipliers = nn.ModuleList()
+
+        # 学習しながら強さを決める条件をまとめたもの (使わない課題では None)
+        self.holds: Optional["Holds"] = None
 
         # 追いかけるモデルは, 相手と同じ重みから始める
         for name, (leader, _) in self.follows.items():

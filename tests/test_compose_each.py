@@ -188,6 +188,33 @@ def test_rows_follow_given_tables(tmp_path: Path, kind: dict) -> None:
     assert rows["重さ"]["worst"] < 0.05
 
 
+def test_rows_with_condition_and_range(tmp_path: Path) -> None:
+    """
+    件ごとの値と, 範囲のある 1 つの値を, 守る条件でつないだ課題が, 学習の終わりま
+    で通って最適な答えになることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = each("上限 - sum(w * 値段)", low=0, high=1)
+    definition["unknowns"]["上限"] = {"low": 0, "high": 10}
+    definition["terms"]["重さ"] = {"formula": "sum(w * 重さ) <= 上限"}
+    given = {"値段": torch.tensor([5.0, 1.0, 4.0]),
+             "重さ": torch.tensor([2.0, 2.0, 1.0])}
+    _, run_dir = learn(tmp_path, definition, given=given, epochs=1000,
+                       rate=0.02)
+    # 値段が重さより大きい 1 つ目と 3 つ目だけを選び, 上限はその重さの合計
+    found = solution(run_dir)
+    assert found["w"] == pytest.approx([1, 0, 1], abs=0.05)
+    assert found["上限"] == pytest.approx([3], abs=0.1)
+
+
 @pytest.mark.parametrize(("item", "given", "words"), [
     ({}, None, "データが無いので、件の数が決まりません"),
     ({}, {"y": torch.rand(5), "距離": torch.rand(4, 4)},

@@ -54,7 +54,7 @@ def paired_names(
                 *composition.measures.values()]
     names = []
     for name, value in values.items():
-        if name in composition.written:
+        if name in composition.each_names:
             # 件と 1 つずつ対応すると書いた値は, 調べなくてよい
             names.append(name)
             continue

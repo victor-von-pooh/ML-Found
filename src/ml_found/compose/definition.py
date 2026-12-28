@@ -389,13 +389,31 @@ class Composition:
         """
         if self.remake is not None:
             return []
-        moving = {*self.places, *self.settings["models"], *data, *DRAWS,
-                  *sequence_names(self.settings["sequences"])}
+        moving = self.moving(data)
         steady = [name for name, term in self.terms.items()
                   if term.formula.relation is not None
                   and not self.uses(term.formula) & moving]
 
         return steady
+
+    def moving(self, data: Iterable[str] = ()) -> set:
+        """
+        求める値のほかに, 更新ごとに値の変わる名前を返す関数
+
+        Parameters
+        ----------
+        data: Iterable[str] = ()
+            渡したデータの名前
+
+        Returns
+        ----------
+        moving: set
+            範囲の点, モデル, データ, 乱数の関数, 文章の並びの名前
+        """
+        moving = {*self.places, *self.settings["models"], *data, *DRAWS,
+                  *sequence_names(self.settings["sequences"])}
+
+        return moving
 
     def prepared(
         self, joint: Joint, values: Mapping[str, Any],

@@ -25,6 +25,7 @@ from ml_found.compose.composer import (
 from ml_found.compose.definition import joint_of, loaders_of, zero_slopes
 from ml_found.compose.parts import Batches, Joint, Unknowns
 from ml_found.compose.results import save_fields, save_paths
+from ml_found.compose.scales import Scales
 from ml_found.compose.scope import Scope
 from ml_found.formula import compute
 from ml_found.formula_syntax import parse_formula
@@ -1498,14 +1499,15 @@ def test_strength_stays_low_after_conditions_are_met(
     composer, run_dir = learn(tmp_path, definition, epochs=60, rate=2e-2,
                               settle=True)
     assert solution(run_dir)["p"] == pytest.approx([0, 0, 1], abs=5e-3)
-    assert composer.model.pressures["合計"].strength < 1000
+    # 満たした後も上げ続けると, 小さくする式の大きさの 11,000 倍になる
+    assert composer.model.pressures["合計"].strength < 3000 * scale
 
 
 def test_gradient_limit_follows_other_terms(tmp_path: Path) -> None:
     """
-    勾配のノルムの上限は, 条件ごとの乗数を使う課題だけに付き, 小さくする式の勾
-    配より小さくならないことを確かめる関数. 書いた上限と LBFGS は変えず, 決め
-    た上限は config に残さない
+    勾配を割る大きさと, 割った後のノルムの上限は, 条件ごとの乗数を使う課題だけ
+    で決め, 小さくする式に何倍を掛けても上限が同じになることを確かめる関数. 書
+    いた上限と LBFGS は変えず, 決めた上限は config に残さない
 
     Parameters
     ----------
@@ -1524,16 +1526,20 @@ def test_gradient_limit_follows_other_terms(tmp_path: Path) -> None:
     )
     free["terms"] = {"費用": SHARING["terms"]["費用"]}
     # 費用の勾配のノルムは, 範囲を -1 から 1 に直した値で 3.12 から 3.30
+    unit = learn(tmp_path / "基準", SHARING, epochs=1)[0].unit
+    limit = pytest.approx(3.2 / unit, rel=0.03)
     cases = {
-        "条件がある": (SHARING, {}, pytest.approx(3.2, abs=0.1)),
-        "費用が小さい": (small, {}, 1), "条件が無い": (free, {}, None),
-        "費用が途中で消える": (fading, {}, pytest.approx(3.2, abs=0.1)),
-        "上限を書いた": (SHARING, {"grad_clip_norm": 7.0}, 7),
-        "LBFGS": (SHARING, {"optimizer": "LBFGS"}, None)
+        "条件がある": (SHARING, {}, limit, unit),
+        "費用が小さい": (small, {}, limit, pytest.approx(0.01 * unit)),
+        "費用が途中で消える": (fading, {}, limit, unit),
+        "条件が無い": (free, {}, None, 1),
+        "上限を書いた": (SHARING, {"grad_clip_norm": 7.0}, 7, 1),
+        "LBFGS": (SHARING, {"optimizer": "LBFGS"}, None, 1)
     }
-    for name, (definition, options, wanted) in cases.items():
+    for name, (definition, options, wanted, size) in cases.items():
         composer, _ = learn(tmp_path / name, definition, epochs=1, **options)
         assert composer.max_grad_norm == wanted, name
+        assert composer.unit == size, name
         assert composer.trainer_cfg.grad_clip_norm == (
             options.get("grad_clip_norm")
         ), name
@@ -1640,7 +1646,8 @@ def test_moving_conditions_have_no_multiplier() -> None:
             "途中の進み具合", "繰り返しの進み具合"]
     assert steady == kept + ["増える条件"]
     joint = Joint({}, Unknowns(composition.settings["unknowns"], 0))
-    add_multipliers(composition, joint, steady)
+    ones = dict.fromkeys(steady, 1.0)
+    add_multipliers(composition, joint, Scales(ones, ones, 1.0, 1.0))
     assert joint.conditions == kept
 
 

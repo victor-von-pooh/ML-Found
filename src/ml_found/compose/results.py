@@ -89,21 +89,26 @@ def save_results(
     # 最良の時点を選ばない課題では, 最後のエポック
     epoch = composer.checkpoint.best_epoch or len(composer.history.records)
 
-    # 式ごとの値
+    # 式ごとの値. scale は, 学習の前に測った条件の値の散らばり
+    scales = {name: float(multiplier.spread) for name, multiplier
+              in getattr(composer.model, "pressures", {}).items()}
     rows = [
         {"name": name, "formula": term.formula.text,
          "kind": "小さくする" if term.formula.relation is None else "満たす",
          "value": after["values"][name],
          "value_baseline": before["values"][name],
          "worst": after["breaches"].get(name),
-         "worst_share": after["breach_shares"].get(name)}
+         "worst_share": after["breach_shares"].get(name),
+         "scale": scales.get(name)}
         for name, term in composition.terms.items()
     ]
     save_evaluation(
         experiment, "terms", rows, split, baseline=rival, epoch=epoch,
         description=noted("式ごとの値。満たす式は、破った量の 2 乗の平均と、"
                           "最も大きく破った量 (worst) と、破った量を比べる値の"
-                          "大きさで割った割合の最大 (worst_share)", note),
+                          "大きさで割った割合の最大 (worst_share)。scale は、"
+                          "守らせる強さを決めるために学習の前に測った、条件の"
+                          "値の散らばり", note),
         better={"value": "lower"}
     )
 

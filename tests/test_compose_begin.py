@@ -1,4 +1,5 @@
 # 値を直接求める課題を, 無作為に試した中で最も良い解から始めるテスト
+import itertools
 import json
 import math
 from pathlib import Path
@@ -7,8 +8,8 @@ import pytest
 from test_compose import SADDLE, evaluation, learn, solution
 import torch
 
-from ml_found.compose import Composition
-from ml_found.compose.composer import begin_from, best_trial
+from ml_found.compose import Composition, composer as composer_module
+from ml_found.compose.composer import begin_from, best_trial, trial_count
 from ml_found.compose.definition import joint_of, loaders_of
 
 # 音の高さと強さを, 220 Hz の音に合わせる課題. 高さが少しずれるだけで波が打ち消
@@ -58,13 +59,16 @@ def tried_of(
 
     Returns
     ----------
-    tried: tuple[dict, dict]
-        解の値と, 求める値の名前から, 範囲を -1 から 1 に直した値
+    totals: dict
+        解の値
+    chosen: dict
+        求める値の名前から, 範囲を -1 から 1 に直した値
     """
-    tried = best_trial(composition, loaders_of(composition)["valid"], "valid",
-                       count, seed, torch.device("cpu"))
+    totals, chosen, _ = best_trial(composition,
+                                   loaders_of(composition)["valid"], "valid",
+                                   count, seed, torch.device("cpu"))
 
-    return tried
+    return totals, chosen
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
@@ -94,6 +98,68 @@ def test_pitch_is_found_with_any_seed(tmp_path: Path, seed: int) -> None:
     assert "無作為に 1,000 回試した中で最も良い解から始めます。" in (
         run_dir / "train.log"
     ).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("span", "written", "count"), [
+    # 1 分で終わる見込みなら, 決まった回数を試す
+    (0.05, {}, 1000), (0.5, {}, 120), (45, {}, 2), (0.5, {"trials": 900}, 900)
+])
+def test_slow_trials_are_fewer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, span: float,
+    written: dict, count: int
+) -> None:
+    """
+    1 回の計算に時間のかかる課題では, 比べる相手を試す回数を 1 分で終わる数に減
+    らし, 減らした数がログと結果に残ることを確かめる関数. 回数を書いた課題では
+    減らさない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        時計を差し替えるもの
+    span: float
+        1 回の計算にかかる秒数
+    written: dict
+        compose に書き足す項目
+    count: int
+        試す回数
+
+    Returns
+    ----------
+    None
+    """
+    clock = itertools.count(0, span)
+    monkeypatch.setattr(composer_module, "perf_counter", lambda: next(clock))
+    _, run_dir = learn(tmp_path, {**PITCH, **written}, epochs=50)
+    table = evaluation(run_dir, "terms")
+    assert table["baseline"] == f"無作為に {count:,} 回試した中で最も良い解"
+    assert f"学習は、無作為に {count:,} 回試した中で" in table["description"]
+    log = (run_dir / "train.log").read_text(encoding="utf-8")
+    for text in (log, table["description"]):
+        assert (f"1,000 回から {count:,} 回に減らしました。" in text) == (
+            count in (120, 2)
+        )
+
+
+def test_first_slow_trial_is_not_counted() -> None:
+    """
+    計算の準備で長くかかる始めの 1 回だけを見て, 試す回数を減らさないことを確か
+    める関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    spans = [5.0, *[0.01] * 19]
+    for tried in range(1, 21):
+        assert trial_count(spans[:tried], 2000, 60) == 2000
+    assert trial_count([0.1] * 20, 2000, 60) == 600
 
 
 def test_written_start_is_kept(tmp_path: Path) -> None:

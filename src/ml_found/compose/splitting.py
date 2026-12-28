@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional, Sequence
 import torch
 from torch import optim
 
+from ml_found.compose.checks import LEVELING
 from ml_found.compose.pairing import FULL_TURNS, is_numbers
 from ml_found.compose.parts import Batch, Batches, Points
 from ml_found.compose.pieces import FIXED, PLACE, WHOLE, Coupled, Reader
@@ -47,9 +48,6 @@ DIVIDING = ("Adam", "AdamW", "NAdam", "RAdam", "Adamax", "RMSprop")
 # 習率の上限. 300 件から 20,000 件の画像の潜在変数で, 全ての件を一度に渡すのと同じ
 # か, それより良くなった値
 GAIN, ROW_RATE = 4, 0.3
-
-# どの値の学習率も同じにする Scheduler
-LEVELING = ("OneCycleLR", "CyclicLR")
 
 
 def is_splittable(composition: "Composition", cfg: Any) -> bool:
@@ -90,7 +88,11 @@ def row_optimizer(
     composition: "Composition", joint: "Joint", cfg: Any, batches: int
 ) -> tuple[Optional[optim.Optimizer], dict]:
     """
-    小分けに渡す値の学習率だけを上げた Optimizer を作る関数
+    求める値と, 小分けに渡す値の学習率を, モデルと分けた Optimizer を作る関数
+
+    求める値は, 範囲の真ん中が 0, 端が 1 と -1 になる数で持つ. モデルの重みに合う
+    学習率では, 学習の間に範囲の端まで動けないことがあるので, compose に
+    unknown_lr を書いた課題では, 求める値だけをその学習率で動かす.
 
     1 エポックに 20 回更新する課題では, 1 件ごとの値の勾配はそのうちの 1 回しか計算
     しない. 学習率が同じだと, 値が動ききらないまま学習が終わる. 勾配を計算しない回
@@ -119,18 +121,31 @@ def row_optimizer(
     names = [name for name in composition.followed if name in scaled]
     updates = math.ceil(batches / cfg.trainer.accumulate_grad_batches)
     plan = {"names": names, "updates": updates}
-    if not names or updates < 2 or cfg.optimizer.name not in DIVIDING:
+    raises = bool(names) and updates > 1 and cfg.optimizer.name in DIVIDING
+    written = composition.settings["unknown_lr"]
+    if not raises and written is None:
         return None, plan
-    rows = [scaled[name] for name in names]
+
+    # モデル, 求める値, 小分けに渡す値に分ける. 小分けに渡す値は, 1 エポックの更新
+    # の回数から決めた学習率で動かす
+    rows = [scaled[name] for name in names] if raises else []
     chosen = {id(row) for row in rows}
+    free = [] if written is None else [
+        value for value in scaled.values() if id(value) not in chosen
+    ]
+    chosen |= {id(value) for value in free}
     others = [param for param in joint.parameters() if id(param) not in chosen]
-    optimizer = build_optimizer(cfg.optimizer, [
-        {"params": params} for params in (others, rows) if params
-    ])
-    group = optimizer.param_groups[-1]
-    rate = group["lr"]
-    group["lr"] = max(rate, min(GAIN * updates * rate, ROW_RATE))
-    plan.update({"rate": rate, "raised": group["lr"]})
+    groups = [{"params": others}, {"params": rows}]
+    if free:
+        groups.insert(1, {"params": free, "lr": float(written)})
+        plan["unknown_lr"] = float(written)
+    optimizer = build_optimizer(cfg.optimizer,
+                                [group for group in groups if group["params"]])
+    if raises:
+        group = optimizer.param_groups[-1]
+        rate = group["lr"]
+        group["lr"] = max(rate, min(GAIN * updates * rate, ROW_RATE))
+        plan.update({"rate": rate, "raised": group["lr"]})
 
     return optimizer, plan
 
@@ -170,7 +185,11 @@ def way_note(
         return note
     rate, raised = plan.get("rate", 0.0), plan.get("raised", 0.0)
     if raised <= rate:
-        return note + f"{names} の学習率は、config のままです。"
+        own = plan.get("unknown_lr")
+        kept = "config のまま" if own is None else (
+            f"compose の unknown_lr に書いた {own:g} "
+        )
+        return note + f"{names} の学習率は、{kept}です。"
     times = GAIN * plan["updates"]
     way = (
         f"config の {rate:g} の {times:,} 倍の {raised:g} に上げます (1 エポック"
@@ -267,6 +286,50 @@ def check_resumed(
         f"{reason}{names} の学習率が合わないので、続きから学習できません。{ways}"
         "始めから学習してください。"
     )
+
+
+def check_unknown_rate(
+    given: Optional[float], wanted: Optional[float]
+) -> str:
+    """
+    再開元と, 求める値の学習率の決め方が同じかを確かめる関数
+
+    Parameters
+    ----------
+    given: Optional[float]
+        再開元の unknown_lr (書かずに学習していれば None)
+    wanted: Optional[float]
+        今回の unknown_lr (書いていなければ None)
+
+    Returns
+    ----------
+    note: str
+        config と違う学習率で続けることを伝える文 (同じなら空)
+
+    Raises
+    ----------
+    ValueError
+        片方だけが, 求める値の学習率をモデルと分けている場合
+    """
+    if given == wanted:
+        return ""
+    if wanted is None:
+        raise ValueError(
+            f"再開元は、求める値を学習率 {given:g} で動かした学習です。続きから学"
+            f"習するには、compose に unknown_lr: {given:g} を書いてください。"
+        )
+    if given is None:
+        raise ValueError(
+            "再開元は、求める値の学習率をモデルと分けていない学習です。続きから学"
+            "習するには、compose の unknown_lr を消してください。unknown_lr を使う"
+            "には、始めから学習してください。"
+        )
+    note = (
+        f"compose の unknown_lr ({wanted:g}) が再開元と違います。求める値は、再開元"
+        f"の {given:g} から続けます。"
+    )
+
+    return note
 
 
 def choose_rows(

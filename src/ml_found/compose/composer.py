@@ -13,8 +13,10 @@ from ml_found.compose.checks import (
     batch_size_of, config_errors, data_names, untouched
 )
 from ml_found.compose.definition import (
-    STAGES, Composition, Remake, joint_of, loaders_of, plain, zero_slopes
+    STAGES, Composition, Remake, joint_of, loaders_of, pair_rows, plain,
+    zero_slopes
 )
+from ml_found.compose.pairing import crowd_told, paired_note
 from ml_found.compose.parts import (
     Joint, Multiplier, Unknowns, batch_count
 )
@@ -604,7 +606,19 @@ def train_composition(
         composer = search_composition(composition, experiment, tensors)
         return composer
     joint = joint_of(composition, networks, seed)
+    pair_rows(composition, joint, tensors, batch_size_of(cfg))
     loaders = loaders_of(composition, tensors, batch_size_of(cfg))
+    if composition.paired:
+        experiment.logger.info(
+            f"{'、'.join(composition.paired)} は、学習用の件と 1 つずつ対応しま"
+            "す。行がずれないように、学習用の全ての件を、いつも同じ順で一度に渡し"
+            f"ます。1 エポックの更新は {len(loaders['train']):,} 回です。"
+        )
+    note = paired_note(composition)
+    if note:
+        notes = [*notes, note]
+        experiment.logger.warning(note)
+        warnings.warn(note, stacklevel=2)
     add_multipliers(composition, joint,
                     composition.steady_terms(data_names(tensors)))
     choose_best(composition, joint, experiment)
@@ -626,7 +640,8 @@ def train_composition(
         before = totals_of(composition, composer.model, loaders[split], split,
                            composer.device)
 
-    composer.fit(loaders["train"], loaders.get("valid"))
+    with crowd_told(composition, tensors):
+        composer.fit(loaders["train"], loaders.get("valid"))
     if composer.starts is not None:
         save_starts(composer, composer.choose_start(composer.model))
     after = totals_of(composition, composer.model, loaders[split], split,

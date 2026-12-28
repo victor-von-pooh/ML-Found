@@ -606,7 +606,11 @@ class Album:
             文 (乱数から作った値と, データから決まる値を分けて書く. 件の無い
             値なら空)
         """
-        split, titles = f"{place_name(self.viewer.split)}用の", list(titles)
+        # 検証やテストの代わりに学習用の件で測ったときは, 学習用と書く
+        split, titles = self.viewer.split, list(titles)
+        if split in self.viewer.composition.replaced:
+            split = "train"
+        split = f"{place_name(split)}用の"
         data = f"{split} {items}"
         drawn = [title for title in titles if found.sources[title] == DRAWN]
         given = [title for title in titles if found.sources[title] == DATA]

@@ -18,6 +18,9 @@ from ml_found.compose.checks import (
 )
 from ml_found.compose.constants import constants_of, settled, starts_of
 from ml_found.compose.labels import label_errors
+from ml_found.compose.pairing import (
+    CROWDED, crowd_advice, is_same, paired_names
+)
 from ml_found.compose.parts import (
     Batch, Batches, Joint, Mixed, Points, Team, Unknowns, shape_of
 )
@@ -147,6 +150,11 @@ class Composition:
 
         # 測る式ごとの, 分けて計算する部分の入れ物を用意 (1 回だけ調べる)
         self.divisions: dict = {}
+
+        # 学習用の件と 1 つずつ対応する値の名前と, 代わりに学習用の件で測る分割
+        # の入れ物を用意 (pair_rows で決める)
+        self.paired: list[str] = []
+        self.replaced: list[str] = []
 
         # 途中の量と繰り返しを保存
         self.book = Book(
@@ -799,7 +807,10 @@ def loaders_of(
     Returns
     ----------
     loaders: dict
-        分割の名前から, 値を順に返すもの
+        分割の名前から, 値を順に返すもの. 学習用の件と 1 つずつ対応する値があ
+        る課題では, 行がずれないように, 学習用の全ての件をいつも同じ順で一度に
+        渡す (ほかの件に対応する値は無いので, どの分割でも学習用の件を渡す).
+        1 エポックの更新の回数は, 小分けに渡すときから変えない
     """
     settings, places = composition.settings, composition.places
     points, checks = int(settings["points"]), int(settings["check_points"])
@@ -811,16 +822,54 @@ def loaders_of(
     else:
         loaders = {}
         for split, values in tensors.items():
-            batches = Batches(
-                columns_of(settings["sequences"], normal_keys(values)),
-                batch_size, split == "train"
-            )
+            values = tensors["train"] if composition.paired else values
+            columns = columns_of(settings["sequences"], normal_keys(values))
+            batches = Batches(columns, batch_size, split == "train")
+            if composition.paired:
+                batches = Batches(columns, batches.count, False,
+                                  len(batches) if split == "train" else 1)
             loaders[split] = batches if not places else Mixed(batches, Points(
                 places, points if split == "train" else checks,
                 len(batches), split if split in CHECKS else None
             ))
 
     return loaders
+
+
+def pair_rows(
+    composition: Composition, joint: Joint,
+    tensors: Optional[Mapping[str, Mapping]], batch_size: int
+) -> None:
+    """
+    学習用の件と 1 つずつ対応する値を見つけ, 並べた行に保存する関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行 (paired と replaced を決める)
+    joint: Joint
+        学習するモデルと求める値 (状態は変えない)
+    tensors: Optional[Mapping[str, Mapping]]
+        分割の名前から, 名前を付けたデータ
+    batch_size: int
+        データを 1 回に渡す件数
+
+    Returns
+    ----------
+    None
+    """
+    if not tensors:
+        return
+    train = columns_of(composition.settings["sequences"],
+                       normal_keys(tensors["train"]))
+    with untouched(joint):
+        composition.paired = paired_names(
+            composition, joint, Batches(train, batch_size, False)
+        )
+    composition.replaced = [
+        split for split, values in tensors.items()
+        if composition.paired and not is_same(tensors["train"], values)
+    ]
 
 
 def whole_loaders(
@@ -1188,6 +1237,7 @@ def joint_errors(
         return errors
 
     # 学習と同じ件数の値で計算 (長さの違う列は, 件数を減らす)
+    pair_rows(composition, joint, tensors, batch_size_of(cfg))
     loaders = loaders_of(
         composition, tensors, TRIAL_SEQUENCES
         if composition.settings["sequences"] else batch_size_of(cfg)
@@ -1197,6 +1247,8 @@ def joint_errors(
             trial_errors(composition, joint, loaders)
             or use_errors(composition, joint, loaders)
         )
+    if composition.paired and any(map(CROWDED.search, errors)):
+        errors.append(crowd_advice(composition, tensors))
 
     return errors
 

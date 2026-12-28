@@ -280,6 +280,36 @@ def test_drawn_and_solved_inputs(tmp_path: Path) -> None:
     )
 
 
+def test_solids_beside_numbered_answer(tmp_path: Path) -> None:
+    """
+    積む順番のような, 0 から数えた番号を求める課題では, 立体の説明も 0 から数え
+    ることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 軽い順に積むと, 番号 1, 0 の順になる 2 つの部品
+    parts = torch.stack([block((2, 10), (0, 16), (5, 15)),
+                         block((2, 9), (3, 13), (4, 16))])
+    definition = solved({"積んだ形": "部品[順] >= 0.5"}, unknowns={
+        "順": {"order": 2, "names": ["土台", "ふた"]}
+    }, constants={"重さ": [3, 1]}, terms={
+        "差": {"formula": "重さ[順[0]]"}
+    }, search={"budget": 4})
+    del definition["steps"]
+    run_dir = learn(tmp_path, definition, given={"部品": parts}, epochs=1)[1]
+    for index, size in enumerate((7 * 10 * 12, 8 * 16 * 10)):
+        found, path = sample(run_dir, f"use_1_{index + 1}_stl")
+        assert read_stl(path)[0] == pytest.approx(size, rel=0.04)
+        assert f"(先頭の軸で 0 から数えて {index} 番)" in found["caption"]
+
+
 def test_numbered_cells(tmp_path: Path) -> None:
     """
     分類した番号と等しいマスと, 条件をちょうど満たすマスが, 中になることを確認す

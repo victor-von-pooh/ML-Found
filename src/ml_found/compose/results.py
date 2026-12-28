@@ -14,7 +14,9 @@ from ml_found.compose.definition import Composition
 from ml_found.compose.figures import (
     heat_map, numbered, save_uses, write_csv
 )
-from ml_found.compose.labels import is_labeled, labeled_columns
+from ml_found.compose.labels import (
+    NAMES, NUMBERED, first_number, is_labeled, labeled_columns
+)
 from ml_found.compose.parts import Unknowns
 from ml_found.compose.plan import kind_of
 from ml_found.experiment.results import (
@@ -223,6 +225,7 @@ def save_solution(
     None
     """
     solution, tables = {}, {}
+    first = first_number(unknowns.settings)
     for name, value in unknowns.actual().items():
         value = value.detach().cpu()
         # 整数と, するかしないかは, 式では小数で計算するので整数に直す
@@ -237,10 +240,10 @@ def save_solution(
              for key, part in parts.items()} if value.is_complex()
             else value.tolist()
         )
-        # 行か列に名前を付けた値は, その名前の表にする
+        # 行か列か, 番号が指すものに名前を付けた値は, その名前の表にする
         if is_labeled(unknowns.settings[name]):
             tables[name] = labeled_columns(name, unknowns.settings[name],
-                                           value)
+                                           value, first)
             continue
 
         # 1 行が 1 つ目の軸, 残りの軸は列に並べる
@@ -303,7 +306,8 @@ def save_labeled(
     tables: Mapping[str, Mapping], note: str = ""
 ) -> None:
     """
-    行か列に名前を付けた求める値を, 画面から受け取れる CSV に残す関数
+    行か列か, 番号が指すものに名前を付けた求める値を, 画面から受け取れる CSV に
+    残す関数
 
     Parameters
     ----------
@@ -323,16 +327,20 @@ def save_labeled(
     None
     """
     labels = file_labels(tables)
+    first = first_number(unknowns.settings)
     for name, table in tables.items():
         item = unknowns.settings[name]
         if not is_labeled(item):
             continue
-        # 行の名前が無ければ, 1 からの番号を付ける
+        # 行の名前が無ければ, 番号を付ける
         if item.get("rows") is None:
-            table = numbered("番号", len(next(iter(table.values()))), table)
+            table = numbered("番号", len(next(iter(table.values()))), table,
+                             first)
         text = f"求めた値 {name}。"
-        if kind_of(item) in ("order", "choice"):
+        if kind_of(item) in NUMBERED:
             text += "値は、0 から数えた番号です。"
+        if item.get(NAMES) is not None:
+            text += "その番号が指すものの名前を、すぐ右の列に書いています。"
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "values.csv"
             write_csv(path, table)

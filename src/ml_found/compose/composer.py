@@ -743,7 +743,7 @@ def even_scales(
         return None
 
     # 点を引くと, その後の学習で引く乱数が変わる. 測らない課題では引かない
-    batch = loader.samples()[0]
+    batch = loader.even()
     sizes = fit_sizes(composition, joint, names, batch, seed)
     scales = scales_of(composition, joint, names, batch, seed)
     add_multipliers(composition, joint, scales)

@@ -81,7 +81,7 @@ def fit_sizes(
     names: Iterable[str]
         乗数を使う満たす式の名前
     batch: Mapping
-        学習の始めの回の値
+        大きさを測るときに使う, 1 回分の値
     seed: int
         乱数の種
 
@@ -168,7 +168,7 @@ def trial_of(
     names: Iterable[str]
         乗数を使う満たす式の名前
     batch: Mapping
-        学習の始めの回の値
+        大きさを測るときに使う, 1 回分の値
     begin: Mapping[str, torch.Tensor]
         始めの値を書いた名前から, 元の単位での始めの値
     generator: torch.Generator
@@ -294,7 +294,7 @@ def scales_of(
     names: Iterable[str]
         乗数を使う満たす式の名前
     batch: Mapping
-        学習の始めの回の値
+        大きさを測るときに使う, 1 回分の値
     seed: int
         乱数の種
 
@@ -338,7 +338,7 @@ def scales_at(
     names: Iterable[str]
         乗数を使う満たす式の名前
     batch: Mapping
-        学習の始めの回の値
+        大きさを測るときに使う, 1 回分の値
     seed: int
         乱数の種
     stage: float

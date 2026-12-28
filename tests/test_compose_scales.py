@@ -159,6 +159,38 @@ def test_far_answer_is_reached_without_conditions(tmp_path: Path) -> None:
         assert solution(run_dir)["x"] == pytest.approx(want, rel=1e-3)
 
 
+@pytest.mark.parametrize("order", [1, -1])
+def test_sizes_are_measured_over_all_rows(tmp_path: Path, order: int) -> None:
+    """
+    時刻の順に並んだデータを小分けに渡しても, 始めの回の件だけで大きさを決めな
+    いことを確かめる関数. 始めの回の件の高さは, 時刻の順では全て 0
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    order: int
+        件の並び (1 なら時刻の順, -1 なら逆の順)
+
+    Returns
+    ----------
+    None
+    """
+    rows = {"height": 2000 * torch.relu(
+        order * torch.linspace(-0.5, 0.5, 640)
+    )}
+    definition = {
+        "unknowns": {"平均": {}},
+        "terms": {"ずれ": {"formula": "mean((平均 - height)^2)"}}
+    }
+    composer, run_dir = learn(
+        tmp_path, definition, epochs=60, rate=2e-2, settle=True, batch_size=32,
+        tensors={"train": rows, "valid": rows}
+    )
+    assert composer.model.unknowns.size_of("平均") == 1000
+    assert solution(run_dir)["平均"][0] == pytest.approx(250, rel=2e-2)
+
+
 def test_unfinished_values_are_told(tmp_path: Path) -> None:
     """
     大きさの大きく違う値を範囲を書かずに求めて, 動いている途中で学習が終わった

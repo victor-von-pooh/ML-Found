@@ -1214,6 +1214,24 @@ class Mixed:
 
         return samples
 
+    def even(self) -> Batch:
+        """
+        式の大きさを測るときに使う, 1 回分の値を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        batch: Batch
+            データの全体から同じ間隔で選んだ件と, 始めの回の点
+        """
+        points, batch = self.points.even(), self.batches.even()
+        batch = Batch({**batch, **points}, batch.index, batch.numbered)
+
+        return batch
+
 
 def beyond(
     value: torch.Tensor, low: Optional[float], high: Optional[float]

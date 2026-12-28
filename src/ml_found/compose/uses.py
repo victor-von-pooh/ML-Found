@@ -1,9 +1,9 @@
 # 学習の後に使う値 (compose の uses に書いた式) を計算する部分. 使うときは 1 件
 # だけを渡すこともあるので, ほかの件の値に依る式は学習の前に止める
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import copy
 from functools import cached_property
-from itertools import chain
+from itertools import chain, combinations, product
 import math
 from typing import (
     TYPE_CHECKING, Any, Iterable, Iterator, Mapping, NamedTuple, Optional,
@@ -17,11 +17,11 @@ from ml_found.compose.book import Book
 from ml_found.compose.checks import untouched
 from ml_found.compose.parts import Batches, Mixed
 from ml_found.compose.pieces import check_single
-from ml_found.compose.plan import double_numbers
+from ml_found.compose.plan import double_numbers, kind_of
 from ml_found.compose.scope import Scope
 from ml_found.compose.sequences import Padded
 from ml_found.compose.streams import generator_of
-from ml_found.formula import Formula, compute, tensor_of
+from ml_found.formula import FAILURES, Formula, compute, tensor_of
 from ml_found.formula_syntax import (
     DRAWS, FormulaError, formula_names, normal_name, parse_formula
 )
@@ -43,13 +43,26 @@ NUMBERS = 50_000
 # 動かすと値が変わる座標かを見る点の数と, ほかの座標を置き直す回数
 PROBED, PROBES = 16, 3
 
+# 値の行がデータの件と対応するかを調べるときの, 並び方の候補の数の上限と, 確かめ
+# に使う求める値の組の数, それを選ぶために引く組の数
+LAYOUTS, GUESSES, DRAWN_GUESSES = 64, 2, 20
+
+# そのときに, 値が同じとみなす差の割合. 緯度や日付の番号のように, 大きさに比べて
+# 差の小さい値も見分ける. モデルは単精度で計算するので, 使う式では広げる
+CLOSE, ROUNDED = 1e-9, 1e-6
+
+# 順番の求める値が, データの件の番号を並べたものになる並び方の印 (ほかの並び方
+# は, 件の順に並ぶ軸で表す)
+NUMBERS_OF_ITEMS = "numbers"
+
 # 値が何から決まるか. データの件, 範囲の座標, 乱数, どれも使わない (決まって
 # いる値と求めた値だけ)
 DATA, PLACES, DRAWN, FIXED = "data", "places", "drawn", "fixed"
 
 # 使えない式を学習の前に止める文 (使う値の名前の後に続ける). 1 件だけで計算
 # すると値が変わる式, 形が変わる式, 行の数が使う値と違う式, 値が変わるかを確か
-# められない式, 件ごとの値にならない式の順
+# められない式, 求める値と並べたときに行の数が違う式と, 行の意味が違う式, 件
+# ごとの値にならない式の順
 COUPLED = (
     "ほかの{unit}の値も使って計算しているので、1 {unit}だけで計算すると答えが"
     "変わります。mean(…, dim=0) のように{unit}をまとめる計算や、sort(…, dim=0) "
@@ -69,6 +82,15 @@ DRAWING = (
     "モデルの中で乱数を引いているので、1 件だけで計算しても同じ値になるかを確かめ"
     "られません。乱数は、normal(件数, 4) のように式で引いてモデルに渡してください。"
 )
+MISCOUNTED = (
+    "「{name}」は {size:,} 行、これは {count:,} 行で、行の数が違うので並べられま"
+    "せん。行の数が同じ値を並べるか、別の使う値として書いてください。"
+)
+REORDERED = (
+    "データの件の順の値と、順番の求める値 ({orders}) の並びの値は、行の意味が違う"
+    "ので並べられません。並べた順の値は {data}[{order}]、件ごとの順位は argsort("
+    "{order}) のように書いて、行の意味をそろえてください。"
+)
 GATHERED = (
     "{unit}ごとの値になりません (全ての{unit}をまとめた値か、決まった{unit}の"
     "値になっています)。1 {unit}ごとに値が決まる式にしてください。まとめた値を"
@@ -85,7 +107,9 @@ class Shown(NamedTuple):
 class Found(NamedTuple):
     # 使う値 1 つと, 並べて見せる値を計算した結果. sources は見出しから何で
     # 決まる値か, rows は渡した座標, axes は動かした座標 (名前と列). sizes は
-    # 1 件が何行かになる値の, 件ごとの行の数 (1 件が 1 行なら None)
+    # 1 件が何行かになる値の, 件ごとの行の数 (1 件が 1 行なら None). total は
+    # 全ての件を一度に渡して計算したときの件の数 (件ごとに計算したなら 0),
+    # matched は使う値とその横の値の行が, データの件の順に並ぶか
     name: str
     text: str
     kind: str
@@ -94,6 +118,8 @@ class Found(NamedTuple):
     rows: dict[str, torch.Tensor]
     axes: list[tuple[str, int]]
     sizes: Optional[list[int]] = None
+    total: int = 0
+    matched: bool = False
 
 
 class Part(NamedTuple):
@@ -178,8 +204,9 @@ class Viewer:
         self.composition = copy.copy(composition)
         self.composition.book = Book(
             settings["models"], settings["values"], settings["loops"],
-            [formula.tree for use in self.uses.values()
-             for formula in (use.formula, *(use.beside or []))]
+            [*(formula.tree for use in self.uses.values()
+               for formula in (use.formula, *(use.beside or []))),
+             *(term.formula.tree for term in composition.terms.values())]
         )
 
         # モデルと求める値, 分割の名前を保存
@@ -188,7 +215,7 @@ class Viewer:
 
         # 分割のデータ (無ければ None) と, 見本に残す件数を保存. 長さの違う列
         # は, 何件ずつ渡しても形が変わらないように, 残す件の中で先にそろえる
-        self.data = data_of(loader)
+        self.data = self.full = data_of(loader)
         self.count = 0
         if self.data is not None:
             self.count = min(self.data.count, LISTED)
@@ -250,6 +277,29 @@ class Viewer:
         )
 
         return loose
+
+    @cached_property
+    def whole(self) -> bool:
+        """
+        いつも全ての件を一度に渡して計算する課題かを返す関数
+
+        試しながら探す課題では, 求める値の行とデータの件が 1 対 1 で対応すること
+        がある (入れる物を選ぶ課題の, 物ごとの値段など)
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        whole: bool
+            データのある, 試しながら探す課題なら True (1 件が何行かになるデータは
+            除く)
+        """
+        whole = (self.composition.searched and self.data is not None
+                 and not self.loose)
+
+        return whole
 
     def prepared(
         self, rows: Mapping[str, torch.Tensor], generator: torch.Generator
@@ -350,7 +400,8 @@ class Viewer:
 
     def scope(
         self, rows: Mapping[str, torch.Tensor], count: int,
-        generator: Optional[torch.Generator] = None
+        generator: Optional[torch.Generator] = None,
+        unknowns: Optional[Mapping[str, torch.Tensor]] = None
     ) -> Scope:
         """
         渡した件か点で, 名前の値を引くものを作る関数
@@ -363,6 +414,8 @@ class Viewer:
             件の数
         generator: Optional[torch.Generator] = None
             乱数生成器 (None なら, いつも同じ乱数を始めから引く)
+        unknowns: Optional[Mapping[str, torch.Tensor]] = None
+            求める値の代わりに使う, 探す部品が渡す値 (None なら今の値)
 
         Returns
         ----------
@@ -381,7 +434,7 @@ class Viewer:
         with double_numbers(composition.searched):
             scope = composition.scope(self.joint, {
                 **named, **self.spare, **self.prepared(rows, generator)
-            }, generator)
+            }, generator, unknowns)
 
         return scope
 
@@ -511,7 +564,65 @@ class Viewer:
                            other.select(axes[0], index)):
                 raise FormulaError(COUPLED.format(unit=unit))
 
+        # sort(t) と argsort(t) は, 始めから小さい順のデータでは同じ件だけを渡し
+        # ても値が変わらないので, 件を 1 つずつずらした値も同じだけずれるかを確認
+        if alone and count > 1 and self.is_ordered(part, rows, many.values,
+                                                   drawn, value, axes[0]):
+            raise FormulaError(COUPLED.format(unit=unit))
+
         return axes[0]
+
+    def is_ordered(
+        self, part: Part, rows: Optional[Mapping[str, torch.Tensor]],
+        draws: Sequence[torch.Tensor], places: Sequence[Optional[list[int]]],
+        value: torch.Tensor, axis: int
+    ) -> bool:
+        """
+        件か点を 1 つずつずらして並べると, 1 件ずつの値が変わる式かを返す関数
+
+        逆の順に並べると, argsort の番号がたまたま合うことがあるので, ずらす
+
+        Parameters
+        ----------
+        part: Part
+            式
+        rows: Optional[Mapping[str, torch.Tensor]]
+            座標 (データの件を使うなら None)
+        draws: Sequence[torch.Tensor]
+            式が引いた乱数の値 (引いた順)
+        places: Sequence[Optional[list[int]]]
+            乱数の値ごとの, 件か点が並ぶ軸
+        value: torch.Tensor
+            元の並びで計算した値
+        axis: int
+            値の, 件か点が並ぶ軸
+
+        Returns
+        ----------
+        ordered: bool
+            変わるなら True (モデルの中や pick で乱数を引くと, ずらした値と比べ
+            られないので False)
+        """
+        count = value.shape[axis]
+        order = torch.arange(count)
+        torch.default_generator.manual_seed(0)
+        with Draws([
+            item.roll(1, place[0]) if place and len(place) == 1 else item
+            for item, place in zip(draws, places)
+        ]):
+            other = self.value(part.formula, self.scope(
+                self.picked(rows, order.roll(1)), count
+            ))
+        if is_same(value.roll(1, axis), other):
+            return False
+        torch.default_generator.manual_seed(1)
+        with Draws(draws):
+            again = self.value(part.formula, self.scope(
+                self.picked(rows, order), count, generator_of("use order")
+            ))
+        ordered = is_same(value, again)
+
+        return ordered
 
     def row_axis(self, part: Part, size: int, alone: bool) -> int:
         """
@@ -645,7 +756,10 @@ class Viewer:
                 if source == FIXED:
                     # 名前の書き間違いなら, ここで無い名前を伝える
                     self.value(formula, self.scope({}, 1))
-                if not is_paired(kind, source) or formula.text == name:
+                paired = is_paired(kind, source) or (
+                    self.whole and {kind, source} == {DATA, FIXED}
+                )
+                if not paired or formula.text == name:
                     raise FormulaError(
                         f"「{name}」と件や点がそろわないので、並べられません。"
                     )
@@ -679,6 +793,10 @@ class Viewer:
         use = self.uses[name]
         kind = self.kind(use.formula)
         beside = self.beside(name, kind)
+        main = Part(name, use.formula, kind)
+        if self.whole and DATA in (kind, *(part.kind for part in beside)):
+            if not self.is_separate(main, beside):
+                return self.whole_found(main, beside)
         rows, axes, size = {}, [], count
         if kind == PLACES:
             rows, axes = self.grid(self.moving(use.formula), count)
@@ -687,7 +805,6 @@ class Viewer:
             rows, size = None, min(count, self.count)
 
         # 件が並ぶ軸. 省いた beside のうち, 並べられないデータは見せない
-        main = Part(name, use.formula, kind)
         lines = {name: self.item_axis(main, rows, size, alone)}
         for part in beside:
             try:
@@ -720,6 +837,465 @@ class Viewer:
                       axes, sizes)
 
         return found
+
+    def is_separate(self, main: Part, beside: Iterable[Part]) -> bool:
+        """
+        使う値と並べる値が, 1 件ずつ計算しても同じ値になるかを返す関数
+
+        Parameters
+        ----------
+        main: Part
+            使う値の式
+        beside: Iterable[Part]
+            並べて見せる式
+
+        Returns
+        ----------
+        separate: bool
+            どれも 1 件ずつ計算できるなら True
+        """
+        parts = [main, *beside]
+        if any(part.kind == FIXED for part in parts):
+            return False
+        try:
+            with untouched(self.joint):
+                for part in parts:
+                    self.item_axis(part, None, self.count, True)
+        except FormulaError:
+            return False
+
+        return True
+
+    def whole_found(self, main: Part, beside: list[Part]) -> Found:
+        """
+        全ての件を一度に渡して, 使う値と並べて見せる値を計算する関数
+
+        Parameters
+        ----------
+        main: Part
+            使う値の式
+        beside: list[Part]
+            並べて見せる式
+
+        Returns
+        ----------
+        found: Found
+            計算した結果
+
+        Raises
+        ----------
+        FormulaError
+            計算できない場合と, 並べる値と行が合わない場合
+        """
+        total = self.full.count
+        rows = self.full.picked(torch.arange(total))
+        scope = self.scope(rows, total,
+                           self.composition.generator(self.split))
+        value = self.value(main.formula, scope).cpu()
+        size = len(value) if value.ndim else 1
+        shown, orders, plain, aligned = [], [], [], []
+        written = self.uses[main.title].beside is not None
+        if not written and not (
+            value.ndim and size == total and self.is_aligned(main.formula)
+        ):
+            # 値段[順番] のような, 件の順に並ばない値の横に, 件ごとの値を黙って
+            # 並べない
+            beside = []
+        for part in (*beside, main):
+            with labeled(part.title) if part is not main else nullcontext():
+                item = value if part is main else (
+                    self.value(part.formula, scope).cpu()
+                )
+                count = len(item) if item.ndim else 1
+                if not written and item.shape != value.shape:
+                    continue
+                if count != size and 1 not in (count, size) and (
+                    DATA in (part.kind, main.kind)
+                ):
+                    raise FormulaError(MISCOUNTED.format(
+                        name=main.title, size=size, count=count
+                    ))
+            shown.append(Shown(part.title, item))
+            if item.ndim and count == size == total:
+                aligned.append(self.is_aligned(part.formula))
+                if aligned[-1] is False:
+                    orders.extend(self.orders(part.formula))
+                elif aligned[-1] and part.kind == DATA:
+                    plain.append(part.formula.text)
+
+        # 件の順の値と, 順番の求める値の並びの値は, 同じ行に並べない
+        if orders and plain:
+            names = list(dict.fromkeys(orders))
+            data = plain[0] if plain[0].isidentifier() else f"({plain[0]})"
+            raise FormulaError(REORDERED.format(
+                orders="、".join(names), order=names[0], data=data
+            ))
+        matched = bool(plain) and len(aligned) > 1 and all(aligned)
+        found = Found(main.title, main.formula.text, FIXED, shown,
+                      {part.title: part.kind for part in (*beside, main)}, {},
+                      [], None, total, matched)
+
+        return found
+
+    def orders(self, formula: Formula) -> list[str]:
+        """
+        式が使う, 順番の求める値の名前を返す関数
+
+        Parameters
+        ----------
+        formula: Formula
+            式
+
+        Returns
+        ----------
+        names: list[str]
+            名前 (使わなければ空)
+        """
+        used = self.composition.uses(formula)
+        names = [
+            name for name, item
+            in self.composition.settings["unknowns"].items()
+            if normal_name(name) in used and kind_of(item) == "order"
+        ]
+
+        return names
+
+    def is_aligned(self, formula: Formula) -> Optional[bool]:
+        """
+        値の行が, データの件と 1 対 1 で対応するかを返す関数
+
+        データの件と求める値を 1 つずつずらして計算すると, 対応する値だけが同じ
+        だけずれる. 今の答えは, 何も選ばないときのように全ての行が同じ値になり,
+        見分けられないことがあるので, 無作為に引いた求める値で確かめる
+
+        Parameters
+        ----------
+        formula: Formula
+            式 (値の行の数は, データの件の数)
+
+        Returns
+        ----------
+        aligned: Optional[bool]
+            あり得る並び方の全てで対応するなら True. 順番の求める値が件の番号の
+            並びで, どの並び方でも対応しないなら False. どちらとも言い切れなけれ
+            ば None (全ての行が同じ値のときや, 料金を順に足した値など)
+        """
+        names = [normal_name(name) for name in self.full.tensors]
+        if self.full.count == 1 or normal_name(formula.text.strip()) in names:
+            return True
+        near = ROUNDED if (
+            self.composition.uses(formula) & {*self.composition.book.models}
+        ) else CLOSE
+        layouts = self.squared(self.expanded(self.layouts, formula))
+        if not layouts:
+            return None
+        moves = []
+        try:
+            values = [self.value(formula, self.shifted(None, guess))
+                      for guess in self.guesses]
+            if all(is_close(value.roll(1, 0), value, near)
+                   for value in values):
+                return None
+            for layout in layouts:
+                moves.append(all(is_close(
+                    value.roll(1, 0),
+                    self.value(formula, self.shifted(layout, guess)), near
+                ) for value, guess in zip(values, self.guesses)))
+        except (FormulaError, *FAILURES):
+            return None
+        orders = self.orders(formula)
+        numbers = bool(orders) and all(
+            layout.get(name) == NUMBERS_OF_ITEMS
+            for layout in layouts for name in orders
+        )
+        aligned = True if all(moves) else (
+            False if numbers and not any(moves) else None
+        )
+
+        return aligned
+
+    @cached_property
+    def guesses(self) -> list[dict]:
+        """
+        無作為に引いた求める値の組を返す関数
+
+        [2, 1, 0] のような順番では, 番号に 1 を足した値と行を 1 つずらした値が同
+        じになり, 並び方を見分けられないので, ほかにあれば使わない
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        guesses: list[dict]
+            組ごとの, 名前から値 (探す部品が渡す値と同じ形)
+        """
+        unknowns, count = self.joint.unknowns, self.full.count
+        orders = [name for name, item in unknowns.settings.items()
+                  if item.get("order") == count]
+        drawn = [move_to_device(item, self.device())
+                 for item in unknowns.samples(0, DRAWN_GUESSES)]
+        clear = [item for item in drawn if not any(torch.equal(
+            item[name].roll(1), (item[name] + 1) % count
+        ) for name in orders)]
+        guesses = (clear or drawn)[:GUESSES]
+
+        return guesses
+
+    @cached_property
+    def layouts(self) -> list[dict]:
+        """
+        データの件の数と同じ長さの軸を持つ値の, あり得る並び方を返す関数
+
+        同じ長さでも, 件の順に並ぶとは限らない (荷物と車が 6 つずつの課題の, 車ご
+        との上限など). 件をどの順に並べても同じ課題なので, データの件を 1 つずつ
+        ずらしても, 小さくする式と条件の値が変わらない並び方だけを残す
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        layouts: list[dict]
+            並び方ごとの, 名前から件の順に並ぶ軸 (順番の求める値が件の番号の並び
+            なら NUMBERS_OF_ITEMS). 式から絞れなかった名前は書かない
+        """
+        given, rest = [], []
+        for term in self.composition.terms.values():
+            used = self.composition.uses(term.formula) & self.given()
+            (given if used else rest).append(term.formula)
+
+        # データを使う式どうしで残る並び方が食い違えば, 何も言い切らない
+        layouts: list[dict] = [{}]
+        for formula in given:
+            layouts = self.narrowed(layouts, formula)
+            if not layouts:
+                return [{}]
+
+        # データを使わない式 (開く[担当] >= 1 など) は, さらに絞れるときだけ使う
+        for formula in rest:
+            layouts = self.narrowed(layouts, formula) or layouts
+
+        return self.squared(layouts)
+
+    @cached_property
+    def choices(self) -> dict:
+        """
+        データの件の数と同じ長さの軸を持つ値の, 並び方の候補を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        choices: dict
+            名前から, 件の順に並ぶ軸の候補 (最後は, 同じ長さの軸の全て). データの
+            先頭の軸はいつも件の順なので, 残りの軸だけを書く
+        """
+        composition, count = self.composition, self.full.count
+        settings = composition.settings["unknowns"]
+        choices = {}
+        for name, value in {
+            **composition.fixed, **self.joint.unknowns.actual(),
+            **self.full.tensors
+        }.items():
+            if not isinstance(value, torch.Tensor):
+                continue
+            data = name in self.full.tensors
+            axes = [axis for axis, size in enumerate(value.shape)
+                    if size == count and not (data and axis == 0)]
+            if settings.get(name, {}).get("order") == count:
+                choices[name] = [NUMBERS_OF_ITEMS, (0,)]
+            elif axes:
+                choices[name] = [picks for size in range(len(axes) + 1)
+                                 for picks in combinations(axes, size)]
+
+        return choices
+
+    def narrowed(
+        self, layouts: Iterable[dict], formula: Formula
+    ) -> list[dict]:
+        """
+        並び方のうち, 1 つの式の値が変わらないものだけを残す関数
+
+        Parameters
+        ----------
+        layouts: Iterable[dict]
+            これまでに残った並び方
+        formula: Formula
+            小さくする式か条件
+
+        Returns
+        ----------
+        kept: list[dict]
+            残った並び方 (この式で決まる名前を足す. 食い違うときと, 多過ぎるとき
+            は空)
+        """
+        kept = [
+            {**layout, **fit} for layout, fit
+            in product(layouts, self.unchanged(formula))
+            if all(layout.get(name, pick) == pick
+                   for name, pick in fit.items())
+        ]
+
+        return kept if len(kept) <= LAYOUTS else []
+
+    def unchanged(self, formula: Formula) -> list[dict]:
+        """
+        データの件を 1 つずつずらしても, 式の値が変わらない並び方を返す関数
+
+        Parameters
+        ----------
+        formula: Formula
+            小さくする式か条件
+
+        Returns
+        ----------
+        fits: list[dict]
+            式が使う名前の並び方. 前の時刻までの合計のように, 件の順番に意味があ
+            る式はどの並び方でも値が変わり, 手がかりにならないので, 何も決めない
+            並び方 1 つだけ. 候補が多過ぎる式も同じ
+        """
+        layouts = self.expanded([{}], formula)
+        before = [self.amounts(formula, None, guess) for guess in self.guesses]
+        fits = []
+        for layout in layouts:
+            pairs = zip(before, (self.amounts(formula, layout, guess)
+                                 for guess in self.guesses))
+            if all(first is not None and second is not None
+                   and is_close(first, second, CLOSE)
+                   for first, second in pairs):
+                fits.append(layout)
+
+        return fits or [{}]
+
+    def expanded(
+        self, layouts: Iterable[dict], formula: Formula
+    ) -> list[dict]:
+        """
+        式が使う名前だけの並び方にし, 決まっていない名前は候補の全てを試す形に
+        する関数
+
+        Parameters
+        ----------
+        layouts: Iterable[dict]
+            並び方
+        formula: Formula
+            式
+
+        Returns
+        ----------
+        expanded: list[dict]
+            式が使う名前の全てを決めた並び方 (多過ぎれば空)
+        """
+        used = self.composition.uses(formula)
+        options = {name: picks for name, picks in self.choices.items()
+                   if normal_name(name) in used}
+        found: dict = {}
+        for layout in layouts:
+            free = [[layout[name]] if name in layout else picks
+                    for name, picks in options.items()]
+            if math.prod(map(len, free)) > LAYOUTS:
+                return []
+            found.update(dict.fromkeys(product(*free)))
+        expanded = [dict(zip(options, picks)) for picks in found]
+
+        return expanded if len(expanded) <= LAYOUTS else []
+
+    def squared(self, layouts: list[dict]) -> list[dict]:
+        """
+        行と列を入れ替えても同じ距離の表は, 列も件の順に並ぶとみなす関数
+
+        Parameters
+        ----------
+        layouts: list[dict]
+            並び方
+
+        Returns
+        ----------
+        kept: list[dict]
+            列も件の順に並ぶ並び方 (無ければ渡したまま)
+        """
+        square = [
+            name for name, value in self.full.tensors.items()
+            if name in self.choices and value.ndim == 2
+            and is_close(value, value.transpose(0, 1), CLOSE)
+        ]
+        kept = [layout for layout in layouts if all(
+            layout.get(name, self.choices[name][-1]) == self.choices[name][-1]
+            for name in square
+        )]
+
+        return kept or layouts
+
+    def amounts(
+        self, formula: Formula, layout: Optional[Mapping],
+        guess: Mapping[str, torch.Tensor]
+    ) -> Optional[torch.Tensor]:
+        """
+        小さくする式か条件の値を, 行の並ぶ順に依らない形で返す関数
+
+        Parameters
+        ----------
+        formula: Formula
+            小さくする式か条件
+        layout: Optional[Mapping]
+            件を 1 つずつずらすときの並び方 (None ならずらさない)
+        guess: Mapping[str, torch.Tensor]
+            求める値
+
+        Returns
+        ----------
+        amounts: Optional[torch.Tensor]
+            小さい順に並べた値 (条件なら左と右の差. 計算できなければ None)
+        """
+        composition = self.composition
+        scope = self.shifted(layout, guess)
+        with double_numbers(composition.searched), torch.set_grad_enabled(
+            composition.sloped
+        ):
+            try:
+                value = (formula.value if formula.relation is None
+                         else formula.gap)(scope).detach()
+            except (FormulaError, *FAILURES):
+                return None
+        value = value.abs() if value.is_complex() else value
+
+        return value.flatten().sort().values
+
+    def shifted(
+        self, layout: Optional[Mapping], guess: Mapping[str, torch.Tensor]
+    ) -> Scope:
+        """
+        データの件を 1 つずつずらして, 名前の値を引くものを作る関数
+
+        Parameters
+        ----------
+        layout: Optional[Mapping]
+            名前から, 件の順に並ぶ軸 (None ならずらさない)
+        guess: Mapping[str, torch.Tensor]
+            求める値
+
+        Returns
+        ----------
+        scope: Scope
+            式に渡す Scope
+        """
+        count = self.full.count
+        order, moves = torch.arange(count), layout or {}
+        rows = self.full.picked(order if layout is None else order.roll(1))
+        rows = {name: rolled(value, moves.get(name, ()))
+                for name, value in rows.items()}
+        scope = self.scope(rows, count, self.composition.generator(self.split),
+                           guess)
+        for name in moves.keys() - rows.keys():
+            key = normal_name(name)
+            scope.values[key] = rolled(scope.values[key], moves[name])
+
+        return scope
 
     def batched(
         self, parts: list[Part], lines: Mapping[str, Optional[int]],
@@ -1098,6 +1674,30 @@ def joined_axis(
     return axis
 
 
+def rolled(value: Any, move: Any) -> Any:
+    """
+    件の順に並ぶ軸を, 1 つずつずらした値を返す関数
+
+    Parameters
+    ----------
+    value: Any
+        値
+    move: Any
+        件の順に並ぶ軸 (値が件の番号の並びなら NUMBERS_OF_ITEMS)
+
+    Returns
+    ----------
+    moved: Any
+        ずらした値 (軸が無ければそのまま)
+    """
+    if move == NUMBERS_OF_ITEMS:
+        moved = (value + 1) % len(value)
+    else:
+        moved = value.roll([1] * len(move), move) if move else value
+
+    return moved
+
+
 def is_paired(kind: str, other: str) -> bool:
     """
     2 つの値を並べて見せられるかを返す関数
@@ -1117,6 +1717,38 @@ def is_paired(kind: str, other: str) -> bool:
     paired = kind == other or {kind, other} == {DATA, DRAWN}
 
     return paired
+
+
+def is_close(
+    first: torch.Tensor, second: torch.Tensor, near: float
+) -> bool:
+    """
+    差が, 一番大きい値の決まった割合までに収まるかを返す関数
+
+    Parameters
+    ----------
+    first: torch.Tensor
+        値
+    second: torch.Tensor
+        もう一方の値
+    near: float
+        同じとみなす差の割合
+
+    Returns
+    ----------
+    close: bool
+        形も値も同じなら True (どちらも値にならない所は同じとみなす)
+    """
+    if first.shape != second.shape or not first.numel():
+        return first.shape == second.shape
+    kind = torch.complex128 if first.is_complex() else torch.float64
+    first, second = first.to(kind), second.to(kind)
+    size = float(first.abs().nan_to_num(0.0, 0.0, 0.0).max())
+    close = bool(torch.isclose(
+        first, second, rtol=near, atol=near * size, equal_nan=True
+    ).all())
+
+    return close
 
 
 def is_same(first: torch.Tensor, second: torch.Tensor) -> bool:

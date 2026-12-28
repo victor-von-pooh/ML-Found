@@ -141,6 +141,27 @@ def label_errors(unknowns: Mapping[str, Mapping]) -> list[str]:
     return errors
 
 
+def row_title(columns: Mapping[str, Any]) -> str:
+    """
+    行の名前を並べる列の, ほかの列と重ならない見出しを返す関数
+
+    Parameters
+    ----------
+    columns: Mapping[str, Any]
+        表のほかの列
+
+    Returns
+    ----------
+    title: str
+        見出し
+    """
+    title = ROW_TITLE
+    while title in columns:
+        title = f"行の{title}"
+
+    return title
+
+
 def labeled_columns(
     name: str, item: Mapping, value: torch.Tensor
 ) -> dict[str, Any]:
@@ -177,9 +198,6 @@ def labeled_columns(
         else:
             columns[title] = column
     if item.get("rows") is not None:
-        head = ROW_TITLE
-        while head in columns:
-            head = f"行の{head}"
-        columns = {head: list(map(str, item["rows"])), **columns}
+        columns = {row_title(columns): list(map(str, item["rows"])), **columns}
 
     return columns

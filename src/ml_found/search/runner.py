@@ -594,7 +594,8 @@ def describe_settings(search: Search) -> dict:
     """
     settings = {
         "variables": [
-            [item.name, item.kind, list(item.shape), item.low, item.high]
+            [item.name, item.kind, list(item.shape),
+             *(np.asarray(end).tolist() for end in (item.low, item.high))]
             for item in search.variables.values()
         ],
         "budget": search.budget, "seed": search.seed,

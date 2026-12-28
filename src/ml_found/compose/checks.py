@@ -8,6 +8,7 @@ import torch
 from torch import nn
 
 from ml_found.compose.parts import batch_count
+from ml_found.compose.ranges import shown
 from ml_found.formula_syntax import normal_name
 
 if TYPE_CHECKING:
@@ -57,6 +58,27 @@ def number_of(value: Any) -> Optional[float]:
     return number
 
 
+def leaves(value: Any) -> list:
+    """
+    入れ子の並びの中の値を, 1 列に並べて返す関数
+
+    Parameters
+    ----------
+    value: Any
+        config に書いた値
+
+    Returns
+    ----------
+    found: list
+        並びの中の値 (並びでなければ, その値だけ. 空の並びは, その並びだけ)
+    """
+    if not isinstance(value, (list, tuple)) or not value:
+        return [value]
+    found = [leaf for part in value for leaf in leaves(part)]
+
+    return found
+
+
 def whole(value: Any) -> bool:
     """
     1 以上の整数かを返す関数
@@ -74,25 +96,6 @@ def whole(value: Any) -> bool:
     whole = type(value) is int and value >= 1
 
     return whole
-
-
-def shown(value: Any) -> str:
-    """
-    書いた値を, 文に入れる形にする関数
-
-    Parameters
-    ----------
-    value: Any
-        config に書いた値
-
-    Returns
-    ----------
-    text: str
-        値の文字 (何も書いていなければ「空」)
-    """
-    text = "空" if value is None else str(value)
-
-    return text
 
 
 def part_errors(definition: Mapping, parts: Mapping) -> list[str]:
@@ -144,12 +147,14 @@ def value_errors(definition: Mapping) -> list[str]:
         for name, item in rows.items():
             if not isinstance(item, Mapping):
                 item = dict(zip(("low", "high"), item or ()))
-            errors += [
-                number_text(name, key, item[key])
-                for key in NUMBERS.get(part, ())
-                if key in item and number_of(item[key]) is None
-                and not (part == "unknowns" and item[key] is None)
-            ]
+            for key in NUMBERS.get(part, ()):
+                # 求める値の範囲だけは, 書かないことも, 要素ごとの数の並びも
+                # 選べる
+                wrong = [value for value in (
+                    leaves(item[key]) if part == "unknowns" else [item[key]]
+                ) if number_of(value) is None] if key in item else []
+                if wrong and not (part == "unknowns" and item[key] is None):
+                    errors.append(number_text(name, key, wrong[0]))
             errors += [
                 f"「{name}」の {key} には、名前を並べて書いてください "
                 f"({item[key]})。例: [x, t]。" for key in LISTS.get(part, ())
@@ -251,37 +256,6 @@ def shape_errors(places: Mapping, unknowns: Mapping) -> list[str]:
                 f"「{name}」の shape には、1 以上の整数を並べて書いてください "
                 f"({shape})。例: [3] か [8, 2]。1 つの数なら [] です。"
             )
-
-    return errors
-
-
-def range_errors(unknowns: Mapping) -> list[str]:
-    """
-    対数の範囲で探す求める値の, 範囲の書き忘れを返す関数
-
-    Parameters
-    ----------
-    unknowns: Mapping
-        求める値の行
-
-    Returns
-    ----------
-    errors: list[str]
-        直す所の文 (無ければ空)
-    """
-    errors = []
-    for name, item in unknowns.items():
-        if not item.get("log"):
-            continue
-        if item.get("complex"):
-            errors.append(f"{name} は複素数なので、対数の範囲では探せません。"
-                          "log を消してください。")
-        elif not float(item.get("low") or 0) > 0:
-            errors.append(f"{name} を対数の範囲で探すには、下限を 0 より"
-                          "大きくしてください。")
-        elif item.get("high") is None:
-            errors.append(f"{name} を対数の範囲で探すには、上限 (high) も"
-                          "書いてください。")
 
     return errors
 

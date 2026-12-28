@@ -13,8 +13,8 @@ from ml_found.compose.book import PROGRESS, STEP, Book
 from ml_found.compose.breach import breach_share
 from ml_found.compose.checks import (
     MAX_STARTS, RESERVED, batch_size_of, config_errors, count_texts,
-    data_names, model_errors, part_errors, place_name, range_errors,
-    tensor_errors, unfinished_text, untouched, value_errors
+    data_names, model_errors, part_errors, place_name, tensor_errors,
+    unfinished_text, untouched, value_errors
 )
 from ml_found.compose.constants import constants_of, settled, starts_of
 from ml_found.compose.labels import label_errors
@@ -28,6 +28,7 @@ from ml_found.compose.plan import (
     Plan, double_numbers, doubled, is_rounded, sample_errors, search_errors,
     searched_batch, wants_search
 )
+from ml_found.compose.ranges import range_errors
 from ml_found.compose.scope import RowError, Scope
 from ml_found.compose.sequences import (
     MASK, columns_of, loose_errors, row_lengths, sequence_errors,
@@ -2158,20 +2159,13 @@ def setting_errors(
                 )
 
     # 範囲
-    limits = {
-        **{name: (item["low"], item["high"]) for name, item in (
-            (name, place_of(item)) for name, item in parts["places"].items()
-        )},
-        **{name: (item.get("low"), item.get("high"))
-           for name, item in parts["unknowns"].items()}
-    }
-    for name, ends in limits.items():
-        if None not in ends and not float(ends[0]) < float(ends[1]):
+    for name, item in parts["places"].items():
+        place = place_of(item)
+        if not place["low"] < place["high"]:
             errors.append(
                 f"{name} の範囲は、下限を上限より小さくしてください "
-                f"({ends[0]} と {ends[1]})。"
+                f"({place['low']:g} と {place['high']:g})。"
             )
-
     errors.extend(range_errors(parts["unknowns"]))
     errors.extend(label_errors(parts["unknowns"]))
 

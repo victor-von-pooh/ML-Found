@@ -1,11 +1,14 @@
 # 学習で動くもの (モデルと求める値) と, 1 歩ごとに用意する値 (範囲から引いた
 # 点と, データの件)
 import math
-from typing import Any, Iterable, Iterator, Mapping, Optional, Sequence
+from typing import (
+    Any, Iterable, Iterator, Mapping, Optional, Sequence, Union
+)
 
 import torch
 from torch import nn
 
+from ml_found.compose.ranges import Limit, limit_of, shape_of
 from ml_found.compose.sequences import Padded
 from ml_found.compose.streams import generator_of
 from ml_found.compose.tuning import WithoutLora
@@ -57,27 +60,6 @@ MOVING = 0.3
 FIRM = 10
 
 
-def shape_of(item: Mapping) -> list[int]:
-    """
-    求める値の形を返す関数
-
-    Parameters
-    ----------
-    item: Mapping
-        求める値の設定
-
-    Returns
-    ----------
-    shape: list[int]
-        書いた形. [] は 1 つの数で, 書いていなければ 1 個の並び (前に書き出した
-        config と, 途中の保存の形を変えないため)
-    """
-    shape = item.get("shape")
-    shape = [1] if shape is None else [int(size) for size in shape]
-
-    return shape
-
-
 class Unknowns(nn.Module):
     def __init__(
         self, settings: Mapping[str, Mapping], seed: int = 0,
@@ -125,14 +107,13 @@ class Unknowns(nn.Module):
         """
         scaled = {}
         for name, item in self.settings.items():
-            shape = tuple(shape_of(item))
-            low, high = item.get("low"), item.get("high")
-            if None in (low, high):
-                low, high = self.ends(name)
+            shape, loose = tuple(shape_of(item)), name in self.loose()
+            low, high = self.ends(name, generator.device) if loose else (
+                None, None
+            )
             parts = [
-                2 * torch.rand(shape, generator=generator) - 1
-                if None not in (low, high)
-                else beyond(torch.randn(shape, generator=generator), low, high)
+                beyond(torch.randn(shape, generator=generator), low, high)
+                if loose else 2 * torch.rand(shape, generator=generator) - 1
                 for _ in range(2 if item.get("complex") else 1)
             ]
             scaled[name] = torch.complex(*parts) if len(parts) == 2 else (
@@ -227,7 +208,9 @@ class Unknowns(nn.Module):
 
         return size
 
-    def ends(self, name: str) -> tuple:
+    def ends(
+        self, name: str, device: Optional[torch.device] = None
+    ) -> tuple[Limit, Limit]:
         """
         範囲の片側だけを書いた値の下限と上限を, 大きさで割って返す関数
 
@@ -235,19 +218,50 @@ class Unknowns(nn.Module):
         ----------
         name: str
             求める値の名前
+        device: Optional[torch.device] = None
+            要素ごとの範囲を置く機器 (None なら, 求める値と同じ機器)
 
         Returns
         ----------
-        ends: tuple
+        ends: tuple[Limit, Limit]
             下限と上限 (書いていない側は None)
         """
-        item, size = self.settings[name], self.size_of(name)
-        ends = tuple(None if item.get(key) is None else float(item[key]) / size
-                     for key in ("low", "high"))
+        ends = tuple(
+            None if limit is None else limit / self.size_of(name)
+            for limit in self.limits(name, device)
+        )
 
         return ends
 
-    def edge(self, name: str) -> complex:
+    def limits(
+        self, name: str, device: Optional[torch.device] = None
+    ) -> tuple[Limit, Limit]:
+        """
+        求める値の, 書いた下限と上限を返す関数
+
+        Parameters
+        ----------
+        name: str
+            求める値の名前
+        device: Optional[torch.device] = None
+            要素ごとの範囲を置く機器 (None なら, 求める値と同じ機器)
+
+        Returns
+        ----------
+        limits: tuple[Limit, Limit]
+            下限と上限. 全ての要素で同じなら 1 つの数, 要素ごとに違えばその
+            並び (書いていない側は None)
+        """
+        limits = tuple(
+            limit.to(self.sizes.device if device is None else device)
+            if torch.is_tensor(limit) else limit for limit in (
+                limit_of(self.settings[name], key) for key in ("low", "high")
+            )
+        )
+
+        return limits
+
+    def edge(self, name: str) -> Union[complex, torch.Tensor]:
         """
         範囲の片側か両側が無い値を引くときの, 起点を返す関数
 
@@ -258,13 +272,13 @@ class Unknowns(nn.Module):
 
         Returns
         ----------
-        edge: complex
+        edge: Union[complex, torch.Tensor]
             大きさで割った下限か上限 (どちらも無ければ 0). 複素数の値では,
             実部と虚部が同じ
         """
         edge = next((end for end in self.ends(name) if end is not None), 0.0)
         if self.settings[name].get("complex"):
-            edge = complex(edge, edge)
+            edge = paired(edge)
 
         return edge
 
@@ -333,7 +347,7 @@ class Unknowns(nn.Module):
 
         return values
 
-    def span(self, name: str, paired: bool) -> tuple:
+    def span(self, name: str, double: bool) -> tuple:
         """
         求める値の範囲の, 中央と幅の半分を返す関数
 
@@ -341,7 +355,7 @@ class Unknowns(nn.Module):
         ----------
         name: str
             求める値の名前
-        paired: bool
+        double: bool
             複素数か (範囲は, 実部と虚部のそれぞれの範囲)
 
         Returns
@@ -350,15 +364,15 @@ class Unknowns(nn.Module):
             中央と幅の半分. log: true なら対数の範囲. 範囲の片側か両側が
             無ければ, 0 と, 1 として動かす大きさ
         """
-        item = self.settings[name]
-        if None in (item.get("low"), item.get("high")):
+        if name in self.loose():
             return 0.0, self.size_of(name)
-        low, high = float(item["low"]), float(item["high"])
-        if item.get("log"):
-            low, high = math.log(low), math.log(high)
+        low, high = self.limits(name)
+        if self.settings[name].get("log"):
+            low, high = (torch.log(end) if torch.is_tensor(end)
+                         else math.log(end) for end in (low, high))
         middle, half = (low + high) / 2, (high - low) / 2
 
-        return complex(middle, middle) if paired else middle, half
+        return paired(middle) if double else middle, half
 
     def inward(self, name: str, value: torch.Tensor) -> torch.Tensor:
         """
@@ -396,17 +410,15 @@ class Unknowns(nn.Module):
         ----------
         None
         """
-        for name, item in self.settings.items():
-            limits = {"min": -1.0, "max": 1.0}
-            if None in (item.get("low"), item.get("high")):
-                limits = {key: end for key, end in zip(("min", "max"),
-                                                       self.ends(name))
-                          if end is not None}
+        for name, value in self.scaled.items():
+            ends = self.ends(name) if name in self.loose() else (-1.0, 1.0)
+            double = value.is_complex()
+            limits = {
+                key: end[..., None] if double and torch.is_tensor(end) else end
+                for key, end in zip(("min", "max"), ends) if end is not None
+            }
             if limits:
-                value = self.scaled[name]
-                parts = torch.view_as_real(value) if value.is_complex() else (
-                    value
-                )
+                parts = torch.view_as_real(value) if double else value
                 parts.clamp_(**limits)
 
 
@@ -1258,8 +1270,30 @@ class Mixed:
         return batch
 
 
+def paired(
+    value: Union[float, torch.Tensor]
+) -> Union[complex, torch.Tensor]:
+    """
+    実部と虚部が同じ複素数を作る関数
+
+    Parameters
+    ----------
+    value: Union[float, torch.Tensor]
+        実部と虚部にする数
+
+    Returns
+    ----------
+    paired: Union[complex, torch.Tensor]
+        複素数
+    """
+    if torch.is_tensor(value):
+        return torch.complex(value, value)
+
+    return complex(value, value)
+
+
 def beyond(
-    value: torch.Tensor, low: Optional[float], high: Optional[float]
+    value: torch.Tensor, low: Limit, high: Limit
 ) -> torch.Tensor:
     """
     下限か上限の片方だけを書いた値を, その内側に移す関数
@@ -1268,9 +1302,9 @@ def beyond(
     ----------
     value: torch.Tensor
         標準正規分布から引いた値
-    low: Optional[float]
+    low: Limit
         下限 (書いていなければ None)
-    high: Optional[float]
+    high: Limit
         上限 (書いていなければ None)
 
     Returns
@@ -1280,8 +1314,8 @@ def beyond(
     """
     moved = value
     if low is not None:
-        moved = float(low) + value.abs()
+        moved = low + value.abs()
     elif high is not None:
-        moved = float(high) - value.abs()
+        moved = high - value.abs()
 
     return moved

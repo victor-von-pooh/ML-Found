@@ -4,7 +4,7 @@ from typing import Any, Mapping, Optional
 import torch
 
 from ml_found.compose.book import Book
-from ml_found.compose.parts import shape_of
+from ml_found.compose.ranges import outside_text, shape_of
 from ml_found.compose.scope import RowError, Scope
 from ml_found.compose.streams import generator_of
 from ml_found.formula import compute, shape_text, tensor_of
@@ -179,15 +179,9 @@ def starts_of(
                 f"形 ({' × '.join(map(str, shape)) or '1 つの数'}) に合いませ"
                 "ん。"
             ) from error
-        parts = torch.view_as_real(value) if value.is_complex() else value
-        low, high = item.get("low"), item.get("high")
-        if (low is not None and bool((parts < float(low)).any())) or (
-            high is not None and bool((parts > float(high)).any())
-        ):
-            raise FormulaError(
-                f"「{name}」の始めの値が、書いた範囲 ({low} から {high}) の外に"
-                "あります。"
-            )
+        outside = outside_text(name, item, value)
+        if outside:
+            raise FormulaError(outside)
         starts[name] = value
 
     return starts

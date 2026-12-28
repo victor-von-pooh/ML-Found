@@ -9,8 +9,8 @@ import torch
 
 from ml_found.compose.plan import double_numbers, doubled, kind_of
 from ml_found.compose.streams import generator_of
-from ml_found.formula import Formula, compute
-from ml_found.formula_syntax import FormulaError
+from ml_modelcontrol.formula.compute import Formula, compute
+from ml_modelcontrol.formula.syntax import FormulaError
 
 if TYPE_CHECKING:
     from ml_found.compose.definition import Composition

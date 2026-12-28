@@ -2,8 +2,6 @@ import copy
 import json
 import math
 from pathlib import Path
-import subprocess
-import sys
 from typing import Callable, Optional
 
 from omegaconf import OmegaConf
@@ -18,7 +16,6 @@ from ml_found import (
 from ml_found.compose import (
     Composer, Composition, definition_errors, train_composition
 )
-from ml_found.compose.book import Book
 from ml_found.compose.composer import (
     add_multipliers, best_trial, grouped_loss
 )
@@ -26,10 +23,11 @@ from ml_found.compose.definition import joint_of, loaders_of, zero_slopes
 from ml_found.compose.parts import Batches, Joint, Unknowns
 from ml_found.compose.results import save_fields, save_paths
 from ml_found.compose.scales import Scales
-from ml_found.compose.scope import Scope
-from ml_found.formula import compute
-from ml_found.formula_syntax import parse_formula
 from ml_found.training.callbacks import load_checkpoint
+from ml_modelcontrol.formula.book import Book
+from ml_modelcontrol.formula.compute import compute
+from ml_modelcontrol.formula.scope import Scope
+from ml_modelcontrol.formula.syntax import parse_formula
 
 # 熱の方程式 (厳密解が分かる始めと端の条件)
 HEAT = {
@@ -1221,27 +1219,6 @@ def test_wrong_steps_are_told(text: str, part: str) -> None:
         "差": {"formula": f"sum(({text})^2)"}
     }})
     assert len(errors) == 1 and part in errors[0]
-
-
-def test_definition_reads_without_torch() -> None:
-    """
-    式のたどり方を調べる部品が, PyTorch を読まずに使えることを確かめる関数
-
-    Parameters
-    ----------
-    None
-
-    Returns
-    ----------
-    None
-    """
-    code = (
-        "import sys\nfrom ml_found.compose.book import Book\n"
-        "book = Book({'u': {'inputs': ['x']}}, {'f': 'd(u, x)'})\n"
-        "assert book.reach('f') == {'f', 'u', 'x'}\n"
-        "assert 'torch' not in sys.modules"
-    )
-    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 @pytest.mark.parametrize("seed", range(6))

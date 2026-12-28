@@ -14,15 +14,15 @@ import numpy as np
 import pytest
 import torch
 
-from ml_found.compose.scope import Scope
-from ml_found.formula import compute
-from ml_found.formula_syntax import parse_formula
 from ml_found.search import FormulaSearch, find_formula
 from ml_found.search.fitting import Fit
 from ml_found.search.notation import neat_forms, written
 from ml_found.search.trees import (
     FUNCTIONS, grown, numbers_of, size_of, upright, values_of, with_numbers
 )
+from ml_modelcontrol.formula.compute import compute
+from ml_modelcontrol.formula.scope import Scope
+from ml_modelcontrol.formula.syntax import parse_formula
 
 # 元の式と, 列ごとの値の範囲. どれも数秒までで見つかる
 LAWS = {

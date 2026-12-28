@@ -15,7 +15,6 @@ from omegaconf import OmegaConf
 from torch import nn
 
 from ml_found import Trainer
-from ml_found.formula_syntax import DRAWS, FormulaError
 from ml_found.rl import (
     ActorCriticStep, EvaluationLoader, ExperienceBuffer, Exploration,
     RolloutLoader, Trajectory, environment_errors, environment_sizes,
@@ -23,6 +22,7 @@ from ml_found.rl import (
 )
 from ml_found.rl.dynamics import SOURCES
 from ml_found.rl.rollout import runs_together
+from ml_modelcontrol.formula.syntax import DRAWS, FormulaError
 from test_trainer import make_experiment
 
 gymnasium = pytest.importorskip("gymnasium")

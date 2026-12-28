@@ -22,13 +22,15 @@ from ml_found.compose.plan import (
 )
 from ml_found.compose.results import save_results
 from ml_found.experiment.results import save_evaluation
-from ml_found.formula import Formula, aligned, compute, tensor_of
 from ml_found.search import Search, default_budget
 from ml_found.utils.batch import move_to_device
+from ml_modelcontrol.formula.compute import (
+    Formula, aligned, compute, tensor_of
+)
 
 if TYPE_CHECKING:
-    from ml_found.compose.scope import Scope
     from ml_found.experiment import Experiment
+    from ml_modelcontrol.formula.scope import Scope
 
 # まとめて計算する組の数と, まとめるときに毎回渡す値の要素の数の上限 (大きい
 # 表やデータを組の数だけ広げて, メモリを使い切らないように)

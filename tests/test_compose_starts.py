@@ -13,7 +13,7 @@ from ml_found.compose.definition import joint_of
 from ml_found.compose.parts import GENTLE, RAISES, Multiplier, Team
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
-from ml_found.formula_syntax import FormulaError
+from ml_modelcontrol.formula.syntax import FormulaError
 
 # ガラスの反射を消す膜の, 屈折率と厚さ. 答えは屈折率 sqrt(1.5), 厚さ
 # 0.55 / (4 * sqrt(1.5)) で反射は 0. 始めの値が悪いと, 膜が無いのと同じになる

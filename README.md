@@ -24,7 +24,7 @@
 | ML-Dashboard (学習・評価) | 実験のディレクトリの読み取り, config の確認, 学習の起動 |
 | ML-Quest (問題の設定) | プロジェクトの形. 問題の設定から書き出す雛形は, この形で動く |
 | ML-Inference (推論) | 実験のディレクトリにある学習した重みと config, 強化学習の方策 |
-| ML-ModelControl, ML-EDA | モデルの定義とデータセットの説明を実験に記録する |
+| ML-ModelControl, ML-EDA | モデルの定義とデータセットの説明を実験に記録する. config に書いた式は, ML-ModelControl で計算する |
 
 ## 導入
 
@@ -45,6 +45,7 @@ pip install -e ./ML-Found
 - 依存ライブラリは `torch`, `omegaconf`, `numpy`, `tqdm`, `matplotlib` で, インストール時に一緒に入る
 - `-e` を付けてインストールすると, 実験ごとに ML-Found の commit id も記録される. 付けない場合はバージョン番号だけが記録される
 - `examples/minibatch/` を動かす場合は scikit-learn も必要なので, `pip install -e "./ML-Found[examples]"` でインストールする. 例は `python ML-Found/examples/minibatch/train.py` (または `fullbatch`) で動く. 出力は例のディレクトリの `outputs/` にできる (ML-Found の `.gitignore` で除外している)
+- config に書いた式で学習する場合 (`compose`) と, 式で環境を書く強化学習では ML-ModelControl も必要なので, `pip install "ml-modelcontrol @ git+https://github.com/victor-von-pooh/ML-ModelControl.git"` でインストールする
 - `examples/cartpole/` と `examples/pendulum/` (強化学習) を動かす場合は Gymnasium も必要なので, `pip install -e "./ML-Found[rl]"` でインストールする
 
 プロジェクトの `.gitignore` には `outputs/` を加えておく.
@@ -56,6 +57,7 @@ pip install -e ./ML-Found
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev,examples,rl]"
+pip install "ml-modelcontrol @ git+https://github.com/victor-von-pooh/ML-ModelControl.git"
 pytest
 python examples/minibatch/train.py   # fullbatch, anomaly, demand, cartpole, pendulum も同じ
 python examples/minibatch/train.py --experiment configs/experiment/examples/ema.yaml   # EMA の重みで検証する例

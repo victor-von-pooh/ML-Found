@@ -17,7 +17,7 @@ from ml_found.compose.uses import (
     DATA, DRAWN, FIXED, LISTED, PLACES, Found, Shown, Viewer
 )
 from ml_found.experiment.results import save_evaluation, save_sample
-from ml_found.formula_syntax import FormulaError
+from ml_modelcontrol.formula.syntax import FormulaError
 
 if TYPE_CHECKING:
     from ml_found.compose.composer import Composer

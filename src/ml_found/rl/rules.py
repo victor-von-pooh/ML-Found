@@ -6,11 +6,11 @@ from typing import Any, Iterable, Mapping
 
 from omegaconf import OmegaConf
 
-from ml_found.compose.book import STEP, Book
 from ml_found.compose.definition import (
     key_errors, name_errors, normal_definition, row_errors
 )
-from ml_found.formula_syntax import (
+from ml_modelcontrol.formula.book import STEP, Book
+from ml_modelcontrol.formula.syntax import (
     DRAWS, FormulaError, formula_error, formula_names, normal_name,
     parse_formula
 )

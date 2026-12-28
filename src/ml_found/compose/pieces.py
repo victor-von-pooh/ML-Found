@@ -5,10 +5,10 @@ import ast
 import copy
 from typing import Any, Callable, Iterable, Mapping, Optional, Union
 
-from ml_found.compose.book import STEP, Loop
-from ml_found.compose.scope import Scope
-from ml_found.formula import compute, tensor_of
-from ml_found.formula_syntax import (
+from ml_modelcontrol.formula.book import STEP, Loop
+from ml_modelcontrol.formula.compute import compute, tensor_of
+from ml_modelcontrol.formula.scope import Scope
+from ml_modelcontrol.formula.syntax import (
     FormulaError, constant_number, formula_names, option_value
 )
 

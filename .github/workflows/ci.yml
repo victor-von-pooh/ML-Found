@@ -55,4 +55,6 @@ jobs:
       # 強化学習の CartPole と, 既製のモデルに付ける LoRA のテストのため, 追加の
       # 依存 rl と peft も入れる
       - run: pip install -e ".[dev,examples,rl,peft]"
+      # config に書いた式の計算に使う
+      - run: pip install "ml-modelcontrol @ git+https://github.com/victor-von-pooh/ML-ModelControl.git"
       - run: pytest -q

@@ -9,7 +9,7 @@ import torch
 
 from ml_found.compose.surfaces import Surface, doubtful_cells, surface_of
 from ml_found.compose.uses import DATA, MOST_CELLS, Viewer
-from ml_found.formula_syntax import FormulaError
+from ml_modelcontrol.formula.syntax import FormulaError
 
 if TYPE_CHECKING:
     from ml_found.compose.figures import Album

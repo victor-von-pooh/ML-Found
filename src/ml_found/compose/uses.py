@@ -14,19 +14,21 @@ from typing import (
 import torch
 from torch.overrides import TorchFunctionMode
 
-from ml_found.compose.book import Book
 from ml_found.compose.checks import untouched
 from ml_found.compose.parts import Batches, Mixed
 from ml_found.compose.pieces import check_single
 from ml_found.compose.plan import double_numbers, kind_of
-from ml_found.compose.scope import Scope
 from ml_found.compose.sequences import Padded
 from ml_found.compose.streams import generator_of
-from ml_found.formula import FAILURES, Formula, compute, tensor_of
-from ml_found.formula_syntax import (
+from ml_found.utils.batch import move_to_device
+from ml_modelcontrol.formula.book import Book
+from ml_modelcontrol.formula.compute import (
+    FAILURES, Formula, compute, tensor_of
+)
+from ml_modelcontrol.formula.scope import Scope
+from ml_modelcontrol.formula.syntax import (
     DRAWS, FormulaError, formula_names, normal_name, parse_formula
 )
-from ml_found.utils.batch import move_to_device
 
 if TYPE_CHECKING:
     from ml_found.compose.definition import Composition

@@ -25,14 +25,14 @@ from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 import torch
 
-from ml_found.formula import (
+from ml_modelcontrol.formula.compute import (
     COMPUTERS, Formula, compute, index_value, matrix_product, tensor_of,
     with_axis
 )
-from ml_found.formula_syntax import DRAWS, option_value
+from ml_modelcontrol.formula.syntax import DRAWS, option_value
 
 if TYPE_CHECKING:
-    from ml_found.compose.scope import Scope
+    from ml_modelcontrol.formula.scope import Scope
 
 # これ以下の値を 0 とみなす. 等式の決まった値では, 並んだ値の最大 (1 より小さ
 # ければ 1) に NEAR_ZERO を掛けた値以下を 0 とみなす (sin(pi) などが, 丸めで 0

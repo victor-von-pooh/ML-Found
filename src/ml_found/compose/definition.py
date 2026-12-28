@@ -9,7 +9,6 @@ from typing import Any, Callable, Iterable, Mapping, Optional
 import torch
 from torch import nn
 
-from ml_found.compose.book import PROGRESS, STEP, Book
 from ml_found.compose.breach import breach_share
 from ml_found.compose.checks import (
     MAX_STARTS, RESERVED, batch_size_of, config_errors, count_texts,
@@ -29,7 +28,6 @@ from ml_found.compose.plan import (
     searched_batch, wants_search
 )
 from ml_found.compose.ranges import range_errors
-from ml_found.compose.scope import RowError, Scope
 from ml_found.compose.sequences import (
     MASK, columns_of, loose_errors, row_lengths, sequence_errors,
     sequence_names, shape_errors
@@ -43,11 +41,13 @@ from ml_found.compose.tuning import (
 )
 from ml_found.compose.uses import use_errors, use_formulas
 from ml_found.compose.whole import whole_errors
-from ml_found.formula import Formula, compute
-from ml_found.formula_syntax import (
+from ml_found.utils.requirements import MissingRequirementError
+from ml_modelcontrol.formula.book import PROGRESS, STEP, Book
+from ml_modelcontrol.formula.compute import Formula, compute
+from ml_modelcontrol.formula.scope import RowError, Scope
+from ml_modelcontrol.formula.syntax import (
     CONSTANTS, DRAWS, FUNCTIONS, FormulaError, formula_names, normal_name
 )
-from ml_found.utils.requirements import MissingRequirementError
 
 # compose に書かなかった項目の値. points は範囲から 1 回に引く点の数, steps は
 # データが無いときの 1 エポックの更新の回数, check_points は検証とテストの点

@@ -10,9 +10,9 @@ from torch.func import functional_call
 
 from ml_found.compose.definition import Composition
 from ml_found.compose.parts import Joint
-from ml_found.compose.scope import Scope
 from ml_found.compose.streams import generator_of
-from ml_found.formula_syntax import FormulaError
+from ml_modelcontrol.formula.scope import Scope
+from ml_modelcontrol.formula.syntax import FormulaError
 
 # 条件を守ったとみなす破った量の, 比べる値の大きさに対する割合. 乗数で満たす
 # 条件には, 丸めの誤差より大きい破れが残り, その量は組ごとに違う. 0 だけを

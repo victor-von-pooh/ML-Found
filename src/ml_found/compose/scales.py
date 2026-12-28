@@ -12,8 +12,8 @@ import torch
 from ml_found.compose.checks import untouched
 from ml_found.compose.definition import STAGES, Composition
 from ml_found.compose.parts import Joint, Unknowns
-from ml_found.compose.scope import Scope
 from ml_found.compose.streams import generator_of
+from ml_modelcontrol.formula.scope import Scope
 
 if TYPE_CHECKING:
     from ml_found.compose.composer import Composer

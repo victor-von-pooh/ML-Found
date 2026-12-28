@@ -10,8 +10,8 @@ from ml_found.compose import Composition, definition_errors, whole
 from ml_found.compose.composer import totals_of
 from ml_found.compose.definition import joint_of, loaders_of
 from ml_found.compose.streams import generator_of
-import ml_found.formula
-from ml_found.formula_syntax import FormulaError
+import ml_modelcontrol.formula.compute
+from ml_modelcontrol.formula.syntax import FormulaError
 from test_compose import evaluation, learn
 
 # テストに使うデータの件数と, 測る式の値を比べるときの行
@@ -587,7 +587,8 @@ def test_values_too_large_to_join_are_told(
     })
     networks = {"logits": Net(3, 3)}
     assert definition_errors(definition, networks, tensors, cfg=config) == []
-    monkeypatch.setattr(ml_found.formula, "MAX_SIZE", ROWS * ROWS - 1)
+    monkeypatch.setattr(ml_modelcontrol.formula.compute, "MAX_SIZE",
+                        ROWS * ROWS - 1)
     for formula, part in (("mean(z @ transpose(z))", "@ で作る値が多すぎます"),
                           ("mean(dist(z, z))", "dist で作る値が多すぎます")):
         errors = definition_errors({

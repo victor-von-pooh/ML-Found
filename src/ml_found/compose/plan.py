@@ -9,11 +9,11 @@ import torch
 
 from ml_found.compose.checks import count_texts
 from ml_found.compose.parts import Batches, Points, Unknowns, shape_of
-from ml_found.compose.scope import RowError
-from ml_found.formula_syntax import FormulaError
 from ml_found.search.variables import (
     KIND_NAMES, check_variables, random_batch, to_values
 )
+from ml_modelcontrol.formula.scope import RowError
+from ml_modelcontrol.formula.syntax import FormulaError
 
 if TYPE_CHECKING:
     from ml_found.compose.definition import Composition

@@ -80,6 +80,7 @@ def make_formula_env(
     """
     # 追加の依存なので, 確認の後に関数の中で読み込み
     require("rl")
+    require("formula")
     from ml_found.rl.formula_env import FormulaEnv
 
     env = FormulaEnv(definition, given, safety_key, success_key)

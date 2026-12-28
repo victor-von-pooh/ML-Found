@@ -25,6 +25,9 @@ from ml_found.compose.retry import retry_stuck
 from ml_found.compose.scales import (
     Scales, fit_sizes, scales_of, unsettled_names
 )
+from ml_found.compose.splitting import (
+    check_resumed, raised_note, row_optimizer, way_note
+)
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
 from ml_found.compose.whole import Gauge, gauge_of
@@ -42,14 +45,18 @@ HEAVY = 10.0
 class Composer(Trainer):
     def __init__(
         self, composition: Composition, joint: Joint,
-        experiment: "Experiment"
+        experiment: "Experiment", batches: int = 1
     ):
         # 固定したモデルは重みが変わらないので, EMA のモデルに複製しない
         # ように外しておく
         fixed, joint.fixed = joint.fixed, {}
 
+        # 件と一緒に小分けに渡す値の学習率だけを上げた Optimizer を用意
+        optimizer, self.plan = row_optimizer(composition, joint,
+                                             experiment.cfg, batches)
+
         # 親クラスのコンストラクタを呼び出す
-        super(Composer, self).__init__(joint, experiment)
+        super(Composer, self).__init__(joint, experiment, optimizer=optimizer)
 
         # 固定したモデルを学習の機器に移し, EMA のモデルと共有
         joint.fixed = {name: network.to(self.device)
@@ -95,6 +102,46 @@ class Composer(Trainer):
         self.begin = {name: value.detach().clone() for name, value
                       in joint.unknowns.scaled.items()} if joint.conditions \
             else {}
+
+    def extra_state_dict(self) -> dict:
+        """
+        途中の状態に, 件と対応する値の渡し方を加える関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        state: dict
+            加える状態
+        """
+        state = super(Composer, self).extra_state_dict()
+        if self.composition.paired:
+            state["rows"] = self.plan
+
+        return state
+
+    def resume_single(self, state: dict) -> None:
+        """
+        値の渡し方が再開元と同じことを確かめてから, Optimizer の状態を戻す関数
+
+        Parameters
+        ----------
+        state: dict
+            途中の状態
+
+        Returns
+        ----------
+        None
+        """
+        if self.composition.paired:
+            note = check_resumed((state.get("extra") or {}).get("rows"),
+                                 self.plan)
+            if note:
+                self.logger.warning(note)
+                warnings.warn(note, stacklevel=2)
+        super(Composer, self).resume_single(state)
 
     @property
     def progress(self) -> float:
@@ -626,14 +673,8 @@ def train_composition(
         composer = search_composition(composition, experiment, tensors)
         return composer
     joint = joint_of(composition, networks, seed)
-    pair_rows(composition, joint, tensors, batch_size_of(cfg))
+    pair_rows(composition, joint, tensors, batch_size_of(cfg), cfg)
     loaders = loaders_of(composition, tensors, batch_size_of(cfg))
-    if composition.paired:
-        experiment.logger.info(
-            f"{'、'.join(composition.paired)} は、学習用の件と 1 つずつ対応しま"
-            "す。行がずれないように、学習用の全ての件を、いつも同じ順で一度に渡し"
-            f"ます。1 エポックの更新は {len(loaders['train']):,} 回です。"
-        )
     note = paired_note(composition)
     if note:
         notes = [*notes, note]
@@ -647,7 +688,10 @@ def train_composition(
         experiment.logger.warning(note)
         warnings.warn(note, stacklevel=2)
     choose_best(composition, joint, experiment)
-    composer = Composer(composition, joint, experiment)
+    composer = Composer(composition, joint, experiment, len(loaders["train"]))
+    if composition.paired:
+        count = len(next(iter(tensors["train"].values())))
+        experiment.logger.info(way_note(composition, composer.plan, count))
     limit_gradients(composer, scales)
 
     # 比べる相手. 求める値だけの課題は, 更新と同じ回数だけ無作為に試した解.
@@ -673,7 +717,8 @@ def train_composition(
                       composer.device)
     unsettled = unsettled_note(composer, data_names(tensors), scales)
     save_results(composer, loaders[split], split, after, before,
-                 rival, "".join([*notes, unsettled]))
+                 rival, "".join([*notes, unsettled]),
+                 raised_note(composer.plan))
 
     return composer
 

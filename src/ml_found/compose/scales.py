@@ -188,8 +188,9 @@ def trial_of(
         with untouched(joint), torch.set_grad_enabled(composition.sloped):
             scope = composition.scope(joint, batch,
                                       composition.generator("train"), values)
-            strains = [float(composition.terms[name].formula.strain(scope)
-                             .mean()) for name in names]
+            strains = [float(composition.terms[name].formula.strain(
+                composition.scope_of(name, scope)
+            ).mean()) for name in names]
             rest = 0.0 if heavy else float(
                 cost_of(composition, scope, terms).detach()
             )
@@ -268,8 +269,9 @@ def cost_of(
         合計 (式が無ければ 0)
     """
     cost = sum((composition.terms[name].weight
-                * composition.terms[name].formula.value(scope)
-                for name in names), torch.zeros(()))
+                * composition.terms[name].formula.value(
+                    composition.scope_of(name, scope)
+                ) for name in names), torch.zeros(()))
 
     return cost
 
@@ -368,7 +370,9 @@ def scales_at(
                                       composition.generator("train"), values,
                                       stage)
             for name in names:
-                gap = composition.terms[name].formula.gap(scope).detach()
+                gap = composition.terms[name].formula.gap(
+                    composition.scope_of(name, scope)
+                ).detach()
                 gaps[name].append(gap)
             parts = []
             for moves, terms in sides.items():

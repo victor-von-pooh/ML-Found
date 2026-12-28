@@ -95,7 +95,7 @@ class Division:
             made = self.part(tree, PLACE)
         elif isinstance(tree, ast.Name):
             made = self.cut_name(tree)
-        elif self.foldable(tree):
+        elif is_foldable(tree, self.reader):
             made = self.part(tree, FOLDS[tree.func.id])
         elif is_product(tree):
             made = self.product(tree)
@@ -173,31 +173,6 @@ class Division:
 
         return tree
 
-    def foldable(self, tree: ast.expr) -> bool:
-        """
-        分けて計算した値から, 全件の値を求められるかを返す関数
-
-        Parameters
-        ----------
-        tree: ast.expr
-            全件が必要な式
-
-        Returns
-        ----------
-        foldable: bool
-            1 件ごとに決まる値の, 全ての平均, 合計, 最大, 最小なら True
-        """
-        foldable = (
-            isinstance(tree, ast.Call) and tree.func.id in FOLDS
-            and not tree.keywords
-            and all(self.reader.side(part) not in (WHOLE, PLACE)
-                    for part in tree.args)
-            # max(a, b) は, 2 つの値の位置ごとの大きい方なので除く
-            and not (tree.func.id in ("max", "min") and len(tree.args) > 1)
-        )
-
-        return foldable
-
 
 class Gauge:
     # 測る式を, 分割の全件で計算するもの
@@ -255,6 +230,10 @@ class Gauge:
                   if name in composition.places}
         rows = {name: value for name, value in batch.items()
                 if name not in points}
+        if self.index is not None:
+            # 件と一緒に行を選んだ値も, 件ごとに変わる
+            rows.update({name: scope.values[name]
+                         for name in composition.followed})
         if self.base is None:
             self.base = composition.scope(self.joint, points, self.generator)
         if points or composition.book.random:
@@ -494,6 +473,33 @@ def reader_of(
     )
 
     return reader
+
+
+def is_foldable(tree: ast.expr, reader: Reader) -> bool:
+    """
+    分けて計算した値から, 全件の値を求められるかを返す関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        全件が必要な式
+    reader: Reader
+        式の分け方を調べるもの
+
+    Returns
+    ----------
+    foldable: bool
+        1 件ごとに決まる値の, 全ての平均, 合計, 最大, 最小なら True
+    """
+    foldable = (
+        isinstance(tree, ast.Call) and tree.func.id in FOLDS
+        and not tree.keywords
+        and all(reader.side(part) not in (WHOLE, PLACE) for part in tree.args)
+        # max(a, b) は, 2 つの値の位置ごとの大きい方なので除く
+        and not (tree.func.id in ("max", "min") and len(tree.args) > 1)
+    )
+
+    return foldable
 
 
 def is_product(tree: ast.expr) -> bool:

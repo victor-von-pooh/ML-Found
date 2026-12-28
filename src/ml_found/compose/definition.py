@@ -33,6 +33,7 @@ from ml_found.compose.sequences import (
     sequence_names, shape_errors
 )
 from ml_found.compose.slopes import Slopes
+from ml_found.compose.splitting import choose_rows, is_splittable
 from ml_found.compose.streams import generator_of
 from ml_found.compose.stuck import is_moving, largest, stuck_errors
 from ml_found.compose.tuning import (
@@ -119,6 +120,18 @@ class Term:
         self.moves = None if moves is None else tuple(moves)
 
 
+class RowScope(Scope):
+    # 件と対応する値から, 渡した件の行だけを引く Scope
+    def __init__(
+        self, *values: Any, whole: Optional[Scope] = None, **options: Any
+    ):
+        super(RowScope, self).__init__(*values, **options)
+
+        # データを使わない式のための, 求める値の全てを引く Scope (その式が無け
+        # れば None) を保存
+        self.whole = whole
+
+
 class Composition:
     def __init__(
         self, definition: Mapping, given: Optional[Mapping] = None,
@@ -156,6 +169,14 @@ class Composition:
         # の入れ物を用意 (pair_rows で決める)
         self.paired: list[str] = []
         self.replaced: list[str] = []
+
+        # そのうちの, 渡した件の行だけを選んで小分けに渡す値と, 小分けにしても求
+        # める値の全てで計算する式の名前を用意 (splitting.py で決める)
+        self.followed: tuple[str, ...] = ()
+        self.apart: frozenset = frozenset()
+
+        # 1 回に渡す件数を減らせば, 小分けに渡せる課題か
+        self.divisible = False
 
         # 途中の量と繰り返しを保存
         self.book = Book(
@@ -483,17 +504,66 @@ class Composition:
             式に渡す Scope
         """
         held = joint.unknowns.actual(unknowns)
+        index = getattr(values, "index", None) if self.followed else None
         if self.searched:
             values, held = doubled(values), doubled(held)
         sample = next(chain(joint.parameters(), joint.buffers()), None)
-        scope = Scope(
-            {**self.fixed, **values, **held, PROGRESS: progress},
-            self.book, joint.callables, generator,
-            None if sample is None else sample.device,
-            skips=self.searched or unknowns is not None
-        )
+        known = {**self.fixed, **values, **held, PROGRESS: progress}
+        options = (self.book, joint.callables, generator,
+                   None if sample is None else sample.device)
+        skips = self.searched or unknowns is not None
+        if index is None:
+            return Scope(known, *options, skips=skips)
+
+        # 件と対応する値は, 渡した件の行だけを選ぶ
+        picked = {name: known[name][index.to(known[name].device)]
+                  for name in self.followed}
+        whole = Scope(known, *options, skips=skips) if self.apart else None
+        scope = RowScope({**known, **picked}, *options, skips=skips,
+                         whole=whole)
 
         return scope
+
+    def follow(
+        self, names: Iterable[str] = (), apart: Iterable[str] = ()
+    ) -> None:
+        """
+        渡した件の行だけを選ぶ値を決める関数
+
+        Parameters
+        ----------
+        names: Iterable[str] = ()
+            値の名前 (空なら, どの値もいつも全てを使う)
+        apart: Iterable[str] = ()
+            求める値の全てで計算する式の名前
+
+        Returns
+        ----------
+        None
+        """
+        self.followed, self.apart = tuple(names), frozenset(apart)
+        self.divisions = {}
+
+    def scope_of(self, name: str, scope: Scope) -> Scope:
+        """
+        小さくする式か満たす式の, 名前を引く Scope を返す関数
+
+        Parameters
+        ----------
+        name: str
+            式の名前
+        scope: Scope
+            渡した件の値を引く Scope
+
+        Returns
+        ----------
+        scope: Scope
+            データを使わない式で, 小分けにすると値が変わるもの (割合の合計な
+            ど) なら, 求める値の全てを引く Scope
+        """
+        apart = name in self.apart and isinstance(scope, RowScope)
+
+        return scope.whole if apart else scope
 
     def generator(self, split: str) -> torch.Generator:
         """
@@ -535,7 +605,7 @@ class Composition:
         losses: dict
             loss (合計) と, 式の名前ごとの重みを掛ける前の値
         """
-        parts = {name: term.formula.value(scope)
+        parts = {name: term.formula.value(self.scope_of(name, scope))
                  for name, term in self.terms.items()}
         loss = sum(self.shares(scope, parts, multipliers).values())
         losses = {"loss": loss, **parts}
@@ -565,7 +635,9 @@ class Composition:
         """
         multipliers = multipliers or {}
         shares = {
-            name: multipliers[name](term.formula.gap(scope))
+            name: multipliers[name](
+                term.formula.gap(self.scope_of(name, scope))
+            )
             if name in multipliers else term.weight * parts[name]
             for name, term in self.terms.items()
         }
@@ -651,7 +723,9 @@ class Composition:
             満たす式の名前から, 破った量の最大
         """
         values = {
-            name: term.formula.broken(scope).detach().abs().max()
+            name: term.formula.broken(
+                self.scope_of(name, scope)
+            ).detach().abs().max()
             for name, term in self.terms.items()
             if term.formula.relation is not None
         }
@@ -682,7 +756,7 @@ class Composition:
                 continue
             tree = term.formula.tree
             shares[name] = breach_share(
-                term.formula, scope, self.book.rows,
+                term.formula, self.scope_of(name, scope), self.book.rows,
                 bool(self.names_in(term.formula) & set(self.places)),
                 tuple(not self.reached(side) & moving
                       for side in (tree.left, tree.comparators[0]))
@@ -832,7 +906,8 @@ def loaders_of(
         分割の名前から, 値を順に返すもの. 学習用の件と 1 つずつ対応する値があ
         る課題では, 行がずれないように, 学習用の全ての件をいつも同じ順で一度に
         渡す (ほかの件に対応する値は無いので, どの分割でも学習用の件を渡す).
-        1 エポックの更新の回数は, 小分けに渡すときから変えない
+        1 エポックの更新の回数は, 小分けに渡すときから変えない. 渡した件の行だ
+        けを選べる値 (followed) なら, 並べ替えて小分けに渡す
     """
     settings, places = composition.settings, composition.places
     points, checks = int(settings["points"]), int(settings["check_points"])
@@ -847,7 +922,7 @@ def loaders_of(
             values = tensors["train"] if composition.paired else values
             columns = columns_of(settings["sequences"], normal_keys(values))
             batches = Batches(columns, batch_size, split == "train")
-            if composition.paired:
+            if composition.paired and not composition.followed:
                 batches = Batches(columns, batches.count, False,
                                   len(batches) if split == "train" else 1)
             loaders[split] = batches if not places else Mixed(batches, Points(
@@ -860,7 +935,7 @@ def loaders_of(
 
 def pair_rows(
     composition: Composition, joint: Joint,
-    tensors: Optional[Mapping[str, Mapping]], batch_size: int
+    tensors: Optional[Mapping[str, Mapping]], batch_size: int, cfg: Any = None
 ) -> None:
     """
     学習用の件と 1 つずつ対応する値を見つけ, 並べた行に保存する関数
@@ -868,13 +943,15 @@ def pair_rows(
     Parameters
     ----------
     composition: Composition
-        並べた行 (paired と replaced を決める)
+        並べた行 (paired, replaced, followed, apart を決める)
     joint: Joint
         学習するモデルと求める値 (状態は変えない)
     tensors: Optional[Mapping[str, Mapping]]
         分割の名前から, 名前を付けたデータ
     batch_size: int
         データを 1 回に渡す件数
+    cfg: Any = None
+        config (無ければ, 学習の設定を確かめない)
 
     Returns
     ----------
@@ -884,10 +961,13 @@ def pair_rows(
         return
     train = columns_of(composition.settings["sequences"],
                        normal_keys(tensors["train"]))
+    batches = Batches(train, batch_size, False)
+    composition.follow()
+    composition.divisible = False
     with untouched(joint):
-        composition.paired = paired_names(
-            composition, joint, Batches(train, batch_size, False)
-        )
+        composition.paired = paired_names(composition, joint, batches)
+        if is_splittable(composition, cfg):
+            choose_rows(composition, joint, batches)
     composition.replaced = [
         split for split, values in tensors.items()
         if composition.paired and not is_same(tensors["train"], values)
@@ -1259,7 +1339,7 @@ def joint_errors(
         return errors
 
     # 学習と同じ件数の値で計算 (長さの違う列は, 件数を減らす)
-    pair_rows(composition, joint, tensors, batch_size_of(cfg))
+    pair_rows(composition, joint, tensors, batch_size_of(cfg), cfg)
     loaders = loaders_of(
         composition, tensors, TRIAL_SEQUENCES
         if composition.settings["sequences"] else batch_size_of(cfg)
@@ -1269,7 +1349,9 @@ def joint_errors(
             trial_errors(composition, joint, loaders)
             or use_errors(composition, joint, loaders)
         )
-    if composition.paired and any(map(CROWDED.search, errors)):
+    if composition.paired and not composition.followed and any(
+        map(CROWDED.search, errors)
+    ):
         errors.append(crowd_advice(composition, tensors))
 
     return errors
@@ -1665,7 +1747,7 @@ def batch_errors(
         scope = composition.scope(joint, made, generator, progress=progress)
         for name, formula in tried.items():
             try:
-                value = formula.value(scope)
+                value = formula.value(composition.scope_of(name, scope))
             except RowError as error:
                 # 途中の量は使う行の数だけエラーになるので, 1 回だけ追加
                 if error.row not in rows:

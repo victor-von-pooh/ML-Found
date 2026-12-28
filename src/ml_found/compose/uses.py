@@ -15,7 +15,7 @@ import torch
 from torch.overrides import TorchFunctionMode
 
 from ml_found.compose.checks import untouched
-from ml_found.compose.parts import Batches, Mixed
+from ml_found.compose.parts import Batch, Batches, Mixed
 from ml_found.compose.pieces import check_single
 from ml_found.compose.plan import double_numbers, kind_of
 from ml_found.compose.sequences import Padded
@@ -246,8 +246,13 @@ class Viewer:
         self.data = self.full = self.handed if loaded is None else loaded
         self.count = 0
         if self.data is not None:
-            # 毎回渡す表は, その全ての行が 1 つの答えに関わるので, 途中で切らない
-            self.count = self.data.count if self.handed is not None else (
+            # 毎回渡す表と, 件と対応する値を求める課題の表は, 全ての行が答えなの
+            # で, 途中で切らない
+            answers = self.handed is not None or composition.followed and (
+                not any(isinstance(value, Padded)
+                        for value in self.data.tensors.values())
+            )
+            self.count = self.data.count if answers else (
                 min(self.data.count, LISTED)
             )
             order = torch.arange(self.count)
@@ -303,9 +308,10 @@ class Viewer:
         loose: bool
             選んだ件の数と行の数が違うデータがあれば True
         """
+        count = min(self.count, LISTED)
         loose = self.data is not None and any(
-            len(value) != self.count for value
-            in self.data.picked(torch.arange(self.count)).values()
+            len(value) != count for value
+            in self.data.picked(torch.arange(count)).values()
         )
 
         return loose
@@ -420,15 +426,18 @@ class Viewer:
         FormulaError
             データと範囲の座標の両方を使う場合
         """
-        used = self.composition.uses(formula)
-        places = [name for name in self.composition.places if name in used]
+        composition = self.composition
+        used = composition.uses(formula)
+        places = [name for name in composition.places if name in used]
+        # 件と一緒に行を選ぶ値も, 件から決まる (座標の図では, 値の全てを使う)
+        followed = frozenset() if places else {*composition.followed}
         if places and used & self.given():
             raise FormulaError(
                 f"データと、範囲から引く座標 ({'、'.join(places)}) の両方は使え"
                 "ません。どちらか一方だけの式にしてください。"
             )
         kind = (
-            DATA if used & self.given() else PLACES if places
+            DATA if used & (self.given() | followed) else PLACES if places
             else DRAWN if used & {*DRAWS} else FIXED
         )
         if self.handed is not None and used & {*DRAWS}:
@@ -470,10 +479,13 @@ class Viewer:
         named = {COUNT: count}
         if COUNT in {*composition.fixed, *composition.settings["unknowns"]}:
             named = {}
+        made = self.prepared(rows, generator)
+        values = {**named, **self.spare, **made}
+        if isinstance(made, Batch):
+            # 件と対応する値の行を選べるように, 選んだ件の番号を残す
+            values = Batch(values, made.index, made.numbered)
         with double_numbers(composition.searched):
-            scope = composition.scope(self.joint, {
-                **named, **self.spare, **self.prepared(rows, generator)
-            }, generator, unknowns)
+            scope = composition.scope(self.joint, values, generator, unknowns)
 
         return scope
 
@@ -897,6 +909,31 @@ class Viewer:
                       axes, sizes)
 
         return found
+
+    def listed(self, name: str) -> int:
+        """
+        使う値を 1 行が 1 件の表にするときの, 行の数の上限を返す関数
+
+        Parameters
+        ----------
+        name: str
+            使う値の名前
+
+        Returns
+        ----------
+        listed: int
+            件の数. 件と対応する値を求める課題でも, モデルの出力の表は, 計算に時
+            間がかかるので始めの何件かだけにする
+        """
+        use = self.uses[name]
+        models = {*self.composition.book.models}
+        heavy = self.composition.followed and any(
+            self.composition.uses(formula) & models
+            for formula in (use.formula, *(use.beside or []))
+        )
+        listed = LISTED if heavy else max(LISTED, self.count)
+
+        return listed
 
     def is_separate(self, main: Part, beside: Iterable[Part]) -> bool:
         """

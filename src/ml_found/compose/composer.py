@@ -21,6 +21,7 @@ from ml_found.compose.parts import (
     Joint, Multiplier, Unknowns, batch_count
 )
 from ml_found.compose.results import save_results, save_starts
+from ml_found.compose.retry import retry_stuck
 from ml_found.compose.scales import (
     Scales, fit_sizes, scales_of, unsettled_names
 )
@@ -85,6 +86,12 @@ class Composer(Trainer):
 
         # 1 エポックの更新の回数 (学習を始めるときに数える)
         self.per_epoch = 0
+
+        # 求める値の始めの値を保存 (守る条件が直らない所で止まったときに戻す).
+        # 種と測った大きさで決まり, 再開のときも同じ値になる
+        self.begin = {name: value.detach().clone() for name, value
+                      in joint.unknowns.scaled.items()} if joint.conditions \
+            else {}
 
     @property
     def progress(self) -> float:
@@ -340,6 +347,7 @@ class Composer(Trainer):
                 gaps = self.starts.gaps(self.model, due, self.progress)
         for name, gap in gaps.items():
             due[name].update(gap.detach())
+        retry_stuck(self, due)
 
 
 def add_multipliers(
@@ -628,7 +636,7 @@ def train_composition(
         notes = [*notes, note]
         experiment.logger.warning(note)
         warnings.warn(note, stacklevel=2)
-    scales = even_scales(composition, joint, loaders["train"].samples()[0],
+    scales = even_scales(composition, joint, loaders["train"],
                          data_names(tensors), experiment)
     choose_best(composition, joint, experiment)
     composer = Composer(composition, joint, experiment)
@@ -702,7 +710,7 @@ def choose_best(
 
 
 def even_scales(
-    composition: Composition, joint: Joint, batch: Mapping,
+    composition: Composition, joint: Joint, loader: Any,
     data: Iterable[str], experiment: "Experiment"
 ) -> Optional[Scales]:
     """
@@ -714,8 +722,8 @@ def even_scales(
         並べた行
     joint: Joint
         学習するモデルと求める値. 求める値の大きさと, 条件ごとの乗数を決める
-    batch: Mapping
-        学習の始めの回の値
+    loader: Any
+        学習用の値を順に返すもの (loaders_of が返す train)
     data: Iterable[str]
         渡したデータの名前
     experiment: Experiment
@@ -733,6 +741,9 @@ def even_scales(
         composition.settings["models"] or not joint.unknowns.loose()
     ):
         return None
+
+    # 点を引くと, その後の学習で引く乱数が変わる. 測らない課題では引かない
+    batch = loader.samples()[0]
     sizes = fit_sizes(composition, joint, names, batch, seed)
     scales = scales_of(composition, joint, names, batch, seed)
     add_multipliers(composition, joint, scales)
@@ -857,9 +868,9 @@ def unsettled_note(
         return ""
     note = (
         f"求める値の {'、'.join(names)} は、動いている途中で学習が終わったの"
-        "で、答えに届いていません。範囲を書かない値の大きさが互いに大きく違う"
-        "と、届かないことがあります。答えの入りそうな範囲を low と high に書い"
-        "てください。"
+        "で、答えに届いていないかもしれません。範囲を書かない値の大きさが互い"
+        "に大きく違うと、届かないことがあります。答えの入りそうな範囲を low "
+        "と high に書いてください。"
     )
     composer.logger.warning(note)
 

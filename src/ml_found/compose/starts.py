@@ -182,7 +182,8 @@ class Starts:
         return found
 
     def gaps(
-        self, joint: Joint, names: Iterable[str], progress: float = 1.0
+        self, joint: Joint, names: Iterable[str], progress: float = 1.0,
+        values: Optional[Mapping[str, torch.Tensor]] = None
     ) -> dict:
         """
         満たす式の左と右の差を, 組ごとに計算する関数
@@ -195,6 +196,8 @@ class Starts:
             満たす式の名前
         progress: float = 1.0
             学習の進み具合
+        values: Optional[Mapping[str, torch.Tensor]] = None
+            組を 1 つ目の軸に並べた, 差を計算する値 (None なら今の値)
 
         Returns
         ----------
@@ -223,7 +226,9 @@ class Starts:
 
             return gaps
 
-        gaps = self.each(gaps_of, dict(joint.unknowns.scaled.items()))
+        gaps = self.each(gaps_of, dict(
+            (joint.unknowns.scaled if values is None else values).items()
+        ))
 
         return gaps
 

@@ -87,7 +87,7 @@ def test_answer_does_not_depend_on_unit(
     table = evaluation(run_dir, "terms")
     scales = {row["name"]: row["scale"] for row in table["rows"]}
     assert scales["費用"] is None and scales["需給"] > 10 * unit
-    assert "届いていません" not in table["description"]
+    assert "届いていない" not in table["description"]
     log = (run_dir / "train.log").read_text(encoding="utf-8")
     assert "次の大きさを 1 として動かします: p " in log
 
@@ -195,7 +195,7 @@ def test_unfinished_values_are_told(tmp_path: Path) -> None:
     _, run_dir = learn(tmp_path / "ranged", definition, epochs=20, rate=2e-2,
                        settle=True)
     assert solution(run_dir)["人数"][0] == pytest.approx(400, rel=1e-2)
-    assert "届いていません" not in evaluation(run_dir, "terms")["description"]
+    assert "届いていない" not in evaluation(run_dir, "terms")["description"]
 
 
 @pytest.mark.parametrize("starts", [1, 3])

@@ -15,6 +15,11 @@ from ml_found.utils.batch import move_to_device
 # 範囲を超えるのを防ぐ)
 STRENGTH_LIMIT = 1e6
 
+# 条件を破ったまま止まり, 始めの値からやり直すときに, 始めの強さを最初の何倍ま
+# で上げるか. 範囲の広い掛け算の条件では, 上の上限より強くしないと, 小さくする
+# 式に負けて同じ所で止まる
+RESTART_LIMIT = 1e10
+
 # 満たす式の始めの強さを, 散らばりから見積もった強さの何倍にするか. 足りなけれ
 # ば後から上がるが, 強過ぎると下がらず, 残りの式が小さくなる前に近くの値で止ま
 # る. 範囲の端で値が極端に大きい式では, 見積もりが何百倍も大きくなる
@@ -484,14 +489,15 @@ class Multiplier(nn.Module):
         # 式や単位に何倍を掛けても, 同じように学習が進む
         strength = 2.0 * GENTLE * weight * rest / spread ** 2
 
-        # 条件ごとの乗数 (0 から始める), 強さ, 前に直したときの破った量の
-        # 最大, 学習を通した破った量の最大, 直してからの更新の回数, 測った散ら
-        # ばり, 強さの上限を定義 (再開できるように一緒に保存する). 始めの値の違
-        # う組を同時に解くときは, 組ごとに 1 つ目の軸に並べる
+        # 条件ごとの乗数 (0 から始める), 強さ, 始めの強さ, 前に直したときの破
+        # った量の最大, 学習を通した破った量の最大, 直してからの更新の回数, 測
+        # った散らばり, 強さの上限を定義 (再開できるように一緒に保存する). 始め
+        # の値の違う組を同時に解くときは, 組ごとに 1 つ目の軸に並べる
         rows = [] if groups is None else [groups]
         sizes = rows + [1] * gap.ndim if rows else []
         self.register_buffer("value", gap.new_zeros([*rows, *gap.shape]))
         self.register_buffer("strength", torch.full(sizes, strength))
+        self.register_buffer("base", torch.full(sizes, strength))
         self.register_buffer("last", torch.full(sizes, math.inf))
         self.register_buffer("most", torch.zeros(sizes))
         self.register_buffer("waited", torch.tensor(0))
@@ -593,6 +599,69 @@ class Multiplier(nn.Module):
         ))
         self.last.copy_(worst)
         self.waited.zero_()
+
+    def broken(self) -> torch.Tensor:
+        """
+        前に乗数を直したときに, 条件を破っていたかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        broken: torch.Tensor
+            組の順に並べた真偽 (1 組だけなら長さ 1). まだ 1 度も直していなけ
+            れば True
+        """
+        size = torch.minimum(self.most, self.spread)
+        broken = (self.last > MET * size).reshape(-1)
+
+        return broken
+
+    def raisable(self, factor: float) -> torch.Tensor:
+        """
+        やり直すときの始めの強さを, 上限を超えずに上げられるかを返す関数
+
+        Parameters
+        ----------
+        factor: float
+            何倍にするか
+
+        Returns
+        ----------
+        raisable: torch.Tensor
+            組の順に並べた真偽 (1 組だけなら長さ 1)
+        """
+        # 10 倍を何回も掛けたときの丸めの誤差は許す
+        most = self.limit * (RESTART_LIMIT / STRENGTH_LIMIT) * (1 + MET)
+        raisable = (self.base * factor <= most).reshape(-1)
+
+        return raisable
+
+    @torch.no_grad()
+    def restart(self, rows: torch.Tensor, factor: torch.Tensor) -> None:
+        """
+        始めの強さを上げ, 乗数を 0 からやり直す関数
+
+        Parameters
+        ----------
+        rows: torch.Tensor
+            組の順に並べた, やり直すか (1 組だけなら長さ 1)
+        factor: torch.Tensor
+            組の順に並べた, 始めの強さを何倍にするか
+
+        Returns
+        ----------
+        None
+        """
+        rows, factor = (part.reshape(self.base.shape)
+                        for part in (rows, factor))
+        self.base.mul_(torch.where(rows, factor, torch.ones_like(factor)))
+        self.strength.copy_(torch.where(rows, self.base, self.strength))
+        self.last.masked_fill_(rows, math.inf)
+        self.most.masked_fill_(rows, 0)
+        self.value.masked_fill_(rows, 0)
 
 
 class Joint(nn.Module):

@@ -514,6 +514,14 @@ def unsettled_names(
     ):
         return []
 
+    # 条件だけの課題では, 守れていれば, その値が答え
+    leader = 0 if composer.starts is None else int(unknowns.leader)
+    pressures = joint.pressures
+    if set(composition.terms) == set(pressures) and not any(
+        bool(item.broken()[leader]) for item in pressures.values()
+    ):
+        return []
+
     # 始めの値の違う組を同時に解いたときは, 一番良い組の値と勾配を使う
     values = dict(unknowns.scaled.items())
     with torch.enable_grad():
@@ -531,7 +539,7 @@ def unsettled_names(
             continue
         pull = ((value - unknowns.edge(name)) * slope).detach().abs()
         if composer.starts is not None:
-            pull = pull[int(unknowns.leader)]
+            pull = pull[leader]
         if float(pull.max()) > least:
             names.append(name)
 

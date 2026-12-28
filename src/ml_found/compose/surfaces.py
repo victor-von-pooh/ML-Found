@@ -401,3 +401,47 @@ def joined_faces(
     faces = np.concatenate(faces)
 
     return faces
+
+
+def doubtful_cells(values: np.ndarray) -> np.ndarray:
+    """
+    角の値の符号はそろっているのに, 中で符号が替わる見込みのあるマスを返す関数
+
+    マスより薄い板や細い棒は, 格子の点の値だけでは見つからない. 角の値を, マスの
+    外側の隣の点からの傾きで真ん中まで伸ばし, 符号が替わるマスを選ぶ
+
+    Parameters
+    ----------
+    values: np.ndarray
+        格子の点ごとの値 (3 つの軸)
+
+    Returns
+    ----------
+    cells: np.ndarray
+        (マスの数, 3) の, マスの始めの角の番号
+    """
+    size = [length - 1 for length in values.shape]
+    lows = np.full(size, np.inf, dtype=values.dtype)
+    highs = -lows
+    guess_lows, guess_highs = lows.copy(), highs.copy()
+
+    # 値にならない点と無限大の点の周りは, 傾きが分からないので選ばない
+    values = np.where(np.isfinite(values), values, np.nan)
+    wide = np.pad(values, 1, mode="reflect", reflect_type="odd")
+    for corner in CORNERS:
+        guess = values.copy()
+        for axis, side in enumerate(corner):
+            # 角から見て, マスと反対の側の隣の点
+            beyond = [slice(1, -1)] * 3
+            beyond[axis] = slice(2, None) if side else slice(0, -2)
+            guess += (values - wide[tuple(beyond)]) / 2
+        part = tuple(slice(side, length + side)
+                     for side, length in zip(corner, size))
+        lows = np.minimum(lows, values[part])
+        highs = np.maximum(highs, values[part])
+        guess_lows = np.minimum(guess_lows, guess[part])
+        guess_highs = np.maximum(guess_highs, guess[part])
+    cells = np.argwhere(((lows > 0) & (guess_lows < 0))
+                        | ((highs < 0) & (guess_highs > 0)))
+
+    return cells

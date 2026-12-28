@@ -1,5 +1,6 @@
 # 学習の後に使う値 (compose の uses に書いた式) を計算する部分. 使うときは 1 件
 # だけを渡すこともあるので, ほかの件の値に依る式は学習の前に止める
+import ast
 from contextlib import contextmanager, nullcontext
 import copy
 from functools import cached_property
@@ -54,6 +55,14 @@ CLOSE, ROUNDED = 1e-9, 1e-6
 # 順番の求める値が, データの件の番号を並べたものになる並び方の印 (ほかの並び方
 # は, 件の順に並ぶ軸で表す)
 NUMBERS_OF_ITEMS = "numbers"
+
+# 立体の表面を取り出すときに, 軸 1 つを分ける数の決まった値, 下限, 上限. 上限は,
+# 途中の計算に使うメモリが 1 GB ほどに収まる数
+CELLS, LEAST_CELLS, MOST_CELLS = 128, 8, 256
+
+# データの点から立体の範囲を決めるときに, 最小と最大の外側へ足す幅の割合. 点の外
+# では式の値が当てにならないので, 広げすぎない
+MARGIN = 0.1
 
 # 値が何から決まるか. データの件, 範囲の座標, 乱数, どれも使わない (決まって
 # いる値と求めた値だけ)
@@ -177,11 +186,25 @@ class Draws(TorchFunctionMode):
         return value
 
 
+class Span(NamedTuple):
+    # 立体の軸 1 つ. 座標かデータの名前, 列の番号, 範囲の下限と上限
+    name: str
+    column: int
+    low: float
+    high: float
+
+
 class Use:
     def __init__(self, item: Mapping, models: Iterable[str]):
         # 使う値の式と, 並べて見せる値の式を保存 (書いていなければ None)
         models = tuple(models)
         self.formula = read_formula(item["formula"], models)
+
+        # 立体の表面を取り出すなら, 軸 1 つを分ける数を保存 (取り出さなければ
+        # 0). 式は, 条件を満たす側で負になる差に替える
+        self.cells = cells_of(item)
+        if self.cells:
+            self.formula.tree = gap_of(self.formula)
         beside = item.get("beside")
         self.beside = None if beside is None else [
             read_formula(text, models) for text in beside
@@ -1589,6 +1612,95 @@ class Viewer:
 
         return rows, axes
 
+    def spans(self, name: str) -> list[Span]:
+        """
+        立体の表面を取り出す式の, 3 つの軸を返す関数
+
+        Parameters
+        ----------
+        name: str
+            使う値の名前
+
+        Returns
+        ----------
+        spans: list[Span]
+            軸 (書いた順に x, y, z とみなす)
+
+        Raises
+        ----------
+        FormulaError
+            座標が 3 つでない場合
+        """
+        formula = self.uses[name].formula
+        used, kind = self.composition.uses(formula), self.kind(formula)
+        spans = self.data_spans(used) if kind == DATA else []
+        if kind == PLACES:
+            spans = [Span(place, column, item["low"], item["high"])
+                     for place, item in self.composition.places.items()
+                     for column in range(item["size"])]
+            # x^2 + y^2 <= 0.25 のように座標を 1 つ省いた式は, 省いた向きに長い
+            # 柱とみなす. 時刻などもあって 4 つ以上なら, 式の値を変えるものだけ
+            if len(spans) != 3:
+                spans = [span for span in spans if span.name in used]
+            if len(spans) > 3:
+                moving = self.moving(formula)
+                spans = [span for span in spans if span[:2] in moving]
+        if len(spans) != 3:
+            raise FormulaError(
+                "立体の表面を取り出すには、座標が 3 つ必要です (この式の座標は "
+                f"{len(spans)} つ)。x, y, z の範囲を決めて、f(x, y, z) のような"
+                "式にしてください。"
+            )
+
+        return spans
+
+    def data_spans(self, used: frozenset) -> list[Span]:
+        """
+        座標がデータの列の式の, 列ごとの軸を返す関数
+
+        Parameters
+        ----------
+        used: frozenset
+            式が使う名前
+
+        Returns
+        ----------
+        spans: list[Span]
+            軸. 範囲は, データの最小から最大に両側の余裕を足したもの
+
+        Raises
+        ----------
+        FormulaError
+            1 件が 1 点の座標でないデータの場合
+        """
+        spans = []
+        for name in used & self.given():
+            value = self.full.tensors.get(name)
+            if not isinstance(value, torch.Tensor) or value.ndim > 2 or (
+                self.loose or value.is_complex()
+            ):
+                raise FormulaError(
+                    f"{name} は 1 件が 1 点の座標ではないので、立体の範囲を決め"
+                    "られません。範囲を決めた座標 x, y, z を足して、その名前で式"
+                    "を書いてください。"
+                )
+            rows = value.reshape(len(value), -1).double()
+            for column, (low, high) in enumerate(zip(
+                rows.amin(0).tolist(), rows.amax(0).tolist()
+            )):
+                room = (high - low) * MARGIN
+                spans.append(Span(name, column, low - room, high + room))
+        order = [*self.full.tensors]
+        spans.sort(key=lambda span: (order.index(span.name), span.column))
+        flat = [span.name for span in spans if not span.low < span.high]
+        if flat:
+            raise FormulaError(
+                f"{flat[0]} の値がどの件でも同じなので、立体の範囲を決められませ"
+                "ん。"
+            )
+
+        return spans
+
     def device(self) -> torch.device:
         """
         モデルと求めた値があるデバイスを返す関数
@@ -1891,6 +2003,74 @@ def use_formulas(composition: "Composition") -> list[tuple[str, Formula]]:
     return formulas
 
 
+def cells_of(item: Mapping) -> int:
+    """
+    立体の表面を取り出すときに, 軸 1 つを分ける数を読む関数
+
+    Parameters
+    ----------
+    item: Mapping
+        使う値の設定
+
+    Returns
+    ----------
+    cells: int
+        分ける数 (取り出さなければ 0)
+
+    Raises
+    ----------
+    FormulaError
+        使えない数か, ほかの値と並べている場合
+    """
+    cells = item.get("surface") or 0
+    if cells is True:
+        cells = CELLS
+    if not isinstance(cells, int) or (
+        cells and not LEAST_CELLS <= cells <= MOST_CELLS
+    ):
+        raise FormulaError(
+            f"surface には、true か、軸 1 つを分ける数 ({LEAST_CELLS} から "
+            f"{MOST_CELLS} の整数) を書いてください。"
+        )
+    if cells and item.get("beside") is not None:
+        raise FormulaError("立体の表面には、ほかの値を並べられません。beside を消"
+                           "してください。")
+
+    return cells
+
+
+def gap_of(formula: Formula) -> ast.expr:
+    """
+    比べる式を, 条件を満たす側で負になる差の式に替える関数
+
+    Parameters
+    ----------
+    formula: Formula
+        読んだ式
+
+    Returns
+    ----------
+    tree: ast.expr
+        差の構文木
+
+    Raises
+    ----------
+    FormulaError
+        比べる式でない場合
+    """
+    if formula.relation is None:
+        raise FormulaError(
+            "立体の表面を取り出す式は、f(x, y, z) == 0 (表面だけ) か f(x, y, z) "
+            "<= 0 (中の詰まった立体) のように、比べる形で書いてください。"
+        )
+    left, right = formula.tree.left, formula.tree.comparators[0]
+    if formula.relation == ">=":
+        left, right = right, left
+    tree = ast.BinOp(left=left, op=ast.Sub(), right=right)
+
+    return tree
+
+
 def use_errors(
     composition: "Composition", joint: "Joint", loaders: Mapping
 ) -> list[str]:
@@ -1947,7 +2127,19 @@ def use_errors(
         joint.eval()
         for name in uses:
             try:
-                viewer.found(name, TRIED, alone=True)
+                cells = viewer.uses[name].cells
+                if cells:
+                    viewer.spans(name)
+                found = viewer.found(name, TRIED, alone=True)
+                value = found.shown[-1].value
+                size = math.prod(value.shape[1:])
+                if cells and (size != 1 or value.is_complex()):
+                    raise FormulaError(
+                        ("値が複素数なので、" if value.is_complex()
+                         else f"1 点の値が {size} 個あるので、")
+                        + "表面を決められません。abs(…) や f(x, y, z)[:, 0] のよ"
+                        "うに、1 点に 1 つの実数にしてください。"
+                    )
             except FormulaError as error:
                 errors.append(f"使う値「{name}」: {error}")
 

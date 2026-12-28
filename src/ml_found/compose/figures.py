@@ -12,6 +12,7 @@ import torch
 
 from ml_found.compose.checks import place_name
 from ml_found.compose.labels import row_title, table_size
+from ml_found.compose.solids import save_solid
 from ml_found.compose.uses import (
     DATA, DRAWN, FIXED, LISTED, PLACES, Found, Shown, Viewer
 )
@@ -76,6 +77,9 @@ class Album:
         None
         """
         self.title = name
+        if self.viewer.uses[name].cells:
+            save_solid(self, name, label)
+            return
         if self.viewer.kind(self.viewer.uses[name].formula) == PLACES:
             self.save_places(name, label)
             return

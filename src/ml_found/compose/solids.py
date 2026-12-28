@@ -1,0 +1,442 @@
+# 学習の後に使う値の式が決める立体の表面を, 影を付けた図と STL のファイルにして実
+# 験に残す部分
+from pathlib import Path
+import tempfile
+from typing import TYPE_CHECKING
+
+import numpy as np
+import torch
+
+from ml_found.compose.surfaces import Surface, doubtful_cells, surface_of
+from ml_found.compose.uses import DATA, MOST_CELLS, Viewer
+from ml_found.formula_syntax import FormulaError
+
+if TYPE_CHECKING:
+    from ml_found.compose.figures import Album
+
+# 1 回に計算する点の数. 格子の全ての点を一度に渡すと, モデルの途中の値でメモリが
+# 足りなくなる
+CHUNK = 65_536
+
+# 1 マスより細い所を探すときに, 調べるマスの数の上限と, 1 マスの中で軸 1 つに置く
+# 点の数
+CHECKED, INNER = 4_096, 4
+
+# 図に描く三角形の数の上限と, 超えたときに格子を粗くする倍率
+DRAWN_FACES, STEPS = 200_000, (1, 2, 4)
+
+# 図の 1 辺の画素の数, 見る向き (見上げる角と回す角), 光の来る向き, 面の色
+PIXELS, ANGLES, LIGHT = 600, (25, -60), (0.3, -0.5, 0.8)
+COLOR = (0.35, 0.55, 0.85)
+
+
+class Body:
+    # 使う値の式を格子の点で計算し, 立体の表面を取り出す部分
+    def __init__(self, viewer: Viewer, name: str):
+        # 使う値を計算するものと, 式, 3 つの軸を保存
+        self.viewer = viewer
+        self.use = viewer.uses[name]
+        self.spans = viewer.spans(name)
+
+        # 中の詰まった立体か (式が不等号か) と, 軸ごとの格子の座標を保存
+        self.solid = self.use.formula.relation != "=="
+        self.axes = [
+            np.linspace(span.low, span.high, self.use.cells + 1)
+            for span in self.spans
+        ]
+
+    def measured(self, points: np.ndarray) -> np.ndarray:
+        """
+        点ごとの式の値を, 何点かずつ計算する関数
+
+        Parameters
+        ----------
+        points: np.ndarray
+            (点の数, 3) の座標
+
+        Returns
+        ----------
+        values: np.ndarray
+            点ごとの値. 条件を満たす側で負になる
+        """
+        viewer = self.viewer
+        generator = viewer.composition.generator(viewer.split)
+        parts = []
+        for part in torch.as_tensor(points).split(CHUNK):
+            count = len(part)
+            value = viewer.value(self.use.formula, viewer.scope(
+                self.rows(part), count, generator
+            ))
+            parts.append(value.reshape(count).float().cpu())
+        values = torch.cat(parts).numpy()
+
+        # <= と >= は等しい所も満たすので, ちょうど 0 の点も中に入れる
+        if self.solid:
+            values[values == 0] = -np.finfo(np.float32).tiny
+
+        return values
+
+    def rows(self, points: torch.Tensor) -> dict[str, torch.Tensor]:
+        """
+        点の座標を, 式に渡す名前ごとの値に分ける関数
+
+        Parameters
+        ----------
+        points: torch.Tensor
+            (点の数, 3) の座標
+
+        Returns
+        ----------
+        rows: dict[str, torch.Tensor]
+            名前から値. 立体の軸でない座標は範囲の真ん中
+        """
+        count, rows = len(points), {}
+        for name, item in self.viewer.composition.places.items():
+            rows[name] = torch.full((count, item["size"]),
+                                    (item["low"] + item["high"]) / 2)
+        for axis, (name, column, *_) in enumerate(self.spans):
+            if name not in rows:
+                held = self.viewer.full.tensors[name]
+                rows[name] = torch.empty(count, *held.shape[1:])
+            rows[name].reshape(count, -1)[:, column] = points[:, axis]
+
+        return rows
+
+    def grid(self) -> np.ndarray:
+        """
+        格子の点ごとの式の値を計算する関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        values: np.ndarray
+            3 つの軸に並ぶ値
+        """
+        # 点の座標も, 全ての点の分を一度に作るとメモリを使うので, 分けて作る
+        shape = tuple(map(len, self.axes))
+        numbers = np.arange(np.prod(shape))
+        values = np.concatenate([
+            self.measured(np.stack([
+                axis[place] for axis, place
+                in zip(self.axes, np.unravel_index(part, shape))
+            ], axis=1))
+            for part in np.split(numbers, range(CHUNK, len(numbers), CHUNK))
+        ]).reshape(shape)
+
+        return values
+
+    def is_lossy(self, values: np.ndarray) -> bool:
+        """
+        格子の 1 マスより細くて, 取り出せない所があるかを返す関数
+
+        Parameters
+        ----------
+        values: np.ndarray
+            格子の点ごとの値
+
+        Returns
+        ----------
+        lossy: bool
+            角の値の符号がそろっているマスの中で, 符号が替われば True
+        """
+        cells = doubtful_cells(values)
+        chosen = np.random.default_rng(0).permutation(len(cells))[:CHECKED]
+        cells = cells[chosen]
+        if not len(cells):
+            return False
+        inner = (np.stack(np.meshgrid(*[np.arange(INNER)] * 3), axis=-1)
+                 .reshape(-1, 3) + 0.5) / INNER
+        places = (cells[:, None] + inner).reshape(-1, 3)
+        points = np.stack([
+            np.interp(place, np.arange(len(axis)), axis)
+            for place, axis in zip(places.T, self.axes)
+        ], axis=1)
+        around = np.repeat(values[tuple(cells.T)] < 0, len(inner))
+        lossy = bool(((self.measured(points) < 0) != around).any())
+
+        return lossy
+
+    def ends_inside(self, values: np.ndarray) -> bool:
+        """
+        条件を満たす点が, 範囲の端にもあるかを返す関数
+
+        Parameters
+        ----------
+        values: np.ndarray
+            格子の点ごとの値
+
+        Returns
+        ----------
+        inside: bool
+            あれば True
+        """
+        inside = any(
+            (values.take(end, axis=axis) < 0).any()
+            for axis in range(3) for end in (0, -1)
+        )
+
+        return inside
+
+    def coarse(self, values: np.ndarray, surface: Surface) -> Surface:
+        """
+        図に描ける数の三角形になるまで, 格子を粗くして取り出し直す関数
+
+        Parameters
+        ----------
+        values: np.ndarray
+            格子の点ごとの値
+        surface: Surface
+            全ての点から取り出した面
+
+        Returns
+        ----------
+        drawn: Surface
+            図に描く面
+        """
+        drawn = surface
+        for step in STEPS[1:]:
+            if len(drawn.faces) <= DRAWN_FACES:
+                break
+            chosen = np.linspace(0, self.use.cells,
+                                 self.use.cells // step + 1).round()
+            chosen = chosen.astype(int)
+            drawn = surface_of(values[np.ix_(chosen, chosen, chosen)],
+                               [axis[chosen] for axis in self.axes],
+                               self.solid)
+
+        return drawn
+
+
+def save_solid(album: "Album", name: str, label: str) -> None:
+    """
+    使う値の式が決める立体を, 影を付けた図と STL のファイルにして残す関数
+
+    Parameters
+    ----------
+    album: Album
+        使う値の見本を残していく部分
+    name: str
+        使う値の名前
+    label: str
+        見本の名前
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    FormulaError
+        範囲の中に表面が無い場合
+    """
+    body = Body(album.viewer, name)
+    values = body.grid()
+    surface = surface_of(values, body.axes, body.solid)
+    text = f"{name} ({body.use.formula.text.replace('==', '=')})"
+    if not len(surface.faces) or body.solid and (values < 0).all():
+        raise FormulaError(empty_text(body, values))
+
+    notes = "".join(shape_notes(body, values, surface))
+    album.save_file(
+        label, picture_of(body.coarse(values, surface)),
+        f"{text}。{range_text(body)}{notes}", kind="image"
+    )
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "surface.stl"
+        surface.save_stl(path)
+        album.save_file(
+            f"{label}_stl", path,
+            f"{name} の STL のファイルです ({size_text(surface)})。{notes}座標の"
+            "数をそのまま書いています。STL には単位が無く、1 を 1 mm として開くソ"
+            "フトが多いので、開いた後に大きさを確認してください。"
+        )
+
+
+def empty_text(body: Body, values: np.ndarray) -> str:
+    """
+    範囲の中に表面が無いことを伝える文を返す関数
+
+    Parameters
+    ----------
+    body: Body
+        使う値の式を計算したもの
+    values: np.ndarray
+        格子の点ごとの値
+
+    Returns
+    ----------
+    text: str
+        直す所の文
+    """
+    held = values[np.isfinite(values)]
+    if not len(held):
+        text = "どの点でも値になりませんでした。"
+        return text
+    low, high = float(held.min()), float(held.max())
+    if body.use.formula.relation == ">=":
+        low, high = -high, -low
+    spread = f"左から右を引いた値は {low:.3g} から {high:.3g} です"
+    if not body.solid:
+        text = (f"この範囲に、表面がありません ({spread})。表面の両側で正と負に分"
+                "かれる式にするか、範囲を変えてください。")
+    elif (values < 0).all():
+        text = (f"範囲の全ての点が条件を満たすので、形が決まりません ({spread})。"
+                "範囲を広げるか、比べる数を変えてください。")
+    else:
+        text = (f"この範囲に、条件を満たす点がありません ({spread})。範囲か、比べ"
+                "る数を変えてください。")
+
+    return text
+
+
+def range_text(body: Body) -> str:
+    """
+    立体を調べた範囲の文を返す関数
+
+    Parameters
+    ----------
+    body: Body
+        使う値の式を計算したもの
+
+    Returns
+    ----------
+    text: str
+        文. データの名前や列を使う軸には, 図の x, y, z との対応も書く
+    """
+    names = [span.name for span in body.spans]
+    titles = [name if names.count(name) == 1 else f"{name} {span.column + 1}"
+              for name, span in zip(names, body.spans)]
+    ranges = "、".join(
+        f"{letter if title == letter else f'{letter} ({title})'} が "
+        f"{span.low:.4g} から {span.high:.4g}"
+        for letter, title, span in zip("xyz", titles, body.spans)
+    )
+    text = (f"{ranges} の範囲を、軸 1 つにつき {body.use.cells} に分けて調べまし"
+            "た。")
+    if body.viewer.kind(body.use.formula) == DATA:
+        text += "範囲は、データの最小から最大に、両側へ 1 割ずつ足したものです。"
+
+    return text
+
+
+def shape_notes(
+    body: Body, values: np.ndarray, surface: Surface
+) -> list[str]:
+    """
+    取り出した形を使う前に知っておくことの文を返す関数
+
+    Parameters
+    ----------
+    body: Body
+        使う値の式を計算したもの
+    values: np.ndarray
+        格子の点ごとの値
+    surface: Surface
+        取り出した面
+
+    Returns
+    ----------
+    notes: list[str]
+        文 (無ければ空)
+    """
+    notes = []
+    if body.solid and body.ends_inside(values):
+        notes.append("形が範囲の端まで届いているので、端を平らな面でふさぎました"
+                     "。")
+    elif not surface.is_closed():
+        notes.append(
+            "面が範囲の端で切れていて、閉じた立体になっていません。= を <= か >= "
+            "に替えて中の側を決めると、端をふさいだ立体になります。"
+        )
+    if body.is_lossy(values):
+        widths = [(span.high - span.low) / body.use.cells
+                  for span in body.spans]
+        notes.append(
+            f"1 マス (幅 {max(widths):.3g}) より細い所があり、その一部が消えてい"
+            "ます。" + ("分ける数を増やすと残ります。"
+                       if body.use.cells < MOST_CELLS
+                       else "範囲を狭めると残ります。")
+        )
+    broken = int(np.isnan(values).sum())
+    if broken:
+        notes.append(f"値にならない点が {broken:,} 個あり、外とみなしました。")
+
+    return notes
+
+
+def size_text(surface: Surface) -> str:
+    """
+    三角形の数, 体積, 表面積を並べた文を返す関数
+
+    Parameters
+    ----------
+    surface: Surface
+        取り出した面
+
+    Returns
+    ----------
+    text: str
+        文 (閉じていない面では, 体積を書かない)
+    """
+    volume = f"体積 {surface.volume():.4g}、" if surface.is_closed() else ""
+    text = (f"三角形 {len(surface.faces):,} 枚、{volume}表面積 "
+            f"{surface.area():.4g}")
+
+    return text
+
+
+def picture_of(surface: Surface) -> torch.Tensor:
+    """
+    面に影を付けて斜め上から見た図を描く関数
+
+    Parameters
+    ----------
+    surface: Surface
+        描く面
+
+    Returns
+    ----------
+    picture: torch.Tensor
+        (3, 縦, 横) の 0 から 1 の色
+    """
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+    # 面の向きと光の向きから明るさを決める. 開いた面の裏側は, 見る側を向いた面
+    # とみなす
+    elevation, turn = np.radians(ANGLES)
+    toward = np.array([np.cos(elevation) * np.cos(turn),
+                       np.cos(elevation) * np.sin(turn), np.sin(elevation)])
+    normals = surface.normals()
+    normals /= np.linalg.norm(normals, axis=1, keepdims=True).clip(1e-30)
+    normals *= np.where(normals @ toward < 0, -1, 1)[:, None]
+    light = np.array(LIGHT) / np.linalg.norm(LIGHT)
+    shades = 0.35 + 0.65 * (normals @ light).clip(0, 1)
+
+    # 形の大きさに合わせた枠に, 縦横の比を変えずに描く
+    figure = Figure(figsize=(PIXELS / 100,) * 2, dpi=100)
+    canvas = FigureCanvasAgg(figure)
+    axes = figure.add_subplot(projection="3d")
+    axes.add_collection3d(Poly3DCollection(
+        surface.corners(), facecolors=np.outer(shades, COLOR), linewidths=0,
+        antialiaseds=False
+    ))
+    lows, highs = surface.points.min(axis=0), surface.points.max(axis=0)
+    room = max(highs - lows) * 0.05
+    axes.set(
+        xlabel="x", ylabel="y", zlabel="z", xlim=(lows[0] - room,
+                                                   highs[0] + room),
+        ylim=(lows[1] - room, highs[1] + room),
+        zlim=(lows[2] - room, highs[2] + room)
+    )
+    axes.set_box_aspect(highs - lows + 2 * room)
+    axes.view_init(*ANGLES)
+    canvas.draw()
+    colors = np.asarray(canvas.buffer_rgba())[..., :3].copy()
+    picture = torch.from_numpy(colors).permute(2, 0, 1).float() / 255
+
+    return picture

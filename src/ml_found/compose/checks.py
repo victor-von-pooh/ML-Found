@@ -14,6 +14,8 @@ from ml_modelcontrol.formula.syntax import normal_name
 if TYPE_CHECKING:
     from ml_found.compose.definition import Composition
     from ml_found.compose.parts import Joint
+    from ml_modelcontrol.formula.compute import Formula
+    from ml_modelcontrol.formula.scope import Scope
 
 # 数, 名前の並び, true か false を書く項目 (行の種類ごと)
 NUMBERS = {"places": ("low", "high"), "unknowns": ("low", "high"),
@@ -29,6 +31,10 @@ RESERVED = ("loss", "batch_size", "extra")
 # 同時に解く組の数の上限と, 組ごとに分けて動かせない Optimizer
 MAX_STARTS = 1000
 JOINED = ("LBFGS", "Adafactor", "Muon")
+
+# 繰り返しの途中で値が大きくなりすぎたとみなす, 直前の回の値の大きさの下限. 0 で
+# 割る所や log で止まった繰り返しとは, 直し方が違う
+RUNAWAY = 1e6
 
 # 分割の名前と, 文の中での呼び方
 SPLITS = {"train": "学習", "valid": "検証", "test": "テスト"}
@@ -437,6 +443,56 @@ def unfinished_text(name: str, place: str) -> str:
     )
 
     return text
+
+
+def growth_text(
+    composition: "Composition", name: str, formula: "Formula", scope: "Scope",
+    place: str
+) -> str:
+    """
+    繰り返しの途中で値が大きくなりすぎて, 有限の数にならない式の, 直す所の文を
+    返す関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    name: str
+        式の名前
+    formula: Formula
+        式
+    scope: Scope
+        名前ごとの値 (式を計算した後のもの)
+    place: str
+        計算した件の説明 (学習の始めの回では空)
+
+    Returns
+    ----------
+    text: str
+        直す所の文 (繰り返しが原因でなければ空)
+    """
+    states = composition.uses(formula) & {*composition.book.owners}
+    for state in sorted(states):
+        path = scope[state]
+        if not isinstance(path, torch.Tensor):
+            continue
+
+        # 先頭の軸は, 始めの値と, 1 回ごとの値
+        path = path.detach().abs().reshape(len(path), -1)
+        broken = (~torch.isfinite(path)).any(1).nonzero()
+        first = int(broken[0]) if len(broken) else 0
+        if first and float(path[first - 1].max()) > RUNAWAY:
+            text = (
+                f"「{name}」の式の値が、始めの状態で有限の数になりません{place}。"
+                f"繰り返しの {state} が回を重ねるたびに大きくなり、"
+                f"{len(path) - 1:,} 回のうち {first:,} 回目で、計算できる大きさ"
+                f"を超えました。「次 {state} + 0.1 * (…)」のように 1 回に足す量"
+                "を小さくするか、「求める 3 x 3, -0.1..0.1」のように、式で使う求"
+                "める値の範囲を 0 の近くに狭くしてください。"
+            )
+            return text
+
+    return ""
 
 
 def place_name(split: str) -> str:

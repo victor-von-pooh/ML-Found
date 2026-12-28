@@ -1012,6 +1012,23 @@ def test_final_measure_is_taken_once(tmp_path: Path) -> None:
     }}}}, "steps には、1 以上の整数"),
     ({"loops": {"動き": {"steps": 3, "state": {"s": {"start": "0"}}}}},
      "「s」に next を書いて"),
+    # 回を重ねるたびに大きくなる値と, 途中で 0 で割る値. 直し方が違う
+    ({"loops": {"動き": {"steps": 60, "state": {
+        "s": {"start": "1 + 0 * p", "next": "10 * s"}
+    }}}, "terms": {"差": {"formula": "mean(s[-1])"}}},
+     "s が回を重ねるたびに大きくなり、60 回のうち 39 回目で、計算できる大きさ"),
+    ({"loops": {"動き": {"steps": 60, "state": {
+        "s": {"start": "1", "next": "s + 9 * s * exp(0 * mean(p))"}
+    }}}, "terms": {"差": {"formula": "mean(p) + s[-1]"}}},
+     "60 回のうち 39 回目で、計算できる大きさ"),
+    ({"loops": {"動き": {"steps": 6, "state": {
+        "s": {"start": "3 + 0 * p", "next": "s / (3 - s)"}
+    }}}, "terms": {"差": {"formula": "mean(s[-1])"}}},
+     "有限の数になりません。0 で割る所"),
+    ({"loops": {"動き": {"steps": 6, "state": {
+        "s": {"start": "3 + 0 * p", "next": "log(s - 2)"}
+    }}}, "terms": {"差": {"formula": "mean(s[-1])"}}},
+     "有限の数になりません。0 で割る所"),
     ({"measures": {"量": {"formula": "mean(p)", "better": "max"}}},
      "lower (小さいほど良い)"),
     ({"measures": {"量": {"formula": "mean(p)", "known": "p"}}},

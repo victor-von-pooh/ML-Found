@@ -185,7 +185,10 @@ class Sizer:
         size: torch.Tensor
             絶対値
         """
-        size = tensor_of(compute(tree, self.scope)).detach().abs()
+        # 式に書いた数は cpu にあるので, ほかの値と同じ機器に移して比較
+        size = tensor_of(compute(tree, self.scope)).detach().abs().to(
+            self.scope.device
+        )
 
         return size
 

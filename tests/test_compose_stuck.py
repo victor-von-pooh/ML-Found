@@ -9,7 +9,8 @@ import pytest
 import torch
 
 from ml_found.compose import definition_errors
-from test_compose import evaluation, learn
+from ml_found.compose.parts import CHUNK, Batches
+from test_compose import evaluation, learn, solution
 
 # 8 か所の住所 (横と縦), 荷物の重さ, 整数の締切と手間, 種類の番号
 PLACES = {
@@ -22,6 +23,30 @@ PLACES = {
     "手間": torch.tensor([3, 1, 4, 2, 9, 5, 6, 7]),
     "種類": torch.tensor([0, 1, 2, 0, 1, 2, 0, 1])
 }
+
+
+# 時刻の順に並んだ 640 件の入力. 前半は 0 で, 後半に上がる
+RISING = torch.relu(torch.linspace(-0.5, 0.5, 640))
+
+
+def only(*rows: int) -> torch.Tensor:
+    """
+    選んだ件だけが 1 で, ほかは 0 の 640 件の入力を作る関数
+
+    Parameters
+    ----------
+    rows: int
+        1 にする件の番号
+
+    Returns
+    ----------
+    values: torch.Tensor
+        件ごとの入力
+    """
+    values = torch.zeros(640)
+    values[list(rows)] = 1.0
+
+    return values
 
 
 def route(*formulas: str, count: int = 8, **parts: dict) -> dict:
@@ -178,6 +203,110 @@ def test_solved_without_effect(formula: str, words: Optional[str]) -> None:
         assert errors == []
     else:
         assert len(errors) == 1 and words in errors[0], errors
+
+
+@pytest.mark.parametrize("formula, shape, inputs, stops", [
+    # 1 回に渡す 32 件の中では, 値が変わらないことがある課題
+    ("mean((速さ * 入力 - 記録)^2)", [], RISING, False),
+    ("mean((速さ * 入力 - 記録)^2)", [], RISING.flip(0), False),
+    ("mean((速さ * 入力 - 記録)^2)", [], only(100, 401, 402), False),
+    # 件と 1 つずつ対応する値. いつも全ての件を渡す
+    ("mean((速さ * 入力 - 記録)^2)", [640], RISING, False),
+    ("mean((速さ * 入力 - 記録)^2)", [640], only(100, 401, 402), False),
+    # どの件でも値が変わらない課題
+    ("mean((速さ * 入力 - 記録)^2)", [], only(), True),
+    ("mean((速さ - 速さ) * 入力)", [], RISING, True),
+    ("mean((速さ * 入力 - 記録)^2)", [640], only(), True)
+], ids=["half", "reversed", "few", "paired-half", "paired-few", "zero",
+        "cancelled", "paired-zero"])
+def test_effect_is_looked_for_in_all_rows(
+    formula: str, shape: list[int], inputs: torch.Tensor, stops: bool
+) -> None:
+    """
+    データを小分けに渡す課題では, 全ての件で値が変わらないときだけ止めることを
+    確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        小さくする式
+    shape: list[int]
+        求める値の形
+    inputs: torch.Tensor
+        件ごとの入力
+    stops: bool
+        止めるか
+
+    Returns
+    ----------
+    None
+    """
+    rows = {"入力": inputs, "記録": 3 * inputs}
+    errors = definition_errors(
+        {"unknowns": {"速さ": {"shape": shape}},
+         "terms": {"差": {"formula": formula}}},
+        tensors={"train": rows, "valid": rows},
+        cfg={"data": {"batch_size": 32}}
+    )
+    assert len(errors) == int(stops), errors
+    assert all("「速さ」を無作為に" in error for error in errors)
+
+
+def test_rows_in_time_order_are_learned(tmp_path: Path) -> None:
+    """
+    前半の入力が 0 の, 時刻の順に並んだデータで学習し, 答えに届くことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    rows = {"入力": RISING, "記録": 3 * RISING}
+    _, run_dir = learn(
+        tmp_path, {"unknowns": {"速さ": {}}, "terms": {
+            "差": {"formula": "mean((速さ * 入力 - 記録)^2)"}
+        }}, tensors={"train": rows, "valid": rows}, epochs=40, rate=5e-2,
+        batch_size=32
+    )
+    assert solution(run_dir)["速さ"][0] == pytest.approx(3, rel=1e-2)
+
+
+@pytest.mark.parametrize("count, size", [
+    (640, 32), (CHUNK + 1, 32), (2 * CHUNK + 5, CHUNK + 3), (33, 32)
+])
+def test_rest_has_every_row(count: int, size: int) -> None:
+    """
+    全体から同じ間隔で選んだ件と, 残りを調べるための分け方が, 全ての件を同じ件
+    数ずつ渡すことを確かめる関数
+
+    Parameters
+    ----------
+    count: int
+        データの件数
+    size: int
+        1 回に渡す件数
+
+    Returns
+    ----------
+    None
+    """
+    batches = Batches({"番号": torch.arange(count)}, size, True)
+    chosen = batches.even()["番号"]
+    assert len(chosen.unique()) == size
+    assert chosen[0] == 0 and chosen[-1] == count - 1
+    parts = [batch["番号"] for batch in batches.rest()]
+    assert torch.cat(parts).unique().tolist() == list(range(count))
+    assert len({len(part) for part in parts}) == 1
+
+    # 1 回で全ての件を渡すなら, 残りは無い
+    whole = Batches({"番号": torch.arange(size)}, size, True)
+    assert whole.even()["番号"].tolist() == list(range(size))
+    assert list(whole.rest()) == []
 
 
 def test_level_search(tmp_path: Path) -> None:

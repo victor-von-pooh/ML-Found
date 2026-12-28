@@ -1471,7 +1471,9 @@ def trial_errors(
     errors = errors or batch_errors(composition, joint, first, "", True,
                                     not parted, last)
     if composition.searchable:
-        errors = errors or stuck_errors(composition, joint, first)
+        errors = errors or stuck_errors(
+            composition, joint, loaders["train"].even(), loaders["train"].rest
+        )
     if errors:
         return errors + unused_errors(composition, used)
     seen = {(batch_shape(first), not parted)}

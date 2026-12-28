@@ -690,11 +690,16 @@ class Batches:
     # データを 1 回分ずつ渡すもの. 値は, 件ごとに並べた tensor か, len() で
     # 件数を返し, 番号の tensor で選んだ件をつなげて返す入れ物. 大きさの違う
     # グラフは, 頂点と辺の表をつなげたまま入れ物で渡す
-    def __init__(self, tensors: Mapping[str, Any], size: int, shuffle: bool):
-        # 件ごとの値, 1 回に渡す件数, 並べ替えるかを保存
+    def __init__(
+        self, tensors: Mapping[str, Any], size: int, shuffle: bool,
+        turns: int = 1
+    ):
+        # 件ごとの値, 1 回に渡す件数, 並べ替えるか, 1 エポックに全ての件を渡す
+        # 回数を保存
         self.tensors = dict(tensors)
         self.size = size
         self.shuffle = shuffle
+        self.turns = turns
 
         # 件数と, 学習で最後に 1 件だけ余るかを保存. 1 件ではモデルの
         # BatchNorm が計算できないので, 余った件はその回だけ使わない
@@ -720,7 +725,7 @@ class Batches:
         """
         batches = math.ceil(self.count / self.size) - int(self.lone)
 
-        return batches
+        return batches * self.turns
 
     def __iter__(self) -> Iterator[dict]:
         """
@@ -735,14 +740,15 @@ class Batches:
         batches: Iterator[dict]
             名前から, 選んだ件の値
         """
-        order = (
-            torch.randperm(self.count) if self.shuffle
-            else torch.arange(self.count)
-        )
-        if self.lone:
-            order = order[:-1]
-        for index in order.split(self.size):
-            yield self.picked(index)
+        for _ in range(self.turns):
+            order = (
+                torch.randperm(self.count) if self.shuffle
+                else torch.arange(self.count)
+            )
+            if self.lone:
+                order = order[:-1]
+            for index in order.split(self.size):
+                yield self.picked(index)
 
     def picked(self, index: torch.Tensor) -> Batch:
         """

@@ -14,6 +14,7 @@ from ml_found.compose.checks import place_name
 from ml_found.compose.labels import (
     first_number, named_values, row_title, table_size
 )
+from ml_found.compose.portable import save_formulas
 from ml_found.compose.slices import is_layered, sheet_rows, sheets_text
 from ml_found.compose.solids import save_solid
 from ml_found.compose.uses import (
@@ -843,6 +844,7 @@ def save_uses(
                 f"使う値「{name}」の見本を残せませんでした: {reason}",
                 exc_info=not known
             )
+    save_formulas(viewer, composer)
 
 
 def beside_label(label: str, index: int) -> str:

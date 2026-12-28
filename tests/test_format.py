@@ -12,6 +12,7 @@ import torch
 from torch import nn
 import yaml
 
+from ml_found.compose.portable import INDEX_FORMAT_VERSION
 from ml_found.config.loader import load_project_config
 from ml_found.config.source import JOB_ENV, SOURCE_FORMAT_VERSION
 from ml_found.experiment.results import (
@@ -28,6 +29,7 @@ from ml_found.rl import TRAJECTORY_FORMAT_VERSION, Trajectory, save_trajectory
 from ml_found.training.finetune import TRAINED_WEIGHTS_VERSION
 from ml_found.training.status import FORMAT_VERSION
 from ml_found.training.trainer import Trainer
+from test_compose import learn
 from test_no_params import DistanceTrainer, make_model
 from test_trainer import make_loader, regression_step
 
@@ -577,6 +579,48 @@ def test_trajectory_files_match_format(tmp_path: Path) -> None:
     for column in header:
         name = re.sub(r"_\d+$", "_<番号>", column)
         assert name in documented
+
+
+def test_formulas_match_format(tmp_path: Path) -> None:
+    """
+    式の値の定義の一覧 (formulas/index.json) と重みの置き方が
+    docs/FORMAT.md の形と合うことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # データから計算する値 (定義と重みが残る) と, 求めた数だけの値 (理由だけ)
+    generator = torch.Generator().manual_seed(0)
+    tensors = {split: {"x": torch.rand(8, 3, generator=generator)}
+               for split in ("train", "valid")}
+    _, run_dir = learn(tmp_path, {
+        "unknowns": {"w": {"shape": [3]}},
+        "terms": {"差": {"formula": "mean((x @ w - 1)^2)"}},
+        "uses": {"重み": {"formula": "w"}, "予測": {"formula": "x @ w"}}
+    }, tensors=tensors, epochs=1)
+    index = json.loads(
+        (run_dir / "formulas" / "index.json").read_text(encoding="utf-8")
+    )
+    assert index["format_version"] == INDEX_FORMAT_VERSION == 1
+    assert index["weights"] == "weights.pt"
+    documented = documented_keys("### formulas")
+    assert all(set(item) == documented for item in index["formulas"])
+    assert [item["name"] for item in index["formulas"]] == ["重み", "予測"]
+    missing, left = index["formulas"]
+    assert missing["spec"] is None and missing["reason"].endswith("。")
+    assert left["spec"] == "2.yaml" and left["reason"] is None
+    assert sorted(path.name for path in (run_dir / "formulas").iterdir()) == [
+        "2.yaml", "index.json", "weights.pt"
+    ]
+    weights = torch.load(run_dir / "formulas" / "weights.pt",
+                         weights_only=True)
+    assert list(weights) == ["fixed.w"]
 
 
 def test_source_job_first_experiment_only(

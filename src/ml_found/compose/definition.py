@@ -178,6 +178,10 @@ class Composition:
         # 1 回に渡す件数を減らせば, 小分けに渡せる課題か
         self.divisible = False
 
+        # 固定したモデルの値のうち, 学習の前に計算してデータに加えたものの名前を
+        # 用意 (keep_fixed で決める)
+        self.saved: frozenset = frozenset()
+
         # 途中の量と繰り返しを保存
         self.book = Book(
             models, self.settings["values"], self.settings["loops"],

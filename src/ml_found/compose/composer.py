@@ -16,6 +16,7 @@ from ml_found.compose.definition import (
     STAGES, Composition, Remake, joint_of, loaders_of, pair_rows, plain,
     zero_slopes
 )
+from ml_found.compose.once import keep_fixed
 from ml_found.compose.pairing import crowd_told, paired_note
 from ml_found.compose.parts import (
     Joint, Multiplier, Unknowns, batch_count
@@ -673,6 +674,7 @@ def train_composition(
         composer = search_composition(composition, experiment, tensors)
         return composer
     joint = joint_of(composition, networks, seed)
+    tensors = keep_fixed(composition, joint, tensors, experiment)
     pair_rows(composition, joint, tensors, batch_size_of(cfg), cfg)
     loaders = loaders_of(composition, tensors, batch_size_of(cfg))
     note = paired_note(composition)

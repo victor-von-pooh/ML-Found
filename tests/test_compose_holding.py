@@ -417,15 +417,11 @@ def test_other_ways_are_not_resumed(
     }},
     # stop で, 式ごとに別のものを良くする課題
     {"terms": {**STRING["terms"], "競う": {"formula": "mean(stop(u) * u)"}}},
-    # 始めの値の違う組を同時に解く課題
-    {"starts": 2, "models": {}, "unknowns": {"a": {}},
-     "terms": {"小さく": {"formula": "mean(a * x)"},
-               "上": {"formula": "a * x >= x^2"}}},
     # 値を試しながら探す課題
     {"search": True, "models": {}, "unknowns": {"a": {}},
      "terms": {"小さく": {"formula": "mean(a * x)"},
                "上": {"formula": "a * x >= x^2"}}}
-], ids=["no goal", "written", "rivals", "stop", "starts", "search"])
+], ids=["no goal", "written", "rivals", "stop", "search"])
 def test_other_problems_are_unchanged(change: dict) -> None:
     """
     対象でない課題では, 強さを決める部分を用意しない

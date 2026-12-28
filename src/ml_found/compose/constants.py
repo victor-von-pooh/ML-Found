@@ -12,7 +12,8 @@ from ml_modelcontrol.formula.syntax import FormulaError, parse_formula
 
 
 def constants_of(
-    settings: Mapping[str, Any], given: Optional[Mapping[str, Any]] = None
+    settings: Mapping[str, Any], given: Optional[Mapping[str, Any]] = None,
+    draw: int = 0
 ) -> dict:
     """
     決まっている値を, 書いた形に合わせて計算する関数
@@ -27,6 +28,8 @@ def constants_of(
         渡したデータを使える)
     given: Optional[Mapping[str, Any]] = None
         件に依らず毎回渡すデータ
+    draw: int = 0
+        乱数の番号 (乱数を変えて計算し直すときだけ, 0 でない数)
 
     Returns
     ----------
@@ -43,7 +46,9 @@ def constants_of(
              if isinstance(item, str)}
     values.update({name: table_of(name, item)
                    for name, item in settings.items() if name not in texts})
-    scope = Scope(values, Book(rows=texts), generator=generator_of("constant"))
+    scope = Scope(values, Book(rows=texts), generator=generator_of(
+        "constant", draw
+    ))
     for name in texts:
         try:
             value = scope[name]

@@ -425,7 +425,7 @@ def rows_of(value: Any) -> int:
     return count
 
 
-def unfinished_text(name: str, place: str) -> str:
+def unfinished_text(name: str, place: str, learned: bool = True) -> str:
     """
     値が有限の数にならない式の, 直す所の文を返す関数
 
@@ -435,6 +435,8 @@ def unfinished_text(name: str, place: str) -> str:
         式の名前
     place: str
         計算した件の説明 (学習の始めの回では空)
+    learned: bool = True
+        学習で値が変わる課題か (計算だけの課題には, 始めの状態が無い)
 
     Returns
     ----------
@@ -442,9 +444,9 @@ def unfinished_text(name: str, place: str) -> str:
         直す所の文
     """
     text = (
-        f"「{name}」の式の値が、始めの状態で有限の数になりません{place}。0 で"
-        "割る所や、log と sqrt に 0 以下の値が入る所、データの欠損が無いかを"
-        "確認してください。"
+        f"「{name}」の式の値が、{'始めの状態で' if learned else ''}有限の数に"
+        f"なりません{place}。0 で割る所や、log と sqrt に 0 以下の値が入る所、"
+        "データの欠損が無いかを確認してください。"
     )
 
     return text
@@ -487,13 +489,18 @@ def growth_text(
         broken = (~torch.isfinite(path)).any(1).nonzero()
         first = int(broken[0]) if len(broken) else 0
         if first and float(path[first - 1].max()) > RUNAWAY:
+            # 計算だけの課題には, 始めの状態も, 求める値も無い
+            learned = not composition.calculated
             text = (
-                f"「{name}」の式の値が、始めの状態で有限の数になりません{place}。"
+                f"「{name}」の式の値が、{'始めの状態で' if learned else ''}"
+                f"有限の数になりません{place}。"
                 f"繰り返しの {state} が回を重ねるたびに大きくなり、"
                 f"{len(path) - 1:,} 回のうち {first:,} 回目で、計算できる大きさ"
                 f"を超えました。「次 {state} + 0.1 * (…)」のように 1 回に足す量"
-                "を小さくするか、「求める 3 x 3, -0.1..0.1」のように、式で使う求"
-                "める値の範囲を 0 の近くに狭くしてください。"
+                "を小さく" + (
+                    "するか、「求める 3 x 3, -0.1..0.1」のように、式で使う求め"
+                    "る値の範囲を 0 の近くに狭く" if learned else ""
+                ) + "してください。"
             )
             return text
 

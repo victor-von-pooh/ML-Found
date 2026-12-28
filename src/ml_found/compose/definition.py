@@ -52,7 +52,8 @@ from ml_modelcontrol.formula.book import PROGRESS, STEP, Book
 from ml_modelcontrol.formula.compute import Formula, compute
 from ml_modelcontrol.formula.scope import RowError, Scope
 from ml_modelcontrol.formula.syntax import (
-    CONSTANTS, DRAWS, FUNCTIONS, FormulaError, formula_names, normal_name
+    CONSTANTS, DRAWS, FUNCTIONS, FormulaError, formula_names, normal_name,
+    parse_formula
 )
 
 # compose に書かなかった項目の値. points は範囲から 1 回に引く点の数, steps は
@@ -146,10 +147,12 @@ class RowScope(Scope):
 class Composition:
     def __init__(
         self, definition: Mapping, given: Optional[Mapping] = None,
-        remake: Optional[Remake] = None
+        remake: Optional[Remake] = None, draw: int = 0
     ):
-        # 1 歩分の値を作り替える関数を保存
+        # 1 歩分の値を作り替える関数と, 毎回同じにする乱数の番号を保存 (乱数を変
+        # えて計算し直すときだけ, 0 でない数にする)
         self.remake = remake
+        self.draw = draw
 
         # 使う値の表に並べる, 行の名前の入れ物を用意 (train_composition に渡し
         # た row_names)
@@ -218,7 +221,7 @@ class Composition:
         with double_numbers(self.searched):
             self.fixed = constants_of(
                 self.settings["constants"],
-                doubled(given) if self.searched else given
+                doubled(given) if self.searched else given, draw
             )
 
         # 件に依らず毎回渡すデータの名前を保存
@@ -253,6 +256,51 @@ class Composition:
         searched = wants_search(self.settings) or self.law is not None
 
         return searched
+
+    @property
+    def calculated(self) -> bool:
+        """
+        学ぶものが無く, 書いた計算をそのまま行う課題かを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        calculated: bool
+            小さくする式, 満たす式, 求める値, モデルのどれも無ければ True
+        """
+        calculated = not any(
+            self.settings[part] for part in ("terms", "unknowns", "models")
+        )
+
+        return calculated
+
+    @property
+    def drawn(self) -> bool:
+        """
+        測る式の値が, 引く乱数で変わるかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        drawn: bool
+            範囲の点か, 乱数の関数を使うなら True (決まっている値の式も調べる)
+        """
+        fixed = [parse_formula(item, mixed=True) for item
+                 in self.settings["constants"].values()
+                 if isinstance(item, str)]
+        used = frozenset().union(
+            *(self.uses(formula) for formula in self.measures.values()),
+            *(self.reached(tree) for tree in fixed)
+        )
+        drawn = bool(used & {*self.places, *DRAWS})
+
+        return drawn
 
     @property
     def law(self) -> Optional[str]:
@@ -650,7 +698,7 @@ class Composition:
             ように)
         """
         generator = generator_of(
-            "search" if self.searched else f"check {split}"
+            "search" if self.searched else f"check {split}", self.draw
         )
 
         return generator
@@ -671,8 +719,11 @@ class Composition:
         Returns
         ----------
         losses: dict
-            loss (合計) と, 式の名前ごとの重みを掛ける前の値
+            loss (合計) と, 式の名前ごとの重みを掛ける前の値 (小さくする式も
+            満たす式も無い計算だけの課題では空)
         """
+        if not self.terms:
+            return {}
         parts = {name: term.formula.value(self.scope_of(name, scope))
                  for name, term in self.terms.items()}
         loss = sum(self.shares(scope, parts, multipliers).values())
@@ -1032,7 +1083,8 @@ def loaders_of(
     if not tensors:
         loaders = {
             "train": Points(places, points, int(settings["steps"])),
-            **{split: Points(places, checks, 1, split) for split in CHECKS}
+            **{split: Points(places, checks, 1, split, composition.draw)
+               for split in CHECKS}
         }
     else:
         loaders = {}
@@ -1045,7 +1097,8 @@ def loaders_of(
                                   len(batches) if split == "train" else 1)
             loaders[split] = batches if not places else Mixed(batches, Points(
                 places, points if split == "train" else checks,
-                len(batches), split if split in CHECKS else None
+                len(batches), split if split in CHECKS else None,
+                composition.draw
             ))
 
     return loaders
@@ -1949,7 +2002,9 @@ def batch_errors(
                     errors.append(growth_text(
                         composition, name, formula,
                         composition.scope_of(name, scope), place
-                    ) or unfinished_text(name, place))
+                    ) or unfinished_text(
+                        name, place, not composition.calculated
+                    ))
             elif learned and name in formulas:
                 found = moved_names(composition, joint, name, value)
                 moved |= found
@@ -2399,10 +2454,19 @@ def setting_errors(
             f"best には、最良の時点を選ぶ測る式の名前を書いてください ({best} "
             "は、測る式に無いか、学習の後だけに測る式です)。"
         )
-    if not parts["terms"]:
-        errors.append("小さくする式か、満たす式を 1 つ以上書いてください。")
-    if not parts["models"] and not parts["unknowns"]:
-        errors.append("学習するモデルか、求める値を 1 つ以上書いてください。")
+    if parts["models"] or parts["unknowns"]:
+        if not parts["terms"]:
+            errors.append("小さくする式か、満たす式を 1 つ以上書いてください。")
+    elif parts["terms"]:
+        errors.append(
+            "学習するモデルか、求める値を 1 つ以上書いてください。計算した値を"
+            "見るだけなら、terms の式を measures に移してください。"
+        )
+    elif not parts["measures"] and not parts["uses"]:
+        errors.append(
+            "小さくする式と、学習するモデルか求める値を書いてください。計算した"
+            "値を見るだけなら、measures か uses に式を書いてください。"
+        )
 
     # 名前
     states = [state for loop in parts["loops"].values()

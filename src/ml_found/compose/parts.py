@@ -918,15 +918,17 @@ class Joint(nn.Module):
 class Points:
     def __init__(
         self, places: Mapping[str, Mapping], count: int, batches: int,
-        split: Optional[str] = None
+        split: Optional[str] = None, draw: int = 0
     ):
         # 座標の範囲と列の数, 1 回に引く点の数, 引く回数を保存
         self.places = dict(places)
         self.count = count
         self.batches = batches
 
-        # 毎回同じ点にする場合の分割の名前を保存 (None なら学習の乱数で引く)
+        # 毎回同じ点にする場合の分割の名前と乱数の番号を保存 (名前が None なら学
+        # 習の乱数で引く)
         self.split = split
+        self.draw = draw
 
     def __len__(self) -> int:
         """
@@ -958,7 +960,7 @@ class Points:
         """
         generator = None
         if self.split is not None:
-            generator = generator_of(f"points {self.split}")
+            generator = generator_of(f"points {self.split}", self.draw)
         for _ in range(self.batches):
             yield {
                 name: item["low"] + (item["high"] - item["low"]) * torch.rand(

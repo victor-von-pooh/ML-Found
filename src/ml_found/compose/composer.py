@@ -966,6 +966,14 @@ def train_composition(
     if errors:
         raise ValueError("\n".join(errors))
 
+    # 学ぶものの無い課題は, 書いた計算をそのまま行う
+    if composition.calculated:
+        from ml_found.compose.calculator import calculate_composition
+
+        composer = calculate_composition(definition, experiment, tensors,
+                                         given, remake, row_names)
+        return composer
+
     # 0 として進める微分は, 学習の記録と結果の説明に残す
     notes = zero_slopes(composition, data_names(tensors))[1]
     for note in notes:

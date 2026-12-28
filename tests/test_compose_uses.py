@@ -1981,8 +1981,13 @@ def test_use_errors(use: dict, words: str) -> None:
     ((28, 28), torch.float32, ("image", 28, 28)),
     ((3, 32, 24), torch.float32, ("image", 32, 24)),
     ((2, 8, 8), torch.complex64, ("image", 8, 8)),
-    ((16, 8, 8), torch.float32, ("file", 16, 8, 8)),
-    ((3, 8, 8, 8), torch.float32, ("file", 3, 8, 8, 8))
+    ((16, 8, 8), torch.float32, ("sheets", 16, 8, 8)),
+    ((3, 8, 8, 8), torch.float32, ("sheets", 3, 8, 8, 8)),
+    ((1, 12, 12, 12), torch.complex64, ("sheets", 1, 12, 12, 12)),
+    # チャンネルが多すぎる立体と, 回, 点, 座標 と並ぶ動きの記録
+    ((5, 8, 8, 8), torch.float32, ("file", 5, 8, 8, 8)),
+    ((50, 20, 3), torch.float32, ("file", 50, 20, 3)),
+    ((2, 2, 2, 8, 8), torch.float32, ("file", 2, 2, 2, 8, 8))
 ])
 def test_way(shape: tuple, kind: Any, way: tuple) -> None:
     """

@@ -124,19 +124,8 @@ def save_results(
 
     # 測る式の値と, 既知の値
     if composition.measures:
-        row, better, known = {}, {}, composition.known()
-        for name, item in composition.settings["measures"].items():
-            row[name] = after["values"][name]
-            row[f"{name}_baseline"] = before["values"][name]
-            if name in known:
-                row[f"{name}_known"] = known[name]
-            # 向きの無い値 (使ったお金など) は, 読む側が良し悪しを決めない
-            # ように, 向きは残さない
-            if item.get("better"):
-                better[name] = item["better"]
-        save_evaluation(experiment, "measures", row, split, baseline=rival,
-                        epoch=epoch, better=better,
-                        description=noted("確認に使う値", note + rates))
+        save_measures(composition, experiment, split, after["values"], epoch,
+                      note + rates, before["values"], rival)
 
     # 求めた値と, 学んだモデルの出力の図
     if composition.settings["unknowns"]:
@@ -149,6 +138,53 @@ def save_results(
             f"{row['name']}: {row['value']:.6g} (比べる相手 "
             f"{row['value_baseline']:.6g}: {rival})"
         )
+
+
+def save_measures(
+    composition: Composition, experiment: "Experiment", split: str,
+    values: Mapping, epoch: int, note: str = "",
+    before: Optional[Mapping] = None, rival: Optional[str] = None
+) -> None:
+    """
+    測る式の値と, 比べる相手の値と, 既知の値を実験に書く関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行 (測る式のあるもの)
+    experiment: Experiment
+        実験
+    split: str
+        測った分割
+    values: Mapping
+        測る式の名前から値
+    epoch: int
+        測った重みのエポック
+    note: str = ""
+        説明に足す, 結果の読み方の文
+    before: Optional[Mapping] = None
+        測る式の名前から, 比べる相手の値 (比べる相手が無ければ None)
+    rival: Optional[str] = None
+        比べる相手の名前
+
+    Returns
+    ----------
+    None
+    """
+    row, better, known = {}, {}, composition.known()
+    for name, item in composition.settings["measures"].items():
+        row[name] = values[name]
+        if before is not None:
+            row[f"{name}_baseline"] = before[name]
+        if name in known:
+            row[f"{name}_known"] = known[name]
+        # 向きの無い値 (使ったお金など) は, 読む側が良し悪しを決めないように,
+        # 向きは残さない
+        if item.get("better"):
+            better[name] = item["better"]
+    save_evaluation(experiment, "measures", row, split, baseline=rival,
+                    epoch=epoch, better=better,
+                    description=noted("確認に使う値", note))
 
 
 def save_starts(

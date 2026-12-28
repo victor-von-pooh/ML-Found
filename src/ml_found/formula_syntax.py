@@ -160,7 +160,8 @@ FUNCTIONS = {
                "label": "最小の値の番号。軸が 2 つ以上なら、argmin(x, dim=-1) "
                         "のように軸を書く"},
     "argsort": {"args": (1, 1), "options": ("dim",),
-                "label": "小さい順に並べたときの番号"},
+                "label": "最後の軸に沿って、小さい順に並べたときの番号。表の列"
+                         "ごとなら argsort(x, dim=0)"},
     "sum_at": {"args": (3, 3), "options": ("dim",),
                "label": "番号ごとの合計。sum_at(v, i, n) の k 番目は、i が k "
                         "の位置にある v を全て足した値 (そういう位置が"
@@ -175,13 +176,20 @@ FUNCTIONS = {
                         "はマイナスの無限大 (整数なら、最も小さい整数)"},
     # 並びと格子
     "roll": {"args": (2, 2), "options": ("dim",),
-             "label": "端をつないでずらす。roll(x, 1)"},
-    "diff": {"args": (1, 1), "options": ("dim",), "label": "隣との差"},
-    "cumsum": {"args": (1, 1), "options": ("dim",), "label": "累計 (整数なら整数)"},
+             "label": "端をつないでずらす。roll(x, 1)。dim を書かなければ最後の"
+                      "軸をずらすので、列が 2 つ以上ある表の行をずらすときは "
+                      "roll(x, 1, dim=0)"},
+    "diff": {"args": (1, 1), "options": ("dim",),
+             "label": "最後の軸の、隣との差。表の行どうしなら diff(x, dim=0)"},
+    "cumsum": {"args": (1, 1), "options": ("dim",),
+               "label": "最後の軸に沿った累計 (整数なら整数)。表の上の行から"
+                        "足すなら cumsum(x, dim=0)"},
     "cumprod": {"args": (1, 1), "options": ("dim",),
-                "label": "先頭から順に掛けた積"},
+                "label": "最後の軸に沿って、先頭から順に掛けた積。表の上の行か"
+                         "ら掛けるなら cumprod(x, dim=0)"},
     "sort": {"args": (1, 1), "options": ("dim",),
-             "label": "小さい順に並べる"},
+             "label": "最後の軸に沿って、小さい順に並べる。表の列ごとに並べる"
+                      "なら sort(x, dim=0)"},
     "fft": {"args": (1, 1), "options": ("dim",),
             "label": "フーリエ変換 (大きさを保つ)"},
     "ifft": {"args": (1, 1), "options": ("dim",),

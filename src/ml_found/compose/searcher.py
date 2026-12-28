@@ -4,9 +4,10 @@
 import ast
 import hashlib
 import json
+import math
 import operator
 import warnings
-from typing import TYPE_CHECKING, Any, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 
 import torch
 
@@ -753,6 +754,12 @@ def report_search(searcher: Searcher, loaders: Mapping[str, Any]) -> None:
     note = "試した中で最も良い解で、最良とは限りません。"
     if composition.book.random:
         note += RANDOM_NOTE
+    if found.tried > 1 and is_level([*found.history, *rival.history]):
+        note += (
+            f"{found.tried:,} 回試しても、始めに無作為に選んだ組より良い組は"
+            "ありませんでした。どの答えでも値が同じかもしれないので、式を確認し"
+            "てください。"
+        )
     if not found.feasible:
         names = "、".join(searcher.unmet()) or "なし"
         note += (
@@ -769,6 +776,29 @@ def report_search(searcher: Searcher, loaders: Mapping[str, Any]) -> None:
     save_results(searcher, loaders[split], split, after, before,
                  name, note)
     save_search(searcher, name, note)
+
+
+def is_level(history: Iterable[Mapping[str, Any]]) -> bool:
+    """
+    探し始めてから, 良さが丸めの分しか変わらなかったかを返す関数
+
+    Parameters
+    ----------
+    history: Iterable[Mapping[str, Any]]
+        最良の組が変わった記録 (cost と broken を読む)
+
+    Returns
+    ----------
+    level: bool
+        どの記録も同じ値なら True
+    """
+    history = list(history)
+    level = bool(history) and all(
+        math.isclose(item[key], history[0][key], rel_tol=1e-9, abs_tol=1e-12)
+        for item in history for key in ("cost", "broken")
+    )
+
+    return level
 
 
 def save_search(searcher: Searcher, name: str, note: str) -> None:

@@ -149,6 +149,58 @@ def test_undecided_pair_is_told(
     assert max(moved) >= 0.1 * 5.5
 
 
+# 片方の値が範囲 (0.5 から 6) の端の近くにあり, 初めにずらす値を余りの広い方へ動
+# かすと, もう片方が端に当たる課題. 式と, 学習を始める値
+ENDS = {
+    "和": ("a + b", 3.0, 1.0), "差": ("a - b", 3.4, 0.9),
+    "積": ("a * b", 3.0, 0.55), "比": ("a / b", 3.5, 0.55),
+    # もう片方が, 範囲の上の端に近い
+    "和の上": ("a + b", 3.5, 5.6), "比の上": ("b / a", 2.0, 5.8)
+}
+
+
+@pytest.mark.parametrize("name", ENDS)
+@pytest.mark.parametrize("turned", [False, True])
+def test_undecided_pair_near_ends_is_told(
+    tmp_path: Path, name: str, turned: bool
+) -> None:
+    """
+    片方の値が範囲の端の近くにあっても, 動ける側の別の答えを伝えることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        決まっている量
+    turned: bool
+        2 つの値を並べる順を逆にするか
+
+    Returns
+    ----------
+    None
+    """
+    model, *begun = ENDS[name]
+    starts = dict(zip("ab", begun))
+    definition = problem(f"({model}) * 長さ", *("ba" if turned else "ab"))
+    for key, start in starts.items():
+        definition["unknowns"][key]["start"] = start
+    value = eval(model, dict(starts))
+    given = {**MEASURED, "値": value * LENGTH + NOISE}
+    _, run_dir = learn(tmp_path, definition, given=given, epochs=30,
+                       rate=0.02)
+    rows = {row["name"]: row for row in evaluation(run_dir, "another")["rows"]
+            if row["kind"] == part.LOOSE}
+    assert set(rows) == {"a", "b"} and TOLD in told(run_dir)
+    for side in ("value", "another"):
+        found = {key: row[side] for key, row in rows.items()}
+        assert eval(model, dict(found)) == pytest.approx(value, rel=0.01)
+        assert all(0.5 <= item <= 6 for item in found.values())
+    moved = [abs(row["another"] - row["value"]) for row in rows.values()]
+    assert max(moved) >= 0.1 * 5.5 * 0.999
+
+
 # 1 つに決まる課題と, 値が決まらなくてもおかしくない課題
 DECIDED = {
     "係数 1 つ": problem("a * 長さ", "a"),
@@ -158,6 +210,12 @@ DECIDED = {
     "範囲の端の 1 つ": {
         **problem("a * 長さ + b", "a", "b"),
         "unknowns": {"a": {"low": 0, "high": 2}, "b": {"low": 0, "high": 6}}
+    },
+    # 和が 2 つの下限の和に近いので, 範囲によって値が決まる
+    "範囲で決まる和": {
+        **problem("(a + b) * 長さ * 2.5 / 1.2", "a", "b"),
+        "unknowns": {name: {"low": 0.5, "high": 6, "start": 0.6}
+                     for name in "ab"}
     },
     # 小さい値を選ぶ式がある
     "選び方を書いた": {
@@ -176,6 +234,11 @@ DECIDED = {
     # 目標の数はデータではない
     "目標": {**problem("a", "a", "b"),
            "terms": {"ずれ": {"formula": "mean((長さ * 0 + a + b - 4)^2)"}}},
+    # 今ある量に 2 つの量を足して, 名前を付けた目標の数に近づける
+    "足した量の目標": {
+        **problem("a", "a", "b"), "constants": {"目標": 6},
+        "terms": {"ずれ": {"formula": "mean((長さ + a + b - 目標)^2)"}}
+    },
     # 測った長さから計算した費用も, 決めた数に近づけるだけなら測定ではない
     "測った長さの費用": {**problem("a", "a", "b"), "terms": {
         "費用": {"formula": "(sum(長さ) * a + sum(長さ) * b - 40)^2"}}},

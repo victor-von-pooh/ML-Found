@@ -674,9 +674,32 @@ class Multiplier(nn.Module):
         ))
         self.last.copy_(worst)
         self.waited.zero_()
-        self.missed = (broken.abs() > MET * torch.minimum(
-            size, self.written
-        )).reshape(self.last.numel(), -1).any(1)
+        self.judge(broken)
+
+    def judge(
+        self, broken: torch.Tensor, row: Optional[int] = None
+    ) -> None:
+        """
+        条件を破っているかを決め直す関数
+
+        Parameters
+        ----------
+        broken: torch.Tensor
+            破った量
+        row: Optional[int] = None
+            破った量を測った組の番号 (None なら全ての組)
+
+        Returns
+        ----------
+        None
+        """
+        bound = MET * torch.minimum(self.size(), self.written)
+        if row is None:
+            self.missed = (broken.abs() > bound).reshape(
+                self.last.numel(), -1
+            ).any(1)
+        else:
+            self.missed[row] = bool((broken.abs() > bound[row]).any())
 
     def size(self) -> torch.Tensor:
         """

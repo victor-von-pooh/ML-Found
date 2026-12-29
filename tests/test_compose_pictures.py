@@ -92,7 +92,7 @@ def test_channel_brightness() -> None:
     assert rows == [1, 0, 0, 1, 1]
     assert text == (
         "明るさはチャンネルごとに合わせ、1 は黒が 2、白が 4、2 は黒が 100、白が "
-        "300、ほか は黒が 0、白が 1 です。"
+        "300、ほかは黒が 0、白が 1 です。"
     )
 
 
@@ -125,6 +125,40 @@ def test_color_words(values: list, words: str) -> None:
     assert text == words
     _, text = joined_picture({"元": image, "形": image[:, :1]})
     assert text.startswith("黒が ") and "赤" not in text
+
+
+def test_photo_keeps_its_brightness() -> None:
+    """
+    写真と深度が並ぶ絵では, 写真を元の明るさで描き, 深度どうしの明るさはそろえる
+    ことを確かめる関数
+    """
+    ones = torch.ones(1, 1, 8, 8)
+    photo = torch.tensor([0.2, 0.9])[:, None, None, None] * ones.expand(
+        2, 3, -1, -1
+    )
+    depth = torch.tensor([0.0, 5.0])[:, None, None, None] * ones
+    rows = {"image": photo, "depth": depth, "答え": 0.5 * depth}
+    picture, text = joined_picture(rows)
+    side = SIDE + GAP
+    drawn = [[round(float(picture[0, row * side, column * side]), 3)
+              for column in range(2)] for row in range(3)]
+    assert drawn == [[0.2, 0.9], [0, 1], [0, 0.5]]
+    assert text == (
+        "image は元の明るさのままです。ほかは黒が 0、白が 5 です。"
+    )
+
+    # 標準化した写真は, 写真の値の範囲で描く
+    picture, text = joined_picture({**rows, "image": 4 * photo - 2})
+    assert float(picture[0, 0, side]) == 1
+    assert text.startswith("image は黒が -1.2、白が 1.6 です。ほかは")
+
+    # チャンネルごとに合わせる段と並んでも同じ
+    _, text = joined_picture({"image": photo, "場 1": depth, "場 2": -1 - depth},
+                             {"場 1": "1", "場 2": "2"})
+    assert text == (
+        "image は元の明るさのままです。明るさはチャンネルごとに合わせ、1 は黒が "
+        "0、白が 5、2 は黒が -6、白が -1 です。"
+    )
 
 
 @pytest.mark.parametrize(("scales", "count"), [

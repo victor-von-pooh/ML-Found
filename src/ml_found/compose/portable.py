@@ -176,6 +176,7 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
                 )
         else:
             item["spec"] = f"{index}.yaml"
+            add_columns(spec, use.takes or {}, sources)
             dump_spec(spec, place / item["spec"])
             state.update(weights)
             if handed is not None and handed.samples:
@@ -327,6 +328,36 @@ def borrowed(takes: Mapping, sources: Mapping[str, Any]) -> dict:
                            for name, source in files.items()}}
 
     return found
+
+
+def add_columns(
+    spec: dict, takes: Mapping, sources: Mapping[str, Any]
+) -> None:
+    """
+    配列か表で渡す名前のうち, データの値をそのまま使うものの, データセットの中の名
+    前を定義の ui に足す関数
+
+    文字の列は, 種類に付けた番号で学習する. 推論パッケージを作る側が, 列の種類の名
+    前を探して, 番号の代わりに名前でも渡せるようにするために使う
+
+    Parameters
+    ----------
+    spec: dict
+        定義 (書き足す)
+    takes: Mapping
+        渡す名前から, 読み方を借りるデータの名前 (配列か表で渡すなら None)
+    sources: Mapping[str, Any]
+        式の名前から, データセットの中の名前
+
+    Returns
+    ----------
+    None
+    """
+    columns = {name: sources[name] for name in spec["inputs"]
+               if name in takes and takes[name] is None
+               and isinstance(sources.get(name), str)}
+    if columns:
+        spec["ui"] = {**(spec.get("ui") or {}), "columns": columns}
 
 
 def write_samples(path: Path, samples: Mapping[str, np.ndarray]) -> None:

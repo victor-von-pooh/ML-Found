@@ -210,6 +210,60 @@ def test_rate_of_borrowed_sound_is_left(
     assert item["reason"] is None and item["rates"] == rates
 
 
+def test_columns_of_taken_data_are_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    データの値を表で渡す名前には, データセットの中の列の名前が定義の ui に残り, 計算
+    した値を渡す名前には残らないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    names = {"材質": "材質 (棒)", "強さ": "強さ", "温度": "温度"}
+    monkeypatch.setattr(portable, "sources_of", lambda _: names)
+    generator = torch.Generator().manual_seed(0)
+    tensors = {split: {
+        "材質": torch.randint(3, (20, 1), generator=generator).float(),
+        "強さ": torch.rand(20, 1, generator=generator),
+        "温度": torch.rand(20, 1, generator=generator)
+    } for split in ("train", "valid")}
+    passed = "cat(one_hot(材質[:, 0], 3), 強さ, 場所, dim=1)"
+    definition = {
+        "models": {"u": {}},
+        "values": {"場所": "uniform_noise(強さ)", "渡す値": passed},
+        "terms": {"差": {"formula": "mean((u(渡す値) - 温度)^2)"}},
+        "uses": {
+            "好きな場所の温度": {
+                "formula": "u(渡す値)",
+                "takes": {"場所": None, "強さ": None, "材質": None}
+            },
+            "途中からの温度": {"formula": "u(渡す値)",
+                             "takes": {"渡す値": None}},
+            "棒の温度": {"formula": f"u({passed.replace('場所', '0 * 強さ')})"}
+        }
+    }
+    _, run_dir = learn(tmp_path, definition, {"u": network({"x": 5}, 1)},
+                       tensors=tensors, epochs=1)
+    models, reasons = left(run_dir)
+    assert not reasons
+    spec = models["好きな場所の温度"].spec
+    assert spec["ui"] == {"columns": {
+        name: names[name] for name in spec["inputs"] if name != "場所"
+    }}
+    assert not any("source" in item for item in spec["inputs"].values())
+    assert "ui" not in models["途中からの温度"].spec
+    assert "ui" not in models["棒の温度"].spec
+
+
 def test_source_name_is_needed(tmp_path: Path) -> None:
     """
     データセットの中の名前が分からなければ, ファイルで渡す定義を残さずに理由を書

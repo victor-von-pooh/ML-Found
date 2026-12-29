@@ -33,6 +33,10 @@ WEIGHT_LIMITS = (1e-6, 1e9)
 # 最近の採用した割合を数えるときに, 1 回ごとに昔の回を薄める割合
 MEMORY = 0.99
 
+# 採用が続いているとみなす, 最近の採用した割合の下限. これより大きいと, 次に採用
+# されるまでに試す見込みの数が 1 になり, まとめて渡せなくなる
+CHAINED_RATE = 2 / 3
+
 # 計算できない組の費用と破った量
 UNKNOWN = (math.inf, math.inf)
 
@@ -99,21 +103,49 @@ class Annealing:
         if self.tried == 0:
             self.asked, self.moved = [self.state], []
         else:
-            # まとめて渡せる場合は, 次に採用されるまでに試す見込みの数だけ
-            # 今の組から動かす (採用した組より後ろの結果は使わずに捨てる)
-            width = min(self.batch_size, self.steps_left())
+            # まとめて渡せる場合は, 次に採用されるまでに試す見込みの数だけ作る.
+            # 採用が続いていれば, 次に断られるまでの数にする (その組より後ろの結
+            # 果は使わずに捨てる)
+            width, chained = min(self.batch_size, self.steps_left()), False
             if self.tried >= self.warm_end:
-                expected = round(1 / max(self.rate, 1 / self.batch_size))
+                chained = self.chained
+                rare = 1 - self.rate if chained else self.rate
+                expected = round(1 / max(rare, 1 / self.batch_size))
                 width = min(width, max(expected, 1))
-            pairs = [self.mover.propose(self.state) for _ in range(width)]
-            self.asked = [candidate for candidate, _ in pairs]
-            self.moved = [moved for _, moved in pairs]
+
+            # 採用が続いていれば, 採用されるとみなして前の組から順に, そうでな
+            # ければ, どれも今の組から動かす
+            self.asked, self.moved, state = [], [], self.state
+            for _ in range(width):
+                candidate, moved = self.mover.propose(state)
+                self.asked.append(candidate)
+                self.moved.append(moved)
+                if chained:
+                    state = candidate
         batch = {
             name: np.stack([candidate[name] for candidate in self.asked])
             for name in self.variables
         }
 
         return batch
+
+    @property
+    def chained(self) -> bool:
+        """
+        採用が続いているとみなすかを取得する関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        chained: bool
+            最近の採用した割合が CHAINED_RATE より大きければ True
+        """
+        chained = self.rate > CHAINED_RATE
+
+        return chained
 
     def steps_left(self) -> int:
         """
@@ -199,8 +231,9 @@ class Annealing:
             if len(self.changes) >= SCALE_COUNT:
                 self.set_scale()
 
-        # 前から順に見て, 採用した組で終了
-        finishing = tried >= self.cool_end
+        # 前から順に見て, 後ろの組が続きにならない所で終了 (採用が続くとみなし
+        # て作った組なら採用しなかった組, そうでなければ採用した組)
+        chained, finishing = self.chained, tried >= self.cool_end
         temperature = self.temperature(tried)
         for candidate, moved, result in zip(self.asked, self.moved, results):
             if finishing:
@@ -216,7 +249,7 @@ class Annealing:
             if accepted:
                 self.state, self.now = candidate, result
             self.adjust_weight()
-            if accepted:
+            if accepted != chained:
                 break
 
     def temperature(self, tried: int) -> float:

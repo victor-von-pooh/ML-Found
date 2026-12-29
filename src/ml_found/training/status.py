@@ -210,6 +210,7 @@ class RunStatus:
             "seed": seed,
             "device": device,
             "optimizers": optimizers,
+            "units": None,
             "error": None
         }
         self.last_update = time.monotonic()

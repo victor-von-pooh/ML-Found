@@ -1,6 +1,7 @@
 """
 学習の後に使う値の絵で, 色とみなせない 3 つのチャンネルを 1 つずつの絵にし, 明るさ
-をチャンネルごとに合わせることを確かめるテスト
+をチャンネルごとに合わせることと, 座標から決まる絵を何点か並べることを確かめるテス
+ト
 """
 
 from pathlib import Path
@@ -11,7 +12,8 @@ import pytest
 import torch
 
 from ml_found.compose.figures import GAP, SIDE, is_alike, joined_picture
-from test_compose import learn
+from ml_found.experiment.results import load_evaluations, load_samples
+from test_compose import Net, learn
 from test_compose_uses import IMAGES, image_nets, image_tensors, sample
 
 
@@ -205,3 +207,84 @@ def test_field_pictures(tmp_path: Path, scales: list, count: int) -> None:
     for row, name in enumerate(names):
         top = drawn[row * (SIDE + GAP):][:SIDE, :SIDE].max()
         assert top == pytest.approx(1 if "流れ" in name else 0.5, abs=0.02)
+
+
+class Shaped(Net):
+    def __init__(self, inputs: int, shape: list[int]):
+        # 親クラスのコンストラクタを呼び出す
+        super(Shaped, self).__init__(inputs, int(np.prod(shape)))
+
+        # 1 点の値の形
+        self.shape = shape
+
+    def forward(self, *values: torch.Tensor) -> torch.Tensor:
+        """
+        座標から, 決めた形の値を計算する関数
+
+        Parameters
+        ----------
+        values: torch.Tensor
+            座標 (最後の軸が列)
+
+        Returns
+        ----------
+        shaped: torch.Tensor
+            値
+        """
+        shaped = super().forward(*values).reshape(-1, *self.shape)
+
+        return shaped
+
+
+def test_places_show_some_pictures(tmp_path: Path) -> None:
+    """
+    座標から決まる値で, 1 点の値が絵や線や立体になるものは, 画素を列にした大きな表で
+    なく, 座標を 1 つ動かした何点かの図で残し, 図ごとの座標の値を伝えることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, {
+        "places": {"a": [-1, 1], "b": [0, 1]}, "points": 8, "check_points": 8,
+        "steps": 1, "models": {
+            "G": {"inputs": ["a", "b"]}, "L": {"inputs": ["b"]},
+            "W": {"inputs": ["a", "b"]}, "u": {"inputs": ["a", "b"]}
+        }, "terms": {"差": {"formula": (
+            "mean(G**2) + mean(L**2) + mean(W**2) + mean(u**2)"
+        )}}, "uses": {
+            "絵": {"formula": "G", "beside": ["2 * G"]}, "線": {"formula": "L"},
+            "立体": {"formula": "W"}, "同じ絵": {"formula": "0 * G + 1"},
+            "点": {"formula": "u"}
+        }
+    }, {"G": Shaped(2, [1, 16, 16]), "L": Shaped(1, [40]),
+        "W": Shaped(2, [12, 12, 12]), "u": Net(2, 1)}, epochs=1)
+    captions = {item["name"]: item["caption"]
+                for item in load_samples(run_dir)}
+
+    # 動かす座標は 1 つで, もう 1 つは範囲の真ん中にする
+    spots = "a が -1、-0.333、0.333、1 (b が 0.5 のとき) の値"
+    assert "絵 = G。上から 2 * G、絵。" in captions["use_1"]
+    for name in ("use_1", "use_3", "use_3_picture"):
+        assert spots in captions[name]
+    lines = [item for item in load_evaluations(run_dir)
+             if item["name"].startswith("use_2_")]
+    assert [item["description"] for item in lines] == [
+        f"線 = L (b が {spot} の値)" for spot in ("0", "0.333", "0.667", "1")
+    ]
+    with torch.no_grad():
+        value = composer.model.networks["L"](torch.tensor([[1.0]]))[0]
+    assert [row["線"] for row in lines[-1]["rows"]] == pytest.approx(
+        value.tolist(), abs=1e-5
+    )
+
+    # 1 点が 1 つの値なら, 今までどおり範囲全体の色の図と, 点ごとの表で残す
+    assert "縦が a (上ほど大きい)、横が b" in captions["use_5"]
+    assert "use_5_values" in captions
+    assert not {f"use_{index}_values" for index in range(1, 5)} & {*captions}

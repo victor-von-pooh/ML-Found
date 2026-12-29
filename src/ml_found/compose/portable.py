@@ -837,25 +837,55 @@ def models_of(
         if name not in used:
             continue
         item = settings.get(name) or {}
-        if isinstance(network, WithoutLora):
-            network = untuned(network)
-        spec = getattr(network, "spec", None)
-        if not isinstance(spec, dict) or "nodes" not in spec:
-            raise Unportable(REASONS["model"].format(name=name))
-        if lora_given(item):
-            # 定義には LoRA を書けないので, 足した重みを元の重みに足し込む
-            try:
-                network = merged_lora(name, network)
-            except FormulaError as error:
-                raise Unportable(str(error)) from error
-        networks[name] = network
-        items[name] = {"spec": spec, **{
+        networks[name] = left_network(name, network, item)
+        items[name] = {"spec": networks[name].spec, **{
             key: dict(item[key]) if isinstance(item[key], Mapping)
             else list(item[key]) for key in ("inputs", "outputs")
             if item.get(key)
         }}
 
     return networks, items
+
+
+def left_network(
+    name: str, network: nn.Module, item: Optional[Mapping]
+) -> nn.Module:
+    """
+    学習したモデルを, 定義と重みで残せる形にして返す関数
+
+    Parameters
+    ----------
+    name: str
+        モデルの名前
+    network: nn.Module
+        学習したモデル
+    item: Optional[Mapping]
+        models の行
+
+    Returns
+    ----------
+    network: nn.Module
+        定義 (spec) を持つモデル. LoRA で調整したモデルは, 足した重みを元の重み
+        に足し込んだ写しで, LoRA を切って呼ぶモデルは, LoRA を付ける前の写し
+
+    Raises
+    ----------
+    FormulaError
+        定義の無いモデルか, 足した重みを元の重みに足し込めないモデルの場合
+    """
+    if isinstance(network, WithoutLora):
+        network = untuned(network)
+    spec = getattr(network, "spec", None)
+    if not isinstance(spec, dict) or "nodes" not in spec:
+        raise Unportable(REASONS["model"].format(name=name))
+    if lora_given(item):
+        # 定義には LoRA を書けないので, 足した重みを元の重みに足し込む
+        try:
+            network = merged_lora(name, network)
+        except FormulaError as error:
+            raise Unportable(str(error)) from error
+
+    return network
 
 
 def check_same(

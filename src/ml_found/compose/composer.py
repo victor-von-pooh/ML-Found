@@ -12,6 +12,7 @@ from omegaconf import OmegaConf
 import torch
 from torch import nn
 
+from ml_found.compose.again import Source, save_again
 from ml_found.compose.another import another_answer
 from ml_found.compose.balance import balanced_terms, even_speeds
 from ml_found.compose.checks import (
@@ -1081,6 +1082,10 @@ def train_composition(
         )
         return composer
 
+    # 固定したモデルの値を先に計算すると, 式とデータが書き換わるので, 求め直すと
+    # きの決まりは渡されたままのものから決める
+    source = Source(definition, networks, tensors, given, remake)
+
     # 0 として進める微分は, 学習の記録と結果の説明に残す
     notes = zero_slopes(composition, data_names(tensors))[1]
     for note in notes:
@@ -1098,6 +1103,7 @@ def train_composition(
         from ml_found.compose.searcher import search_composition
 
         composer = search_composition(composition, experiment, tensors)
+        save_again(composer, source)
         return composer
     joint = joint_of(composition, networks, seed)
     # 作った値が学習のデータの写しでないかは, 渡されたままのデータと比べる
@@ -1274,6 +1280,7 @@ def train_composition(
                  + held_note(composer), epoch)
     save_copies(composer, loaders[split], split, handed, epoch)
     save_flat(composer, loaders, split, after["values"], names, epoch)
+    save_again(composer, source)
 
     return composer
 

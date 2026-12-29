@@ -12,6 +12,7 @@ import torch
 from torch import nn
 import yaml
 
+from ml_found.compose.again import AGAIN_FORMAT_VERSION
 from ml_found.compose.portable import INDEX_FORMAT_VERSION
 from ml_found.config.loader import load_project_config
 from ml_found.config.source import JOB_ENV, SOURCE_FORMAT_VERSION
@@ -626,6 +627,55 @@ def test_formulas_match_format(tmp_path: Path) -> None:
     weights = torch.load(run_dir / "formulas" / "weights.pt",
                          weights_only=True)
     assert list(weights) == ["fixed.w"]
+
+
+def test_again_matches_format(tmp_path: Path) -> None:
+    """
+    値を求め直すのに要るものの一覧 (again/index.json) と, 一緒に置くファイルが
+    docs/FORMAT.md の形と合うことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    generator = torch.Generator().manual_seed(0)
+    tensors = {split: {"x": torch.rand(8, 3, generator=generator)}
+               for split in ("train", "valid")}
+    parts = (("solved", ["w"]), ("terms", ["差", "範囲"]))
+    for folder, formula, solvable in (
+        ("measured", "mean((x @ w - 1)^2)", True),
+        # 渡し直せる測定も数も無い課題
+        ("plain", "mean((w - 1)^2)", False)
+    ):
+        (tmp_path / folder).mkdir()
+        _, run_dir = learn(tmp_path / folder, {
+            "unknowns": {"w": {"shape": [3]}},
+            "terms": {"差": {"formula": formula}, "範囲": {"formula": "w <= 2"}}
+        }, tensors=tensors if solvable else None, epochs=1)
+        place = run_dir / "again"
+        index = json.loads((place / "index.json").read_text("utf-8"))
+        assert index["format_version"] == AGAIN_FORMAT_VERSION == 1
+        documented = documented_keys("### again")
+        if not solvable:
+            assert set(index) == {"format_version", "reason"} < documented
+            assert index["reason"].endswith("。")
+            assert [path.name for path in place.iterdir()] == ["index.json"]
+            continue
+        assert set(index) == documented and index["reason"] is None
+        for key, names in parts:
+            assert [item["name"] for item in index[key]] == names
+            assert all(set(item) == documented_keys(f"#### {key} の要素")
+                       for item in index[key])
+        assert sorted(path.name for path in place.iterdir()) == [
+            "index.json", "settings.yaml", "weights.pt"
+        ]
+        weights = torch.load(place / index["weights"], weights_only=True)
+        assert list(weights) == ["solved.w"]
 
 
 def test_source_job_first_experiment_only(

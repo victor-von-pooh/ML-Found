@@ -1250,7 +1250,7 @@ def train_composition(
         note = ""
     # 1 つに決まらない値は, 長く学習しても決まらない. 動き続けていても, 途中で終
     # わったことは伝えない
-    another = None if returned else another_answer(composer, names)
+    another = None if returned else another_answer(composer, names, began)
     if another is not None:
         note += another.note
         save_another(composer, another.rows)
@@ -1264,7 +1264,7 @@ def train_composition(
             ending = growing_ending(composer)
         note += ending.note
         save_moving(composer, ending.rows)
-    note += unmoved_note(composer, began)
+    note += unmoved_note(composer, began, loaders["train"])
     epoch = answer_epoch(composer)
     if found is not None:
         save_starts(composer, found, epoch)

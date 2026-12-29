@@ -1,16 +1,28 @@
 """
-学習の間, 式の値に 1 度も影響しなかった求める値が, 始めの値のままであることを伝える
-かのテスト
+学習の間に 1 度も動かなかった求める値が, 始めの値のままであることと, その理由を伝え
+るかのテスト
 """
 
 from pathlib import Path
-from typing import Optional
+from typing import Any, NoReturn, Optional
 
 import pytest
 import torch
 from test_compose import evaluation, learn, solution
 
+from ml_found import load_evaluations
+from ml_found.compose import unmoved
+from ml_found.compose.another import LOOSE
+
 UNMOVED = "始めの値のままです"
+
+# 動かなかった理由と直し方を伝える文の一部
+UNUSED = "学習に使う件に出てこない種類の値や、式で使わない番号の値で起きます。"
+POINT = "ちょうど始めの値の所だけ、勾配が 0 でした。"
+CUT = "始めの値のまわりでは、勾配が 0 でした。"
+IDLE = "範囲の中のほかの値をいくつか試しても、式の値は変わりませんでした。"
+FLAT = "ほかの値に変えると式の値は変わりますが、勾配は 0 のままでした。"
+PULLED = "学習率が小さ過ぎないかを確認"
 MATERIALS, SLOPES = ["ゴム", "木", "鉄", "氷"], [0.9, 0.5, 0.2, 0.1]
 
 # 材質ごとの係数を, 物理の式を測った値に合わせて求める課題
@@ -100,8 +112,7 @@ def test_missing_kinds_are_told(
     ({"shape": [3], "complex": True}, "sum(abs(k[:2] - 1)^2)",
      "k の 番号 3 は"),
 
-    # 範囲の端で始めた値は, 外へ動こうとしていても動かない. 全ての要素が動かない
-    # ときは, 別の理由
+    # 範囲の端で始めた値は, 外へ動こうとしていても動かない
     ({"shape": [2], "low": 0, "high": 5, "start": 0},
      "k[0] + (k[1] - 1)^2", None),
     ({"shape": [2], "low": 0, "start": 0}, "k[0] + (k[1] - 1)^2", None),
@@ -145,3 +156,217 @@ def test_resumed_run_tells_too(tmp_path: Path) -> None:
     )
     assert again.history.records[-1]["epoch"] == 8
     assert "係数 の 鉄、氷 は、" in told(run)
+
+
+@pytest.mark.parametrize(("unknowns", "terms", "words", "reason"), [
+    # 0 から始めた値どうしを掛ける式では, どちらの勾配も 0 のまま
+    ({"a": {"shape": [3], "start": 0}, "b": {"shape": [3], "start": 0}},
+     {"差": "sum((a * b - 1)^2)"}, "求める値の a、b は、", POINT),
+    ({"k": {"start": 0, "complex": True}}, {"差": "abs(k^2 - 1)^2"},
+     "求める値の k は、", POINT),
+    # relu で 0 に切れた所から始めた値
+    ({"k": {"shape": [4], "start": "linspace(-1.5, 1.5, 4)"}},
+     {"差": "sum((relu(k) - 1)^2)"}, "k の 番号 1、番号 2 は、", CUT),
+    # 小さくする式に出てこない, もう満たしている条件だけに使う値
+    ({"k": {}, "m": {"start": 0.5}}, {"差": "(k - 1)^2", "条件": "m <= 1"},
+     "求める値の m は、", CUT),
+    # softmax が 0 と 1 に張り付いた所
+    ({"k": {}, "z": {"shape": [2], "start": "stack(-1, 1)"}},
+     {"差": "(k - 1)^2 + softmax(100 * z)[0]"}, "求める値の z は、", CUT),
+    # 0 を掛けて消している値と, どこでも 0 に切れている値
+    ({"k": {"shape": [3]}}, {"差": "sum((k * stack(0, 1, 1) - 1)^2)"},
+     "k の 番号 1 は、", IDLE),
+    ({"k": {"shape": [3]}}, {"差": "sum((k[:2] - 1)^2) + relu(k[2] - 9)"},
+     "k の 番号 3 は、", IDLE),
+    # 式の値は変わるのに, どこでも勾配が 0 の値. 大小の比べに使う値は, 数でない値に
+    # 替えても式の値が変わらない
+    ({"k": {}, "h": {}}, {"差": "(k - sign(h))^2"}, "求める値の h は、",
+     FLAT),
+    ({"k": {}, "h": {}}, {"差": "(k - where(h > 0, 1, 0.5) + relu(h - 9))^2"},
+     "求める値の h は、", FLAT)
+])
+def test_reasons_are_told(
+    tmp_path: Path, unknowns: dict, terms: dict[str, str], words: str,
+    reason: str
+) -> None:
+    """
+    全ての要素か一部の要素が動かなかったときに, 動かなかった理由を 1 つだけ伝える
+    """
+    _, run = learn(tmp_path, {
+        "unknowns": {name: {"low": -2, "high": 2, **item}
+                     for name, item in unknowns.items()},
+        "terms": {name: {"formula": text} for name, text in terms.items()},
+        "steps": 5
+    })
+    text = told(run)
+    assert text.count(UNMOVED) == 1 and words in text
+    assert [item for item in (UNUSED, IDLE, POINT, CUT, FLAT, PULLED)
+            if item in text] == [reason]
+    assert ("unknowns の start" in text) is (reason in (POINT, CUT))
+
+
+def test_value_waiting_for_another_is_told(tmp_path: Path) -> None:
+    """
+    ほかの求める値が 0 に切れたので動かなかった値では, その値の始めの値を変えるよう
+    には言わず, 先に直す値の名前を出す
+    """
+    _, run = learn(tmp_path, {
+        "unknowns": {
+            "向き": {"shape": [2], "low": -2, "high": 2,
+                   "start": "stack(-1, 1)"},
+            "色": {"shape": [2], "low": 0, "high": 2, "start": 1}
+        },
+        "terms": {"差": {"formula": "sum((色 * relu(向き) - 0.5)^2)"}},
+        "steps": 5
+    })
+    first, second = told(run).split("求める値の ")[-2:]
+    assert first.startswith("向き の 番号 1 は、") and CUT in first
+    assert second.startswith("色 の 番号 1 は、") and "start" not in second
+    assert "向き も変えると動くので、向き を先に直してください。" in second
+
+
+@pytest.mark.parametrize(("tables", "formula", "found", "reason"), [
+    ({"係数": {"rows": MATERIALS, "start": "stack(-1, 1, 1, -1)"}},
+     "relu(係数[材質])", ["係数 の ゴム は、", "係数 の 鉄、氷 は、"], CUT),
+    ({"a": {"rows": MATERIALS, "start": 0}, "b": {"start": 0}},
+     "a[材質] * b[材質]", ["a の ゴム、木 と b の 番号 1、番号 2 は、",
+                         "a の 鉄、氷 と b の 番号 3、番号 4 は、"], POINT)
+])
+def test_reasons_are_split_by_kind(
+    tmp_path: Path, tables: dict[str, dict], formula: str, found: list[str],
+    reason: str
+) -> None:
+    """
+    1 つの表の中でも, 勾配が 0 だった種類と, 学習に使う件に出てこない種類を分けて伝え
+    る
+    """
+    _, run = learn(tmp_path, {
+        "unknowns": {name: {"shape": [4], "low": -2, "high": 2, **item}
+                     for name, item in tables.items()},
+        "terms": {"差": {"formula": f"mean(({formula} * 重さ - 力)^2)"}},
+        "steps": 5
+    }, rate=0.05, tensors={"train": measured([0, 1]),
+                           "valid": measured([0, 1, 2, 3])})
+    first, second = told(run).split("求める値の ")[-2:]
+    assert first.startswith(found[0]) and reason in first
+    assert second.startswith(found[1]) and UNUSED in second
+
+
+@pytest.mark.parametrize(("rate", "reason"), [
+    # 学習率が 0 の学習は, 動かさないつもりで回したもの
+    (0.0, None), (1e-12, PULLED)
+])
+def test_small_rates(
+    tmp_path: Path, rate: float, reason: Optional[str]
+) -> None:
+    """
+    学習率が小さ過ぎて動かなかった値では, 理由が分からないことを伝える. 学習率が 0 の
+    学習では, 何も伝えない
+    """
+    _, run = learn(tmp_path, FRICTION, rate=rate, tensors={
+        "train": measured([0, 1, 2, 3]), "valid": measured([0, 1, 2, 3])
+    })
+    text = told(run)
+    assert (UNMOVED in text) is (reason is not None)
+    assert reason is None or (
+        "動かなかった理由は分かりません。" in text and reason in text
+    )
+
+
+def test_only_moved_terms_are_looked_at(tmp_path: Path) -> None:
+    """
+    動かすものを式ごとに決めた課題では, その値を動かす式の勾配だけを見る
+    """
+    box = {"low": -2, "high": 2}
+    _, run = learn(tmp_path, {
+        "unknowns": {"k": {**box, "start": 0}, "m": box},
+        "terms": {
+            "差": {"formula": "(k^2 - 1)^2 + m^2", "moves": ["k"]},
+            "逆": {"formula": "(m - 1)^2 + k", "moves": ["m"]}
+        }, "steps": 5
+    })
+    assert "求める値の k は、" in told(run) and POINT in told(run)
+
+
+def broken(*given: Any) -> NoReturn:
+    """
+    式を計算できない関数
+
+    Parameters
+    ----------
+    given: Any
+        受け取る値 (使わない)
+
+    Raises
+    ----------
+    RuntimeError
+        いつも
+    """
+    raise RuntimeError("計算できない")
+
+
+@pytest.mark.parametrize(("name", "changed", "reason"), [
+    ("SECONDS", -1.0, CUT),
+    ("slopes_of", broken, "どれに当たるかは分かりませんでした。")
+])
+def test_results_are_kept_without_reasons(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str,
+    changed: Any, reason: str
+) -> None:
+    """
+    理由を調べる時間が足りないときと, 調べる途中の計算に失敗したときも, 学習の結果を残
+    す. 使っていない値かを決められないので, 動かなかった要素を分けずに伝える
+    """
+    monkeypatch.setattr(unmoved, name, changed)
+    tables = {"train": measured([0, 1], 128), "valid": measured([0, 1])}
+    _, run = learn(tmp_path, {
+        **FRICTION, "unknowns": {"係数": {
+            **FRICTION["unknowns"]["係数"], "low": -2,
+            "start": "stack(-1, 1, 1, -1)"
+        }}, "terms": {"差": {
+            "formula": "mean((relu(係数[材質]) * 重さ - 力)^2)"
+        }}
+    }, rate=0.05, tensors=tables)
+    assert "係数 の ゴム、鉄、氷 は、" in told(run) and reason in told(run)
+    assert solution(run)["係数"][1] == pytest.approx(0.5, abs=0.05)
+
+
+@pytest.mark.parametrize(("model", "names"), [("a * 長さ", set()),
+                                              ("a / b * 長さ", {"a", "b"})])
+def test_unmoved_values_are_told_once(
+    tmp_path: Path, model: str, names: set
+) -> None:
+    """
+    1 度も動かなかった値は, データだけでは 1 つに決まらない値としては伝えないこと
+    と, ほかの値が 1 つに決まらないことは伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    model: str
+        答えの側の式. 測った範囲より大きい上限で切る
+    names: set
+        データだけでは 1 つに決まらない値の名前
+
+    Returns
+    ----------
+    None
+    """
+    length = torch.linspace(0.2, 2, 12)
+    given = {"長さ": length, "値": 2.5 * length
+             + 0.02 * torch.sin(37 * torch.arange(12.0))}
+    _, run_dir = learn(tmp_path, {
+        "unknowns": {**{name: {"low": 0.5, "high": 6}
+                        for name in names or {"a"}},
+                     "上限": {"low": 1, "high": 20, "start": 12}},
+        "terms": {"差": {"formula": f"mse(min({model}, 上限), 値)"}},
+        "steps": 20
+    }, given=given, rate=0.02, settle=True)
+    text = told(run_dir)
+    assert "求める値の 上限 は" in text and CUT in text
+    rows = [row["name"] for item in load_evaluations(run_dir)
+            if item["name"] == "another" for row in item["rows"]
+            if row["kind"] == LOOSE]
+    assert set(rows) == names
+    assert ("1 つに決まりません" in text) == bool(names)

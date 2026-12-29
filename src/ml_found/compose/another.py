@@ -14,7 +14,8 @@ from collections import deque
 import logging
 import math
 from typing import (
-    TYPE_CHECKING, Any, Callable, Iterable, NamedTuple, Optional, Sequence
+    TYPE_CHECKING, Any, Callable, Iterable, Mapping, NamedTuple, Optional,
+    Sequence
 )
 
 from ml_modelcontrol.formula.compute import compute, tensor_of
@@ -25,6 +26,7 @@ from ml_found.compose.finishing import (
     MEMORY, MOVES, Finisher, Lost, can_finish, descend
 )
 from ml_found.compose.flat import Finder, FlatTerm
+from ml_found.compose.unmoved import still_marks
 from ml_found.compose.uses import use_formulas
 
 if TYPE_CHECKING:
@@ -298,7 +300,8 @@ def same_share(finisher: Finisher) -> float:
 
 
 def another_answer(
-    composer: "Composer", data: Iterable[str]
+    composer: "Composer", data: Iterable[str],
+    before: Mapping[str, torch.Tensor]
 ) -> Optional[Another]:
     """
     同じくらい合う別の答えを探す関数
@@ -309,6 +312,8 @@ def another_answer(
         学習を終えた Composer (求めた値は変えない)
     data: Iterable[str]
         小分けに渡したデータの名前
+    before: Mapping[str, torch.Tensor]
+        学習を始める直前の値 (1 度も動かなかった値を見分けるため)
 
     Returns
     ----------
@@ -323,6 +328,7 @@ def another_answer(
     if len(finisher.begin) > MOST_VALUES:
         return None
     finisher.most = int(SHARE * composer.global_step)
+    finisher.still = still_line(finisher, still_marks(composer, before))
     try:
         found = farthest(finisher)
     except Lost:
@@ -347,6 +353,36 @@ def another_answer(
                         another.note)
 
     return another
+
+
+def still_line(
+    finisher: Finisher, marks: Mapping[str, torch.Tensor]
+) -> torch.Tensor:
+    """
+    1 度も動かなかった要素を, 全ての値を並べた形にする関数
+
+    Parameters
+    ----------
+    finisher: Finisher
+        学習を終えた値を持つもの
+    marks: Mapping[str, torch.Tensor]
+        名前から, 要素ごとに, 動かなかったら True (still_marks の結果)
+
+    Returns
+    ----------
+    still: torch.Tensor
+        値ごとに, 動かなかったら True (複素数は, 実部と虚部の両方)
+    """
+    parts = []
+    for name, (shape, double) in finisher.line.shapes.items():
+        if name not in marks:
+            mark = torch.zeros(shape, dtype=torch.bool)
+        else:
+            mark = marks[name][..., None] if double else marks[name]
+        parts.append(mark.expand(shape).reshape(-1).to(finisher.begin.device))
+    still = torch.cat(parts)
+
+    return still
 
 
 def farthest(
@@ -421,8 +457,8 @@ def flattest(
     答えの近くで, 式の値が一番変わりにくい向きを返す関数
 
     値を 1 つずつ少し動かしたときの勾配の変わり方から決める. 範囲の端で外へ押さ
-    れている値は動かさない. 並べた値の一部だけが効かないことは, 学習で動かなか
-    った値として別に伝えるので (unmoved.py), その値も動かさない
+    れている値は動かさない. 学習で 1 度も動かなかった値と, 並べた値のうちの効かな
+    い値は, unmoved.py が理由と一緒に伝えるので, その値も動かさない
 
     Parameters
     ----------
@@ -466,7 +502,8 @@ def flattest(
               for shape, double in finisher.line.shapes.values()
               for _ in range(shape.numel())]
     free = [index for index, row in enumerate(bends)
-            if not pressed[index] and (single[index] or bool(row.any()))]
+            if not (pressed[index] or finisher.still[index])
+            and (single[index] or bool(row.any()))]
     if not free:
         return None
     bends = bends[free][:, free]

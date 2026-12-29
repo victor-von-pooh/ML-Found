@@ -329,12 +329,6 @@ FORMS = {
         "unknowns": {name: {"low": -3, "high": 3, "complex": True}
                      for name in ("z", "w")}
     }, {"z", "w"}),
-    # 測った範囲より大きい上限は, どの値でも同じ
-    "効かない値": ({
-        **problem("min(a * 長さ, b)", "a"),
-        "unknowns": {"a": {"low": 0.5, "high": 6, "start": 2},
-                     "b": {"low": 1, "high": 20, "start": 12}}
-    }, {"b"}),
     # 片方が範囲の端に着いていても, 2 つを一緒に動かせる
     "範囲の端の比": ({
         **problem("a / b * 長さ", "a"),

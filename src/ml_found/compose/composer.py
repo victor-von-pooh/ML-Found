@@ -21,7 +21,7 @@ from ml_found.compose.definition import (
 )
 from ml_found.compose.each import fill_rows
 from ml_found.compose.endings import (
-    Midway, is_steady, midway_of, moving_note
+    Ending, Midway, is_steady, midway_of, moving_ending
 )
 from ml_found.compose.holding import hold_terms
 from ml_found.compose.once import keep_fixed
@@ -29,7 +29,9 @@ from ml_found.compose.pairing import crowd_told, paired_note
 from ml_found.compose.parts import (
     Joint, Multiplier, Unknowns, batch_count
 )
-from ml_found.compose.results import save_results, save_starts
+from ml_found.compose.results import (
+    save_moving, save_results, save_starts
+)
 from ml_found.compose.retry import retry_stuck
 from ml_found.compose.scales import (
     Scales, fit_sizes, scales_of, unsettled_names
@@ -1113,8 +1115,11 @@ def train_composition(
         )
         experiment.logger.warning(note)
     else:
-        note = unsettled_note(composer, names, scales) \
-            or moving_note(composer, names)
+        ending = unsettled_ending(composer, names, scales)
+        if not ending.rows:
+            ending = moving_ending(composer, names)
+        note = ending.note
+        save_moving(composer, ending.rows)
     epoch = 0 if returned else None
     if found is not None:
         save_starts(composer, found, epoch)
@@ -1476,11 +1481,11 @@ def rival_note(composition: Composition, joint: Joint) -> str:
     return note
 
 
-def unsettled_note(
+def unsettled_ending(
     composer: Composer, data: Iterable[str], scales: Optional[Scales]
-) -> str:
+) -> Ending:
     """
-    範囲の無い求める値が, 動いている途中で学習が終わったときの文を返す関数
+    範囲の無い求める値が, 動いている途中で学習が終わったかの読み方を返す関数
 
     Parameters
     ----------
@@ -1493,19 +1498,20 @@ def unsettled_note(
 
     Returns
     ----------
-    note: str
-        結果の読み方の文 (無ければ空)
+    ending: Ending
+        読み方 (途中でなければ空)
     """
     names = [] if scales is None else unsettled_names(composer, data,
                                                       scales.rest)
     if not names:
-        return ""
-    note = (
+        return Ending()
+    ending = Ending(
         f"求める値の {'、'.join(names)} は、動いている途中で学習が終わったの"
         "で、答えに届いていないかもしれません。範囲を書かない値の大きさが互い"
         "に大きく違うと、届かないことがあります。答えの入りそうな範囲を low "
-        "と high に書いてください。"
+        "と high に書いてください。",
+        [{"name": name, "kind": "範囲の無い求める値"} for name in names]
     )
-    composer.logger.warning(note)
+    composer.logger.warning(ending.note)
 
-    return note
+    return ending

@@ -5,6 +5,7 @@ import pytest
 import torch
 from test_compose import Net, evaluation, learn, solution
 
+from ml_found import load_evaluations
 from ml_found.compose import composer as composing
 
 MOVING, RIVAL = "動いている途中で学習が終わった", "良し悪しの目安にはなりません"
@@ -104,6 +105,25 @@ def told(run_dir: Path) -> str:
     return description
 
 
+def tables(run_dir: Path) -> list[str]:
+    """
+    実験に書いた評価の表の名前を返す関数
+
+    Parameters
+    ----------
+    run_dir: Path
+        実験のディレクトリ
+
+    Returns
+    ----------
+    names: list[str]
+        名前
+    """
+    names = [item["name"] for item in load_evaluations(run_dir)]
+
+    return names
+
+
 @pytest.mark.parametrize("starts", [1, 3])
 def test_unfinished_learning_is_told(tmp_path: Path, starts: int) -> None:
     """
@@ -129,6 +149,13 @@ def test_unfinished_learning_is_told(tmp_path: Path, starts: int) -> None:
         assert MOVING in text and "平均の温度 が" in text
         assert "エポックを増やして" in text
 
+    # 文と同じ値を, 評価の表からも読める
+    table = evaluation(run_dir, "moving")
+    row, = table["rows"]
+    assert table["epoch"] == 20 and row["since"] == 12
+    assert (row["name"], row["kind"]) == ("平均の温度", "確認に使う値")
+    assert f"{row['before']:.4g} から {row['after']:.4g} に" in told(run_dir)
+
 
 def test_note_survives_resuming(tmp_path: Path) -> None:
     """
@@ -150,6 +177,8 @@ def test_note_survives_resuming(tmp_path: Path) -> None:
     _, again = learn(tmp_path / "again", PLATE, epochs=10, **sparse,
                      resume_from=str(half / "last.pt"))
     assert MOVING in told(whole) and told(again) == told(whole)
+    assert evaluation(again, "moving")["rows"] == \
+        evaluation(whole, "moving")["rows"]
 
 
 @pytest.mark.parametrize("name", SETTLED)
@@ -173,7 +202,7 @@ def test_settled_learning_is_not_told(tmp_path: Path, name: str) -> None:
                        rate=2e-2, settle=True)
     if wanted is not None:
         assert solution(run_dir)[unknown] == pytest.approx(wanted, rel=1e-2)
-    assert MOVING not in told(run_dir)
+    assert MOVING not in told(run_dir) and "moving" not in tables(run_dir)
 
 
 def test_plate_settles_with_more_epochs(tmp_path: Path) -> None:

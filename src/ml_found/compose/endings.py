@@ -1,6 +1,8 @@
 # 値を直接求める課題で, 答えに届く前に学習が終わったかを調べる部分. 学習の途中
 # の求める値を 1 回だけ写しておき, 学習の後の値と比べる. 学習の計算は変えない
-from typing import TYPE_CHECKING, Iterable, NamedTuple, Optional
+from typing import (
+    TYPE_CHECKING, Any, Iterable, NamedTuple, Optional, Sequence
+)
 
 import torch
 
@@ -35,6 +37,17 @@ class Midway(NamedTuple):
 
     epoch: int
     values: dict[str, torch.Tensor]
+
+
+class Ending(NamedTuple):
+    """
+    動いている途中で学習が終わったかの読み方
+
+    note は結果の読み方の文, rows は動いていた値の行. 途中でなければどちらも空
+    """
+
+    note: str = ""
+    rows: Sequence[dict[str, Any]] = ()
 
 
 def midway_of(composer: "Composer") -> Optional[Midway]:
@@ -200,7 +213,7 @@ def is_changed(
 
 def changed_reading(
     composer: "Composer", start: int
-) -> Optional[tuple[str, float, float]]:
+) -> Optional[dict[str, Any]]:
     """
     学習の終わりに一番大きい割合で変わった, 読む値を返す関数
 
@@ -215,14 +228,15 @@ def changed_reading(
 
     Returns
     ----------
-    reading: Optional[tuple[str, float, float]]
-        名前, 写したときの値, 最後の値 (無ければ None)
+    reading: Optional[dict[str, Any]]
+        名前, 値の種類, 写したエポック, そのときの値, 最後の値 (無ければ None)
     """
     composition, records = composer.composition, composer.history.records
     end = records[-1]["epoch"]
     costs = [name for name in composition.terms
              if name not in composer.model.pressures]
-    for names in (composition.measures, costs):
+    for kind, names in (("確認に使う値", composition.measures),
+                        ("小さくする値", costs)):
         found = []
         for name in names:
             key = f"valid/{name}"
@@ -239,14 +253,17 @@ def changed_reading(
                 found.append((share, name, before, after))
         if found:
             _, name, before, after = max(found)
-            return name, before, after
+            reading = {"name": name, "kind": kind, "since": start,
+                       "before": before, "after": after}
+
+            return reading
 
     return None
 
 
-def moving_note(composer: "Composer", data: Iterable[str]) -> str:
+def moving_ending(composer: "Composer", data: Iterable[str]) -> Ending:
     """
-    求める値が, 動いている途中で学習が終わったときの文を返す関数
+    求める値が, 動いている途中で学習が終わったかの読み方を返す関数
 
     Parameters
     ----------
@@ -257,8 +274,8 @@ def moving_note(composer: "Composer", data: Iterable[str]) -> str:
 
     Returns
     ----------
-    note: str
-        結果の読み方の文 (無ければ空)
+    ending: Ending
+        読み方 (途中でなければ空)
     """
     midway = composer.midway
     # 写す前の時点を答えに選んだ課題では, 後の動きは答えと関係が無い
@@ -266,16 +283,16 @@ def moving_note(composer: "Composer", data: Iterable[str]) -> str:
     if midway is None or 0 < best <= midway.epoch \
             or not is_steady(composer, data) or gave_up(composer) \
             or not has_moved(composer, midway):
-        return ""
+        return Ending()
     reading = changed_reading(composer, midway.epoch)
     if reading is None:
-        return ""
-    name, before, after = reading
-    note = (
+        return Ending()
+    ending = Ending(
         "求める値が動いている途中で学習が終わったので、答えに届いていないかもし"
-        f"れません。学習の終わりの 4 割で、{name} が {before:.4g} から "
-        f"{after:.4g} に変わっています。エポックを増やして学習し直してください。"
+        f"れません。学習の終わりの 4 割で、{reading['name']} が "
+        f"{reading['before']:.4g} から {reading['after']:.4g} に変わっていま"
+        "す。エポックを増やして学習し直してください。", [reading]
     )
-    composer.logger.warning(note)
+    composer.logger.warning(ending.note)
 
-    return note
+    return ending

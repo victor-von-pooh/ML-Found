@@ -1514,11 +1514,22 @@ def joined_picture(
         lines += [torch.ones(3, GAP, sum(tile.shape[-1] for tile in tiles)),
                   torch.cat(tiles, dim=-1)]
     picture = torch.cat(lines[1:], dim=-2)
-    text = "、".join(
-        (f"{part or 'ほか'} は" if parts else "")
-        + f"黒が {low:.3g}、白が {high:.3g}"
-        for part, (low, high) in ends.items()
-    ) + f" です。{over}"
+    if all(value.shape[1] == 3 for value in rows.values()):
+        # 色だけの絵に黒と白の値を書くと, 何の話かが分からない. 色を変えずに描い
+        # た絵には, 伝えることが無い
+        low, high = ends[""]
+        text = "" if (low, high) == (0.0, 1.0) else (
+            f"赤、緑、青の値は、{low:.3g} を一番暗く、{high:.3g} を一番明るく描い"
+            "ています。"
+        )
+        if over:
+            text = "0 から 1 をはみ出した色の値は、0 か 1 にしています。"
+    else:
+        text = "、".join(
+            (f"{part or 'ほか'} は" if parts else "")
+            + f"黒が {low:.3g}、白が {high:.3g}"
+            for part, (low, high) in ends.items()
+        ) + f" です。{over}"
     if parts:
         text = f"明るさはチャンネルごとに合わせ、{text}"
     if lost:

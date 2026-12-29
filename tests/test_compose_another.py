@@ -129,9 +129,16 @@ def test_undecided_pair_is_told(
                                abs=0.02)
     )
 
-    # 表の 2 つの答えが, どちらもデータに合う
-    rows = {row["name"]: row for row in table["rows"]}
+    # 表の 2 つの答えが, どちらもデータに合う. 決まっている量の行が最後に付く
+    *loose, decided = table["rows"]
+    rows = {row["name"]: row for row in loose}
     assert set(rows) == {"a", "b"}
+    assert {row["kind"] for row in loose} == {part.LOOSE}
+    assert decided["kind"] == part.DECIDED
+    assert decided["name"] == text.split(KEPT)[1].split(" = ")[0]
+    assert decided["value"] == pytest.approx(found, rel=1e-3)
+    assert decided["another"] == pytest.approx(found, abs=0.02)
+    assert not any(row["usable"] for row in table["rows"])
     for side in ("value", "another"):
         a, b = (rows[key][side] for key in ("a", "b"))
         assert eval(kept) == pytest.approx(value, abs=0.02)
@@ -363,7 +370,8 @@ def test_undecided_forms_are_told(tmp_path: Path, name: str) -> None:
     _, run_dir = learn(tmp_path, definition, given=MEASURED, epochs=40,
                        rate=0.02, settle=True)
     assert TOLD in told(run_dir)
-    rows = evaluation(run_dir, "another")["rows"]
+    rows = [row for row in evaluation(run_dir, "another")["rows"]
+            if row["kind"] == part.LOOSE]
     assert {row["name"] for row in rows} <= names
     assert len(rows) >= min(2, len(names))
 
@@ -416,10 +424,14 @@ def test_same_uses_are_told_as_usable(
     assert TOLD in text and (USABLE in text) == usable
 
     # 変わった値が多ければ, 文では数だけを伝え, 1 つずつの値は表に並べる
-    count = len(evaluation(run_dir, "another")["rows"])
+    rows = evaluation(run_dir, "another")["rows"]
+    count = len(rows)
     assert count > part.SHOWN + 1
     assert f"など {count} 個 は、" in text
     assert f"残りの {count - 1} 個も合わせて変えれば" in text
+    assert {(row["kind"], row["usable"]) for row in rows} == {
+        (part.LOOSE, usable)
+    }
 
 
 def test_unfinished_values_are_not_called_undecided(tmp_path: Path) -> None:

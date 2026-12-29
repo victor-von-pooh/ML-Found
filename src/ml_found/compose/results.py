@@ -277,8 +277,11 @@ def save_another(
         composer.experiment, "another", rows, "valid",
         epoch=composer.history.records[-1]["epoch"],
         description="渡したデータだけでは 1 つに決まらない値。value が結果の値"
-                    "、another がデータに同じくらい合う別の答えの値。ここに無い"
-                    "値は、どちらの答えでもほとんど同じ",
+                    "、another がデータに同じくらい合う別の答えの値。kind が「決"
+                    "まっている値」の行は、求める値ではなく、データから決まって"
+                    "いる比や和など。この表に無い求める値は、どちらの答えでもほ"
+                    "とんど同じ。usable が true なら、学習の後に使う値もほとんど"
+                    "同じ",
         title="同じくらい合う別の答え"
     )
 

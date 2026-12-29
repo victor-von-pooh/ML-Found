@@ -73,13 +73,19 @@ KEPT = 0.02
 # 定の誤差に隠れる差 (SAME) は, 使う値では数 % までになる
 ALIKE = 0.05
 
+# 評価の表の kind. 結論を作る側も, この文字で行を見分ける
+LOOSE = "決まらない値"
+DECIDED = "決まっている値"
+
 
 class Another(NamedTuple):
     """
     同じくらい合う別の答え
 
-    rows は, 変わった値ごとの name (名前), value (結果の値), another (別の答え
-    の値). note は, 結果の読み方の文
+    rows は, 変わった値ごとの name (名前), kind (LOOSE), value (結果の値),
+    another (別の答えの値), usable (学習の後に使う値が, どちらの答えでもほとん
+    ど同じか). 2 つの値の比や和などが決まっていれば, その行 (kind は DECIDED)
+    が続く. note は, 結果の読み方の文
     """
 
     rows: list[dict[str, Any]]
@@ -88,7 +94,7 @@ class Another(NamedTuple):
 
 class Element(NamedTuple):
     # 値 1 つの名前, 結果の値, 別の答えの値, 変わった量 (範囲を -1 から 1 に直
-    # した値)
+    # した値. 2 つの値の比などでは, 片方だけを変えたときに対する割合)
     name: str
     value: Any
     another: Any
@@ -325,11 +331,16 @@ def another_answer(
         return None
     flat, lead, value, total = found
     elements = changed(finisher, flat, lead)
+    kept = kept_of(*elements) if len(elements) == 2 else None
     usable = keeps_uses(finisher, flat)
+    told = [(LOOSE, item) for item in elements]
+    if kept is not None:
+        told.append((DECIDED, kept))
     another = Another(
-        [{"name": item.name, "value": plain(item.value),
-          "another": plain(item.another)} for item in elements],
-        another_text(finisher, elements, value, total)
+        [{"name": item.name, "kind": kind, "value": plain(item.value),
+          "another": plain(item.another), "usable": usable}
+         for kind, item in told],
+        another_text(finisher, elements, kept, value, total)
         + advice_text(len(elements), usable)
     )
     composer.logger.log(logging.INFO if usable else logging.WARNING,
@@ -634,7 +645,8 @@ def is_alike(value: torch.Tensor, another: torch.Tensor) -> bool:
 
 
 def another_text(
-    finisher: Finisher, elements: list[Element], value: float, total: float
+    finisher: Finisher, elements: list[Element], kept: Optional[Element],
+    value: float, total: float
 ) -> str:
     """
     値が 1 つに決まらないことを, 別の答えの例で伝える文を返す関数
@@ -645,6 +657,8 @@ def another_text(
         求める値の範囲を持つもの
     elements: list[Element]
         変わった値 (ずらした値が先頭)
+    kept: Optional[Element]
+        データから決まっている, 2 つの値の比や和など (無ければ None)
     value: float
         結果の値の, 小さくする式の合計
     total: float
@@ -669,12 +683,15 @@ def another_text(
         names = f"{lead.name} など {len(elements):,} 個"
         changes = f"残りの {len(others):,} 個も合わせて"
     rest = f"、{changes}変えれば" if others else ""
-    kept = kept_text(*elements) if len(elements) == 2 else ""
+    decided = "" if kept is None else (
+        f"データから決まっているのは、{kept.name} = {number_text(kept.value)} だ"
+        "けです。"
+    )
     text = (
         f"求める値の {names} は、渡したデータだけでは 1 つに決まりませ"
         f"ん。例えば、{lead.name} を {number_text(lead.value)} から "
         f"{number_text(lead.another)}{share} に変えても{rest}、小さくする式の値"
-        f"はほとんど変わりません ({value:.4g} と {total:.4g})。{kept}"
+        f"はほとんど変わりません ({value:.4g} と {total:.4g})。{decided}"
     )
 
     return text
@@ -716,10 +733,9 @@ def advice_text(count: int, usable: bool) -> str:
     return text
 
 
-def kept_text(first: Element, second: Element) -> str:
+def kept_of(first: Element, second: Element) -> Optional[Element]:
     """
-    2 つの値が一緒に変わったときに, 変わらなかった比, 積, 和, 差を伝える文を返
-    す関数
+    2 つの値が一緒に変わったときに, 変わらなかった比, 積, 和, 差を返す関数
 
     Parameters
     ----------
@@ -730,30 +746,28 @@ def kept_text(first: Element, second: Element) -> str:
 
     Returns
     ----------
-    text: str
-        文 (どれも変わっているか, 複素数なら空)
+    kept: Optional[Element]
+        名前が式 (a / b など) で, 値が 2 つの答えで計算したもの. どれも変わって
+        いるか, 複素数なら None
     """
     before, after = (first.value, second.value), (first.another,
                                                   second.another)
     if any(isinstance(item, complex) for item in (*before, *after)):
-        return ""
+        return None
     found = []
-    for sign, kept in (("/", lambda a, b: a / b if b else math.nan),
-                       ("*", lambda a, b: a * b), ("+", lambda a, b: a + b),
-                       ("-", lambda a, b: a - b)):
-        start, end = kept(*before), kept(*after)
-        alone = abs(kept(after[0], before[1]) - start)
+    for sign, count in (("/", lambda a, b: a / b if b else math.nan),
+                        ("*", lambda a, b: a * b), ("+", lambda a, b: a + b),
+                        ("-", lambda a, b: a - b)):
+        start, end = count(*before), count(*after)
+        alone = abs(count(after[0], before[1]) - start)
         if alone and abs(end - start) <= KEPT * alone:
-            found.append((abs(end - start) / alone, sign, start))
+            found.append((abs(end - start) / alone, sign, start, end))
     if not found:
-        return ""
-    _, sign, value = min(found)
-    text = (
-        f"データから決まっているのは、{first.name} {sign} {second.name} = "
-        f"{number_text(value)} だけです。"
-    )
+        return None
+    share, sign, start, end = min(found)
+    kept = Element(f"{first.name} {sign} {second.name}", start, end, share)
 
-    return text
+    return kept
 
 
 def number_text(value: Any) -> str:

@@ -1,5 +1,6 @@
 # 値を直接求める課題で, 答えに届く前に学習が終わったことと, モデルを学習する課
-# 題で, 値が良くなり続けている途中で学習が終わったことを伝えるかのテスト
+# 題で, 値が良くなり続けている途中か, モデルやデータと一緒に求める数が動いている
+# 途中で学習が終わったことを伝えるかのテスト
 import math
 import random
 from pathlib import Path
@@ -10,13 +11,17 @@ import torch
 from test_compose import Net, evaluation, learn, solution
 
 from ml_found import load_evaluations
+from ml_found.compose import Composition
 from ml_found.compose import composer as composing
 from ml_found.compose.endings import (
-    goodness_of, growing_ending, growth_of
+    Mark, drifting_ending, goodness_of, growing_ending, growth_of,
+    is_drifting, telling_names
 )
+from ml_found.compose.parts import Unknowns
 
 MOVING, RIVAL = "動いている途中で学習が終わった", "良し悪しの目安にはなりません"
 GROWING = "良くなり続けています"
+DRIFTING = "学習の終わりまで同じ向きに動き続けた"
 
 # 左の辺の真ん中から熱を逃がす板. 材料を 3 割だけ置いて, 平均の温度を下げる
 PLATE = {
@@ -569,3 +574,347 @@ def test_fixed_model_is_not_told(tmp_path: Path) -> None:
     }
     _, run_dir = learn(tmp_path, definition, {"u": Net(1, 1)}, epochs=40)
     assert GROWING not in told(run_dir)
+
+
+# モデルやデータと一緒に求めるが, 動き続けても案内しない値
+SHAKEN = {
+    # 湿度の高い件と低い件の代表の点を, モデルと一緒に学ぶ
+    "代表": {
+        "models": {"f": {"inputs": ["湿度"]}},
+        "unknowns": {"代表": {"shape": [1, 2, 4]}},
+        "values": {
+            "近さ": "-sum((reshape(f(湿度), -1, 1, 4) - 代表)^2, dim=2)"
+        },
+        "terms": {"選ぶ": {"formula": "ce(近さ, (湿度[:, 0] > 0.5) * 1)"}}
+    },
+    # 縮めた数の並びの平均. 1 つずつの数の意味は, 学習の中で決まる
+    "真ん中": {
+        "models": {"f": {"inputs": ["湿度"]}},
+        "unknowns": {"真ん中": {"shape": [1, 4]}},
+        "terms": {
+            "広げる": {"formula": "mean((f(湿度) - 9)^2)"},
+            "求める": {"formula": "mean((stop(f(湿度)) - 真ん中)^2)"}
+        }
+    },
+    # 誤差の重みを, モデルと一緒に決める. 誤差が小さくなる間は動き続ける
+    "重み": {
+        "models": {"f": {"inputs": ["湿度"]}},
+        "unknowns": {"重み": {"shape": []}},
+        "terms": {"当てる": {
+            "formula": "exp(-重み) * mse(f(湿度)[:, :1], 湿度) + 重み"
+        }}
+    },
+    # データだけから求める係数. 件を小分けに渡すので, 届いた後も揺れる
+    "係数": {
+        "unknowns": {"傾き": {"shape": []}, "切片": {"shape": []}},
+        "terms": {"当てる": {
+            "formula": "mse(傾き * 湿度 + 切片, (流量 - 250) / 20)"
+        }}
+    },
+    # 毎回引き直す乱数の中心
+    "乱数": {
+        "models": {"f": {"inputs": ["湿度"]}},
+        "unknowns": {"中心": {"shape": []}},
+        "terms": {"寄せる": {"formula": "mean((1 + normal(64, 3) - 中心)^2)"},
+                  "当てる": {"formula": "mean(f(湿度)^2)"}}
+    }
+}
+
+# 求める値 a を使う式と, 使う人が a の大きさを見当付けられるか
+FORMULAS = {
+    "mean((温度 - a)^2)": True, "mean((stop(f(湿度)) - a)^2)": True,
+    "mean((stop(答え) - a)^2)": True, "mean((g(湿度) - a)^2)": True,
+    "d(f(湿度), 湿度) == a * f(湿度)": True, "a * f(湿度) + a == 流量": True,
+    "mean((f(湿度) - a)^2)": False, "mean((答え - a)^2)": False,
+    "mean((状態[-1] - a)^2)": False,
+    "exp(-a) * mse(f(湿度), 流量) + a": False,
+    "mse(f(湿度 + a), 流量)": False
+}
+
+
+def table_of(seed: int = 0) -> dict:
+    """
+    温度 (300 くらい) と湿度 (0 から 1) と, その 2 つで決まる流量の表を作る関数
+
+    Parameters
+    ----------
+    seed: int = 0
+        乱数の種
+
+    Returns
+    ----------
+    tensors: dict
+        分割ごとの列
+    """
+    generator = torch.Generator().manual_seed(seed)
+    tensors = {}
+    for split in ("train", "valid"):
+        wet = torch.rand(256, 1, generator=generator)
+        warm = 300 + 5 * torch.randn(256, 1, generator=generator)
+        tensors[split] = {"温度": warm, "湿度": wet,
+                          "流量": 250 + 20 * torch.sin(4 * wet)}
+
+    return tensors
+
+
+def averaged(value: str, **setting: object) -> dict:
+    """
+    湿度から流量を当てるモデルと一緒に, 値の平均を求める課題を作る関数
+
+    Parameters
+    ----------
+    value: str
+        平均を取る値の式
+    setting: object
+        求める値の設定
+
+    Returns
+    ----------
+    definition: dict
+        config の compose
+    """
+    definition = {
+        "models": {"f": {"inputs": ["湿度"]}},
+        "unknowns": {"平均": {"shape": [], **setting}},
+        "terms": {
+            "当てる": {"formula": "mse(200 + 100 * f(湿度), 流量)"},
+            "平均を求める": {"formula": f"mean(({value} - 平均)^2)"}
+        },
+        "measures": {"外れ": {
+            "formula": "mse(200 + 100 * f(湿度), 流量)", "better": "lower"
+        }},
+        "best": "外れ", "unknown_lr": 0.02
+    }
+
+    return definition
+
+
+@pytest.mark.parametrize("value", [
+    "温度", "stop(200 + 100 * f(湿度))"
+])
+def test_drifting_value_is_told(tmp_path: Path, value: str) -> None:
+    """
+    データかモデルの値の平均に届く前に学習が終わったら, 伝えて, 求める値の名前を
+    評価の表に残す. 大体の平均から始めるか, 範囲を書けば届くので, 伝えない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    value: str
+        平均を取る値の式
+
+    Returns
+    ----------
+    None
+    """
+    options = {"networks": {"f": Net(1, 1)}, "tensors": table_of(),
+               "epochs": 60, "batch_size": 64, "settle": True}
+    composer, run_dir = learn(tmp_path / "far", averaged(value), **options)
+    assert solution(run_dir)["平均"] < 10
+    row, = evaluation(run_dir, "moving")["rows"]
+    assert row["name"] == "平均" and row["before"] is None
+    log = (run_dir / "train.log").read_text(encoding="utf-8")
+    assert DRIFTING in told(run_dir) and DRIFTING in log
+
+    # 見始める前の時点を答えに選んだら, 後の値は答えと関係が無い
+    composer.checkpoint.best_epoch = 42
+    assert not drifting_ending(composer).rows
+    composer.checkpoint.best_epoch = 43
+    assert drifting_ending(composer).rows
+
+    for name, setting in (("near", {"start": 290 if value == "温度" else 260}),
+                          ("range", {"low": 0, "high": 500})):
+        definition = averaged(value, **setting)
+        if name == "near":
+            definition["unknown_lr"] = 0.2
+        _, run_dir = learn(tmp_path / name, definition, **options)
+        assert solution(run_dir)["平均"] == pytest.approx(
+            300 if value == "温度" else 256, abs=6
+        )
+        assert DRIFTING not in told(run_dir)
+
+
+@pytest.mark.parametrize("name", SHAKEN)
+def test_shaken_value_is_not_told(tmp_path: Path, name: str) -> None:
+    """
+    答えに届いて揺れているだけの数と, 学習の中で意味の決まる値では, 何も伝えな
+    いことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        課題の名前
+
+    Returns
+    ----------
+    None
+    """
+    definition = SHAKEN[name]
+    networks = {key: Net(1, 4) for key in definition.get("models", {})}
+    composer, run_dir = learn(
+        tmp_path, {**definition, "unknown_lr": 0.02}, networks,
+        tensors=table_of(), epochs=100, batch_size=64
+    )
+    if name in ("係数", "乱数"):
+        assert len(composer.trail.marks) == 100
+    else:
+        assert composer.trail is None
+    assert DRIFTING not in told(run_dir)
+
+
+@pytest.mark.parametrize("formula", FORMULAS)
+def test_telling_names_have_meaning(formula: str) -> None:
+    """
+    学習するモデルと一緒に動く式の中の値を除くことを確認する関数
+
+    stop した答え, 固定したモデルの答え, データだけを使う式と, 方程式の中の数は
+    残す
+
+    Parameters
+    ----------
+    formula: str
+        求める値 a を使う式
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "models": {"f": {"inputs": ["湿度"]},
+                   "g": {"inputs": ["湿度"], "frozen": True}},
+        "unknowns": {"a": {"shape": []}, "b": {"shape": [2]}},
+        "values": {"答え": "2 * f(湿度)"},
+        "loops": {"進む": {"steps": 2, "state": {
+            "状態": {"start": "湿度", "next": "f(状態)"}
+        }}},
+        "terms": {"求める": {"formula": formula},
+                  "並び": {"formula": "mean((温度 - b)^2)"}}
+    }
+    composition = Composition(definition)
+    unknowns = Unknowns(composition.settings["unknowns"])
+    found = telling_names(composition, unknowns)
+    assert found == (["a"] if FORMULAS[formula] else [])
+
+    # その式でモデルを動かさないと書けば, 求める値だけが動く
+    definition["terms"]["求める"]["moves"] = ["a"]
+    assert telling_names(Composition(definition), unknowns) == ["a"]
+
+    # 別の式でモデルと一緒に動く値も除く
+    definition["terms"]["足す"] = {"formula": "mean(a * f(湿度))"}
+    assert telling_names(Composition(definition), unknowns) == []
+
+
+def walked(steps: int, push: float, seed: int, count: int = 32) -> list[Mark]:
+    """
+    乱数で揺れながら, 決めた割合で一方向に動く値の, 5 回の写しを作る関数
+
+    Parameters
+    ----------
+    steps: int
+        写しの間の更新の回数
+    push: float
+        学習率に対する, 一方向に動く割合
+    seed: int
+        乱数の種
+    count: int = 32
+        要素の数
+
+    Returns
+    ----------
+    marks: list[Mark]
+        写した値 (学習率は 1. 始めの写しでの値は 0)
+    """
+    generator = torch.Generator().manual_seed(seed)
+    signs = 2.0 * torch.randint(0, 2, (4, steps, count), generator=generator)
+    moves = (push + (1 - push) * (signs - 1)).sum(1)
+    places = [torch.zeros(count), *moves.cumsum(0)]
+    marks = [Mark(number, number * steps, {"a": float(number * steps)},
+                  {"a": place}) for number, place in enumerate(places)]
+
+    return marks
+
+
+@pytest.mark.parametrize("steps", [4, 10, 40, 400])
+def test_wandering_value_is_not_drifting(steps: int) -> None:
+    """
+    更新の回数が少なくても, 揺れているだけの値は動き続けているとみなさず, 回数が
+    足りれば, 揺れながら動き続ける値を見つけることを確認する関数
+
+    Parameters
+    ----------
+    steps: int
+        区間の更新の回数
+
+    Returns
+    ----------
+    None
+    """
+    still = [is_drifting(walked(steps, 0.0, seed), "a")
+             for seed in range(50)]
+    pushed = [is_drifting(walked(steps, 0.8, seed), "a")
+              for seed in range(50)]
+    assert sum(still) <= 1 and all(pushed) == (steps >= 40)
+    if steps < 9:
+        assert not any(pushed)
+
+
+def test_complex_value_is_watched(tmp_path: Path) -> None:
+    """
+    複素数の値は, 実部と虚部に分けて見る. 実部だけが届いていなくても伝えることを
+    確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = averaged("湿度")
+    definition["unknowns"]["中心"] = {"shape": [], "complex": True}
+    definition["terms"]["寄せる"] = {
+        "formula": "mean((real(中心) - 温度)^2 + (imag(中心) - 湿度)^2)"
+    }
+    composer, run_dir = learn(
+        tmp_path, definition, {"f": Net(1, 1)}, tensors=table_of(), epochs=60,
+        batch_size=64
+    )
+    assert composer.trail.marks[0].values["中心"].shape == (2,)
+    row, = evaluation(run_dir, "moving")["rows"]
+    assert row["name"] == "中心" and DRIFTING in told(run_dir)
+
+
+def test_watching_keeps_learning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    モデルと一緒に求める値の動きを写しても写さなくても, 学習の結果が同じことを確
+    認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        写す部分を外すもの
+
+    Returns
+    ----------
+    None
+    """
+    found = []
+    for name in ("with", "without"):
+        torch.manual_seed(0)
+        composer, run_dir = learn(
+            tmp_path / name, averaged("温度"), {"f": Net(1, 1)},
+            tensors=table_of(), epochs=5, batch_size=64
+        )
+        found.append((composer.trail is None, solution(run_dir)))
+        monkeypatch.setattr(composing, "is_shaken", lambda *given: False)
+    assert [plain for plain, _ in found] == [False, True]
+    assert found[0][1] == found[1][1]

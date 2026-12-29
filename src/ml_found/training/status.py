@@ -210,6 +210,7 @@ class RunStatus:
             "seed": seed,
             "device": device,
             "optimizers": optimizers,
+            "units": previous.get("units"),
             "standardized": previous.get("standardized"),
             "error": None
         }

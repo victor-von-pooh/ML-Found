@@ -580,7 +580,8 @@ def test_continued_learning_is_the_same(tmp_path: Path, old: bool) -> None:
             again, run_dir = learned("again", 4, resume_from=str(kept))
         assert untouched(again.model.networks["f"])
         row, = recorded(run_dir)
-        assert not row["used"] and "読んだ重みが、そろえずに" in row["reason"]
+        assert not row["used"]
+        assert row["reason"] == "読んだ重みが、そろえずに学習したものであるため"
         return
     again, run_dir = learned("again", 4, resume_from=str(kept))
     assert recorded(run_dir)[0]["used"]
@@ -588,6 +589,67 @@ def test_continued_learning_is_the_same(tmp_path: Path, old: bool) -> None:
     state = again.model.state_dict()
     for name, value in whole.model.state_dict().items():
         assert torch.equal(state[name], value), name
+
+
+def test_sizes_of_the_wanted_values_are_kept_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    モデルと求める値の両方がある課題では, 受け取る値をそろえた後のモデルで, 条件を
+    守らせる強さを測る. そろえたことと, 求める値を動かす大きさは, どちらも run.json
+    に残り, 途中からの再開でも, 続きの学習でも消えない
+    """
+    measure = composer.even_scales
+
+    def measured_after(composition: Composition, joint: Any, *args) -> Any:
+        """
+        そろえた後に呼ばれたことを確かめてから, 大きさを測る関数
+
+        Parameters
+        ----------
+        composition: Composition
+            並べた行
+        joint: Any
+            学習するモデルと求める値
+        *args
+            even_scales のほかの引数
+
+        Returns
+        ----------
+        scales: Any
+            測った大きさ
+        """
+        assert not untouched(joint.networks["f"])
+
+        return measure(composition, joint, *args)
+
+    monkeypatch.setattr(composer, "even_scales", measured_after)
+    definition = {
+        "unknowns": {"a": {"shape": [1]}, "b": {"shape": [1]}},
+        "models": {"f": {}}, "terms": {
+            "差": {"formula": "mse(f(heat), y + 0.001 * a)"},
+            "合計": {"formula": "a + b == 3000"}
+        }
+    }
+    units = {"a": 1e4, "b": 1e4}
+    begin: dict = {}
+    for name, epochs in (("half", 2), ("again", 4)):
+        trained, run_dir = learn(
+            tmp_path / name, definition,
+            {"f": network({"x": {"shape": [2]}})}, epochs=epochs,
+            tensors={"train": rows(), "valid": rows(20, 1)}, batch_size=16,
+            **begin
+        )
+        run = json.loads((run_dir / "run.json").read_text("utf-8"))
+        assert run["units"] == units and run["standardized"][0]["used"]
+        begin = {"resume_from": str(run_dir / "last.pt")}
+
+    # 続きの学習を始めると run.json を書き直すが, 前の値を引き継ぐ
+    trained.run_status.start(6, 5, "valid/loss", "min", 0, "cpu",
+                             continue_run=True)
+    again = json.loads((run_dir / "run.json").read_text("utf-8"))
+    assert again["units"] == units
+    assert again["standardized"] == run["standardized"]
 
 
 @pytest.mark.parametrize("old", [False, True], ids=["new", "old"])

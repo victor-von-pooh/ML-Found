@@ -1,4 +1,5 @@
 # 学習の間は変わらない値 (数, 表, 式) を, 学習の前に 1 回だけ計算する部分
+import ast
 import copy
 from typing import Any, Container, Mapping, Optional
 
@@ -195,7 +196,7 @@ def needed_trees(name: str, book: Book) -> dict[str, list]:
     ----------
     trees: dict[str, list]
         名前から, 式の構文木 (途中の量は 1 つ, 状態は始めの値と次の値, 計算しない
-        名前は空)
+        名前とモデルは空)
     """
     trees, waiting = {}, [name]
     while waiting:
@@ -208,9 +209,32 @@ def needed_trees(name: str, book: Book) -> dict[str, list]:
             else [] if loop is None else [loop.starts[item], loop.nexts[item]]
         )
         waiting += [child for tree in trees[item]
-                    for child in formula_names(tree)]
+                    for child in (*formula_names(tree),
+                                  *called_models(tree, book))]
 
     return trees
+
+
+def called_models(tree: ast.expr, book: Book) -> list[str]:
+    """
+    式が関数のように呼ぶモデルの名前を返す関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の構文木
+    book: Book
+        途中の量と繰り返しの式
+
+    Returns
+    ----------
+    names: list[str]
+        モデルの名前
+    """
+    names = [node.func.id for node in ast.walk(tree)
+             if isinstance(node, ast.Call) and node.func.id in book.models]
+
+    return names
 
 
 def kept_book(book: Book, names: Container[str]) -> Book:
@@ -267,8 +291,9 @@ def moving_reason(name: str, book: Book, fixed: Mapping[str, Any]) -> str:
     )), "")
     reason = ""
     if moving:
+        what = f"モデル {moving}" if moving in book.models else moving
         reason = (
-            f"{name} の計算には、学習の前に決まらない {moving} が要るので、使え"
+            f"{name} の計算には、学習の前に決まらない {what} が要るので、使え"
             "ません。使えるのは、決まっている値と、件に依らず毎回渡すデータと、"
             "それだけから計算する値です。"
         )

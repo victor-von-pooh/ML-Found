@@ -165,6 +165,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 | `seed` | 整数か null | 乱数のシード |
 | `device` | 文字 | 学習したデバイス |
 | `optimizers` | リストか null | Optimizer ごとの辞書. `name` (名前付きの Optimizer の名前, 1 つの場合は null), `optimizer` (クラスの名前), `modules` (その Optimizer が更新する部分の名前のリスト, 1 つの場合は null), `scheduler` (クラスの名前, 使わない場合は null), `scheduler_params` (Scheduler の主な引数の辞書, 使わない場合は null. 下の「Scheduler の引数」). `Trainer` を作れなかった場合は null. パラメータが無いモデルでは空のリスト |
+| `units` | 辞書か null | 値を直接求める課題で, 範囲の無い求める値の名前から, 1 として動かした大きさ. 1 回の更新で動く幅は, 学習率にこの大きさを掛けたもの. 大きさを 1 から変えた値だけを並べ, 1 つも無ければ null |
 | `standardized` | リストか null | 式を config に書いて学習した課題 (`compose`) で, モデルの入口で大きさをそろえる値ごとの辞書. `model` (モデルの名前), `value` (渡す値の式), `used` (そろえたか), `mean` と `scale` (引く平均と割る幅. 列ごとに違うので, 一番小さい数と大きい数の 2 つ. 大きさが 1 ほどの列は 0 と 1. 測れなければ null), `reason` (そろえない理由の文. そろえたら null). 大きさが 1 ほどの値は並べない. ほかの学習では null |
 | `error` | 文字か null | 止まった原因のエラー |
 

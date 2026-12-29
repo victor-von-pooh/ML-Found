@@ -13,6 +13,7 @@ import torch
 from torch.func import functional_call
 
 from ml_found.compose.endings import is_changed
+from ml_found.compose.parts import Unknowns
 
 if TYPE_CHECKING:
     from ml_found.compose.composer import Composer
@@ -90,6 +91,15 @@ class Finish(NamedTuple):
     note: str = ""
 
 
+class Line(NamedTuple):
+    # 名前ごとの値を 1 本の実数の並びにしたもの. shapes は, 名前から, 元の形 (複
+    # 素数は, 実部と虚部を並べた軸を最後に足した形) と, 複素数か
+    shapes: dict
+    flat: torch.Tensor
+    low: torch.Tensor
+    high: torch.Tensor
+
+
 class Lost(Exception):
     """
     計算の回数の上限に届いたか, 中断の要求があったことを伝える例外
@@ -106,18 +116,8 @@ class Finisher:
         )
 
         # 今の値と範囲を, 1 本の実数の並びにする
-        self.shapes = {}
-        parts, lows, highs = [], [], []
-        for name, value in self.held().items():
-            part, limits = joint.unknowns.bounds(name, value)
-            self.shapes[name] = part.shape
-            parts.append(part.reshape(-1))
-            for ends, key, end in ((lows, "min", -math.inf),
-                                   (highs, "max", math.inf)):
-                limit = torch.as_tensor(limits.get(key, end)).to(part)
-                ends.append(limit.expand(part.shape).reshape(-1))
-        self.begin = torch.cat(parts).clone()
-        self.low, self.high = torch.cat(lows), torch.cat(highs)
+        self.line = lined(joint.unknowns, self.held())
+        self.begin, self.low, self.high = self.line[1:]
 
         # 条件ごとの乗数と強さを用意. 学習の間に上がった強さのままだと, 条件に沿っ
         # てしか動けず, 残りの式がほとんど小さくならないので, 始めの強さに戻す
@@ -168,15 +168,7 @@ class Finisher:
         values: dict[str, torch.Tensor]
             名前から, 範囲を直した値
         """
-        values, start = {}, 0
-        for name, value in self.composer.model.unknowns.scaled.items():
-            shape = self.shapes[name]
-            part = flat[start:start + shape.numel()].reshape(shape)
-            # view_as_complex は, 前に実数の値が奇数個あると使えない
-            values[name] = torch.complex(part[..., 0], part[..., 1]) if (
-                value.is_complex()
-            ) else part
-            start += shape.numel()
+        values = split(flat, self.line.shapes)
 
         return values
 
@@ -436,6 +428,67 @@ def is_better(now: Worth, best: Worth, states: Mapping) -> bool:
     better = math.isfinite(after) and before - after > GAIN * abs(before)
 
     return better
+
+
+def lined(unknowns: Unknowns, values: Mapping[str, torch.Tensor]) -> Line:
+    """
+    名前ごとの値と範囲を, 1 本の実数の並びにする関数
+
+    Parameters
+    ----------
+    unknowns: Unknowns
+        求める値 (範囲を読む)
+    values: Mapping[str, torch.Tensor]
+        名前から, 範囲を -1 から 1 に直した値
+
+    Returns
+    ----------
+    line: Line
+        並べた値と範囲
+    """
+    shapes, parts, lows, highs = {}, [], [], []
+    for name, value in values.items():
+        part, limits = unknowns.bounds(name, value)
+        shapes[name] = (part.shape, value.is_complex())
+        parts.append(part.reshape(-1))
+        for ends, key, end in ((lows, "min", -math.inf),
+                               (highs, "max", math.inf)):
+            limit = torch.as_tensor(limits.get(key, end)).to(part)
+            ends.append(limit.expand(part.shape).reshape(-1))
+    line = Line(shapes, torch.cat(parts).clone(), torch.cat(lows),
+                torch.cat(highs))
+
+    return line
+
+
+def split(
+    flat: torch.Tensor, shapes: Mapping[str, tuple]
+) -> dict[str, torch.Tensor]:
+    """
+    1 本の並びを, 名前ごとの値に戻す関数
+
+    Parameters
+    ----------
+    flat: torch.Tensor
+        全ての値を並べたもの
+    shapes: Mapping[str, tuple]
+        名前から, 並べる前の形と, 複素数か
+
+    Returns
+    ----------
+    values: dict[str, torch.Tensor]
+        名前から値
+    """
+    values, start = {}, 0
+    for name, (shape, double) in shapes.items():
+        part = flat[start:start + shape.numel()].reshape(shape)
+        # view_as_complex は, 前に実数の値が奇数個あると使えない
+        values[name] = torch.complex(
+            part[..., 0], part[..., 1]
+        ) if double else part
+        start += shape.numel()
+
+    return values
 
 
 def descend(

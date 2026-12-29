@@ -691,7 +691,7 @@ def standard_rows(
                 "mean": None if mean is None else ends(mean),
                 "scale": None if scale is None else ends(scale),
                 "reason": None if used else found.reason or (
-                    "読んだ重みが、そろえずに学習したものなので"
+                    "読んだ重みが、そろえずに学習したものであるため"
                 )
             })
 

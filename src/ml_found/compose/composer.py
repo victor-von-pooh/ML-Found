@@ -309,8 +309,8 @@ class Composer(Trainer):
         """
         検証の乱数を毎回同じ値から始め, 測る式を計算する準備をする関数
 
-        始めの 1 回は, 受け取る値の大きさをそろえたかも run.json に残す. 再開元の重
-        みを読み終えているので, 学習で使う値になっている
+        求める値の大きさと, 受け取る値の大きさをそろえたかは, ここで run.json に残
+        す. 途中からの再開で重みを読み直した後なので, 学習で使う値になっている
 
         Parameters
         ----------
@@ -322,6 +322,9 @@ class Composer(Trainer):
         None
         """
         super(Composer, self).on_epoch_start(phase)
+        units = units_of(self.model.unknowns)
+        if units and not self.run_status.data.get("units"):
+            self.run_status.update(force=True, units=units)
         if self.decided is not None:
             self.run_status.update(
                 force=True,
@@ -1035,6 +1038,10 @@ def train_composition(
     # 受け取る値の大きさをそろえる. 移動平均などの写しにも同じ値が入るように, 写し
     # を作る前に行う. 再開元か始めに読む重みに, 前に測った平均と幅が入っていれば,
     # 後で読むときに置き換わる
+    #
+    # 条件を守らせる強さは, モデルの値が入る残りの式の散らばりから決めるので, そろえ
+    # た後のモデルで測る (even_scales). 求める値を動かす大きさは, モデルを使わない条
+    # 件だけから決めるので, 順番を替えても同じになる
     decided = standardize(composition, joint, loaders["train"],
                           data_names(tensors), seed)
     if composition.several:
@@ -1355,6 +1362,27 @@ def even_scales(
         )
 
     return scales
+
+
+def units_of(unknowns: Unknowns) -> dict[str, float]:
+    """
+    1 から変えた, 求める値の大きさを返す関数
+
+    Parameters
+    ----------
+    unknowns: Unknowns
+        求める値
+
+    Returns
+    ----------
+    units: dict[str, float]
+        求める値の名前から, 1 として動かす大きさ (整数や順番を試しながら探す課題
+        の値は, 大きさを持たないので空)
+    """
+    units = {name: float(f"{size:.6g}") for name, size
+             in zip(unknowns.settings, unknowns.sizes.tolist()) if size != 1}
+
+    return units
 
 
 def weights_note(composer: Composer) -> str:

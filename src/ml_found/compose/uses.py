@@ -19,6 +19,7 @@ from ml_found.compose.parts import Batch, Batches, Mixed
 from ml_found.compose.pieces import check_single
 from ml_found.compose.plan import Plan, double_numbers, kind_of
 from ml_found.compose.sequences import Padded
+from ml_found.compose.spread import axes_of, check_axes
 from ml_found.compose.streams import generator_of
 from ml_found.utils.batch import move_to_device
 from ml_modelcontrol.formula.book import Book
@@ -239,7 +240,12 @@ class Use:
     def __init__(self, item: Mapping, models: Iterable[str]):
         # 使う値の式と, 並べて見せる値の式を保存 (書いていなければ None)
         models = tuple(models)
-        self.formula = read_formula(item["formula"], models)
+        self.formula = read_used(item, models)
+
+        # 説明に, 計算する式と違う式を出すかと, 1 件の値が範囲全体の図になるとき
+        # の図の軸 (ならなければ空) を保存
+        self.reworded = item.get("written") is not None
+        self.axes = axes_of(item)
 
         # 立体の表面か平面の形の輪郭を取り出すなら, 書き方と, 軸 1 つを分ける数
         # を保存 (取り出さなければ None と 0). 式は, 条件を満たす側で負になる差
@@ -271,7 +277,7 @@ class Use:
         self.table = item.get("table")
         beside = item.get("beside")
         self.beside = None if beside is None else [
-            read_formula(text, models) for text in beside
+            read_used(given, models) for given in beside
         ]
 
 
@@ -1957,6 +1963,44 @@ def read_formula(text: Any, models: Iterable[str]) -> Formula:
     return formula
 
 
+def read_used(item: Any, models: Iterable[str]) -> Formula:
+    """
+    使う値か, 並べて見せる値の式を, 図や表の説明に出す文と一緒に読む関数
+
+    Parameters
+    ----------
+    item: Any
+        式か, formula (式) と written (説明に出す式) を書いた辞書
+    models: Iterable[str]
+        モデルの名前
+
+    Returns
+    ----------
+    formula: Formula
+        読んだ式. 範囲を分けた点を並べる長い式に書き換えて渡されても, 説明には書き
+        換える前の式を出せるように, text は written にする
+
+    Raises
+    ----------
+    FormulaError
+        式が無いか読めないか, written が文字でない場合
+    """
+    given = item if isinstance(item, Mapping) else {"formula": item}
+    if given.get("formula") is None:
+        raise FormulaError("並べる値の辞書に formula (式) を書いてください。")
+    formula, written = read_formula(given["formula"], models), (
+        given.get("written")
+    )
+    if written is not None:
+        if not isinstance(written, str) or not written.strip():
+            raise FormulaError(
+                "written には、図や表の説明に出す式を 1 つ書いてください。"
+            )
+        formula.text = written.strip()
+
+    return formula
+
+
 @contextmanager
 def labeled(title: str) -> Iterator[None]:
     """
@@ -2809,6 +2853,7 @@ def use_errors(
                 if use.path:
                     check_route(found)
                 check_columns(use.columns, found.shown[-1].value)
+                check_axes(use.axes, found.shown[-1].value.shape[1:])
                 if use.takes:
                     check_takes(viewer, name)
                 lost = composition.calculated and lost_text(viewer, found)

@@ -473,8 +473,9 @@ def portable(
             if key in used and isinstance(network, Law)}
     spec: dict = {"format_version": 4, "name": name,
                   "formula": written.formula.text}
-    shape, notes = viewer.uses[name].shape, []
-    if shape or laws:
+    use, notes = viewer.uses[name], []
+    shape = use.shape
+    if shape or laws or use.reworded:
         spec["formula"] = ast.unparse(spelled(written.formula.tree, laws))
     if shape:
         # 立体の表面や平面の形の輪郭は, 満たすかどうかの 0 か 1 でなく, 左右の
@@ -531,6 +532,11 @@ def portable(
                                  "dtype": type_text(value)}}
     if tables:
         spec["outputs"]["value"]["table"] = table
+
+    # 推論の結果の文と図に出す, 書き換える前の式と図の軸 (計算には使わない)
+    spec["ui"] = {**({"formula": formula.text} if use.reworded else {}),
+                  **({"axes": [axis._asdict() for axis in use.axes]}
+                     if use.axes else {})}
     spec = {key: item for key, item in spec.items()
             if item not in ({}, []) or key == "inputs"}
     check_same(spec, weights, given, count, value, place)

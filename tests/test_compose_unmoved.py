@@ -13,6 +13,8 @@ from test_compose import evaluation, learn, solution
 from ml_found import load_evaluations
 from ml_found.compose import unmoved
 from ml_found.compose.another import LOOSE
+from ml_found.compose.definition import Composition
+from ml_found.compose.penalties import is_penalty
 
 UNMOVED = "始めの値のままです"
 
@@ -23,7 +25,7 @@ CUT = "始めの値のまわりでは、勾配が 0 でした。"
 IDLE = "範囲の中のほかの値をいくつか試しても、式の値は変わりませんでした。"
 FLAT = "ほかの値に変えると式の値は変わりますが、勾配は 0 のままでした。"
 PULLED = "学習率が小さ過ぎないかを確認"
-MET = "もう満たしている条件にしか使っていないので"
+MET = "もう守れている条件か、relu などで書いた罰がもう 0 の式にしか使って"
 BEST = "始めの値が、近くでは一番良い値です。"
 MATERIALS, SLOPES = ["ゴム", "木", "鉄", "氷"], [0.9, 0.5, 0.2, 0.1]
 
@@ -189,6 +191,28 @@ def test_resumed_run_tells_too(tmp_path: Path) -> None:
     # softmax が 0 と 1 に張り付いた所
     ({"k": {}, "z": {"shape": [2], "start": "stack(-1, 1)"}},
      {"差": "(k - 1)^2 + softmax(100 * z)[0]"}, "求める値の z は、", CUT),
+    # relu などで書いた罰が 0 に切れた所. 罰の境目でも, 1 つの式に足し合わせても, いく
+    # つかの値で決まる罰でも, 条件と一緒に使う値でも同じ
+    ({"k": {}, "厚さ": {"start": 1.5}},
+     {"差": "(k - 1)^2", "強さ": "relu(1 - 厚さ)"}, "求める値の 厚さ は、", MET),
+    ({"k": {}, "厚さ": {"start": 1}}, {"差": "(k - 1)^2 + relu(1 - 厚さ)"},
+     "求める値の 厚さ は、", MET),
+    ({"幅": {"start": 1.5}, "高さ": {"start": 1.5}},
+     {"広さ": "relu(1 - 幅 * 高さ)"}, "求める値の 幅、高さ は、", MET),
+    ({"k": {}, "厚さ": {"shape": [3], "start": 1.5}},
+     {"差": "(k - 1)^2 + 0.5 * mean(max(1 - 厚さ, 0)^2) - min(厚さ[0] - 1, 0)"},
+     "求める値の 厚さ は、", MET),
+    ({"厚さ": {"start": 1.5}},
+     {"強さ": "relu(1 - 厚さ)", "上限": "厚さ <= 1.9"},
+     "求める値の 厚さ は、", MET),
+    # 罰と同じ形でも, 切れていない所で良くなる値
+    ({"k": {"start": -1}}, {"得": "-relu(k)"}, "求める値の k は、", CUT),
+    ({"k": {"start": -1}}, {"得": "relu(k)^2 - 0.02 * relu(k)"},
+     "求める値の k は、", CUT),
+    ({"k": {"start": -1}}, {"差": "(relu(k) - 0.01)^2"},
+     "求める値の k は、", CUT),
+    ({"k": {"shape": [64], "start": -1}}, {"差": "mean((relu(k) - 0.05)^2)"},
+     "求める値の k は、", CUT),
     # 0 を掛けて消している値と, どこでも 0 に切れている値
     ({"k": {"shape": [3]}}, {"差": "sum((k * stack(0, 1, 1) - 1)^2)"},
      "k の 番号 1 は、", IDLE),
@@ -278,6 +302,55 @@ def test_parts_and_led_values_are_kept(tmp_path: Path) -> None:
         ("向き", "鉄、氷", "unused", False, None),
         ("色", "番号 1", "cut", True, None),
         ("色", "番号 3、番号 4", "unused", False, None)
+    ]
+
+
+@pytest.mark.parametrize(("formula", "penalty"), [
+    ("relu(1 - k)", True), ("mean(relu(1 - k)^2) + (m - 1)^2", True),
+    ("5 * sum(max(0, 1 - k), dim=0)", True), ("-min(k - 1, 0)", True),
+    ("abs(min(k - 1, 0)) / 3", True), ("sqrt(clip(1 - k, 0, 9))", True),
+    ("where(k < 1, 1 - k, 0)", True), ("mean((k < 1) * (1 - k))", True),
+    ("(m - 1)^2", True), ("罰 + m^2", True), ("m * relu(m - k)", True),
+    # 測った値に合わせる式の中や, 切れない所にも使う式
+    ("(relu(k) - m)^2", False), ("abs(m - relu(k))", False),
+    ("mse(min(m, k), 1)", False), ("relu(1 - k) + 0.1 * k", False),
+    ("m / relu(1 - k)", False), ("max(1 - k, 2)", False),
+    ("mean(k)", False), ("exp(relu(k))", False), ("2^relu(k)", False),
+    ("(罰 + m)^2", False)
+])
+def test_penalties_are_found_by_their_form(
+    formula: str, penalty: bool
+) -> None:
+    """
+    守れていれば 0 に切れる罰にだけ使う値を, 式の形から見分ける
+    """
+    composition = Composition({
+        "unknowns": {"k": {}, "m": {}}, "values": {"罰": "relu(2 - k)"},
+        "terms": {"差": {"formula": formula}}
+    })
+    tree = composition.terms["差"].formula.tree
+    assert is_penalty(composition, tree, "k") is penalty
+
+
+def test_met_penalty_is_told_apart(tmp_path: Path) -> None:
+    """
+    0 どうしの掛け算と, もう 0 の罰を 1 つの式に足した課題では, 罰にだけ使う値を直す
+    所に入れない
+    """
+    _, run = learn(tmp_path, {
+        "unknowns": {
+            "a": {"low": -2, "high": 2, "start": 0},
+            "b": {"low": -2, "high": 2, "start": 0},
+            "厚さ": {"low": 0, "high": 5, "start": 4}
+        },
+        "terms": {"差": {"formula": "(a * b - 1)^2 + relu(1 - 厚さ)"}},
+        "steps": 5
+    })
+    rows = evaluation(run, "unmoved")["rows"]
+    assert [(row["name"], row["reason"], row["led"], row["works"] is None)
+            for row in rows] == [
+        ("a", "point", False, False), ("b", "point", False, False),
+        ("厚さ", "met", False, True)
     ]
 
 

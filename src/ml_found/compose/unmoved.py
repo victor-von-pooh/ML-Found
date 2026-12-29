@@ -11,6 +11,7 @@ import torch
 from ml_found.compose.checks import number_of, untouched
 from ml_found.compose.labels import first_number
 from ml_found.compose.parts import Unknowns
+from ml_found.compose.penalties import is_penalty
 from ml_found.compose.streams import generator_of
 from ml_found.compose.stuck import amounts_of, is_equal
 from ml_found.utils.batch import move_to_device
@@ -44,11 +45,21 @@ SHIFT = 0.2
 # の変わり方が幅の 2 乗で小さくなるので, 単精度でも差が出るように, NUDGE より広くする
 STEP = 0.02
 
-# 動かなかった理由. 式が値を使っていない, 使っていてもどの値でも式の値が同じ, もう満
-# たしている条件にしか使っていない, 始めの値が近くでは一番良い, ちょうど始めの値の所
-# だけ勾配が 0, 始めの値のまわりで勾配が 0, 式の値は変わるのにどこでも勾配が 0, 勾配
-# はあるのに動かなかった, 分からない. 評価の表にも書くので, 名前を変えるときは読む側
-# も合わせる
+# 始めの値より小さくする値が下がる値を探すときに, 始めの値から引いた値までの間も調べ
+# る組の数と, 式の値が変わり始める所を半分ずつ狭めて探す回数と, その先で調べる割合.
+# 引いた値は行き過ぎて, かえって悪くなることがある
+PATHS, HALVES, BEYOND = 4, 10, (0.0, 0.01, 0.05)
+WITHIN = (0.25, 0.5, 0.75)
+
+# 小さくする値が下がったとみなす, 今の値に対する割合. 単精度の丸めでも, 値の組を変え
+# ると終わりの桁が変わる
+LOWER = 1e-6
+
+# 動かなかった理由. 式が値を使っていない, 使っていてもどの値でも式の値が同じ, もう守
+# れている条件か罰の式にしか使っていない, 始めの値が近くでは一番良い, ちょうど始めの
+# 値の所だけ勾配が 0, 始めの値のまわりで勾配が 0, 式の値は変わるのにどこでも勾配が 0,
+# 勾配はあるのに動かなかった, 分からない. 評価の表にも書くので, 名前を変えるときは読
+# む側も合わせる
 UNUSED, IDLE, MET, BEST, POINT, CUT, FLAT, PULLED, UNKNOWN = (
     "unused", "idle", "met", "best", "point", "cut", "flat", "pulled",
     "unknown"
@@ -77,8 +88,9 @@ MESSAGES = {
         "い値で起きます。"
     ),
     MET: (
-        "は、もう満たしている条件にしか使っていないので、学習の間に動かず、始めの値"
-        "のままです。始めの値のままで、条件を守れています。"
+        "は、もう守れている条件か、relu などで書いた罰がもう 0 の式にしか使っていな"
+        "いので、学習の間に動かず、始めの値のままです。始めの値のままで、条件を守れて"
+        "います。"
     ),
     BEST: (
         "は、始めの値から少し動かすと式の値が悪くなるので、学習の間に動かず、始めの"
@@ -163,8 +175,8 @@ class Look:
         # かに動かなかった値が無ければ, 調べずに True)
         self.alone = alone
 
-        # もう満たしている条件にしか使っていないかと, 始めの値が近くでは一番良いか (
-        # どちらも, 調べるまでは None) と, 勾配が出ることを確かめた始めの値を保存
+        # もう守れている条件か罰の式にしか使っていないかと, 始めの値が近くでは一番良い
+        # か (どちらも, 調べるまでは None) と, 勾配が出ることを確かめた始めの値を保存
         self.met: Optional[bool] = None
         self.best: Optional[bool] = None
         self.works: Optional[float] = None
@@ -614,7 +626,7 @@ def look_at(
             continue
         look.add(close[name], far[name])
         if look.met is not False:
-            look.met = is_met(composer, made, name, values)
+            look.met = is_met(composer, made, name, values, tried, limit)
         if look.best is not False and look.reason == POINT:
             look.best = is_best(composer, made, name, values, tried)
         left = bool(look.rest.any()) and is_used(
@@ -634,10 +646,11 @@ def look_at(
 
 def is_met(
     composer: "Composer", made: Mapping[str, Any], name: str,
-    values: Mapping[str, torch.Tensor]
+    values: Mapping[str, torch.Tensor],
+    tried: Sequence[Mapping[str, torch.Tensor]], limit: float
 ) -> bool:
     """
-    求める値を, もう満たしている条件にしか使っていないかを返す関数
+    求める値を, もう守れている条件か罰の式にしか使っていないかを返す関数
 
     Parameters
     ----------
@@ -649,23 +662,33 @@ def is_met(
         求める値の名前
     values: Mapping[str, torch.Tensor]
         名前から, 今の値
+    tried: Sequence[Mapping[str, torch.Tensor]]
+        組ごとの, 名前から引き直した値
+    limit: float
+        調べるのをやめる時刻
 
     Returns
     ----------
     met: bool
-        条件にだけ使っていて, どの条件も破っていなければ True
+        条件と罰の式にだけ使っていて, どの条件も破っておらず, 値を変えても罰が今より
+        下がらなければ True
     """
     composition = composer.composition
     terms = {key: term for key, term in composition.terms.items()
              if (term.moves is None or name in term.moves)
              and name in composition.uses(term.formula)}
-    if not terms or any(term.formula.relation is None
-                        for term in terms.values()):
+    costs = [term.formula.tree for term in terms.values()
+             if term.formula.relation is None]
+    if not terms or not all(is_penalty(composition, tree, name)
+                            for tree in costs):
         return False
     breaches = composition.breaches(composition.scope(
         composer.model, made, generator_of("trial"), values
     ))
-    met = all(float(breaches[key]) == 0 for key in terms)
+    met = all(float(breaches[key]) == 0 for key, term in terms.items()
+              if term.formula.relation is not None) and not (
+        costs and not is_least(composer, made, name, values, tried, limit)
+    )
 
     return met
 
@@ -705,12 +728,115 @@ def is_best(
     return best
 
 
+def is_least(
+    composer: "Composer", made: Mapping[str, Any], name: str,
+    values: Mapping[str, torch.Tensor],
+    tried: Sequence[Mapping[str, torch.Tensor]], limit: float
+) -> bool:
+    """
+    求める値を変えても, 小さくする値が今より下がらないかを返す関数
+
+    罰の式は, 0 に切れた所がもう一番良い. -relu(k) のように 0 に切れて動けない値なら,
+    切れていない所のどこかで下がる. 動かなかったほかの値と一緒に変えないと下がらない値
+    もあるので, ほかの値も変えた所でも調べる
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    made: Mapping[str, Any]
+        1 回分の値
+    name: str
+        求める値の名前
+    values: Mapping[str, torch.Tensor]
+        名前から, 今の値
+    tried: Sequence[Mapping[str, torch.Tensor]]
+        組ごとの, 名前から引き直した値
+    limit: float
+        調べるのをやめる時刻
+
+    Returns
+    ----------
+    least: bool
+        どの値でも下がらなければ True (時刻までに調べ終わらなければ, 分からないので
+        False)
+    """
+    begun, now = values[name], cost_of(composer, made, name, values)
+    alone = all(item[other] is value for item in tried
+                for other, value in values.items() if other != name)
+    pairs = [(others, item) for item in tried
+             for others in ((values,) if alone else (values, item))]
+    paths = PATHS * (1 if alone else 2)
+
+    # 引いた値だけで分かることが多いので, 途中は後で調べる
+    for between, chosen in ((False, pairs), (True, pairs[:paths])):
+        for others, item in chosen:
+            first = {**others, name: begun}
+            floor = cost_of(composer, made, name, first)
+            costs = path_costs(
+                composer, made, name, first, item[name], floor
+            ) if between else [
+                cost_of(composer, made, name, {**first, name: item[name]})
+            ]
+
+            # ほかの値を変えて下がった分は, この値の働きではない
+            floor = min(floor, now)
+            if any(cost < floor - LOWER * abs(floor) for cost in costs) or (
+                perf_counter() > limit
+            ):
+                return False
+
+    return True
+
+
+def path_costs(
+    composer: "Composer", made: Mapping[str, Any], name: str,
+    values: Mapping[str, torch.Tensor], goal: torch.Tensor, floor: float
+) -> list[float]:
+    """
+    1 つの求める値を引いた値へ動かす途中の, 小さくする値を並べる関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    made: Mapping[str, Any]
+        1 回分の値
+    name: str
+        求める値の名前
+    values: Mapping[str, torch.Tensor]
+        名前から, 動かし始める値
+    goal: torch.Tensor
+        引いた値
+    floor: float
+        動かし始める値での, 小さくする値
+
+    Returns
+    ----------
+    costs: list[float]
+        式の値が変わり始める所のすぐ先と, 途中の 3 か所の値
+    """
+    begun = values[name]
+    low, high = 0.0, 1.0
+    for _ in range(HALVES):
+        middle = (low + high) / 2
+        cost = cost_of(composer, made, name, {
+            **values, name: begun + middle * (goal - begun)
+        })
+        low, high = (middle, high) if cost == floor else (low, middle)
+    costs = [cost_of(composer, made, name, {
+        **values, name: begun + min(share, 1.0) * (goal - begun)
+    }) for share in (*(high + part for part in BEYOND), *WITHIN)]
+
+    return costs
+
+
 def cost_of(
     composer: "Composer", made: Mapping[str, Any], name: str,
     values: Mapping[str, torch.Tensor]
 ) -> float:
     """
-    1 つの求める値を動かす式の, 小さくする値の合計を返す関数
+    1 つの求める値を使い, 動かす式の, 小さくする値の合計を返す関数
 
     Parameters
     ----------
@@ -737,6 +863,7 @@ def cost_of(
             shares[term].detach()
             for moves, names in composition.groups().items()
             if moves is None or name in moves for term in names
+            if name in composition.uses(composition.terms[term].formula)
         ))
 
     return cost

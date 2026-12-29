@@ -25,8 +25,8 @@ from ml_found.compose.tuning import (
     WithoutLora, lora_given, merged_lora, untuned
 )
 from ml_found.compose.uses import (
-    COUNT, COUPLED, DATA, DRAWN, FIXED, GATHERED, RESHAPED, TRIED, Draws, Part,
-    Viewer, changed_axes, is_same
+    COUNT, COUPLED, DATA, DRAWN, FACTORS, FIXED, GATHERED, RESHAPED, TRIED,
+    Draws, Part, Viewer, changed_axes, is_same, resized
 )
 from ml_found.experiment.results import write_json_file
 from ml_modelcontrol import (
@@ -569,8 +569,9 @@ def lone_row_axis(viewer: Viewer, formula: Formula) -> int:
     1 件しか無いデータの式の値の, 件が並ぶ軸を返す関数
 
     繰り返しの全ての回の値は回が先頭に並ぶので, 先頭を件とみなすと, 何件も渡し
-    たときに回を件と取り違える. 後ろに全て 0 の件を足して計算し, 長さが変わる軸
-    を探して, その軸の先頭の値が 1 件だけのときと同じかを確かめる
+    たときに回を件と取り違える. 後ろに, 全て 0 の件と, 元の件を大きくした件と小
+    さくした件を足して計算し, 長さが変わる軸を探して, その軸の先頭の値が 1 件だ
+    けのときと同じかを確かめる
 
     Parameters
     ----------
@@ -591,30 +592,32 @@ def lone_row_axis(viewer: Viewer, formula: Formula) -> int:
     """
 
     def value_of(count: int) -> torch.Tensor:
-        # 学習の 1 件の後ろに, 全て 0 の件を並べて count 件にしたときの値
-        picked = viewer.picked(None, torch.zeros(count, dtype=torch.long))
+        # 学習の 1 件の後ろに, 足した件を並べて, 始めの count 件で計算した値
+        picked = viewer.picked(None, torch.zeros(1, dtype=torch.long))
         return viewer.value(formula, viewer.scope({
-            key: torch.cat([value[:1], torch.zeros_like(value[1:])])
-            for key, value in picked.items()
+            key: torch.cat([value, torch.zeros_like(value), *(
+                resized(value, factor) for factor in FACTORS
+            )])[:count] for key, value in picked.items()
         }, count, torch.Generator().manual_seed(CHECK_SEED)))
 
+    size = 2 + len(FACTORS)
     with Draws() as few:
         single = value_of(1)
     with Draws() as many:
-        double = value_of(2)
-    axes = changed_axes(double.shape, single.shape, count=2)
+        value = value_of(size)
+    axes = changed_axes(value.shape, single.shape, size)
     if axes is None or len(axes) != 1:
         raise FormulaError((RESHAPED if axes != [] else GATHERED).format(
             unit="件"
         ))
 
-    # 1 件だけのときにも, 2 件のときに先頭の件に使った乱数を渡して比較
-    drawn = [(after, changed_axes(after.shape, before.shape, count=2))
+    # 1 件だけのときにも, 何件かのときに先頭の件に使った乱数を渡して比較
+    drawn = [(after, changed_axes(after.shape, before.shape, size))
              for after, before in zip(many.values, few.values)]
     with Draws([item.narrow(place[0], 0, 1) if place and len(place) == 1
                 else item for item, place in drawn]):
         single = value_of(1)
-    if not is_same(double.select(axes[0], 0), single.select(axes[0], 0)):
+    if not is_same(value.select(axes[0], 0), single.select(axes[0], 0)):
         raise FormulaError(COUPLED.format(unit="件"))
 
     return axes[0]

@@ -372,6 +372,10 @@ def test_rows_behind_other_axes_come_first(tmp_path: Path, size: int) -> None:
 
 @pytest.mark.parametrize("formula, word", [
     ("L(x) - mean(L(x), dim=0)", "ほかの件の値も使って"),
+    # 0 と比べても一番大きい件か小さい件が変わらない式
+    ("x / max(x, dim=0)", "ほかの件の値も使って"),
+    ("min(-x, dim=0) * x", "ほかの件の値も使って"),
+    ("x / min(x + 1, dim=0)", "ほかの件の値も使って"),
     ("x @ transpose(x)", "値の形が変わります"),
     ("mean(L(x), dim=0)", "件ごとの値になりません")
 ])

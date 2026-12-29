@@ -1190,6 +1190,66 @@ def test_sorted_items(formula: str, right: bool) -> None:
         assert len(errors) == 1 and "ほかの件の値も使って" in errors[0], errors
 
 
+@pytest.mark.parametrize("paired", [False, True])
+@pytest.mark.parametrize("formula, right", [
+    # 件の間で一番近い相手か, 一番遠い相手を選ぶ式
+    ("max(S, dim=1)", False), ("max(-S, dim=1)", False),
+    ("min(S, dim=1)", False), ("za - zb[argmax(S, dim=1)]", False),
+    # 同じ値どうしを比べる式と, 一番大きい件や小さい件にそろえる式
+    ("max(h @ transpose(h), dim=1)", False),
+    ("max(P(h) @ transpose(P(h)), dim=1)", False),
+    ("exp(h) / max(exp(h), dim=0)", False),
+    ("exp(h) / min(exp(h), dim=0)", False),
+    # 1 件の中だけで選ぶ式
+    ("max(za * zb, dim=1)", True), ("sort(h, dim=1)", True),
+    ("sum(S * eye(件数), dim=1)", True), ("P(h + noise(h))", True)
+])
+def test_rows_chosen_among_items(
+    formula: str, right: bool, paired: bool
+) -> None:
+    """
+    選ばれた相手がたまたま自分自身でも, 件の間で選ぶ式を止め, 1 件の中だけで選ぶ
+    式は止めないことを確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        使う値の式
+    right: bool
+        1 件だけで計算しても同じ値になるか
+    paired: bool
+        公開のモデルのように, 学習の前から, どの件でも自分の組が一番近いか
+
+    Returns
+    ----------
+    None
+    """
+    generator = torch.Generator().manual_seed(0)
+    data = {split: {name: torch.randn(size, 6, generator=generator)
+                    for name in ("h", "g")}
+            for split, size in (("train", 12), ("valid", 6), ("test", 6))}
+    torch.manual_seed(0)
+    nets = {"P": nn.Linear(6, 8), "Q": nn.Linear(6, 8)}
+    if paired:
+        nets["Q"].load_state_dict(nets["P"].state_dict())
+        for values in data.values():
+            values["g"] = values["h"].clone()
+    errors = definition_errors({
+        "models": {"P": {}, "Q": {}},
+        "values": {"za": "P(h) / norm(P(h), dim=1, keepdim=True)",
+                   "zb": "Q(g) / norm(Q(g), dim=1, keepdim=True)",
+                   "S": "za @ transpose(zb)"},
+        "terms": {"近づける": {
+            "formula": "mean(logsumexp(S, dim=1) - sum(za * zb, dim=1))"
+        }},
+        "uses": {"値": {"formula": formula, "beside": []}}
+    }, nets, tensors=data)
+    if right:
+        assert errors == []
+    else:
+        assert len(errors) == 1 and "ほかの件の値も使って" in errors[0], errors
+
+
 def test_same_draws_beside(tmp_path: Path) -> None:
     """
     途中の量に乱数を使う課題で, 並べて見せる値が使う値の計算に使ったものと同じ
@@ -1596,6 +1656,31 @@ def test_vertex_errors(item: dict, words: str) -> None:
     nets = {"L": nn.Linear(1, 1), "Q": Shaken()}
     errors = definition_errors(definition, nets, road_splits())
     assert len(errors) == 1 and words in errors[0]
+
+
+def test_graph_chosen_among_items() -> None:
+    """
+    確かめる始めの 4 件のうち, 両端のグラフが一番大きいときも, ほかのグラフの値を
+    使う式を止めることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    tensors, nets = road_splits(), {"L": nn.Linear(1, 1)}
+    for values in tensors.values():
+        values["重さ"] = torch.tensor([9.0, 4.0, 5.0, 9.0, 4.0, 5.0, 6.0])
+    definition = {**GUESS, "uses": {"値": {
+        "formula": "重さ - max(重さ)", "beside": []
+    }}}
+    errors = definition_errors(definition, nets, tensors)
+    assert len(errors) == 1 and "ほかの件の値も使って" in errors[0], errors
+    definition["uses"]["値"]["formula"] = "重さ - 2"
+    assert definition_errors(definition, nets, tensors) == []
 
 
 def test_single_edges(tmp_path: Path) -> None:

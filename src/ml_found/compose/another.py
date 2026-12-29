@@ -14,7 +14,8 @@ from collections import deque
 import logging
 import math
 from typing import (
-    TYPE_CHECKING, Any, Callable, Iterable, NamedTuple, Optional, Sequence
+    TYPE_CHECKING, Any, Callable, Iterable, Mapping, NamedTuple, Optional,
+    Sequence
 )
 
 from ml_modelcontrol.formula.compute import compute, tensor_of
@@ -25,6 +26,7 @@ from ml_found.compose.finishing import (
     MEMORY, MOVES, Finisher, Lost, can_finish, descend
 )
 from ml_found.compose.flat import Finder, FlatTerm
+from ml_found.compose.unmoved import still_marks
 from ml_found.compose.uses import use_formulas
 
 if TYPE_CHECKING:
@@ -131,7 +133,9 @@ class Fitting(Finder):
         """
         大きさか 2 乗を取る差の, 答えを替えた式を作る関数
 
-        y - a * x - b のように続けて引いた式も, 答えの側と測った側に分ける
+        y - a * x - b のように続けて引いた式も, 答えの側と測った側に分ける. 決ま
+        った数の項があれば分けない. x + a + b - 4 の 4 は目標の数のことが多く,
+        測った側に移すと, 目標に近づける課題まで測定に合わせる課題とみなす
 
         Parameters
         ----------
@@ -150,8 +154,10 @@ class Fitting(Finder):
         parts = self.addends(tree, 1)
         sides = [[item for item in parts if self.is_learned(item[1]) == side]
                  for side in (True, False)]
-        if len(parts) > 1 and all(sides):
-            answer, known = sides
+        answer, known = sides
+        if answer and known and all(
+            super(Fitting, self).is_moving(item) for _, item in known
+        ):
             tree = ast.BinOp(added(answer), ast.Sub(), added(
                 [(-sign, item) for sign, item in known]
             ))
@@ -298,7 +304,8 @@ def same_share(finisher: Finisher) -> float:
 
 
 def another_answer(
-    composer: "Composer", data: Iterable[str]
+    composer: "Composer", data: Iterable[str],
+    before: Mapping[str, torch.Tensor]
 ) -> Optional[Another]:
     """
     同じくらい合う別の答えを探す関数
@@ -309,6 +316,8 @@ def another_answer(
         学習を終えた Composer (求めた値は変えない)
     data: Iterable[str]
         小分けに渡したデータの名前
+    before: Mapping[str, torch.Tensor]
+        学習を始める直前の値 (1 度も動かなかった値を見分けるため)
 
     Returns
     ----------
@@ -323,6 +332,7 @@ def another_answer(
     if len(finisher.begin) > MOST_VALUES:
         return None
     finisher.most = int(SHARE * composer.global_step)
+    finisher.still = still_line(finisher, still_marks(composer, before))
     try:
         found = farthest(finisher)
     except Lost:
@@ -347,6 +357,36 @@ def another_answer(
                         another.note)
 
     return another
+
+
+def still_line(
+    finisher: Finisher, marks: Mapping[str, torch.Tensor]
+) -> torch.Tensor:
+    """
+    1 度も動かなかった要素を, 全ての値を並べた形にする関数
+
+    Parameters
+    ----------
+    finisher: Finisher
+        学習を終えた値を持つもの
+    marks: Mapping[str, torch.Tensor]
+        名前から, 要素ごとに, 動かなかったら True (still_marks の結果)
+
+    Returns
+    ----------
+    still: torch.Tensor
+        値ごとに, 動かなかったら True (複素数は, 実部と虚部の両方)
+    """
+    parts = []
+    for name, (shape, double) in finisher.line.shapes.items():
+        if name not in marks:
+            mark = torch.zeros(shape, dtype=torch.bool)
+        else:
+            mark = marks[name][..., None] if double else marks[name]
+        parts.append(mark.expand(shape).reshape(-1).to(finisher.begin.device))
+    still = torch.cat(parts)
+
+    return still
 
 
 def farthest(
@@ -382,9 +422,89 @@ def farthest(
     way = flattest(finisher, base, pull, least, share)
     if way is None or not math.isfinite(given):
         return None
+    found = None
+    for side in sides_of(finisher, base, way):
+        found = walked(finisher, base, way, side, given, least, share)
+        if found is not None:
+            break
+
+    return found
+
+
+def sides_of(
+    finisher: Finisher, base: torch.Tensor, way: torch.Tensor
+) -> tuple[float, float]:
+    """
+    値をずらす側を, 広く動ける順に返す関数
+
+    2 つの抵抗の和だけが決まる課題などでは, 片方を大きくすると, もう片方が範囲の
+    下の端に当たる. 一緒に動く値の余りも合わせて比べる
+
+    Parameters
+    ----------
+    finisher: Finisher
+        求める値の範囲を持つもの
+    base: torch.Tensor
+        式の値が一番小さくなった所
+    way: torch.Tensor
+        式の値が一番変わりにくい向き
+
+    Returns
+    ----------
+    sides: tuple[float, float]
+        先に試す側 (1 なら way の向き, -1 なら逆) と, もう片方の側
+    """
+    moved = way.abs() >= FOLLOWED
+    above, below = finisher.high - base, base - finisher.low
+    ahead, behind = (
+        float((torch.where(way * side > 0, above, below) / way.abs())[
+            moved
+        ].min()) for side in (1, -1)
+    )
+    sides = (1.0, -1.0) if ahead >= behind else (-1.0, 1.0)
+
+    return sides
+
+
+def walked(
+    finisher: Finisher, base: torch.Tensor, way: torch.Tensor, side: float,
+    given: float, least: float, share: float
+) -> Optional[tuple[torch.Tensor, int, float, float]]:
+    """
+    1 つの値を片方の側へ少しずつ遠くへずらし, 同じくらい合う一番遠い答えを返す関
+    数
+
+    Parameters
+    ----------
+    finisher: Finisher
+        計算の回数の上限を持つもの
+    base: torch.Tensor
+        式の値が一番小さくなった所
+    way: torch.Tensor
+        式の値が一番変わりにくい向き (一番大きく動く値が 1. その値をずらす)
+    side: float
+        ずらす側 (1 か -1)
+    given: float
+        結果の値の, 式の合計
+    least: float
+        base の式の合計
+    share: float
+        同じくらい合うとみなす, 式の合計の増え方の割合
+
+    Returns
+    ----------
+    found: Optional[tuple[torch.Tensor, int, float, float]]
+        farthest と同じ. この側へ範囲の 1 割もずらせなければ None
+
+    Raises
+    ----------
+    Lost
+        答えを 1 つも見つけないうちに, 計算の回数の上限に届いた場合
+    """
     lead = int(way.abs().argmax())
-    up, down = float(high[lead] - base[lead]), float(base[lead] - low[lead])
-    room, side = (up, 1.0) if up >= down else (down, -1.0)
+    up, down = (float(room) for room in (finisher.high[lead] - base[lead],
+                                         base[lead] - finisher.low[lead]))
+    room = up if side > 0 else down
     unit = 1.0 if math.isfinite(up + down) else (
         max(1.0, abs(float(base[lead])))
     )
@@ -421,8 +541,8 @@ def flattest(
     答えの近くで, 式の値が一番変わりにくい向きを返す関数
 
     値を 1 つずつ少し動かしたときの勾配の変わり方から決める. 範囲の端で外へ押さ
-    れている値は動かさない. 並べた値の一部だけが効かないことは, 学習で動かなか
-    った値として別に伝えるので (unmoved.py), その値も動かさない
+    れている値は動かさない. 学習で 1 度も動かなかった値と, 並べた値のうちの効かな
+    い値は, unmoved.py が理由と一緒に伝えるので, その値も動かさない
 
     Parameters
     ----------
@@ -466,7 +586,8 @@ def flattest(
               for shape, double in finisher.line.shapes.values()
               for _ in range(shape.numel())]
     free = [index for index, row in enumerate(bends)
-            if not pressed[index] and (single[index] or bool(row.any()))]
+            if not (pressed[index] or finisher.still[index])
+            and (single[index] or bool(row.any()))]
     if not free:
         return None
     bends = bends[free][:, free]

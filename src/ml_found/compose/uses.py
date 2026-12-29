@@ -41,6 +41,9 @@ COUNT = "件数"
 # 計算する件の数
 LISTED, TRIED = 200, 4
 
+# ほかの件の値も使う式かを確かめるときに, 元の件に並べる件の値が, 元の何倍か
+FACTORS = (3.0, 1 / 3)
+
 # 1 つの表に残すマスの数の上限 (CSV で 10 MB ほど) と, 値の横に並ぶ番号と名前の
 # 列の数の目安
 NUMBERS, HEADS = 1_000_000, 3
@@ -675,14 +678,8 @@ class Viewer:
         # 確認 (件の数は変えないので, 引く乱数の並びは同じになる)
         for index in (0, count - 1) if alone else ():
             chosen = torch.full((count,), index)
-            same = self.picked(rows, chosen)
-            torch.default_generator.manual_seed(0)
-            with Draws([
-                item.index_select(place[0], chosen)
-                if place and len(place) == 1 else item
-                for item, place in zip(many.values, drawn)
-            ]):
-                other = self.value(part.formula, self.scope(same, count))
+            other = self.redone(part.formula, self.picked(rows, chosen),
+                                many.values, drawn, chosen)
             if not is_same(value.select(axes[0], index),
                            other.select(axes[0], index)):
                 raise FormulaError(COUPLED.format(unit=unit))
@@ -692,8 +689,199 @@ class Viewer:
         if alone and count > 1 and self.is_ordered(part, rows, many.values,
                                                    drawn, value, axes[0]):
             raise FormulaError(COUPLED.format(unit=unit))
+        if alone and count > 1 and self.is_mixed(part, rows, many.values,
+                                                 drawn, value, axes[0]):
+            raise FormulaError(COUPLED.format(unit=unit))
 
         return axes[0]
+
+    def redone(
+        self, formula: Formula, given: Mapping[str, torch.Tensor],
+        draws: Sequence[torch.Tensor], places: Sequence[Optional[list[int]]],
+        chosen: torch.Tensor, stream: Optional[str] = None
+    ) -> torch.Tensor:
+        """
+        乱数もデータと同じ件の値に替えて, 式の値を計算し直す関数
+
+        Parameters
+        ----------
+        formula: Formula
+            式
+        given: Mapping[str, torch.Tensor]
+            選んだ件か点の値
+        draws: Sequence[torch.Tensor]
+            元の並びで式が引いた乱数の値 (引いた順)
+        places: Sequence[Optional[list[int]]]
+            乱数の値ごとの, 件か点が並ぶ軸
+        chosen: torch.Tensor
+            選んだ件か点の, 元の並びでの番号
+        stream: Optional[str] = None
+            元の並びで使った乱数の名前 (generator_of に渡す名前)
+
+        Returns
+        ----------
+        value: torch.Tensor
+            値 (モデルの中で引く乱数は, いつも同じ種から引く)
+        """
+        torch.default_generator.manual_seed(0)
+        with Draws([item.index_select(place[0], chosen)
+                    if place and len(place) == 1 else item
+                    for item, place in zip(draws, places)]):
+            value = self.value(formula, self.scope(
+                given, len(chosen), stream and generator_of(stream)
+            ))
+
+        return value
+
+    def is_mixed(
+        self, part: Part, rows: Optional[Mapping[str, torch.Tensor]],
+        draws: Sequence[torch.Tensor], places: Sequence[Optional[list[int]]],
+        value: torch.Tensor, axis: int
+    ) -> bool:
+        """
+        一番近い相手を選ぶ計算のように, 件か点によってはほかの件の値も使う式かを
+        返す関数
+
+        選ばれた相手が自分自身の件では, ほかの件を替えても値が変わらない. 自分自身
+        が選ばれないように組み替えた件 (rearranged) で, 1 件だけの値と比べる
+
+        Parameters
+        ----------
+        part: Part
+            式
+        rows: Optional[Mapping[str, torch.Tensor]]
+            座標 (データの件を使うなら None)
+        draws: Sequence[torch.Tensor]
+            式が引いた乱数の値 (引いた順)
+        places: Sequence[Optional[list[int]]]
+            乱数の値ごとの, 件か点が並ぶ軸
+        value: torch.Tensor
+            元の並びで計算した値
+        axis: int
+            値の, 件か点が並ぶ軸
+
+        Returns
+        ----------
+        mixed: bool
+            ほかの件の値も使うなら True
+        """
+        count, formula = value.shape[axis], part.formula
+        indexes, stream = range(count), "use rearranged"
+        given = self.rearranged(part, rows, count)
+        size = count + len(FACTORS)
+        torch.default_generator.manual_seed(0)
+        try:
+            with Draws() as drawn:
+                whole = self.value(formula, self.scope(
+                    given, size, generator_of(stream)
+                ))
+            counted = changed_axes(whole.shape, value.shape, size) == [axis]
+        except FAILURES:
+            counted = False
+        if counted:
+            draws, value = drawn.values, whole
+        else:
+            # 組み替えた件を計算できないモデルでは, 元の件のうち, まだ確かめてい
+            # ない件で確認
+            indexes, stream = range(1, count - 1), None
+            given = self.picked(rows, torch.arange(count))
+
+        return any(self.changes_alone(formula, given, draws, places, value,
+                                      axis, index, stream)
+                   for index in indexes)
+
+    def changes_alone(
+        self, formula: Formula, given: Mapping[str, torch.Tensor],
+        draws: Sequence[torch.Tensor], places: Sequence[Optional[list[int]]],
+        value: torch.Tensor, axis: int, index: int, stream: Optional[str]
+    ) -> bool:
+        """
+        1 件の値が, ほかの件を替えると変わるかを返す関数
+
+        1 件だけの計算は軽いので先に比べ, 違うときだけ, 全てを同じ件にして件の数
+        をそろえて比べる (件の数を使う式と, モデルの中で乱数を引く式は, 1 件だけ
+        にすると値が変わる)
+
+        Parameters
+        ----------
+        formula: Formula
+            式
+        given: Mapping[str, torch.Tensor]
+            元の並びの値
+        draws: Sequence[torch.Tensor]
+            元の並びで式が引いた乱数の値 (引いた順)
+        places: Sequence[Optional[list[int]]]
+            乱数の値ごとの, 件か点が並ぶ軸
+        value: torch.Tensor
+            元の並びで計算した値
+        axis: int
+            値の, 件か点が並ぶ軸
+        index: int
+            件か点の番号
+        stream: Optional[str]
+            元の並びで使った乱数の名前 (None なら, いつもの乱数)
+
+        Returns
+        ----------
+        changes: bool
+            変わるなら True
+        """
+        for count in (1, value.shape[axis]):
+            chosen = torch.full((count,), index)
+            again = self.redone(formula, rows_of(given, chosen), draws, places,
+                                chosen, stream)
+            if again.shape[axis] == count and is_same(
+                value.select(axis, index), again.select(axis, index % count)
+            ):
+                return False
+
+        return True
+
+    def rearranged(
+        self, part: Part, rows: Optional[Mapping[str, torch.Tensor]],
+        count: int
+    ) -> Mapping[str, torch.Tensor]:
+        """
+        次の何件かの値を, 式で使う名前ごとに 1 件ずつずらし, 始めの件を大きくした
+        件と小さくした件を後ろに足して返す関数
+
+        公開のモデルや学習した後のモデルでは, 組になる 2 つの値 (画像と説明など)
+        は, どの件でも自分の組が一番近い. 組をずらすと, ほかの件の方が近くなる. 同
+        じ値どうしを比べる式では, 大きくした件が一番大きく, 小さくした件が一番小
+        さくなる
+
+        Parameters
+        ----------
+        part: Part
+            式
+        rows: Optional[Mapping[str, torch.Tensor]]
+            座標 (データの件を使うなら None)
+        count: int
+            件か点の数
+
+        Returns
+        ----------
+        given: Mapping[str, torch.Tensor]
+            名前から値 (件か点の数は, count に FACTORS の数を足したもの)
+        """
+        size = self.count if rows is None else min(
+            map(len, rows.values()), default=count
+        )
+        given = self.picked(rows, (torch.arange(count) + count) % size)
+        used, step, moved = self.composition.uses(part.formula), 0, {}
+        for name, value in given.items():
+            if normal_name(name) in used:
+                value, step = value.roll(step, 0), step + 1
+            moved[name] = torch.cat([value, *(
+                resized(value[:1], factor) for factor in FACTORS
+            )])
+        if isinstance(given, Batch):
+            index = torch.cat([given.index, given.index[:1].repeat(
+                len(FACTORS)
+            )])
+            moved = Batch(moved, index, given.numbered)
+
+        return moved
 
     def is_ordered(
         self, part: Part, rows: Optional[Mapping[str, torch.Tensor]],
@@ -798,7 +986,12 @@ class Viewer:
             many.values, *([item.shape for item in drawn] for drawn in draws)
         )]
         pieces = value.split([item.shape[axis] for item in singles], axis)
-        for index in (0, count - 1):
+        for index in range(count):
+            # 乱数を引かない式の間の件は, 軸を探すときに計算した値と比べて済ませる
+            if 0 < index < count - 1 and not many.values and is_same(
+                pieces[index], singles[index]
+            ):
+                continue
             given = [item if place is None else item.split(
                 [drawn[order].shape[place] for drawn in draws], place
             )[index] for order, (item, place)
@@ -2112,6 +2305,56 @@ def is_close(
     ).all())
 
     return close
+
+
+def resized(value: torch.Tensor, factor: float) -> torch.Tensor:
+    """
+    件の値を何倍かにする関数
+
+    Parameters
+    ----------
+    value: torch.Tensor
+        値
+    factor: float
+        何倍にするか
+
+    Returns
+    ----------
+    made: torch.Tensor
+        何倍かにした値 (種類や行を選ぶ番号と, 真偽の値は, 計算できなくなるのでそ
+        のまま)
+    """
+    numeric = value.is_complex() or value.is_floating_point() and not bool(
+        (value == value.round()).all()
+    )
+    made = value * factor if numeric else value
+
+    return made
+
+
+def rows_of(
+    given: Mapping[str, torch.Tensor], chosen: torch.Tensor
+) -> Mapping[str, torch.Tensor]:
+    """
+    選んだ何件かの値から, さらに番号で選んだ件の値を返す関数
+
+    Parameters
+    ----------
+    given: Mapping[str, torch.Tensor]
+        名前から, 先頭に件か点が並ぶ値
+    chosen: torch.Tensor
+        件か点の番号
+
+    Returns
+    ----------
+    rows: Mapping[str, torch.Tensor]
+        名前から, 選んだ件の値
+    """
+    rows = {name: value[chosen] for name, value in given.items()}
+    if isinstance(given, Batch):
+        rows = Batch(rows, given.index[chosen], given.numbered)
+
+    return rows
 
 
 def is_same(first: torch.Tensor, second: torch.Tensor) -> bool:

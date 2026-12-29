@@ -129,6 +129,9 @@ class Finisher:
         # 前に乗数を直したときの, 条件ごとの破った量の最大
         self.last = dict.fromkeys(self.states, math.inf)
 
+        # 学習で 1 度も動かなかった値. 別の答えを探すときに, 動かさない値として入れる
+        self.still = torch.zeros_like(self.begin, dtype=torch.bool)
+
         # 計算した回数と上限
         self.used = 0
         self.most = int(SHARE * composer.global_step)

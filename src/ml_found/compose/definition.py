@@ -4,8 +4,9 @@
 import ast
 import copy
 import keyword
+from contextlib import contextmanager, nullcontext
 from itertools import chain, product
-from typing import Any, Callable, Iterable, Mapping, Optional
+from typing import Any, Callable, Iterable, Iterator, Mapping, Optional
 
 import torch
 from torch import nn
@@ -2058,40 +2059,71 @@ def batch_errors(
         made = composition.prepared(joint, batch, generator)
         scope = composition.scope(joint, made, generator, progress=progress)
         for name, formula in tried.items():
-            try:
-                value = formula.value(composition.scope_of(name, scope))
-            except RowError as error:
-                # 途中の量は使う行の数だけエラーになるので, 1 回だけ追加
-                if error.row not in rows:
-                    errors.append(
-                        f"{error.row}{place}: {error.reason}{advice}"
-                    )
-                rows.add(error.row)
-                continue
-            except FormulaError as error:
-                errors.append(f"「{name}」の式{place}: {error}{advice}")
-                continue
-            if not torch.isfinite(value):
-                # 求める式は探すまで決まらないので, 測る式が計算できるかも未定
-                if name in formulas or (
-                    composition.law not in composition.uses(formula)
-                ):
-                    errors.append(growth_text(
-                        composition, name, formula,
-                        composition.scope_of(name, scope), place
-                    ) or unfinished_text(
-                        name, place, not composition.calculated
-                    ))
-            elif learned and name in formulas:
-                found = moved_names(composition, joint, name, value)
-                moved |= found
-                errors += flat_errors(
-                    composition, joint, name, made, progress
-                ) or still_errors(composition, name, found)
+            # 途中の量は, 初めに使った式の状態で計算した値を使い回す. 学習の形で
+            # 計算した値を確かめるように, 小さくする式を先に並べておく
+            with nullcontext() if name in formulas else measuring(
+                composition, joint
+            ):
+                try:
+                    value = formula.value(composition.scope_of(name, scope))
+                except RowError as error:
+                    # 途中の量は使う行の数だけエラーになるので, 1 回だけ追加
+                    if error.row not in rows:
+                        errors.append(
+                            f"{error.row}{place}: {error.reason}{advice}"
+                        )
+                    rows.add(error.row)
+                    continue
+                except FormulaError as error:
+                    errors.append(f"「{name}」の式{place}: {error}{advice}")
+                    continue
+                if not torch.isfinite(value):
+                    # 求める式は探すまで決まらないので, 測る式が計算できるか
+                    # も未定
+                    if name in formulas or (
+                        composition.law not in composition.uses(formula)
+                    ):
+                        errors.append(growth_text(
+                            composition, name, formula,
+                            composition.scope_of(name, scope), place
+                        ) or unfinished_text(
+                            name, place, not composition.calculated
+                        ))
+                elif learned and name in formulas:
+                    found = moved_names(composition, joint, name, value)
+                    moved |= found
+                    errors += flat_errors(
+                        composition, joint, name, made, progress
+                    ) or still_errors(composition, name, found)
     if learned and not errors:
         errors = idle_errors(composition, joint, moved)
 
     return errors
+
+
+@contextmanager
+def measuring(composition: Composition, joint: Joint) -> Iterator[None]:
+    """
+    中にいる間だけ, 測る式を検証とテストで計算するときと同じ状態にする関数
+
+    測る式は学習で小さくしないので, 微分を書いた式が無ければ勾配を求めない. 勾配
+    のために途中の値を全て残すと, 画像の全ての画素を計算する式などで, 学習の前に
+    メモリが足りなくなる
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値
+
+    Returns
+    ----------
+    context: Iterator[None]
+        出るときに元の状態に戻す範囲
+    """
+    with quiet(joint), torch.set_grad_enabled(composition.sloped):
+        yield
 
 
 def moved_names(

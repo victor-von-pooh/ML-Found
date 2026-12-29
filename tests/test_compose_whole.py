@@ -514,6 +514,100 @@ def test_training_records_whole_values(tmp_path: Path) -> None:
     assert row["学習の後"] == pytest.approx(summed, rel=1e-4)
 
 
+class Watched(Net):
+    def __init__(self, inputs: int, outputs: int):
+        # 親クラスのコンストラクタを呼び出す
+        super(Watched, self).__init__(inputs, outputs)
+
+        # 渡した行数ごとの, 勾配を計算する状態か, 学習の形かの入れ物
+        self.seen: dict = {}
+
+    def forward(self, *values: torch.Tensor) -> torch.Tensor:
+        """
+        計算したときの状態を残して, 出力を計算する関数
+
+        Parameters
+        ----------
+        values: torch.Tensor
+            値 (最後の軸が列)
+
+        Returns
+        ----------
+        outputs: torch.Tensor
+            出力
+        """
+        self.seen.setdefault(values[0].shape[-2], set()).add(
+            (torch.is_grad_enabled(), self.training)
+        )
+        outputs = super(Watched, self).forward(*values)
+
+        return outputs
+
+
+@pytest.mark.parametrize("formula, tracked", [
+    ("mean(u(many)^2)", False), ("mean(d(u(many), many)^2)", True)
+])
+def test_measures_are_tried_without_gradients(
+    formula: str, tracked: bool
+) -> None:
+    """
+    学習の前の確認で, 測る式を検証のときと同じ形で計算し, 途中の値を残さないこ
+    とを確かめる関数 (微分を書いた式は, 勾配を計算できる状態のままにする)
+
+    Parameters
+    ----------
+    formula: str
+        測る式
+    tracked: bool
+        勾配を計算できる状態で計算するか
+
+    Returns
+    ----------
+    None
+    """
+    tensors = {split: {"x": torch.randn(8, 2), "y": torch.randn(8, 1)}
+               for split in ("train", "valid")}
+    network = Watched(2, 1)
+    assert definition_errors({
+        "models": {"u": {}}, "values": {"many": "cat(x, 2 * x, dim=0)"},
+        "terms": {"差": {"formula": "mse(u(x), y)"}},
+        "measures": {"値": {"formula": formula}}
+    }, {"u": network}, tensors) == []
+    assert (True, True) in network.seen[8]
+    assert network.seen[16] == {(tracked, False)}
+    assert network.training
+
+
+@pytest.mark.parametrize("order", [("terms", "measures"),
+                                   ("measures", "terms")])
+def test_measures_do_not_stop_learning_of_shared_values(order: tuple) -> None:
+    """
+    小さくする式と測る式で同じ途中の量を使っても, 学習の前の確認で, 小さくする
+    式の計算に勾配が届くことを確かめる関数
+
+    Parameters
+    ----------
+    order: tuple
+        書く順
+
+    Returns
+    ----------
+    None
+    """
+    tensors = {split: {"x": torch.randn(8, 2), "y": torch.randn(8, 1)}
+               for split in ("train", "valid")}
+    rows = {"terms": {"差": {"formula": "mse(made, y)"}},
+            "measures": {"最大": {"formula": "max(abs(made - y))"}}}
+    network = Watched(2, 1)
+    assert definition_errors({
+        "models": {"u": {}}, "values": {"made": "u(x)"},
+        **{name: rows[name] for name in order}
+    }, {"u": network}, tensors) == []
+
+    # 測る式は, 学習の形で計算した途中の量を使い回し, 計算し直さない
+    assert (False, False) not in network.seen[8]
+
+
 def test_measures_are_tried_with_whole_rows() -> None:
     """
     件数の少ない回だけでは計算できない測る式も, 全件で計算できれば学習の前に

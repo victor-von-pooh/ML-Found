@@ -13,6 +13,7 @@ import numpy as np
 import torch
 
 from ml_found.compose.checks import place_name
+from ml_found.compose.clouds import save_clouds
 from ml_found.compose.labels import (
     first_number, named_values, row_title, table_size
 )
@@ -118,6 +119,10 @@ class Album:
                   "file": self.save_arrays,
                   "answer": self.save_answer, "whole": self.save_whole}
 
+        # 順番の無い点の集まりは, 番号を横にした線の図の代わりに, 点の位置の図に
+        # する
+        clouds = save_clouds(self, found, label, formula_text(found), PICTURED)
+
         # 見せ方と大きさが同じ値を 1 つの図か表にまとめ, 使う値の分から残す
         groups: dict = {}
         for item in reversed(found.shown):
@@ -126,7 +131,10 @@ class Album:
             )
             groups.setdefault(way, []).insert(0, item)
         for index, (way, shown) in enumerate(groups.items()):
-            savers[way[0]](found, shown, beside_label(label, index))
+            shown = [item for item in shown
+                     if way[0] != "curve" or item.title not in clouds]
+            if shown:
+                savers[way[0]](found, shown, beside_label(label, index))
 
     def save_path(self, name: str, label: str) -> None:
         """

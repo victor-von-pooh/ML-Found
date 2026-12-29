@@ -2,6 +2,7 @@
 # 1 列目を横, 2 列目を縦にした図にして実験に残す部分. 番号を横にした線の図では,
 # 道の形が見えない
 from itertools import combinations
+import math
 from typing import TYPE_CHECKING, Any, NamedTuple, Sequence
 
 import numpy as np
@@ -12,12 +13,17 @@ from ml_found.utils.plotting import FONTS, usable_fonts
 from ml_modelcontrol.formula.syntax import FormulaError
 
 if TYPE_CHECKING:
+    from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
     from ml_found.compose.figures import Album
 
 # 図 1 つの 1 辺の画素の数と, 点を 1 つずつ描く点の数の上限
 PIXELS, DOTTED = 600, 100
+
+# 順番の無い点の集まりの, 点の数の上限ごとの点の大きさ (多いほど小さくして, 重なっ
+# て塗りつぶされないようにする)
+SIZES = {100: 8, 1_000: 4, math.inf: 2}
 
 # 線の色と, 説明に書く色の名前. 始めの色を使う値に使う
 COLORS = {"tab:blue": "青", "tab:orange": "橙", "tab:green": "緑",
@@ -26,7 +32,8 @@ COLORS = {"tab:blue": "青", "tab:orange": "橙", "tab:green": "緑",
 
 
 class Route(NamedTuple):
-    # 図に描く点の並び 1 つ. 見出し, (点の数, 列の数) の値, 線でつなぐか
+    # 図に描く点の並び 1 つ. 見出し, (点の数, 列の数) の値, 線でつなぐか. 使う値を
+    # 線でつながない図は, 順番の無い点の集まり (clouds.py)
     title: str
     points: np.ndarray
     lined: bool
@@ -207,8 +214,9 @@ def told_text(routes: Sequence[Route], names: Sequence[str]) -> str:
     text = f"{sides[0]}です。" if len(sides) == 1 else (
         f"左から順に、{'、'.join(sides)}の向きです。"
     )
-    text += ("縦と横の目盛りの幅は同じです。丸が始めの点、四角が終わりの点です"
-             "。")
+    text += "縦と横の目盛りの幅は同じです。"
+    if routes[0].lined:
+        text += "丸が始めの点、四角が終わりの点です。"
     if len(routes) > 1:
         text += "、".join(
             f"{color}の{'線' if route.lined else '点'}が「{route.title}」"
@@ -321,19 +329,18 @@ def figure_of(
                 "color": color, "label": written(route.title, known),
                 "zorder": 3 if route is routes[0] else 2
             }
-            if not route.lined:
+            if not routes[0].lined:
+                size = next(size for most, size in SIZES.items()
+                            if len(route.points) <= most)
+                style.update(linestyle="none", marker=".", markersize=size)
+            elif not route.lined:
                 style.update(linestyle="none", marker="x")
             elif len(route.points) <= DOTTED:
                 style.update(marker=".")
             axes.plot(route.points[:, across], route.points[:, up], **style)
 
-        # 始めと終わりが同じ点でも両方見えるように, 大きさと塗り方を変える
-        color, first = next(iter(COLORS)), routes[0].points
-        axes.plot(*first[0, [across, up]], "o", markersize=12, color=color,
-                  fillstyle="none", markeredgewidth=2,
-                  label=written("始め", known), zorder=3)
-        axes.plot(*first[-1, [across, up]], "s", markersize=7, color=color,
-                  label=written("終わり", known), zorder=3)
+        if routes[0].lined:
+            mark_ends(axes, routes[0].points[:, [across, up]], known)
         axes.set(
             xlabel=written(names[across], known),
             ylabel=written(names[up], known), aspect="equal",
@@ -345,3 +352,28 @@ def figure_of(
             axes.legend(loc="best")
 
     return figure
+
+
+def mark_ends(axes: "Axes", points: np.ndarray, known: bool) -> None:
+    """
+    道の始めと終わりの点に印を付ける関数
+
+    Parameters
+    ----------
+    axes: Axes
+        描く枠
+    points: np.ndarray
+        使う値の, 横と縦の 2 列
+    known: bool
+        日本語の字体があるか
+
+    Returns
+    ----------
+    None
+    """
+    # 同じ点でも両方見えるように, 大きさと塗り方を変える
+    color = next(iter(COLORS))
+    axes.plot(*points[0], "o", markersize=12, color=color, fillstyle="none",
+              markeredgewidth=2, label=written("始め", known), zorder=3)
+    axes.plot(*points[-1], "s", markersize=7, color=color,
+              label=written("終わり", known), zorder=3)

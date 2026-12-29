@@ -1025,6 +1025,23 @@ class Points:
 
         return batch
 
+    def glance(self, count: int) -> Iterator[dict]:
+        """
+        値の大きさを学習の前に測るときに使う点を, 順に返す関数
+
+        Parameters
+        ----------
+        count: int
+            点の数の目安
+
+        Returns
+        ----------
+        batches: Iterator[dict]
+            1 回分ずつの点
+        """
+        for _ in range(math.ceil(count / self.count)):
+            yield self.even()
+
     def rest(self) -> Iterator[dict]:
         """
         even で値が変わらなかったときに, 続けて調べる値を順に返す関数
@@ -1284,6 +1301,29 @@ class Batches:
 
         return batch
 
+    def glance(self, count: int) -> Iterator[Batch]:
+        """
+        値の大きさを学習の前に測るときに使う件を, 順に返す関数
+
+        Parameters
+        ----------
+        count: int
+            件の数の上限
+
+        Returns
+        ----------
+        batches: Iterator[Batch]
+            全体から同じ間隔で選んだ件を, 1 回に渡す件数までに分けた値. 件と 1 つ
+            ずつ対応する値を選べるように, 小分けに渡さない課題では全ての件
+        """
+        if self.size >= self.count:
+            yield self.even()
+            return
+        index = torch.linspace(0, self.count - 1, min(count, self.count),
+                               dtype=torch.float64).round().long()
+        for part in index.split(self.size):
+            yield self.picked(part)
+
     def rest(self) -> Iterator[Batch]:
         """
         even で値が変わらなかったときに, 続けて調べる値を順に返す関数
@@ -1379,6 +1419,24 @@ class Mixed:
         batch = Batch({**batch, **points}, batch.index, batch.numbered)
 
         return batch
+
+    def glance(self, count: int) -> Iterator[Batch]:
+        """
+        値の大きさを学習の前に測るときに使う値を, 順に返す関数
+
+        Parameters
+        ----------
+        count: int
+            件の数の上限
+
+        Returns
+        ----------
+        batches: Iterator[Batch]
+            データの全体から同じ間隔で選んだ件と, 始めの回と同じ範囲の点
+        """
+        for batch in self.batches.glance(count):
+            yield Batch({**batch, **self.points.even()}, batch.index,
+                        batch.numbered)
 
 
 def paired(

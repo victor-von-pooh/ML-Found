@@ -16,8 +16,8 @@ from ml_found.compose.checks import (
     batch_size_of, config_errors, data_names, nonfinite_text
 )
 from ml_found.compose.definition import (
-    STAGES, Composition, Remake, joint_of, loaders_of, normal_keys, pair_rows,
-    plain, zero_slopes
+    STAGES, Composition, Remake, joint_of, lead_usable, loaders_of,
+    normal_keys, pair_rows, plain, zero_slopes
 )
 from ml_found.compose.each import fill_rows
 from ml_found.compose.endings import (
@@ -1011,6 +1011,9 @@ def train_composition(
         notes = [*notes, note]
         experiment.logger.warning(note)
         warnings.warn(note, stacklevel=2)
+    if composition.several:
+        # 学習の点を引くと乱数が進むので, 毎回同じ検証の点で確かめる
+        lead_usable(composition, joint, loaders["valid"].samples()[0])
     scales = even_scales(composition, joint, loaders["train"],
                          data_names(tensors), experiment)
     for note in (heavy_note(composition, joint),
@@ -1073,6 +1076,10 @@ def train_composition(
             notes = [*notes, f"{text}始めました。"]
     composer = Composer(composition, joint, experiment, len(loaders["train"]),
                         balanced, settled)
+    note = "" if composer.starts is None else lost_note(composer)
+    if note:
+        notes = [*notes, note]
+        experiment.logger.warning(note)
     if composition.paired:
         count = len(next(iter(tensors["train"].values())))
         experiment.logger.info(way_note(composition, composer.plan, count))
@@ -1129,6 +1136,34 @@ def train_composition(
                  + held_note(composer), epoch)
 
     return composer
+
+
+def lost_note(composer: Composer) -> str:
+    """
+    始めの値で式を計算できず, 学習でも動かない組があることを伝える文を返す関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を始める前の Composer
+
+    Returns
+    ----------
+    note: str
+        組の数を伝える文 (全ての組を計算できれば空)
+    """
+    composition = composer.composition
+    count = int(composition.settings["starts"])
+    generator = composition.generator("valid")
+    lost = composer.starts.judge(composer.model, composition.prepared(
+        composer.model, composer.check_batch, generator
+    ), generator)["lost"]
+    note = (
+        f"始めの値の違う {count:,} 組のうち {lost:,} 組は、始めの値で式を計算でき"
+        f"ないので飛ばし、残りの {count - lost:,} 組で学習しました。"
+    ) if lost else ""
+
+    return note
 
 
 def choose_best(

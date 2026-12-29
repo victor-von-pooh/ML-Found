@@ -9,7 +9,7 @@ from test_compose import (
 import torch
 
 from ml_found.compose import Composition, definition_errors
-from ml_found.compose.definition import joint_of
+from ml_found.compose.definition import joint_of, lead_usable
 from ml_found.compose.parts import GENTLE, RAISES, Multiplier, Team
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
@@ -226,6 +226,154 @@ def test_broken_start_does_not_stop_others(tmp_path: Path) -> None:
     assert lost == [3]
     assert values.isfinite().all()
     assert solution(run_dir)["x"][0] == pytest.approx(math.e - 2.5, abs=1e-2)
+
+
+@pytest.mark.parametrize(("change", "answer"), [
+    ({}, math.e - 2.5),
+    # 確認に使う値で組を選ぶときも, 計算できない組を選ばない
+    ({"measures": {"近さ": {"formula": "-sum((log(2.5 + x) - 1)^2)",
+                          "better": "higher"}}, "best": "近さ"},
+     math.e - 2.5)
+])
+def test_lost_first_start_is_skipped(
+    tmp_path: Path, change: dict, answer: float
+) -> None:
+    """
+    1 組目の始めの値で式を計算できなくても, 残りの組で学習し, 飛ばした数を伝え
+    ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    change: dict
+        課題に足す項目
+    answer: float
+        求める値
+
+    Returns
+    ----------
+    None
+    """
+    # 種が 5 なら, 12 組のうち 1 組目と 3 組目ともう 1 組で, log を計算できない
+    definition = {
+        "unknowns": {"x": {"low": -4, "high": 4}},
+        "terms": {"値": {"formula": "sum((log(2.5 + x) - 1)^2)"}},
+        "starts": 12, **change
+    }
+    joint = joint_of(Composition(definition), None, 5)
+    places = 4 * joint.unknowns.scaled["x"].detach()[:, 0]
+    assert places[0] < -2.5 and int((places < -2.5).sum()) == 3
+
+    composer, run_dir = learn(tmp_path, definition, epochs=20, rate=5e-2,
+                              seed=5)
+    totals = [row["total"] for row in evaluation(run_dir, "starts")["rows"]]
+    assert totals[0] is None and totals.count(None) == 3
+    assert solution(run_dir)["x"][0] == pytest.approx(answer, abs=1e-2)
+    told = "12 組のうち 3 組は、始めの値で式を計算できないので飛ばし、残りの 9 組"
+    assert told in evaluation(run_dir, "terms")["description"]
+
+
+def test_usable_first_start_is_kept(tmp_path: Path) -> None:
+    """
+    1 組目の始めの値で計算できれば 1 組目のまま確かめ, 全ての組を計算できると
+    きは, 飛ばした組のことを何も伝えないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "unknowns": {"x": {"low": -4, "high": 4}},
+        "terms": {"値": {"formula": "sum((log(2.5 + x) - 1)^2)"}}
+    }
+    for seed, count, leader in ((0, 12, 0), (5, 12, 1), (9, 12, 1)):
+        composition = Composition({**definition, "starts": count})
+        joint = joint_of(composition, None, seed)
+        assert lead_usable(composition, joint, {})
+        assert int(joint.unknowns.leader) == leader
+    _, run_dir = learn(tmp_path, {**definition, "starts": 3}, epochs=1,
+                       seed=0)
+    assert "飛ばし" not in evaluation(run_dir, "terms")["description"]
+
+
+def test_measure_is_checked_with_usable_start() -> None:
+    """
+    測る式だけを計算できない組も, 学習の前の確認では飛ばし, どの組でも測る式を
+    計算できなければ, その式を伝えて止まることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "unknowns": {"x": {"low": -4, "high": 4}},
+        "terms": {"値": {"formula": "sum(x^2)"}},
+        "measures": {"対数": {"formula": "sum(log(2.5 + x))"}}, "starts": 12
+    }
+    composition = Composition(definition)
+    joint = joint_of(composition, None, 5)
+    assert lead_usable(composition, joint, {})
+    assert int(joint.unknowns.leader) == 1
+
+    errors = definition_errors({
+        **definition, "measures": {"対数": {"formula": "sum(log(x - 9))"}}
+    })
+    assert len(errors) == 1 and "「対数」" in errors[0], errors
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_unusable_starts_are_told_before_training(staged: bool) -> None:
+    """
+    どの組も始めの値で計算できなければ, 学習を始める前に, 全ての組を試したこと
+    と直し方を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    staged: bool
+        小さくする式で学習の進み具合を使うか
+
+    Returns
+    ----------
+    None
+    """
+    scale = "(1 + progress) * " if staged else ""
+    errors = definition_errors({
+        "unknowns": {"x": {"low": 0, "high": 1}},
+        "terms": {"値": {"formula": f"{scale}sum(log(x - 2)^2)"}},
+        "starts": 3
+    })
+    assert "始めの状態で有限の数になりません" in errors[0]
+    assert "3 組を全て試しましたが" in errors[-1]
+    assert "low と high" in errors[-1] and len(errors) == 2, errors
+
+
+def test_misspelled_formula_does_not_blame_starts() -> None:
+    """
+    式の書き間違いで止まるときは, 始めの値のせいだと伝えないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    errors = definition_errors({
+        "unknowns": {"x": {"low": 0, "high": 1}},
+        "terms": {"値": {"formula": "sum(log(x) - z)"}}, "starts": 3
+    })
+    assert len(errors) == 1 and "z という名前がありません" in errors[0]
 
 
 def test_kept_condition_does_not_hide_lost_value(tmp_path: Path) -> None:

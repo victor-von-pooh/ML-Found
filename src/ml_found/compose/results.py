@@ -39,6 +39,10 @@ SOLUTION_ROWS = 200
 FIELD_COLUMNS = 4
 PATH_COLUMNS = 6
 
+# 重みのある課題で, 式ごとの値の表の説明に足す文
+WEIGHED = ("。weight は、式に書いたか、自動で決めた重み。value と "
+           "value_baseline と worst は、重みを掛ける前の値")
+
 
 def noted(text: str, note: str) -> str:
     """
@@ -112,13 +116,19 @@ def save_results(
          "scale": scales.get(name)}
         for name, term in composition.terms.items()
     ]
+    # 値は重みを掛ける前のものなので, 重みのある課題では, 重みも並べる
+    weights = {name: term.weight for name, term in composition.terms.items()}
+    weighed = any(weight != 1 for weight in weights.values())
+    if weighed:
+        rows = [{**row, "weight": weights[row["name"]]} for row in rows]
     save_evaluation(
         experiment, "terms", rows, split, baseline=rival, epoch=epoch,
         description=noted("式ごとの値。満たす式は、破った量の 2 乗の平均と、"
                           "最も大きく破った量 (worst) と、破った量を比べる値の"
                           "大きさで割った割合の最大 (worst_share)。scale は、"
                           "守らせる強さを決めるために学習の前に測った、条件の"
-                          "値の散らばり", note + rates),
+                          "値の散らばり" + (WEIGHED if weighed else ""),
+                          note + rates),
         better={"value": "lower"}
     )
 
@@ -134,9 +144,11 @@ def save_results(
     save_paths(composition, composer, next(iter(loader)), split)
     save_uses(composition, composer, loader, split, epoch, note)
     for row in rows:
+        weight = weights[row["name"]]
+        mark = "" if weight == 1 else f"。重み {weight:.6g} を掛ける前の値"
         composer.logger.info(
             f"{row['name']}: {row['value']:.6g} (比べる相手 "
-            f"{row['value_baseline']:.6g}: {rival})"
+            f"{row['value_baseline']:.6g}: {rival}{mark})"
         )
 
 

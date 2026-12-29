@@ -42,6 +42,9 @@ from ml_found.compose.scales import (
 from ml_found.compose.splitting import (
     check_resumed, check_unknown_rate, raised_note, row_optimizer, way_note
 )
+from ml_found.compose.standards import (
+    Decided, standard_rows, standardize
+)
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
 from ml_found.compose.unmoved import beginning_of, unmoved_note
@@ -131,6 +134,10 @@ class Composer(Trainer):
         # 学習の途中で 1 回だけ写す求める値. 動いている途中で終わったかを, 学習
         # の後に調べる
         self.midway: Optional[Midway] = None
+
+        # 受け取る値の大きさをそろえるかを, 学習の前に決めたもの (始めのエポックで
+        # run.json に残す)
+        self.decided: Optional[list[Decided]] = None
 
     def extra_state_dict(self) -> dict:
         """
@@ -303,8 +310,8 @@ class Composer(Trainer):
         """
         検証の乱数を毎回同じ値から始め, 測る式を計算する準備をする関数
 
-        求める値の大きさは, 途中からの再開で読み直した後の値を記録するために, こ
-        こで記録する
+        求める値の大きさと, 受け取る値の大きさをそろえたかは, ここで run.json に残
+        す. 途中からの再開で重みを読み直した後なので, 学習で使う値になっている
 
         Parameters
         ----------
@@ -319,6 +326,12 @@ class Composer(Trainer):
         units = units_of(self.model.unknowns)
         if units and not self.run_status.data.get("units"):
             self.run_status.update(force=True, units=units)
+        if self.decided is not None:
+            self.run_status.update(
+                force=True,
+                standardized=standard_rows(self.model, self.decided)
+            )
+            self.decided = None
         self.generator, self.gauge = None, None
         if phase != "train":
             self.generator = self.composition.generator(phase)
@@ -1023,6 +1036,15 @@ def train_composition(
         notes = [*notes, note]
         experiment.logger.warning(note)
         warnings.warn(note, stacklevel=2)
+    # 受け取る値の大きさをそろえる. 移動平均などの写しにも同じ値が入るように, 写し
+    # を作る前に行う. 再開元か始めに読む重みに, 前に測った平均と幅が入っていれば,
+    # 後で読むときに置き換わる
+    #
+    # 条件を守らせる強さは, モデルの値が入る残りの式の散らばりから決めるので, そろえ
+    # た後のモデルで測る (even_scales). 求める値を動かす大きさは, モデルを使わない条
+    # 件だけから決めるので, 順番を替えても同じになる
+    decided = standardize(composition, joint, loaders["train"],
+                          data_names(tensors), seed)
     if composition.several:
         # 学習の点を引くと乱数が進むので, 毎回同じ検証の点で確かめる
         lead_usable(composition, joint, loaders["valid"].samples()[0])
@@ -1096,6 +1118,7 @@ def train_composition(
         count = len(next(iter(tensors["train"].values())))
         experiment.logger.info(way_note(composition, composer.plan, count))
     limit_gradients(composer, scales)
+    composer.decided = decided
 
     # 比べる相手. 求める値だけの課題は無作為に試した解. ほかは学習する前のモデル
     if tried is None:

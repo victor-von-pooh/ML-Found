@@ -210,7 +210,8 @@ class RunStatus:
             "seed": seed,
             "device": device,
             "optimizers": optimizers,
-            "units": None,
+            "units": previous.get("units"),
+            "standardized": previous.get("standardized"),
             "error": None
         }
         self.last_update = time.monotonic()

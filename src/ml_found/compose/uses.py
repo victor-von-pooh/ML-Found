@@ -261,6 +261,10 @@ class Use:
         # 保存
         self.path = is_path(item, self.shape)
         self.columns = column_names(item, self.shape)
+
+        # 使うときに, 計算する代わりに測った値を渡す名前と, 読み方を借りるデータ
+        # の名前を保存 (配列か表で渡すなら None)
+        self.takes = takes_of(item, self.shape)
         beside = item.get("beside")
         self.beside = None if beside is None else [
             read_formula(text, models) for text in beside
@@ -2427,6 +2431,58 @@ def check_columns(names: Optional[list[str]], value: torch.Tensor) -> None:
         )
 
 
+def takes_of(item: Mapping, shape: Optional[Shape]) -> dict:
+    """
+    使うときに測った値を渡す名前を読む関数
+
+    Parameters
+    ----------
+    item: Mapping
+        使う値の設定
+    shape: Optional[Shape]
+        取り出す形の書き方 (取り出さなければ None)
+
+    Returns
+    ----------
+    takes: dict
+        名前から, 読み方を借りるデータの名前 (配列か表で渡すなら None. 書いていな
+        ければ空)
+
+    Raises
+    ----------
+    FormulaError
+        書き方が違う場合, 形も取り出す場合, ファイルと配列を混ぜた場合
+    """
+    takes = item.get("takes")
+    if takes is None:
+        return {}
+    if not isinstance(takes, Mapping) or not takes or not all(
+        isinstance(name, str) and (source is None or isinstance(source, str))
+        for name, source in takes.items()
+    ):
+        raise FormulaError(
+            "takes には、測った値を渡す名前を {波: null} のように書いてください。写"
+            "真や音のファイルで渡すなら、null の代わりに、同じ読み方をするデータの"
+            "名前を書いてください。"
+        )
+    if shape is not None:
+        raise FormulaError(
+            f"takes (測った値を渡す名前) と {shape.key} ({shape.taken}) は、どちら"
+            "か 1 つだけを書いてください。"
+        )
+    takes = {normal_name(name): source and normal_name(source)
+             for name, source in takes.items()}
+    sources = [source for source in takes.values() if source]
+    if sources and len({*sources}) != len(takes):
+        raise FormulaError(
+            "takes では、ファイルで渡す名前と配列で渡す名前を混ぜられません。同じ"
+            "データの読み方を 2 つの名前に使うこともできません。全てを null にして"
+            "配列で渡すか、渡す名前を 1 つにしてください。"
+        )
+
+    return takes
+
+
 def voxels_of(found: Found, shape: Shape) -> torch.Tensor:
     """
     1 件が 1 つの形の配列の値を, 先頭の軸に件を並べた形にそろえる関数
@@ -2724,8 +2780,9 @@ def use_errors(
     ]
     if errors:
         return errors
-    # 音にする部品は, この部品を使う側なので使うときに読む
+    # 音にする部品と, 測った値を渡す部品は, この部品を使う側なので使うときに読む
     from ml_found.compose.sounds import check_sound
+    from ml_found.compose.takes import check_takes
 
     with untouched(joint):
         joint.eval()
@@ -2742,6 +2799,8 @@ def use_errors(
                 if use.path:
                     check_route(found)
                 check_columns(use.columns, found.shown[-1].value)
+                if use.takes:
+                    check_takes(viewer, name)
                 lost = composition.calculated and lost_text(viewer, found)
                 if lost:
                     errors.append(lost)

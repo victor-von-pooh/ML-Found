@@ -89,7 +89,7 @@ KEYS = {
     "terms": (("formula",), ("weight", "moves")),
     "measures": (("formula",), ("better", "known", "final")),
     "uses": (("formula",), ("beside", "rows", "columns", "path", "surface",
-                            "outline", "cell", "sound"))
+                            "outline", "cell", "sound", "takes"))
 }
 
 # 1 以上の整数を書く項目
@@ -206,6 +206,10 @@ class Composition:
         # める値の全てで計算する式の名前を用意 (splitting.py で決める)
         self.followed: tuple[str, ...] = ()
         self.apart: frozenset = frozenset()
+
+        # 学習用の値を順に返すものを用意 (loaders_of で決める. 学習で見た値の範囲
+        # を測るときに使う)
+        self.learned: Any = None
 
         # 1 回に渡す件数を減らせば, 小分けに渡せる課題か
         self.divisible = False
@@ -1105,6 +1109,7 @@ def loaders_of(
                 len(batches), split if split in CHECKS else None,
                 composition.draw
             ))
+    composition.learned = loaders.get("train")
 
     return loaders
 

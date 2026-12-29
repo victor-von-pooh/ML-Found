@@ -1,0 +1,382 @@
+"""
+学習の後に使う値で, 式の途中の名前に測った値を渡すテスト. 残した定義に作り直した
+値を渡した答えを, 学習を終えたモデルで直接計算した答えと比べる
+"""
+import json
+import math
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+import pytest
+import torch
+
+from ml_found.compose import definition_errors, portable
+from ml_modelcontrol import compare_seen
+from test_compose import learn
+from test_compose_portable import left, network
+
+
+# 向きから受ける電波を式で作り, 電波から向きを当てる課題
+WAVES = {
+    "constants": {"並び": [list(range(6))]}, "places": {"向き": [-1, 1]},
+    "models": {"A": {}},
+    "values": {
+        "きれいな波": "exp(1j * pi * sin(向き) * 並び)",
+        "波": "きれいな波 + 0.05 * (noise(向き * 並び) + 1j * noise(向き * 並び))",
+        "特徴": "cat(real(波), imag(波), dim=1)"
+    },
+    "terms": {"差": {"formula": "mean((A(特徴) - 向き)^2)"}}, "points": 32
+}
+
+# 2 つの音を重ねて, 分ける課題. 渡すのは, 重なった 1 チャンネルの音
+SOUNDS = {
+    "models": {"S": {}}, "values": {"重なった音": "音[:, :1] + 音[:, 1:]"},
+    "terms": {"差": {"formula": "mean((S(重なった音[:, 0]) - 音[:, 0])^2)"}},
+    "uses": {"分けた音": {"formula": "S(重なった音[:, 0])",
+                         "takes": {"重なった音": "音"}}}
+}
+
+
+def heard(angles: torch.Tensor) -> torch.Tensor:
+    """
+    向きから, 雑音の無い電波を作る関数
+
+    Parameters
+    ----------
+    angles: torch.Tensor
+        (件数, 1) の向き
+
+    Returns
+    ----------
+    waves: torch.Tensor
+        (件数, 6) の電波
+    """
+    turns = math.pi * torch.sin(angles) * torch.arange(6)
+    waves = torch.polar(torch.ones_like(turns), turns)
+
+    return waves
+
+
+def sounds() -> dict:
+    """
+    分割ごとの, 2 チャンネルの音を作る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    tensors: dict
+        分割の名前から, 名前を付けたデータ
+    """
+    generator = torch.Generator().manual_seed(0)
+    tensors = {split: {"音": torch.randn(20, 2, 16, generator=generator)}
+               for split in ("train", "valid")}
+
+    return tensors
+
+
+def test_measured_values_are_taken(tmp_path: Path) -> None:
+    """
+    式で作った電波の代わりに, 測った電波を渡して向きを計算できることと, 学習で見
+    た範囲と見本が残ること, 学習の結果が変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composers = []
+    for name, use in (("before", {}), ("after", {"takes": {"波": None}})):
+        definition = {**WAVES, "uses": {
+            "推定した向き": {"formula": "A(特徴)", **use}
+        }}
+        composers.append(learn(tmp_path / name, definition,
+                               {"A": network({"x": 12}, 1)}, epochs=3))
+    (before, first), (composer, run_dir) = composers
+    for old, new in zip(before.model.parameters(),
+                        composer.model.parameters()):
+        assert torch.equal(old, new)
+    for path in (first / "samples").glob("use_1*"):
+        if path.is_file():
+            assert path.read_bytes() == (
+                run_dir / "samples" / path.name
+            ).read_bytes()
+
+    # 渡すのは波だけで, 答えを知りたい向きは渡さない
+    models, reasons = left(run_dir)
+    assert not reasons
+    model = models["推定した向き"]
+    assert list(model.spec["inputs"]) == ["波"]
+    item = model.spec["inputs"]["波"]
+    assert item["shape"] == [2, 6] and item["dtype"] == "complex64"
+    assert not {"low", "high", "source"} & {*item}
+    waves = heard(torch.linspace(-1, 1, 9)[:, None])
+    network_of = composer.model.eval().callables["A"]
+    with torch.no_grad():
+        expected = network_of(torch.cat([waves.real, waves.imag], dim=1))
+        torch.testing.assert_close(model(波=waves), expected)
+
+    # 学習で見た範囲から, 単位の違う値を見分ける
+    assert item["seen"]["count"] == 1024
+    assert not compare_seen(item["seen"], waves).outside.any()
+    assert compare_seen(item["seen"], 1000 * waves).outside.all()
+
+    # 見本を渡すと, 元の向きに近い答えでなくても, 有限の答えが返る
+    samples = np.load(run_dir / "formulas" / "1_takes.npz")
+    assert samples.files == ["波"] and samples["波"].shape == (8, 6)
+    assert samples["波"].dtype == np.complex64
+    with torch.no_grad():
+        assert model(波=torch.from_numpy(samples["波"])).isfinite().all()
+
+
+def test_files_are_taken_like_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    音のファイルで渡す値には, 読み方を借りるデータの名前と, 途中の値の形が残るこ
+    とと, 元のデータから作った値は見本に残さないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setattr(portable, "sources_of", lambda _: {"音": "audio"})
+    composer, run_dir = learn(tmp_path, SOUNDS, {"S": network({"x": 16}, 16)},
+                              tensors=sounds(), epochs=1)
+    models, reasons = left(run_dir)
+    assert not reasons
+    model = models["分けた音"]
+    item = model.spec["inputs"]["重なった音"]
+    assert item["shape"] == [2, 1, 16] and item["source"] == "audio"
+    assert item["seen"]["count"] == 20
+    mixed = torch.randn(3, 1, 16)
+    with torch.no_grad():
+        expected = composer.model.eval().callables["S"](mixed[:, 0])
+        torch.testing.assert_close(model(重なった音=mixed), expected)
+    assert not [*(run_dir / "formulas").glob("*_takes.npz")]
+
+
+@pytest.mark.parametrize("source, rates", [
+    ("音", {"重なった音": 8000}), (None, None)
+])
+def test_rate_of_borrowed_sound_is_left(
+    source: Optional[str], rates: Optional[dict], tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    音のファイルで渡す値には, 読み方を借りる音の周波数が一覧に残り, 配列で渡す値
+    には残らないことを確かめる関数
+
+    Parameters
+    ----------
+    source: Optional[str]
+        読み方を借りるデータの名前 (配列で渡すなら None)
+    rates: Optional[dict]
+        一覧に残る, 渡す名前からの周波数
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setattr(portable, "sources_of", lambda _: {"音": "x"})
+    use = {**SOUNDS["uses"]["分けた音"], "takes": {"重なった音": source}}
+    _, run_dir = learn(
+        tmp_path, {**SOUNDS, "uses": {"分けた音": use}},
+        {"S": network({"x": 16}, 16)}, tensors=sounds(), epochs=1,
+        sample_rates={"音": 8000}
+    )
+    index = json.loads(
+        (run_dir / "formulas" / "index.json").read_text("utf-8")
+    )
+    item = index["formulas"][0]
+    assert item["reason"] is None and item["rates"] == rates
+
+
+def test_source_name_is_needed(tmp_path: Path) -> None:
+    """
+    データセットの中の名前が分からなければ, ファイルで渡す定義を残さずに理由を書
+    くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    _, run_dir = learn(tmp_path, SOUNDS, {"S": network({"x": 16}, 16)},
+                       tensors=sounds(), epochs=1)
+    index = json.loads(
+        (run_dir / "formulas" / "index.json").read_text("utf-8")
+    )
+    assert "データセットの中の名前が分からない" in index["formulas"][0]["reason"]
+
+
+def test_loop_values_and_conditions_are_taken(tmp_path: Path) -> None:
+    """
+    繰り返しで進めた動きと, 一緒に使う座標を渡して, 係数を計算できることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"減り": [0.1, 1], "始め": [1, 2]}, "models": {"K": {}},
+        "loops": {"進む": {"steps": 5, "state": {
+            "u": {"start": "始め", "next": "u - 0.1 * 減り * u"}
+        }}},
+        "values": {"動き": "einsum('abc->bac', u)[:, :, 0]"},
+        "terms": {"差": {"formula": "mean((K(動き, 始め) - 減り)^2)"}},
+        "uses": {"減り方": {"formula": "K(動き, 始め) + 0 * noise(始め)",
+                          "takes": {"動き": None, "始め": None}}}
+    }
+    composer, run_dir = learn(
+        tmp_path, definition, {"K": network({"x": 6, "y": 1}, 1)}, epochs=1
+    )
+    models, reasons = left(run_dir)
+    assert not reasons
+    model = models["減り方"]
+    assert list(model.spec["inputs"]) == ["動き", "始め"]
+    assert "loops" not in model.spec and model.needs == ["generator"]
+    moves, start = torch.rand(4, 6), torch.rand(4, 1)
+    with torch.no_grad():
+        torch.testing.assert_close(
+            model(動き=moves, 始め=start, generator=torch.Generator()),
+            composer.model.eval().callables["K"](moves, start)
+        )
+
+
+def test_values_made_together_are_told() -> None:
+    """
+    同じ繰り返しで進める 2 つの値の片方だけを渡すと, もう片方を計算し直せないこ
+    とを, 学習の前に伝えることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"始め": [1, 2]}, "models": {"K": {}},
+        "loops": {"進む": {"steps": 3, "state": {
+            "u": {"start": "始め", "next": "u + 0.1 * v"},
+            "v": {"start": "0 * 始め", "next": "v - 0.1 * u"}
+        }}},
+        "terms": {"差": {"formula": "mean((K(u[-1], v[-1]) - 始め)^2)"}},
+        "uses": {"始まり": {"formula": "K(u[-1], v[-1])",
+                          "takes": {"u": None}}}
+    }
+    nets = {"K": network({"x": 1, "y": 1}, 1)}
+    errors = definition_errors(definition, nets)
+    assert len(errors) == 1 and "takes に v: null も足して" in errors[0]
+
+
+@pytest.mark.parametrize("use, words", [
+    ({"takes": ["波"]}, "{波: null} のように書いて"),
+    ({"takes": {"波": 3}}, "{波: null} のように書いて"),
+    ({"takes": {"波": "向き", "きれいな波": None}}, "混ぜられません"),
+    ({"formula": "A(特徴) <= 0", "takes": {"波": None}, "outline": True},
+     "どちらか 1 つだけ"),
+    ({"takes": {"電波": None}},
+     "takes の 電波 は、測った値を渡せる名前ではありません。渡せる名前: 向き、"
+     "きれいな波、波、特徴。"),
+    ({"takes": {"並び": None}}, "takes の 並び は、測った値を渡せる名前では"),
+    ({"takes": {"波": None, "向き": None}},
+     "takes の 向き は、この式の計算に使いません"),
+    ({"formula": "A(特徴) - 向き", "takes": {"波": None}},
+     "波 を渡しても、計算には 向き も要ります。測った値を一緒に渡すなら、takes を "
+     "{波: null, 向き: null} としてください"),
+    ({"takes": {"波": "音"}}, "音 は、データの名前ではありません"),
+])
+def test_wrong_takes_are_told(use: dict, words: str) -> None:
+    """
+    測った値を渡せない書き方を, 学習の前に理由と一緒に止めることを確かめる関数
+
+    Parameters
+    ----------
+    use: dict
+        使う値の書き方
+    words: str
+        文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    definition = {**WAVES, "uses": {
+        "答え": {"formula": "A(特徴)", **use}
+    }}
+    errors = definition_errors(definition, {"A": network({"x": 12}, 1)})
+    assert len(errors) == 1 and words in errors[0], errors
+
+
+@pytest.mark.parametrize("values, takes, words", [
+    ({"重なった音": "音 - mean(音, dim=0)"}, "音",
+     "ほかの件の値も使って計算しているので"),
+    ({"重なった音": "einsum('abc->cab', 音)"}, None,
+     "takes の 重なった音 は、2 番目の軸に件が並んでいます。einsum('abc->bac', "
+     "重なった音) を途中の量にして"),
+    ({"重なった音": "mean(音)"}, None, "件ごとの値になりません"),
+    ({"重なった音": "音[:, :1, ::2]"}, "音",
+     "重なった音 の 1 件の形 (1, 8) は、音 の形 (2, 16) と同じ読み方のファイルで"
+     "は渡せません"),
+    ({"重なった音": "音 * (1 + 0j)"}, "音", "ファイルでは渡せません"),
+])
+def test_unusable_values_are_told(
+    values: dict, takes: str, words: str
+) -> None:
+    """
+    件ごとに決まらない値と, ファイルで読めない形の値を, 学習の前に止めることを確
+    かめる関数
+
+    Parameters
+    ----------
+    values: dict
+        途中の量
+    takes: str
+        読み方を借りるデータの名前
+    words: str
+        文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        **SOUNDS, "values": values,
+        "terms": {"差": {"formula": "mean((S(音[:, 0]) - 音[:, 1])^2)"}},
+        "uses": {"答え": {"formula": "abs(重なった音)",
+                         "takes": {"重なった音": takes}}}
+    }
+    errors = definition_errors(definition, {"S": network({"x": 16}, 16)},
+                               sounds())
+    assert len(errors) == 1 and words in errors[0], errors

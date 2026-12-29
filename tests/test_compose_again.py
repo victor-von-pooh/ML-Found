@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from typing import Any, Optional
+from unittest.mock import Mock
 
 import pytest
 import torch
@@ -258,6 +259,52 @@ def test_each_row_is_left_with_known_model(tmp_path: Path) -> None:
     # モデルと一緒に働く値は固定する
     assert state["held.表"].shape == (2,)
     assert "目" not in composer.model.fixed
+
+
+def test_many_rows_are_not_given_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    1 件ごとの値を小分けに学んだ課題では, 番号を付け替えられるかを, 学習と同じ
+    件数で確かめることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        件数が少なくても小分けに学ばせるもの
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setattr("ml_found.compose.splitting.LIGHT", 0)
+    saver = Mock(wraps=part.save_again)
+    monkeypatch.setattr("ml_found.compose.composer.save_again", saver)
+    definition = {
+        "unknowns": {"z": {"each": True, "shape": [2]},
+                     "s": {"shape": [6, 2]}},
+        "models": {"f": {}},
+        "terms": {"差": {"formula": "mse(f(z + s[部品[:, 0]]), 値)"}}
+    }
+    tensors = splits({name: TABLE[name] for name in ("部品", "値")})
+    model = network({"x": 2}, 1)
+    composer, run_dir = learn(tmp_path, definition, {"f": model},
+                              tensors=tensors, epochs=2, batch_size=8)
+    index, _, _ = left(run_dir)
+    assert composer.composition.followed == ("z",)
+    assert [item["name"] for item in index["solved"]] == ["z", "s"]
+    assert [*index["solved"][1]["codes"]] == ["0"]
+
+    # もう 1 度残す間に, モデルに渡した件数
+    counts = []
+    composer.model.networks["f"].register_forward_hook(
+        lambda module, given, made: counts.append(len(made))
+    )
+    part.save_again(*saver.call_args.args)
+    assert left(run_dir)[0] == index
+    assert counts and set(counts) == {8}
 
 
 def test_designed_value_is_left(tmp_path: Path) -> None:

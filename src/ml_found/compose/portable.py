@@ -519,9 +519,7 @@ def portable(
         ("generator", bool(used & {*DRAWS})),
         ("count", COUNT in used and COUNT not in fixed)
     ) if needed]
-    weights = {f"models.{key}.{part}": value.detach().cpu().clone()
-               for key, network in networks.items()
-               for part, value in network.state_dict().items()}
+    weights = weights_of(networks)
     weights.update({f"fixed.{key}": value.detach().cpu().clone()
                     for key, value in fixed.items()
                     if isinstance(value, torch.Tensor)})
@@ -536,6 +534,34 @@ def portable(
     check_same(spec, weights, given, count, value, place)
 
     return spec, weights
+
+
+def weights_of(networks: Mapping[str, nn.Module]) -> dict[str, torch.Tensor]:
+    """
+    ファイルに書くモデルの重みを, 名前を付けて写す関数
+
+    Parameters
+    ----------
+    networks: Mapping[str, nn.Module]
+        名前からモデル
+
+    Returns
+    ----------
+    weights: dict[str, torch.Tensor]
+        「models.<モデルの名前>.<重みの名前>」から重み (CPU). 入口と出口で同じ重
+        みを使う言語モデルのように, 1 つの重みに名前が 2 つあるモデルでは, 2 つ
+        の名前が同じテンソルを指す (torch.save は, 同じテンソルを 1 回だけ書く)
+    """
+    weights = {}
+    for name, network in networks.items():
+        # keep_vars が無いと, 同じ重みでも名前ごとに別のテンソルになる
+        state, copies = network.state_dict(keep_vars=True), {}
+        for part, value in state.items():
+            if id(value) not in copies:
+                copies[id(value)] = value.detach().cpu().clone()
+            weights[f"models.{name}.{part}"] = copies[id(value)]
+
+    return weights
 
 
 def lone_row_axis(viewer: Viewer, formula: Formula) -> int:

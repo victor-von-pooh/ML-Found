@@ -27,7 +27,7 @@ from ml_found.compose.definition import Composition, normal_keys, plain
 from ml_found.compose.parts import Batch, Batches
 from ml_found.compose.pieces import items_of
 from ml_found.compose.portable import (
-    INDEX, WEIGHTS, input_of, left_network, sources_of, tables_of
+    INDEX, WEIGHTS, input_of, left_network, sources_of, tables_of, weights_of
 )
 from ml_found.compose.uses import use_formulas
 from ml_found.experiment.results import load_evaluations, write_json_file
@@ -228,6 +228,8 @@ def write_again(composer: "Composer", source: Source, place: Path) -> dict:
     composition = Composition(source.definition, source.given, source.remake)
     composition.fixed = move_to_device(composition.fixed, composer.device)
     composition.paired = composer.composition.paired
+    composition.follow(composer.composition.followed,
+                       composer.composition.apart)
     joint, sources = composer.model, sources_of(composer.experiment)
     if tables_of(composer.experiment) or composition.settings["sequences"]:
         raise Unsolvable(REASONS["rows"])
@@ -238,13 +240,11 @@ def write_again(composer: "Composer", source: Source, place: Path) -> dict:
     rule = rule_of(composition, joint, batch, data)
 
     # モデルの定義と重み. 重みは全て固定する
-    models, state = {}, {}
+    models = {}
     networks = networks_of(composition, joint, rule.used)
     for index, (name, network) in enumerate(networks.items(), 1):
         models[name] = f"model_{index}.yaml"
         dump_spec(network.spec, place / models[name])
-        state.update({f"models.{name}.{key}": value for key, value
-                      in network.state_dict().items()})
     if networks:
         save_hub_settings({"models": {
             name: {"spec": network.spec} for name, network in networks.items()
@@ -252,14 +252,16 @@ def write_again(composer: "Composer", source: Source, place: Path) -> dict:
 
     # 求めた値と, 小分けに渡す課題で件に依らず毎回渡すデータ
     values = joint.unknowns.actual()
-    state.update({f"solved.{name}": values[name] for name in rule.solved})
+    state = {f"solved.{name}": values[name] for name in rule.solved}
     state.update({f"held.{name}": values[name] for name in rule.held})
     state.update({
         f"held.{name}": composition.fixed[name] for name in composition.handed
         if name in rule.used and name not in rule.inputs
     })
-    torch.save({key: torch.as_tensor(value).detach().cpu().clone()
-                for key, value in state.items()}, place / WEIGHTS)
+    torch.save({**weights_of(networks), **{
+        key: torch.as_tensor(value).detach().cpu().clone()
+        for key, value in state.items()
+    }}, place / WEIGHTS)
 
     # 測定を小分けに渡して学んだ課題でも, 測定を使う式を残さなければ, 渡すものが
     # 無い
@@ -331,13 +333,17 @@ def first_rows(
     Returns
     ----------
     batch: Mapping[str, Any]
-        名前から値 (データが無いか, 一度に渡す課題では空). 件と 1 つずつ対応す
-        る値がある課題と, 試しながら探す課題では, 全ての件
+        名前から値 (データが無いか, 一度に渡す課題では空). 学習でも全ての件を一
+        度に渡した課題では, 全ての件
     """
     if not tensors:
         return {}
     batches = Batches(normal_keys(tensors["train"]), size, False)
-    if composition.paired or composition.searched:
+    # 小分けに学んだ課題で全ての件を渡すと, 学習より多くのメモリを使う. ここで落
+    # ちると, 推論パッケージを書き出す前に学習のスクリプトが止まる
+    if composition.searched or (
+        composition.paired and not composition.followed
+    ):
         size = batches.count
     batch = batches.picked(torch.arange(min(size, batches.count)))
 

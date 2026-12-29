@@ -1054,6 +1054,52 @@ def test_batch_reaches_same_quality() -> None:
     )
 
 
+@pytest.mark.parametrize("flat", [True, False])
+def test_accepted_moves_are_tried_together(flat: bool) -> None:
+    """
+    良さの変わらない動きが続く課題でも, 続きの組まで作ってまとめて計算し, 試す回
+    数は使わずに捨てた組も含めて守ることを確かめる関数
+
+    Parameters
+    ----------
+    flat: bool
+        どの組も同じ良さにするか (しなければ, 始めの 2 個だけで良さが決まる)
+
+    Returns
+    ----------
+    None
+    """
+    sizes = []
+
+    def score(values: dict) -> torch.Tensor:
+        """
+        まとめて渡された組の良さを返す関数
+
+        Parameters
+        ----------
+        values: dict
+            先頭に組の次元を持つ x
+
+        Returns
+        ----------
+        costs: torch.Tensor
+            組ごとの費用
+        """
+        sizes.append(len(values["x"]))
+        costs = values["x"][:, :2].double().sum(1) * (not flat)
+
+        return costs
+
+    search = Search({"x": {"kind": "binary", "shape": [40]}}, score,
+                    budget=6000, batch_size=32)
+    search.advance()
+
+    # 1 組ずつなら, 冷やす段だけで 5000 回ほどに分かれる
+    assert sum(sizes) == search.tried == 6000 and max(sizes) <= 32
+    assert len(sizes) < 1000
+    assert search.best_cost == 0
+
+
 def test_batch_accepts_list() -> None:
     """
     まとめて渡した組の費用をリストで返しても, 2 組だけの回を費用と破った量に

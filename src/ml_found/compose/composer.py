@@ -22,7 +22,8 @@ from ml_found.compose.definition import (
 )
 from ml_found.compose.each import fill_rows
 from ml_found.compose.endings import (
-    Ending, Midway, growing_ending, is_steady, midway_of, moving_ending
+    Ending, Midway, Trail, drifting_ending, growing_ending, is_shaken,
+    is_steady, midway_of, moving_ending, telling_names
 )
 from ml_found.compose.finishing import finish_values
 from ml_found.compose.flat import save_flat
@@ -134,6 +135,10 @@ class Composer(Trainer):
         # 学習の途中で 1 回だけ写す求める値. 動いている途中で終わったかを, 学習
         # の後に調べる
         self.midway: Optional[Midway] = None
+
+        # モデルやデータと一緒に求める数の動き. 同じことを調べる (調べる数が無け
+        # れば None)
+        self.trail: Optional[Trail] = None
 
         # 受け取る値と答えの大きさをそろえるかを, 学習の前に決めたもの (始めのエポ
         # ックで run.json に残す)
@@ -501,6 +506,8 @@ class Composer(Trainer):
         metrics = super(Composer, self).on_epoch_end(phase)
         if phase == "train" and self.midway is None:
             self.midway = midway_of(self)
+        if phase == "train" and self.trail is not None:
+            self.trail.mark(self.epoch)
         if self.gauge is not None:
             with torch.set_grad_enabled(self.composition.sloped):
                 metrics = {**metrics, **self.gauge.values()}
@@ -522,6 +529,8 @@ class Composer(Trainer):
         None
         """
         self.model.unknowns.settle()
+        if self.trail is not None:
+            self.trail.count(self.optimizer)
         self.model.follow()
         self.press()
         if self.model.holds is not None:
@@ -1131,9 +1140,13 @@ def train_composition(
         notes = [*notes, rival_note(composition, joint)]
 
     began = beginning_of(composer.model.unknowns)
+    names, found = data_names(tensors), None
+    if composer.starts is None and is_shaken(composition, names):
+        watched = telling_names(composition, joint.unknowns)
+        if watched:
+            composer.trail = Trail(composer.model.unknowns, watched)
     with crowd_told(composition, tensors):
         composer.fit(loaders["train"], loaders.get("valid"))
-    names, found = data_names(tensors), None
     if composer.starts is not None:
         found = composer.choose_start(composer.model)
     after = totals_of(composition, composer.model, loaders[split], split,
@@ -1170,6 +1183,8 @@ def train_composition(
         ending = unsettled_ending(composer, names, scales)
         if not ending.rows:
             ending = moving_ending(composer, names)
+        if not ending.rows:
+            ending = drifting_ending(composer)
         if not ending.rows:
             ending = growing_ending(composer)
         note += ending.note

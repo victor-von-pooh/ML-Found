@@ -234,7 +234,8 @@ def save_moving(
     composer: Composer
         学習を終えた Composer
     rows: Sequence[dict[str, Any]]
-        値の行 (moving_ending, unsettled_ending, growing_ending のどれかの結果)
+        値の行 (moving_ending, unsettled_ending, drifting_ending,
+        growing_ending のどれかの結果)
 
     Returns
     ----------

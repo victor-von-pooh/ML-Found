@@ -1,6 +1,9 @@
 # 値が良くなる途中で学習が終わったかを調べる部分. 学習の計算は変えない. 値を直
 # 接求める課題では, 学習の途中の求める値を 1 回だけ写しておき, 学習の後の値と比
-# べる. モデルを学習する課題では, 確認に使う値の記録を見る
+# べる. モデルを学習する課題では, 確認に使う値の記録を見る. モデルやデータと一緒
+# に求める 1 つの数は, 答えに届いた後も揺れるので, エポックごとに写しておき, 同
+# じ向きに動き続けていたかを見る
+import ast
 import math
 import statistics
 from typing import (
@@ -10,9 +13,12 @@ from typing import (
 import torch
 
 from ml_found.compose.definition import learned_models
+from ml_found.compose.splitting import DIVIDING
 
 if TYPE_CHECKING:
     from ml_found.compose.composer import Composer
+    from ml_found.compose.definition import Composition, Term
+    from ml_found.compose.parts import Unknowns
 
 # 学習がこの割合だけ進んだときの値を写す. 半分だと, その後で答えに届いた課題も
 # 途中とみなし, 0.7 からだと, 学習率が小さくて動かないだけの課題を見逃した
@@ -54,6 +60,18 @@ FEWEST = 10
 SMOOTHED = 3
 SMOOTHED_SHARE = 0.05
 
+# モデルやデータと一緒に求める数の動きを見る区間の境 (学習の長さの割合)
+DRIFT_MARKS = (0.4, 0.55, 0.7, 0.85, 1)
+
+# 区間で動いた量が, その間の学習率の合計のこの割合以上なら, 押され続けているとみ
+# なす. 勾配の大きさで割る Optimizer が 1 回に動かす量はほぼ学習率までなので, 答
+# えが遠い値では 1 に近く, 答えのまわりで揺れる値では 0 に近い
+PUSHED = 0.4
+
+# 揺れているだけの値でも, 更新が少ないと, たまたま一方向に進む. 進む割合の散らば
+# りは 1 / sqrt(更新の回数) なので, そのこの倍より小さい動きは数えない
+WANDERED = 3
+
 
 class Midway(NamedTuple):
     """
@@ -75,6 +93,82 @@ class Ending(NamedTuple):
 
     note: str = ""
     rows: Sequence[dict[str, Any]] = ()
+
+
+class Mark(NamedTuple):
+    """
+    エポックの終わりに写した, モデルやデータと一緒に求める数
+
+    epoch はエポック, steps は更新の回数, rates は名前から, それまでの学習率の合
+    計, values は名前から, 範囲を直した値 (複素数は実部と虚部に分ける)
+    """
+
+    epoch: int
+    steps: int
+    rates: dict[str, float]
+    values: dict[str, torch.Tensor]
+
+
+class Trail:
+    """
+    モデルやデータと一緒に求める数の, 学習の間の動きを残すもの
+    """
+
+    def __init__(self, unknowns: "Unknowns", watched: Iterable[str]):
+        """
+        写す値を決める関数
+
+        Parameters
+        ----------
+        unknowns: Unknowns
+            求める値
+        watched: Iterable[str]
+            写す値の名前
+        """
+        self.scaled = {name: unknowns.scaled[name] for name in watched}
+        self.names = {id(value): name for name, value in self.scaled.items()}
+        self.steps, self.rates = 0, dict.fromkeys(self.scaled, 0.0)
+        self.marks: list[Mark] = []
+
+    def count(self, optimizer: Any) -> None:
+        """
+        更新 1 回分の学習率を足す関数
+
+        Parameters
+        ----------
+        optimizer: Any
+            値を動かした Optimizer
+
+        Returns
+        ----------
+        None
+        """
+        self.steps += 1
+        for group in optimizer.param_groups:
+            for param in group["params"]:
+                name = self.names.get(id(param))
+                if name is not None:
+                    self.rates[name] += float(group["lr"])
+
+    @torch.no_grad()
+    def mark(self, epoch: int) -> None:
+        """
+        今の値を写す関数
+
+        Parameters
+        ----------
+        epoch: int
+            終わったエポック
+
+        Returns
+        ----------
+        None
+        """
+        values = {}
+        for name, value in self.scaled.items():
+            parts = torch.view_as_real(value) if value.is_complex() else value
+            values[name] = parts.flatten().to("cpu", copy=True)
+        self.marks.append(Mark(epoch, self.steps, dict(self.rates), values))
 
 
 def midway_of(composer: "Composer") -> Optional[Midway]:
@@ -102,6 +196,102 @@ def midway_of(composer: "Composer") -> Optional[Midway]:
     return midway
 
 
+def is_shaken(composition: "Composition", data: Iterable[str]) -> bool:
+    """
+    答えに届いた後も, 求める値が揺れる課題かを返す関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    data: Iterable[str]
+        渡したデータの名前
+
+    Returns
+    ----------
+    shaken: bool
+        小さくする式と満たす式のどれかが, モデル, 点, データ, 乱数を使えば True
+    """
+    moving = composition.moving(data)
+    shaken = any(composition.uses(term.formula) & moving
+                 for term in composition.terms.values())
+
+    return shaken
+
+
+def moves_model(composition: "Composition", term: "Term") -> bool:
+    """
+    式の値を小さくするときに, 学習するモデルも動くかを返す関数
+
+    stop で囲んだ部分は値だけを使うので, その中のモデルは動かない
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    term: Term
+        小さくする式か, 満たす式
+
+    Returns
+    ----------
+    moves: bool
+        動くモデルがあれば True
+    """
+    learned = [name for name
+               in learned_models(composition.settings["models"])
+               if term.moves is None or name in term.moves]
+    waiting, seen = [term.formula.tree], set()
+    while waiting:
+        tree = waiting.pop()
+        name = tree.func.id if isinstance(tree, ast.Call) else (
+            tree.id if isinstance(tree, ast.Name) else None
+        )
+        if name in learned:
+            return True
+        if isinstance(tree, ast.Call) and name != "stop":
+            waiting += [*tree.args, *(item.value for item in tree.keywords)]
+        elif name is None:
+            waiting += ast.iter_child_nodes(tree)
+        elif isinstance(tree, ast.Name) and name not in seen:
+            seen.add(name)
+            waiting += [part for part, _
+                        in composition.book.parts(name, None, "")]
+
+    return False
+
+
+def telling_names(
+    composition: "Composition", unknowns: "Unknowns"
+) -> list[str]:
+    """
+    使う人が答えの大きさを見当付けられる, 1 つの数の名前を集める関数
+
+    モデルと一緒に動く式の中の値 (誤差の重み, 縮めた数の並びの向きなど) は, 学習
+    の中で意味が決まる. 始めの値や範囲を書けないので除く. 方程式の係数は, モデル
+    と一緒に動いても意味が決まっている
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    unknowns: Unknowns
+        求める値
+
+    Returns
+    ----------
+    names: list[str]
+        名前
+    """
+    names = [name for name, value in unknowns.scaled.items()
+             if value.numel() == 1 and composition.remake is None]
+    for term in composition.terms.values():
+        if term.formula.relation != "==" and moves_model(composition, term):
+            used = composition.uses(term.formula)
+            names = [name for name in names if name not in used]
+
+    return names
+
+
 def is_steady(composer: "Composer", data: Iterable[str]) -> bool:
     """
     学習の終わりに, 求める値がまだ動いているかを調べられる課題かを返す関数
@@ -120,9 +310,7 @@ def is_steady(composer: "Composer", data: Iterable[str]) -> bool:
         False. 条件だけの課題も, 守れていればその値が答えなので False
     """
     composition, joint = composer.composition, composer.model
-    moving = composition.moving(data)
-    if any(composition.uses(term.formula) & moving
-           for term in composition.terms.values()):
+    if is_shaken(composition, data):
         return False
     leader = 0 if composer.starts is None else int(joint.unknowns.leader)
     pressures = joint.pressures
@@ -324,6 +512,82 @@ def moving_ending(composer: "Composer", data: Iterable[str]) -> Ending:
     composer.logger.warning(ending.note)
 
     return ending
+
+
+def drifting_ending(composer: "Composer") -> Ending:
+    """
+    モデルやデータと一緒に求める数が, 同じ向きに動き続けたまま学習が終わったかの
+    読み方を返す関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+
+    Returns
+    ----------
+    ending: Ending
+        読み方 (途中でないか, 調べる数が無ければ空)
+    """
+    trail = composer.trail
+    if trail is None or not trail.marks or gave_up(composer) or (
+        type(composer.optimizer).__name__ not in DIVIDING
+    ):
+        return Ending()
+    until = trail.marks[-1].epoch
+    marks = [min(trail.marks, key=lambda mark: abs(mark.epoch - part * until))
+             for part in DRIFT_MARKS]
+
+    # 終わりの 2 つの区間より前の時点を答えに選んだ課題では, 後の動きは答えと関
+    # 係が無い
+    if 0 < composer.checkpoint.best_epoch <= marks[-3].epoch:
+        return Ending()
+    names = [name for name in trail.scaled if is_drifting(marks, name)]
+    if not names:
+        return Ending()
+    ending = Ending(
+        f"求める値の {'、'.join(names)} は、学習の終わりまで同じ向きに動き続け"
+        "たので、答えに届いていないかもしれません。始めの値 (start) を答えに近"
+        "い値にするか、答えの入りそうな範囲を low と high に書いてください。",
+        [{"name": name, "kind": "モデルやデータと一緒に求める値"}
+         for name in names]
+    )
+    composer.logger.warning(ending.note)
+
+    return ending
+
+
+def is_drifting(marks: Sequence[Mark], name: str) -> bool:
+    """
+    求める数が, 続く区間のどれでも同じ向きに押され続けたかを返す関数
+
+    Parameters
+    ----------
+    marks: Sequence[Mark]
+        区間の境で写した値
+    name: str
+        求める値の名前
+
+    Returns
+    ----------
+    drifting: bool
+        押され続けていて, 値の大きさに比べて小さくない量だけ動いていれば True
+    """
+    pushes = []
+    for before, after in zip(marks, marks[1:]):
+        room = after.rates[name] - before.rates[name]
+        steps = after.steps - before.steps
+        if room <= 0:
+            return False
+        push = (after.values[name] - before.values[name]) / room
+        least = max(PUSHED, WANDERED / math.sqrt(steps))
+        pushes.append(torch.where(push.abs() >= least, push.sign(), 0))
+    start, end = marks[0].values[name], marks[-1].values[name]
+    moved = (end - start).abs() > MOVED * end.abs().clamp(min=1)
+    held = torch.stack(pushes).sum(0).abs() == len(pushes)
+    drifting = bool((held & moved).any())
+
+    return drifting
 
 
 def goodness_of(

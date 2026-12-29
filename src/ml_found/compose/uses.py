@@ -75,6 +75,9 @@ FLAT_CELLS, MOST_FLAT_CELLS = 512, 2048
 # に収まる数
 MOST_VALUES = 64_000_000
 
+# 道の形の図にできる列の数 (平面と立体)
+WIDTHS = (2, 3)
+
 # データの点から立体の範囲を決めるときに, 最小と最大の外側へ足す幅の割合. 点の外
 # では式の値が当てにならないので, 広げすぎない
 MARGIN = 0.1
@@ -253,6 +256,11 @@ class Use:
 
         # 音として聞く値の, サンプリング周波数を保存 (書いていなければ None)
         self.rate = rate_of(item, self.shape)
+
+        # 点の並びを道の形の図にもするかと, 列の名前 (書いていなければ None) を
+        # 保存
+        self.path = is_path(item, self.shape)
+        self.columns = column_names(item, self.shape)
         beside = item.get("beside")
         self.beside = None if beside is None else [
             read_formula(text, models) for text in beside
@@ -2304,6 +2312,121 @@ def rate_of(item: Mapping, shape: Optional[Shape]) -> Optional[int]:
     return rate
 
 
+def is_path(item: Mapping, shape: Optional[Shape]) -> bool:
+    """
+    値を道の点の並びとみなして, 道の形の図にもするかを読む関数
+
+    形だけでは, 順番の無い点 (装置の配置など) や, 位置でない 2 つの値と見分けられ
+    ないので, 書いた値だけを道とみなす
+
+    Parameters
+    ----------
+    item: Mapping
+        使う値の設定
+    shape: Optional[Shape]
+        取り出す形の書き方 (取り出さなければ None)
+
+    Returns
+    ----------
+    path: bool
+        図にするなら True
+
+    Raises
+    ----------
+    FormulaError
+        true と false でないか, 形を取り出す値に書いた場合
+    """
+    path = item.get("path")
+    if path is not None and not isinstance(path, bool):
+        raise FormulaError(
+            f"path には、true か false を書いてください (今は {path})。点の並びを"
+            "道の形の図でも残すときに true にします。"
+        )
+    if path and shape:
+        raise FormulaError(
+            f"path (道の形の図) と {shape.key} ({shape.taken}) は、どちらか 1 つだ"
+            "けを書いてください。"
+        )
+
+    return bool(path)
+
+
+def column_names(
+    item: Mapping, shape: Optional[Shape]
+) -> Optional[list[str]]:
+    """
+    使う値の列に付ける名前を読む関数
+
+    Parameters
+    ----------
+    item: Mapping
+        使う値の設定
+    shape: Optional[Shape]
+        取り出す形の書き方 (取り出さなければ None)
+
+    Returns
+    ----------
+    names: Optional[list[str]]
+        名前 (書いていなければ None)
+
+    Raises
+    ----------
+    FormulaError
+        名前の並びでないか, 同じ名前があるか, 形を取り出す値に書いた場合
+    """
+    names = item.get("columns")
+    if names is None:
+        return None
+    if shape is not None:
+        raise FormulaError(f"{shape.taken}には、列の名前を付けられません。columns "
+                           "を消してください。")
+    if not isinstance(names, (list, tuple)) or not names or any(
+        isinstance(name, (list, tuple, Mapping)) or name is None
+        for name in names
+    ):
+        raise FormulaError(
+            "columns には、列の名前を [横, 縦] のように並べて書いてください (今は "
+            f"{names})。"
+        )
+    names = list(map(str, names))
+    same = sorted({name for name in names if names.count(name) > 1})
+    if same:
+        raise FormulaError(
+            f"columns に、同じ名前が 2 つ以上あります ({'、'.join(same)})。見分け"
+            "られる名前にしてください。"
+        )
+
+    return names
+
+
+def check_columns(names: Optional[list[str]], value: torch.Tensor) -> None:
+    """
+    列に付けた名前の数が, 値の列の数に合うかを確かめる関数
+
+    Parameters
+    ----------
+    names: Optional[list[str]]
+        列の名前 (付けていなければ None)
+    value: torch.Tensor
+        使う値 (先頭の軸に行が並ぶ)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    FormulaError
+        数が違う場合
+    """
+    count = value.shape[-1] if value.ndim > 1 else 1
+    if names is not None and len(names) != count:
+        raise FormulaError(
+            f"columns に書いた名前は {len(names):,} 個ですが、値の列は "
+            f"{count:,} 個です。同じ数にしてください。"
+        )
+
+
 def voxels_of(found: Found, shape: Shape) -> torch.Tensor:
     """
     1 件が 1 つの形の配列の値を, 先頭の軸に件を並べた形にそろえる関数
@@ -2448,6 +2571,101 @@ def check_shape(viewer: Viewer, found: Found) -> None:
         )
 
 
+def pieces_of(found: Found, value: torch.Tensor) -> Sequence[torch.Tensor]:
+    """
+    計算した値を, 道 1 本ずつに分ける関数
+
+    Parameters
+    ----------
+    found: Found
+        計算した結果
+    value: torch.Tensor
+        使う値か, その横に並べる値
+
+    Returns
+    ----------
+    pieces: Sequence[torch.Tensor]
+        1 本ずつの値 (形が道になるかは確かめない)
+    """
+    if found.sizes is not None:
+        pieces = value.split(found.sizes) if (
+            len(value) == sum(found.sizes)
+        ) else []
+    elif found.kind in (DATA, DRAWN) or value.ndim > 2:
+        pieces = list(value)
+    else:
+        pieces = [value]
+
+    return pieces
+
+
+def check_route(found: Found) -> None:
+    """
+    道の形の図にできる値かを確かめる関数
+
+    Parameters
+    ----------
+    found: Found
+        始めの何件かで計算した結果
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    FormulaError
+        図にできない場合
+    """
+    value = found.shown[-1].value
+    if value.is_complex():
+        raise FormulaError(
+            "値が複素数なので、道の図にできません。stack(real(z), imag(z), "
+            "dim=-1) のように、実数の 2 列にしてください。"
+        )
+    if found.kind == PLACES:
+        size = value[0].numel()
+        if len(found.axes) != 1:
+            raise FormulaError(
+                "点の順が決まらないので、道の図にできません。範囲から引く座標は、"
+                "時刻などの 1 つだけを使ってください。"
+            )
+        if value.ndim != 2 or size not in WIDTHS:
+            raise FormulaError(
+                "道の図にするには、座標 1 点の値が 2 個か 3 個の式にしてください "
+                f"(今は {size} 個)。{stacked_text()}"
+            )
+        return
+    piece = next(iter(pieces_of(found, value)), value)
+    single = found.sizes is None and len(piece) < 2 if piece.ndim else True
+    if piece.ndim != 2 or piece.shape[-1] not in WIDTHS or single:
+        whose = "値" if piece is value else "1 件の値"
+        shape = " × ".join(map(str, piece.shape)) or "1 個の数"
+        raise FormulaError(
+            f"道の図にするには、{whose}が「点の数 × 2」か「点の数 × 3」の並びに"
+            f"なる式にしてください (今は {shape})。{stacked_text()}"
+        )
+
+
+def stacked_text() -> str:
+    """
+    別々の値を並べて, 道の図にできる形にする書き方の文を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    text: str
+        文
+    """
+    text = ("横と縦の値が別々なら、stack(横, 縦, dim=-1) のように並べます。道で"
+            "ない値なら、path を消してください。")
+
+    return text
+
+
 def use_errors(
     composition: "Composition", joint: "Joint", loaders: Mapping
 ) -> list[str]:
@@ -2521,6 +2739,9 @@ def use_errors(
                     check_shape(viewer, found)
                 if use.rate:
                     check_sound(viewer, found)
+                if use.path:
+                    check_route(found)
+                check_columns(use.columns, found.shown[-1].value)
                 lost = composition.calculated and lost_text(viewer, found)
                 if lost:
                     errors.append(lost)

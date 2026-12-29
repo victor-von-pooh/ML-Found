@@ -22,7 +22,7 @@ from ml_found.compose.definition import (
 )
 from ml_found.compose.each import fill_rows
 from ml_found.compose.endings import (
-    Ending, Midway, is_steady, midway_of, moving_ending
+    Ending, Midway, growing_ending, is_steady, midway_of, moving_ending
 )
 from ml_found.compose.finishing import finish_values
 from ml_found.compose.flat import save_flat
@@ -1139,6 +1139,8 @@ def train_composition(
         ending = unsettled_ending(composer, names, scales)
         if not ending.rows:
             ending = moving_ending(composer, names)
+        if not ending.rows:
+            ending = growing_ending(composer)
         note += ending.note
         save_moving(composer, ending.rows)
     epoch = answer_epoch(composer)

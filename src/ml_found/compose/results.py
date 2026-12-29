@@ -223,7 +223,8 @@ def save_moving(
     composer: "Composer", rows: Sequence[dict[str, Any]]
 ) -> None:
     """
-    動いている途中で学習が終わった値を, 評価の表に書く関数
+    動いているか, 良くなり続けている途中で学習が終わった値を, 評価の表に書く関
+    数
 
     説明の文と同じ中身を, 結果を読む側が文を読まずに使えるようにする. 途中でな
     ければ, 表を書かない
@@ -233,7 +234,7 @@ def save_moving(
     composer: Composer
         学習を終えた Composer
     rows: Sequence[dict[str, Any]]
-        動いていた値の行 (moving_ending か unsettled_ending の結果)
+        値の行 (moving_ending, unsettled_ending, growing_ending のどれかの結果)
 
     Returns
     ----------
@@ -246,8 +247,10 @@ def save_moving(
         composer.experiment, "moving",
         [{name: row.get(name) for name in columns} for row in rows], "valid",
         epoch=composer.history.records[-1]["epoch"],
-        description="動いている途中で学習が終わった値。before が since のエポ"
-                    "ックの値、after が最後のエポック (until) の値",
+        description="動いているか、良くなり続けている途中で学習が終わった値。"
+                    "before が since のエポックの値、after が最後のエポック "
+                    "(until) の値。モデルを学習する課題では、どちらも、前のい"
+                    "くつかのエポックの記録とならした値",
         title="学習の終わりまで動いていた値"
     )
 

@@ -16,7 +16,9 @@ from ml_found.compose.checks import (
     data_names, growth_text, model_errors, number_of, part_errors, place_name,
     tensor_errors, unfinished_text, untouched, value_errors
 )
-from ml_found.compose.constants import constants_of, settled, starts_of
+from ml_found.compose.constants import (
+    begun_rows, constants_of, settled, starts_of
+)
 from ml_found.compose.each import fill_rows
 from ml_found.compose.labels import label_errors
 from ml_found.compose.laws import (
@@ -1224,9 +1226,12 @@ def joint_of(
     if composition.searched and law is None:
         unknowns = Plan(settings["unknowns"], seed)
     else:
+        fixed = {**composition.fixed, **begun_rows(
+            settings["unknowns"], composition.book, composition.fixed
+        )}
         members = [
             Unknowns(settings["unknowns"], each, starts_of(
-                settings["unknowns"], composition.fixed, each
+                settings["unknowns"], fixed, each
             )) for each in (seed + SEED_STEP * index
                             for index in range(int(settings["starts"])))
         ]

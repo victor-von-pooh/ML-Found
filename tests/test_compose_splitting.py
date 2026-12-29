@@ -209,6 +209,9 @@ def averages(
     (task(CODES, "ce(G(z), 種類)"), None, ["z"], []),
     (task(CODES, "mse(G(z), x)"), noisy, ["z"], []),
     (task(CODES, "mse(G(z + 0.1 * noise(z)), x)"), None, ["z"], []),
+    # 1 件ごとの点の集まりどうしの距離は, 件での平均
+    (task(CODES, "chamfer(reshape(G(z), -1, 5, 1), reshape(x, -1, 5, 1))"),
+     None, ["z"], []),
     (task(CODES, "2 * mse(G(z), x) - 0.1 * mean(abs(z)) / 3"), None, ["z"],
      []),
     (task(CODES, "差", values={"戻した": "G(z)",
@@ -239,10 +242,10 @@ def averages(
     # ほかの件の値も使う式とモデル
     (task(SHARE, "mean((w - w[親] - y)^2)"), None, [], []),
     (task(CODES, "mse(G(z), x)"), Mixer, [], [])
-], ids=["codes", "classes", "norm", "noise", "scaled", "rows", "constant",
-        "penalty", "total-share", "smooth", "factors", "codes-weights",
-        "square-weights", "total-return", "sum", "sum-penalty", "ratio",
-        "root", "parents", "attention"])
+], ids=["codes", "classes", "norm", "noise", "clouds", "scaled", "rows",
+        "constant", "penalty", "total-share", "smooth", "factors",
+        "codes-weights", "square-weights", "total-return", "sum",
+        "sum-penalty", "ratio", "root", "parents", "attention"])
 def test_rows_are_chosen_when_averages_match(
     definition: dict, network: Optional[Callable], followed: list[str],
     apart: list[str]

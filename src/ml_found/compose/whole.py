@@ -10,7 +10,7 @@ import torch
 
 from ml_found.compose.checks import place_name, unfinished_text
 from ml_found.compose.pieces import (
-    FIXED, PLACE, WHOLE, Coupled, Reader, check_joined, check_single,
+    CLOUDS, FIXED, PLACE, WHOLE, Coupled, Reader, check_joined, check_single,
     inputs_of, named, replaced
 )
 from ml_found.compose.streams import generator_of
@@ -32,7 +32,8 @@ SIZE_LIMIT = 4 * 10 ** 9
 FOLDS = {
     "mean": "average", "mse": "average", "mae": "average", "huber": "average",
     "ce": "average", "bce": "average", "kl": "average", "gauss_kl": "average",
-    "sum": "add", "count": "add", "max": "most", "min": "least"
+    "chamfer": "average", "sum": "add", "count": "add", "max": "most",
+    "min": "least"
 }
 
 # cross entropy で数えない位置の番号
@@ -489,7 +490,8 @@ def is_foldable(tree: ast.expr, reader: Reader) -> bool:
     Returns
     ----------
     foldable: bool
-        1 件ごとに決まる値の, 全ての平均, 合計, 最大, 最小なら True
+        1 件ごとに決まる値の, 全ての平均, 合計, 最大, 最小なら True. 点の集ま
+        りどうしの距離は, 件ごとの点の集まりを比べるときだけ
     """
     foldable = (
         isinstance(tree, ast.Call) and tree.func.id in FOLDS
@@ -497,6 +499,7 @@ def is_foldable(tree: ast.expr, reader: Reader) -> bool:
         and all(reader.side(part) not in (WHOLE, PLACE) for part in tree.args)
         # max(a, b) は, 2 つの値の位置ごとの大きい方なので除く
         and not (tree.func.id in ("max", "min") and len(tree.args) > 1)
+        and not (tree.func.id in CLOUDS and reader.cloud_back(tree) is None)
     )
 
     return foldable
@@ -536,7 +539,7 @@ def folded(tree: ast.Call, scope: Scope) -> tuple:
     ----------
     found: tuple
         値と, 数えた値の数 (ce は正解の番号のある位置, 条件を渡した kl は
-        成り立つ位置だけを数える)
+        成り立つ位置だけを, 点の集まりどうしの距離は件を数える)
     """
     # 引数を先に計算して使い回す (モデルを 2 回計算しないように)
     given = {ast.unparse(part): compute(part, scope) for part in tree.args}
@@ -545,6 +548,12 @@ def folded(tree: ast.Call, scope: Scope) -> tuple:
     inputs = [tensor_of(given[ast.unparse(part)]) for part in tree.args]
     if tree.func.id == "ce":
         count = int((inputs[1] != IGNORED).sum())
+    elif tree.func.id in CLOUDS:
+        # 値の数で数えると, 件に依らない大きな点の集まりと比べたときに, 件の少な
+        # い最後の回も同じ重みになる
+        count = torch.broadcast_shapes(
+            *(item.shape[:-2] for item in inputs)
+        ).numel()
     elif len(inputs) == 3:
         count = int((inputs[2] != 0).sum())
     else:

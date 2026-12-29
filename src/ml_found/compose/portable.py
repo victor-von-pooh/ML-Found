@@ -18,10 +18,12 @@ from ml_found.compose.checks import untouched
 from ml_found.compose.laws import Law
 from ml_found.compose.pieces import replaced
 from ml_found.compose.sequences import Padded
+from ml_found.compose.shape_only import without_shapes, written_of
 from ml_found.compose.sounds import sound_form
 from ml_found.compose.takes import handed_over
 from ml_found.compose.uses import (
-    COUNT, DATA, DRAWN, FIXED, TRIED, Part, Viewer, changed_axes
+    COUNT, COUPLED, DATA, DRAWN, FIXED, GATHERED, RESHAPED, TRIED, Draws, Part,
+    Viewer, changed_axes, is_same
 )
 from ml_found.experiment.results import write_json_file
 from ml_modelcontrol import (
@@ -451,6 +453,13 @@ def portable(
         axis = lone_row_axis(viewer, formula)
     scope = viewer.scope(viewer.picked(rows, torch.arange(count)), count,
                          torch.Generator().manual_seed(CHECK_SEED))
+    # 乱数の形だけに使うデータは, 受け取らない式に書き換える. 測った値を渡すと書
+    # いた名前は, 書いたとおりに受け取る
+    written = without_shapes(viewer, formula, viewer.given()) if (
+        kind == DATA and not tables and not seen
+    ) else written_of(viewer, formula)
+    used = written.used
+
     # 件に依らず毎回渡す表は, 1 行を 1 件とみなす式でだけ, 新しいデータにする. 入
     # 力はデータの並びの順に書く
     names = sorted(viewer.given(), key=[
@@ -464,29 +473,34 @@ def portable(
     # 定義と重み. 式で使うものだけを入れる
     laws = {key: network for key, network in viewer.joint.callables.items()
             if key in used and isinstance(network, Law)}
-    spec: dict = {"format_version": 4, "name": name, "formula": formula.text}
-    shape = viewer.uses[name].shape
+    spec: dict = {"format_version": 4, "name": name,
+                  "formula": written.formula.text}
+    shape, notes = viewer.uses[name].shape, []
     if shape or laws:
-        spec["formula"] = ast.unparse(spelled(formula.tree, laws))
+        spec["formula"] = ast.unparse(spelled(written.formula.tree, laws))
     if shape:
         # 立体の表面や平面の形の輪郭は, 満たすかどうかの 0 か 1 でなく, 左右の
         # 差で残す
-        spec["description"] = (
+        notes.append(
             f"{formula.text} の左右の差. 条件を満たす側 ({shape.whole}の中) で"
             "負になる"
         )
+    if written.left_out:
+        notes.append(f"{', '.join(written.left_out)} は, 乱数の形を決めるため"
+                     "だけに使うので, 受け取らない")
     value = viewer.value(formula, scope)
     if axis:
         # 繰り返しの全ての回の値などは, 件が先頭に並ばない. 推論の段階は先頭を件
         # とみなすので, 件の軸を先頭に移した式にして残す
         value = value.movedim(axis, 0)
         spec["formula"] = rows_first(spec["formula"], axis, value.ndim)
-        spec["description"] = ". ".join([
-            *([spec["description"]] if shape else []),
+        notes.append(
             f"{formula.text} の {axis + 1} 番目の軸に件が並ぶので, 件を先頭に"
             f"移した値. 1 件の形は {' x '.join(map(str, value.shape[1:]))} で, "
             "ほかの軸の順は変わらない"
-        ])
+        )
+    if notes:
+        spec["description"] = ". ".join(notes)
     spec["inputs"] = {
         key: {**input_of(key, value, composition.places, sources),
               **({"seen": seen[key]} if key in seen else {}),
@@ -495,19 +509,14 @@ def portable(
     }
     networks, spec["models"] = models_of(viewer, used - {*laws})
     spec["fixed"] = {key: fixed_of(value) for key, value in fixed.items()}
-    settings = composition.settings
+    models = composition.settings["models"]
     spec["values"] = {
-        key: str(text) if not laws else ast.unparse(spelled(
-            parse_formula(str(text), settings["models"], mixed=True), laws
-        )) for key, text in settings["values"].items() if key in used
+        key: text if not laws else ast.unparse(spelled(
+            parse_formula(text, models, mixed=True), laws
+        )) for key, text in written.values.items() if key in used
     }
-    spec["loops"] = {
-        key: {"steps": int(item["steps"]), "state": {
-            state: {part: str(row[part]) for part in ("start", "next")}
-            for state, row in item["state"].items()
-        }} for key, item in settings["loops"].items()
-        if used & {*item["state"]}
-    }
+    spec["loops"] = {key: item for key, item in written.loops.items()
+                     if used & {*item["state"]}}
     spec["needs"] = [need for need, needed in (
         ("generator", bool(used & {*DRAWS})),
         ("count", COUNT in used and COUNT not in fixed)
@@ -536,7 +545,8 @@ def lone_row_axis(viewer: Viewer, formula: Formula) -> int:
     1 件しか無いデータの式の値の, 件が並ぶ軸を返す関数
 
     繰り返しの全ての回の値は回が先頭に並ぶので, 先頭を件とみなすと, 何件も渡し
-    たときに回を件と取り違える. 同じ件を 2 つ並べて計算し, 長さが変わる軸を探す
+    たときに回を件と取り違える. 後ろに全て 0 の件を足して計算し, 長さが変わる軸
+    を探して, その軸の先頭の値が 1 件だけのときと同じかを確かめる
 
     Parameters
     ----------
@@ -548,16 +558,42 @@ def lone_row_axis(viewer: Viewer, formula: Formula) -> int:
     Returns
     ----------
     axis: int
-        軸 (1 つに決まらなければ, 先頭の 0)
-    """
-    sizes = [viewer.value(formula, viewer.scope(
-        viewer.picked(None, torch.zeros(count, dtype=torch.long)), count,
-        torch.Generator().manual_seed(CHECK_SEED)
-    )).shape for count in (2, 1)]
-    axes = changed_axes(*sizes, count=2)
-    axis = axes[0] if axes is not None and len(axes) == 1 else 0
+        軸
 
-    return axis
+    Raises
+    ----------
+    FormulaError
+        何件かを一度に渡すと, 件ごとの値にならない場合
+    """
+
+    def value_of(count: int) -> torch.Tensor:
+        # 学習の 1 件の後ろに, 全て 0 の件を並べて count 件にしたときの値
+        picked = viewer.picked(None, torch.zeros(count, dtype=torch.long))
+        return viewer.value(formula, viewer.scope({
+            key: torch.cat([value[:1], torch.zeros_like(value[1:])])
+            for key, value in picked.items()
+        }, count, torch.Generator().manual_seed(CHECK_SEED)))
+
+    with Draws() as few:
+        single = value_of(1)
+    with Draws() as many:
+        double = value_of(2)
+    axes = changed_axes(double.shape, single.shape, count=2)
+    if axes is None or len(axes) != 1:
+        raise FormulaError((RESHAPED if axes != [] else GATHERED).format(
+            unit="件"
+        ))
+
+    # 1 件だけのときにも, 2 件のときに先頭の件に使った乱数を渡して比較
+    drawn = [(after, changed_axes(after.shape, before.shape, count=2))
+             for after, before in zip(many.values, few.values)]
+    with Draws([item.narrow(place[0], 0, 1) if place and len(place) == 1
+                else item for item, place in drawn]):
+        single = value_of(1)
+    if not is_same(double.select(axes[0], 0), single.select(axes[0], 0)):
+        raise FormulaError(COUPLED.format(unit="件"))
+
+    return axes[0]
 
 
 def rows_first(text: str, axis: int, axes: int) -> str:

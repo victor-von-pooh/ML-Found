@@ -369,6 +369,122 @@ def test_rows_behind_other_axes_come_first(tmp_path: Path, size: int) -> None:
     assert "description" not in specs["着いた所"]
 
 
+@pytest.mark.parametrize("formula, word", [
+    ("L(x) - mean(L(x), dim=0)", "ほかの件の値も使って"),
+    ("x @ transpose(x)", "値の形が変わります"),
+    ("mean(L(x), dim=0)", "件ごとの値になりません")
+])
+def test_lone_row_needs_values_of_rows(
+    tmp_path: Path, formula: str, word: str
+) -> None:
+    """
+    1 件だけで学習しても, 件どうしで計算する値は残さないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    formula: str
+        使う値の式
+    word: str
+        残せなかった理由に入る文
+
+    Returns
+    ----------
+    None
+    """
+    tensors = {split: {"x": values["x"][:1]}
+               for split, values in rows(2).items()}
+    noisy = "L(x + normal(件数, 2) + normal(3, 1)[0])"
+    definition = {
+        "models": {"L": {}},
+        "terms": {"着く": {"formula": "mean((L(x) - 1)^2)"}},
+        "uses": {"値": {"formula": formula}, "ずらした値": {"formula": noisy}}
+    }
+    _, run_dir = learn(tmp_path, definition, {"L": network({"x": 2}, 2)},
+                       tensors=tensors, epochs=1)
+    models, reasons = left(run_dir)
+    assert [*models] == ["ずらした値"] and [*reasons] == ["値"]
+    assert word in reasons["値"]
+
+
+def test_data_only_for_shapes_is_left_out(tmp_path: Path) -> None:
+    """
+    乱数の形を決めるためだけに使うデータは, 受け取らない定義にして残すことを確
+    かめる関数
+
+    1 か所でも値を使うデータは, 外さない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    generator = torch.Generator().manual_seed(0)
+    tensors = {split: {
+        "動き": torch.rand(8, 2, generator=generator),
+        "距離": torch.rand(8, 1, generator=generator)
+    } for split in ("train", "valid")}
+    definition = {
+        "models": {"V": {}},
+        "values": {
+            "幅": "2 * 動き", "始め": "noise(幅)",
+            "揺れ": "noise(noise(動き) + 距離 * ones(1, 2))"
+        },
+        "loops": {"戻す": {"steps": 3, "state": {"s": {
+            "start": "始め", "next": "s + V(cat(s, 距離, dim=1)) / 3"
+        }}}},
+        "terms": {"差": {
+            "formula": "mse(V(cat(noise(動き), 距離, dim=1)), 動き)"
+        }},
+        "uses": {
+            "次の動き": {"formula": "s[-1]"},
+            "全ての回": {"formula": "s"},
+            "横": {"formula": "V(cat(noise(動き), 距離, dim=1))[:, 0]"},
+            "作った動き": {"formula": "uniform_noise(動き) + 始め"},
+            "揺れた距離": {"formula": "距離 + mean(揺れ, dim=1, keepdim=True)"},
+            "ずらした動き": {"formula": "動き + 始め"}
+        }
+    }
+    composer, run_dir = learn(tmp_path, definition, {
+        "V": network({"x": 3}, 2)
+    }, tensors=tensors, epochs=2)
+    models, reasons = left(run_dir)
+    assert not reasons
+    assert {name: [*model.spec["inputs"]] for name, model in models.items()
+            } == {
+        "次の動き": ["距離"], "全ての回": ["距離"], "横": ["距離"],
+        "作った動き": [], "揺れた距離": ["距離"], "ずらした動き": ["動き"]
+    }
+    spec = models["次の動き"].spec
+    assert spec["values"] == {"始め": "noise(zeros(件数, 2))"}
+    assert spec["loops"]["戻す"]["state"]["s"]["start"] == "始め"
+    assert spec["needs"] == ["generator", "count"]
+    assert spec["description"] == (
+        "動き は, 乱数の形を決めるためだけに使うので, 受け取らない"
+    )
+    assert "description" not in models["ずらした動き"].spec
+    assert models["ずらした動き"].spec["values"]["始め"] == "noise(幅)"
+
+    # 新しい距離だけを渡して, 同じ乱数から計算した値と比較
+    net, fresh = composer.model.eval().callables["V"], torch.rand(5, 1)
+    with torch.no_grad():
+        path = [torch.randn(5, 2, generator=torch.Generator().manual_seed(3))]
+        for _ in range(3):
+            path.append(path[-1] + net(torch.cat([path[-1], fresh], 1)) / 3)
+        for name, expected in {
+            "次の動き": path[-1], "全ての回": torch.stack(path, dim=1),
+            "横": net(torch.cat([path[0], fresh], 1))[:, 0]
+        }.items():
+            torch.testing.assert_close(models[name](
+                fresh, count=5, generator=torch.Generator().manual_seed(3)
+            ), expected)
+
+
 def test_given_rows_are_left(tmp_path: Path) -> None:
     """
     件に依らず毎回渡す表は, 1 行を 1 件とみなす式では受け取るデータに, 雑音から

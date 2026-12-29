@@ -485,7 +485,9 @@ class Composition:
 
         return used
 
-    def reached(self, tree: ast.AST) -> frozenset:
+    def reached(
+        self, tree: ast.AST, book: Optional[Book] = None
+    ) -> frozenset:
         """
         式の一部の値に関わる全ての名前を, モデルと関数も含めて返す関数
 
@@ -493,20 +495,23 @@ class Composition:
         ----------
         tree: ast.AST
             式か, その一部の構文木
+        book: Optional[Book] = None
+            途中の量と繰り返しの式 (None なら, config に書いた式)
 
         Returns
         ----------
         used: frozenset
             値, モデル, 関数の名前
         """
+        book = self.book if book is None else book
         names = frozenset().union(*(
-            self.book.reach(name) for name in formula_names(tree)
+            book.reach(name) for name in formula_names(tree)
         ))
-        trees = [tree, *(self.book.rows[name] for name in names
-                         if name in self.book.rows)]
+        trees = [tree, *(book.rows[name] for name in names
+                         if name in book.rows)]
         for name in names:
-            if name in self.book.owners:
-                loop = self.book.owners[name]
+            if name in book.owners:
+                loop = book.owners[name]
                 trees += [*loop.starts.values(), *loop.nexts.values()]
         called = frozenset(
             node.func.id for tree in trees for node in ast.walk(tree)

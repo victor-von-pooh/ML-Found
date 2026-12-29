@@ -434,3 +434,56 @@ def test_share_is_the_same_on_gpu(formula: str) -> None:
                                 device))
     for part, wanted in totals[0].items():
         assert totals[1][part] == pytest.approx(wanted, rel=1e-3, abs=1e-5)
+
+
+@pytest.mark.parametrize(("written", "weight"), [
+    ({"formula": "dist(p) >= 1", "weight": 10}, 10),
+    ({"formula": "0.001 * (dist(p) >= 1)"}, 0.001),
+    ({"formula": "dist(p) >= 1"}, None),
+    ({"formula": "dist(p) >= 1", "weight": 1}, None)
+], ids=["item", "formula", "none", "one"])
+def test_weight_is_saved_in_the_result(
+    tmp_path: Path, written: dict, weight: Optional[float]
+) -> None:
+    """
+    式ごとの値は重みを掛ける前のものなので, 重みのある課題では, 重みも表とログに
+    残し, 無い課題では今までどおりの表になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    written: dict
+        満たす式の書き方
+    weight: Optional[float]
+        残る重み (残さない課題では None)
+
+    Returns
+    ----------
+    None
+    """
+    terms = {**LAYOUT["terms"], "間隔": written}
+    composer, run_dir = learn(tmp_path, {**LAYOUT, "terms": terms}, epochs=2)
+    table = next(item for item in load_evaluations(run_dir)
+                 if item["name"] == "terms")
+    rows = {row["name"]: row for row in table["rows"]}
+    log = (run_dir / "train.log").read_text(encoding="utf-8")
+    if weight is None:
+        assert "weight" not in table["columns"]
+        assert "weight" not in table["description"]
+        assert "を掛ける前の値" not in log
+        return
+    assert {name: row["weight"] for name, row in rows.items()} == {
+        "近さ": 1, "間隔": weight
+    }
+    assert "重みを掛ける前の値" in table["description"]
+    lines = [line for line in log.splitlines() if "を掛ける前の値" in line]
+    assert len(lines) == 1
+    assert "間隔: " in lines[0] and f"重み {weight:g} を掛ける前" in lines[0]
+
+    # 表の値は, 破った量の 2 乗の平均のまま
+    place = composer.model.unknowns.actual()["p"].detach()
+    short = (1 - torch.pdist(place)).clamp_min(0)
+    assert rows["間隔"]["value"] == pytest.approx(
+        float((short ** 2).mean()), rel=1e-3
+    )

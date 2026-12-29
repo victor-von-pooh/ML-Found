@@ -25,6 +25,7 @@ from ml_found.compose.endings import (
     Ending, Midway, is_steady, midway_of, moving_ending
 )
 from ml_found.compose.finishing import finish_values
+from ml_found.compose.flat import save_flat
 from ml_found.compose.holding import hold_terms
 from ml_found.compose.once import keep_fixed
 from ml_found.compose.pairing import crowd_told, paired_note
@@ -1148,6 +1149,7 @@ def train_composition(
                  raised_note(composer.plan) + weights_note(composer)
                  + held_note(composer), epoch)
     save_copies(composer, loaders[split], split, handed, epoch)
+    save_flat(composer, loaders, split, after["values"], names, epoch)
 
     return composer
 

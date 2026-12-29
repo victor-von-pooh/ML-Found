@@ -21,12 +21,13 @@ from ml_found.compose.sequences import Padded
 from ml_found.compose.sounds import sound_form
 from ml_found.compose.takes import handed_over
 from ml_found.compose.uses import (
-    COUNT, DATA, DRAWN, FIXED, TRIED, Part, Viewer
+    COUNT, DATA, DRAWN, FIXED, TRIED, Part, Viewer, changed_axes
 )
 from ml_found.experiment.results import write_json_file
 from ml_modelcontrol import (
     build_model, dump_spec, save_hub_settings, validate
 )
+from ml_modelcontrol.formula.compute import Formula
 from ml_modelcontrol.formula.syntax import (
     DRAWS, FormulaError, normal_name, parse_formula
 )
@@ -81,11 +82,6 @@ REASONS = {
     "unnamed": (
         "データ {name} の、データセットの中の名前が分からないので、"
         "ファイルで渡せる形に残せません。"
-    ),
-    "axis": (
-        "計算した値の先頭に件が並ばないので、"
-        "まだ新しいデータで計算できません。transpose(…) などで、"
-        "件を先頭に並べる式にしてください。"
     ),
     "changed": (
         "残した定義で計算した値が、学習のときの値と違いました。"
@@ -451,8 +447,8 @@ def portable(
         if kind == DATA and viewer.whole:
             raise Unportable(REASONS["whole"])
         raise
-    if axis != 0:
-        raise Unportable(REASONS["axis"])
+    if kind == DATA and count == 1 and not viewer.loose:
+        axis = lone_row_axis(viewer, formula)
     scope = viewer.scope(viewer.picked(rows, torch.arange(count)), count,
                          torch.Generator().manual_seed(CHECK_SEED))
     # 件に依らず毎回渡す表は, 1 行を 1 件とみなす式でだけ, 新しいデータにする. 入
@@ -479,6 +475,18 @@ def portable(
             f"{formula.text} の左右の差. 条件を満たす側 ({shape.whole}の中) で"
             "負になる"
         )
+    value = viewer.value(formula, scope)
+    if axis:
+        # 繰り返しの全ての回の値などは, 件が先頭に並ばない. 推論の段階は先頭を件
+        # とみなすので, 件の軸を先頭に移した式にして残す
+        value = value.movedim(axis, 0)
+        spec["formula"] = rows_first(spec["formula"], axis, value.ndim)
+        spec["description"] = ". ".join([
+            *([spec["description"]] if shape else []),
+            f"{formula.text} の {axis + 1} 番目の軸に件が並ぶので, 件を先頭に"
+            f"移した値. 1 件の形は {' x '.join(map(str, value.shape[1:]))} で, "
+            "ほかの軸の順は変わらない"
+        ])
     spec["inputs"] = {
         key: {**input_of(key, value, composition.places, sources),
               **({"seen": seen[key]} if key in seen else {}),
@@ -512,7 +520,6 @@ def portable(
                     if isinstance(value, torch.Tensor)})
 
     # 書いた定義だけで計算し直し, 学習のコードで計算した値と比較
-    value = viewer.value(formula, scope)
     spec["outputs"] = {"value": {"shape": [2, *value.shape[1:]],
                                  "dtype": type_text(value)}}
     if tables:
@@ -522,6 +529,60 @@ def portable(
     check_same(spec, weights, given, count, value, place)
 
     return spec, weights
+
+
+def lone_row_axis(viewer: Viewer, formula: Formula) -> int:
+    """
+    1 件しか無いデータの式の値の, 件が並ぶ軸を返す関数
+
+    繰り返しの全ての回の値は回が先頭に並ぶので, 先頭を件とみなすと, 何件も渡し
+    たときに回を件と取り違える. 同じ件を 2 つ並べて計算し, 長さが変わる軸を探す
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    formula: Formula
+        データから決まる式
+
+    Returns
+    ----------
+    axis: int
+        軸 (1 つに決まらなければ, 先頭の 0)
+    """
+    sizes = [viewer.value(formula, viewer.scope(
+        viewer.picked(None, torch.zeros(count, dtype=torch.long)), count,
+        torch.Generator().manual_seed(CHECK_SEED)
+    )).shape for count in (2, 1)]
+    axes = changed_axes(*sizes, count=2)
+    axis = axes[0] if axes is not None and len(axes) == 1 else 0
+
+    return axis
+
+
+def rows_first(text: str, axis: int, axes: int) -> str:
+    """
+    値の件の軸を, 先頭に移す式を書く関数
+
+    Parameters
+    ----------
+    text: str
+        式
+    axis: int
+        件が並ぶ軸
+    axes: int
+        値の軸の数
+
+    Returns
+    ----------
+    moved: str
+        例: einsum('abc->bac', pos)
+    """
+    letters = "abcdefghijklmnopqrstuvwxyz"[:axes]
+    rest = letters[:axis] + letters[axis + 1:]
+    moved = f"einsum('{letters}->{letters[axis]}{rest}', {text})"
+
+    return moved
 
 
 def spelled(tree: ast.expr, laws: Mapping[str, Law]) -> ast.expr:

@@ -468,6 +468,77 @@ def test_rays_are_measured_photo_by_photo(light: str, most: int) -> None:
         assert found[5][name] == pytest.approx(found[12][name], rel=1e-5)
 
 
+@pytest.mark.parametrize("formula, size, apart", [
+    # フィルタと, チャンネルを混ぜる重み
+    ("conv(sound, line)", 62, True), ("conv(image, tile)", 98, True),
+    ("conv(image, mix, pad=1)", 256, True),
+    # 音に戻す式 (長さを書かない, 元の波形に合わせる)
+    ("istft(stft(sound, 16, 4), 16, 4)", 64, True),
+    ("istft(stft(sound, 16, 4), 16, 4, sound)", 64, True),
+    # 件ごとの場所, 全ての件で同じ場所, 件に依らない格子
+    ("resample(sound, spots)", 9, True), ("resample(image, same)", 6, True),
+    ("resample(tile, spots @ [[0.1, 0.1]])", 9, True),
+    # 件ごとに違う重みと, 件の並ぶ軸に沿って掛ける重み
+    ("conv(sound, each)", 62, False), ("conv(alone, line)", 1, False),
+    # 件に並ぶ 1 列に合わせた長さ
+    ("istft(stft(sound, 16, 4), 16, 4, alone)", 12, False),
+    # 件の並ぶ格子の軸と, 件の並ぶ軸が違う値と場所
+    ("resample(alone, spots[:, 0])", 1, False),
+    ("resample(square, stack(spots))", 9, False)
+])
+def test_filters_are_measured_row_by_row(
+    formula: str, size: int, apart: bool
+) -> None:
+    """
+    畳み込み, 音に戻す式, 決めた場所の値を取り出す式は, 件ごとに決まるときだけ
+    1 回の件数ずつ計算し, どの書き方でも全件を 1 回で渡したときと同じ値になるこ
+    とを確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        式
+    size: int
+        1 件分の値の数
+    apart: bool
+        1 回の件数ずつ計算できるか
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    rows = {
+        "sound": torch.randn(12, 64), "image": torch.randn(12, 2, 8, 8),
+        "each": torch.randn(12, 3), "alone": torch.randn(12),
+        "spots": 7 * torch.rand(12, 9, 1), "square": torch.randn(12, 12, 8),
+        "x": torch.rand(12, 1), "y": torch.rand(12, 1)
+    }
+    composition = Composition({
+        "models": {"u": {}}, "constants": {
+            "line": [1.0, 2.0, 0.5], "tile": [[1.0, 0.5], [0.2, 0.1]],
+            "mix": torch.randn(4, 2, 3, 3).tolist(),
+            "same": [[[[1.5, 2.0], [0.0, 6.5], [3.2, 9.0]]]]
+        }, "values": {"made": formula},
+        "terms": {"差": {"formula": "mse(x, y)"}}, "measures": {
+            "値": {"formula": f"-log(mean(u(reshape(made, -1, {size}, 1))^2))"}
+        }
+    })
+    network, given, found = Net(1, 1), {12: [], 5: []}, {}
+    joint = joint_of(composition, {"u": network}, 0)
+    for count, seen in given.items():
+        hook = network.register_forward_pre_hook(
+            lambda _, inputs, seen=seen: seen.append(len(inputs[0]))
+        )
+        loader = loaders_of(composition, {"train": rows, "test": rows},
+                            count)["test"]
+        found[count] = totals_of(composition, joint, loader, "test",
+                                 torch.device("cpu"))["values"]["値"]
+        hook.remove()
+    assert found[5] == pytest.approx(found[12], rel=1e-5)
+    assert max(given[5]) == 5 if apart else given[5] == given[12]
+
+
 def test_rows_of_graph_are_gathered_in_each_batch() -> None:
     """
     1 回に渡した中での番号で選ぶ式は, 1 回ごとに選ぶことを確かめる関数 (頂点

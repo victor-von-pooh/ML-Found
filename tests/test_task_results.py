@@ -554,10 +554,33 @@ def test_save_evaluation_forms(tmp_path: Path) -> None:
     evaluations = load_evaluations(experiment.run_dir)
     names = [item["name"] for item in evaluations]
     assert names == ["baseline_diff", "per_group", "pr_curve", "summary"]
+    assert "draw" not in evaluations[2]
     assert evaluations[0]["rows"][1] == {
         "model": pytest.approx(0.2), "baseline": None
     }
     assert evaluations[3]["rows"] == [{"iou": 0.7}]
+
+
+def test_save_evaluation_points(tmp_path: Path) -> None:
+    """
+    点を線で結ばない曲線の描き方を書いて, 読み直せることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    experiment = make_experiment(tmp_path)
+    save_evaluation(
+        experiment, "spots", {"number": [0, 1], "distance": [0.4, 0.1]},
+        "test", kind="curve", x="number", draw="points"
+    )
+    found = load_evaluations(experiment.run_dir)[0]
+    assert (found["kind"], found["draw"]) == ("curve", "points")
 
 
 def test_save_evaluation_dataframe(tmp_path: Path) -> None:
@@ -595,6 +618,8 @@ def test_save_evaluation_dataframe(tmp_path: Path) -> None:
         ({"kind": "curve"}, "横軸"),
         ({"kind": "chart"}, "kind"),
         ({"x": "iou"}, "curve"),
+        ({"draw": "points"}, "draw は kind が curve"),
+        ({"kind": "curve", "x": "iou", "draw": "bars"}, "draw は points"),
         ({"table": {"iou": [1, 2], "n": [1]}}, "長さ"),
         ({"table": {"iou": [[1, 2]]}}, "値"),
         ({"table": 3}, "表は"),

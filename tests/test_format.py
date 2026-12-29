@@ -471,17 +471,19 @@ def test_optional_files_match_format(
     assert named["format_version"] == NAME_FORMAT_VERSION == 1
 
     # evaluations/<名前>.json の項目
-    for name, title in (("per_group", "組ごとの IoU"), ("plain", None)):
+    for name, extra in (("per_group", {"title": "組ごとの IoU", "x": "group",
+                                       "kind": "curve", "draw": "points"}),
+                        ("plain", {})):
         save_evaluation(run_dir, name, {"group": ["a"], "iou": [0.5]},
-                        "test", title=title)
+                        "test", **extra)
     evaluation, plain = (
         json.loads((run_dir / "evaluations" / f"{name}.json").read_text(
             encoding="utf-8"
         )) for name in ("per_group", "plain")
     )
     assert set(evaluation) == documented_keys("### evaluations")
-    # title は任意. 渡さなければ項目ごと書かない
-    assert set(plain) == set(evaluation) - {"title"}
+    # title と draw は任意. 渡さなければ項目ごと書かない
+    assert set(plain) == set(evaluation) - {"title", "draw"}
 
     # samples/index.json の項目と置き場所
     save_sample(run_dir, "note", "見本の文", epoch=5, title="作った文",

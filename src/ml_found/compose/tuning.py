@@ -352,6 +352,28 @@ def remove_lora(network: nn.Module) -> None:
         del network.peft_config
 
 
+def untuned(before: WithoutLora) -> nn.Module:
+    """
+    LoRA を切って呼ぶモデルを, LoRA の無いモデルにした写しを作る関数
+
+    元の重みは学習で変わらないので, 足した分を外せば調整の前のモデルになる
+
+    Parameters
+    ----------
+    before: WithoutLora
+        LoRA を切って呼ぶモデル
+
+    Returns
+    ----------
+    network: nn.Module
+        LoRA を付ける前と同じ層と重みを持つ写し
+    """
+    network = copy.deepcopy(before.network)
+    remove_lora(network)
+
+    return network
+
+
 def merged_lora(name: str, network: nn.Module) -> nn.Module:
     """
     足した重みを元の層の重みに足し込んだ, LoRA の無いモデルを作る関数
@@ -377,17 +399,23 @@ def merged_lora(name: str, network: nn.Module) -> nn.Module:
         足し込めない種類の層があるか, 元の重みが半分の精度の場合 (足し込むと, 足
         した分が丸めで変わる)
     """
-    message = f"モデル {name} の LoRA は、元の重みに足し込めません。"
     if any(param.dtype in HALVES for layer in lora_layers(network)
            for param in layer.get_base_layer().parameters()):
-        raise FormulaError(message)
+        raise FormulaError(
+            f"モデル {name} の重みは、半分の精度 (float16 か bfloat16) で配られて"
+            "います。LoRA で学習した分を元の重みに足し込むと、丸めで値が変わるの"
+            "で、新しいデータでは計算できません。"
+        )
     merged = copy.deepcopy(network)
     for layer in lora_layers(merged):
         try:
             layer.merge(safe_merge=True)
         except (NotImplementedError, RuntimeError, TypeError,
                 ValueError) as error:
-            raise FormulaError(message) from error
+            raise FormulaError(
+                f"モデル {name} には、LoRA で学習した分を元の重みに足し込めない種"
+                "類の層があるので、新しいデータでは計算できません。"
+            ) from error
     remove_lora(merged)
 
     return merged

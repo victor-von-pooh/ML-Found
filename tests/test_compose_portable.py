@@ -12,7 +12,7 @@ import pytest
 import torch
 from torch import nn
 
-from ml_found.compose import portable
+from ml_found.compose import portable, tuning
 from ml_found.compose.tuning import lora_layers
 from ml_modelcontrol import build_model, default_spec, dump_spec, load_spec
 from test_compose import evaluation, learn
@@ -714,7 +714,8 @@ def test_hub_model_is_left(tmp_path: Path) -> None:
 def test_tuned_model_is_left(tmp_path: Path) -> None:
     """
     LoRA を足したモデルは, 足した重みを元の重みに足し込んで残し, 学習したモデル
-    は LoRA を足したままにすることを確かめる関数
+    は LoRA を足したままにすることを確かめる関数. LoRA を切って呼ぶモデルは, 元の
+    重みで残す
 
     Parameters
     ----------
@@ -733,7 +734,7 @@ def test_tuned_model_is_left(tmp_path: Path) -> None:
         "values": {"特徴": "mean(E(image), dim=1)"},
         "terms": {"近く": {"formula": "mean((P(特徴) - 3)^2)"}},
         "uses": {"縮めた": {"formula": "特徴"}, "答え": {"formula": "P(特徴)"},
-                 "前の特徴": {"formula": "mean(前のE(image), dim=1)"}}
+                 "動いた分": {"formula": "特徴 - mean(前のE(image), dim=1)"}}
     }
     generator = torch.Generator().manual_seed(0)
     composer, run_dir = learn(
@@ -747,8 +748,7 @@ def test_tuned_model_is_left(tmp_path: Path) -> None:
     plain = build_model(nets["E"].spec).eval()
     shutil.rmtree(origin)
     models, reasons = left(run_dir)
-    assert sorted(models) == ["答え", "縮めた"]
-    assert "LoRA などを足して調整したもの" in reasons["前の特徴"]
+    assert not reasons
     weights = torch.load(run_dir / "formulas/weights.pt", weights_only=True)
     assert not any("lora" in key or "base_layer" in key for key in weights)
 
@@ -759,7 +759,46 @@ def test_tuned_model_is_left(tmp_path: Path) -> None:
         torch.testing.assert_close(models["縮めた"](image=image), code)
         torch.testing.assert_close(models["答え"](image=image),
                                    nets["P"](code))
+        torch.testing.assert_close(models["動いた分"](image=image),
+                                   code - start)
         assert (code - start).abs().max() > 0.01
+
+
+def test_unmerged_model_is_told(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    足した重みを足し込めないモデルでは, 何が原因かを, 残せない理由に書くことを確
+    かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        ふつうの精度の重みを, 半分の精度とみなすために使う (画像の特徴のモデル
+        は, 読み込むときにふつうの精度に直るため)
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("peft")
+    monkeypatch.setattr(tuning, "HALVES", (torch.float32,))
+    definition = {
+        "models": {"E": {"inputs": ["image"], "lora": {"rank": 2}}},
+        "terms": {"近く": {"formula": "mean((E(image) - 3)^2)"}},
+        "uses": {"特徴": {"formula": "mean(E(image), dim=1)"}}
+    }
+    _, run_dir = learn(
+        tmp_path, definition,
+        {"E": hub_eyes(tmp_path / "origin")},
+        tensors={split: {"image": torch.rand(4, 3, 28, 28)}
+                 for split in ("train", "valid")}, epochs=1
+    )
+    models, reasons = left(run_dir)
+    assert not models
+    assert "E の重みは、半分の精度" in reasons["特徴"]
 
 
 def test_source_is_left(tmp_path: Path) -> None:

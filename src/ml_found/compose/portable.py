@@ -20,7 +20,9 @@ from ml_found.compose.pieces import replaced
 from ml_found.compose.sequences import Padded
 from ml_found.compose.sounds import sound_form
 from ml_found.compose.takes import handed_over
-from ml_found.compose.tuning import lora_given, merged_lora
+from ml_found.compose.tuning import (
+    WithoutLora, lora_given, merged_lora, untuned
+)
 from ml_found.compose.uses import (
     COUNT, DATA, DRAWN, FIXED, TRIED, Part, Viewer, changed_axes
 )
@@ -74,11 +76,6 @@ REASONS = {
         "モデル {name} は、"
         "部品をつないだ定義から組み立てたものではないので、"
         "定義を残せません。"
-    ),
-    "tuned": (
-        "モデル {name} は、既製のモデルに LoRA "
-        "などを足して調整したものなので、"
-        "まだ新しいデータで計算できません。"
     ),
     "unnamed": (
         "データ {name} の、データセットの中の名前が分からないので、"
@@ -796,8 +793,7 @@ def models_of(
     Raises
     ----------
     FormulaError
-        定義の無いモデルか, LoRA を切って呼ぶモデルか, 足した重みを元の重みに
-        足し込めないモデルの場合
+        定義の無いモデルか, 足した重みを元の重みに足し込めないモデルの場合
     """
     settings = viewer.composition.settings["models"]
     networks, items = {}, {}
@@ -805,8 +801,8 @@ def models_of(
         if name not in used:
             continue
         item = settings.get(name) or {}
-        if item.get("of"):
-            raise Unportable(REASONS["tuned"].format(name=name))
+        if isinstance(network, WithoutLora):
+            network = untuned(network)
         spec = getattr(network, "spec", None)
         if not isinstance(spec, dict) or "nodes" not in spec:
             raise Unportable(REASONS["model"].format(name=name))
@@ -815,7 +811,7 @@ def models_of(
             try:
                 network = merged_lora(name, network)
             except FormulaError as error:
-                raise Unportable(REASONS["tuned"].format(name=name)) from error
+                raise Unportable(str(error)) from error
         networks[name] = network
         items[name] = {"spec": spec, **{
             key: dict(item[key]) if isinstance(item[key], Mapping)

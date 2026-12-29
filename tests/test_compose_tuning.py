@@ -811,11 +811,11 @@ def test_added_weights_are_merged(monkeypatch: pytest.MonkeyPatch) -> None:
 
     half = copy.deepcopy(plain).half()
     add_lora("net", half, settings, 0)
-    with pytest.raises(ValueError, match="net の LoRA は、元の重みに足し込め"):
+    with pytest.raises(ValueError, match="net の重みは、半分の精度"):
         merged_lora("net", half)
     monkeypatch.setattr(type(lora_layers(network)[0]), "merge",
                         Mock(side_effect=NotImplementedError))
-    with pytest.raises(ValueError, match="net の LoRA は、元の重みに足し込め"):
+    with pytest.raises(ValueError, match="足し込めない種類の層がある"):
         merged_lora("net", network)
 
 

@@ -169,10 +169,14 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
             item["reason"] = str(error) if known else (
                 f"{type(error).__name__}: {error}"
             )
-            composer.logger.warning(
-                f"使う値「{name}」は、新しいデータで計算できる形に残せません"
-                f"でした: {item['reason']}", exc_info=not known
-            )
+            if item["reason"] == REASONS["fixed"]:
+                # 1 つに決まった答えは, 残せなくても困らないので注意にしない
+                composer.logger.info(f"使う値「{name}」は、{item['reason']}")
+            else:
+                composer.logger.warning(
+                    f"使う値「{name}」は、新しいデータで計算できる形に残せま"
+                    f"せんでした: {item['reason']}", exc_info=not known
+                )
         else:
             item["spec"] = f"{index}.yaml"
             dump_spec(spec, place / item["spec"])

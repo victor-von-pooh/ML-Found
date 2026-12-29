@@ -15,6 +15,7 @@ from ml_found.compose.balance import balanced_terms, even_speeds
 from ml_found.compose.checks import (
     batch_size_of, config_errors, data_names, nonfinite_text
 )
+from ml_found.compose.copies import save_copies
 from ml_found.compose.definition import (
     STAGES, Composition, Remake, joint_of, lead_usable, loaders_of,
     normal_keys, pair_rows, plain, zero_slopes
@@ -1004,6 +1005,8 @@ def train_composition(
         composer = search_composition(composition, experiment, tensors)
         return composer
     joint = joint_of(composition, networks, seed)
+    # 作った値が学習のデータの写しでないかは, 渡されたままのデータと比べる
+    handed = tensors
     tensors = keep_fixed(composition, joint, tensors, experiment)
     pair_rows(composition, joint, tensors, batch_size_of(cfg), cfg)
     loaders = loaders_of(composition, tensors, batch_size_of(cfg))
@@ -1144,6 +1147,7 @@ def train_composition(
                  rival, "".join([*notes, note]),
                  raised_note(composer.plan) + weights_note(composer)
                  + held_note(composer), epoch)
+    save_copies(composer, loaders[split], split, handed, epoch)
 
     return composer
 

@@ -99,9 +99,7 @@ def save_results(
     None
     """
     composition, experiment = composer.composition, composer.experiment
-    # 最良の時点を選ばない課題では, 最後のエポック
-    if epoch is None:
-        epoch = composer.checkpoint.best_epoch or len(composer.history.records)
+    epoch = measured_epoch(composer, epoch)
 
     # 式ごとの値. scale は, 学習の前に測った条件の値の散らばり
     scales = {name: float(multiplier.spread) for name, multiplier
@@ -150,6 +148,28 @@ def save_results(
             f"{row['name']}: {row['value']:.6g} (比べる相手 "
             f"{row['value_baseline']:.6g}: {rival}{mark})"
         )
+
+
+def measured_epoch(composer: "Composer", epoch: Optional[int] = None) -> int:
+    """
+    測った重みのエポックを返す関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    epoch: Optional[int] = None
+        答えにした重みのエポック (None なら最良の時点)
+
+    Returns
+    ----------
+    epoch: int
+        エポック. 最良の時点を選ばない課題では, 最後のエポック
+    """
+    if epoch is None:
+        epoch = composer.checkpoint.best_epoch or len(composer.history.records)
+
+    return epoch
 
 
 def save_measures(

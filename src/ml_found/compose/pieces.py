@@ -35,8 +35,9 @@ ALONG = ("softmax", "log_softmax", "roll", "diff", "cumsum", "cumprod",
          "sort", "argsort", "fft", "ifft")
 
 # 最後の軸か, 最後の 2 つの軸だけを使う関数と, 使う軸の数
-LAST = {"cosine": 1, "cross": 1, "pick": 1, "stft": 1, "fft2": 2, "ifft2": 2,
-        "transpose": 2, "trace": 2, "det": 2, "logdet": 2, "inv": 2, "expm": 2}
+LAST = {"cosine": 1, "cross": 1, "pick": 1, "stft": 1, "istft": 2, "fft2": 2,
+        "ifft2": 2, "transpose": 2, "trace": 2, "det": 2, "logdet": 2,
+        "inv": 2, "expm": 2}
 
 # 写真の画素を通る光線の関数に渡す画像, カメラの位置, レンズ, 画素の番号の, 1 件
 # 分の軸の数 (これより軸が多ければ, 前の軸に件が並ぶ)
@@ -632,6 +633,10 @@ class Reader:
             return self.read_join(tree, sides, dim or 0)
         if name == "rays":
             return self.read_rays(tree, sides)
+        if name == "conv":
+            return self.read_conv(tree, sides)
+        if name == "resample":
+            return self.read_resample(tree, sides)
         if side == FIXED or not others <= {side}:
             return WHOLE
         ndim = self.value(tree.args[0]).ndim
@@ -641,6 +646,9 @@ class Reader:
             return self.read_reshape(tree, side)
         if name == "logp":
             return 0 if side == 0 and ndim > 1 else WHOLE
+        if name == "istft" and others and self.value(tree.args[3]).ndim < 2:
+            # 件に並ぶ 1 列を渡すと, その長さ (件数) が波形の長さになる
+            return WHOLE
         if name in LAST:
             return side if side < ndim - LAST[name] else WHOLE
         if name not in (*REDUCERS, *ALONG) or others or (
@@ -682,6 +690,63 @@ class Reader:
         )
 
         return 0 if led else WHOLE
+
+    def read_conv(self, tree: ast.Call, sides: list) -> Side:
+        """
+        畳み込んだ値が, 件にどう依るかを調べる関数
+
+        Parameters
+        ----------
+        tree: ast.Call
+            関数の式
+        sides: list
+            値と重みを調べた結果 (どちらかが件に依る)
+
+        Returns
+        ----------
+        side: Side
+            件が並ぶ軸の番号 (件に依る重みと, 件の並ぶ軸に沿って重みを掛ける式
+            は WHOLE)
+        """
+        if sides[1] != FIXED:
+            return WHOLE
+
+        # チャンネルを混ぜる重みなら, 値の先頭の軸だけが件. フィルタなら, 重み
+        # を掛ける場所より前の軸は何でもよい (見分け方は ML-ModelControl の
+        # conv と同じ)
+        ndim, own = (self.value(part).ndim for part in tree.args)
+        ahead = 1 if own > 3 or own == 3 and ndim <= 3 else ndim - own
+
+        return sides[0] if sides[0] < ahead else WHOLE
+
+    def read_resample(self, tree: ast.Call, sides: list) -> Side:
+        """
+        決めた場所で取り出した値が, 件にどう依るかを調べる関数
+
+        Parameters
+        ----------
+        tree: ast.Call
+            関数の式
+        sides: list
+            格子の上の値と, 取り出す場所を調べた結果 (どちらかが件に依る)
+
+        Returns
+        ----------
+        side: Side
+            件が並ぶ軸の番号 (値と場所で件の並ぶ軸が違う式と, 格子の軸に件が並
+            ぶ式は WHOLE)
+        """
+        grid, spots = map(self.value, tree.args)
+        ahead = grid.ndim - spots.shape[-1]
+        if sides[0] == FIXED:
+            # 件に依らない 1 つの格子から取り出すなら, 場所の軸がそのまま残る
+            return sides[1] if not ahead and sides[1] < spots.ndim - 1 else (
+                WHOLE
+            )
+        if sides[0] >= ahead or sides[1] not in (FIXED, sides[0]):
+            return WHOLE
+
+        return sides[0]
 
     def read_reshape(self, tree: ast.Call, side: Side) -> Side:
         """

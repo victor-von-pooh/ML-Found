@@ -21,7 +21,9 @@ DEFINITION = {
     "unknowns": {"a": {"start": 0.5}},
     "constants": {"mix": [[1, 2, 0], [0, 1, 0.5], [1, 0, 1]],
                   "table": [[1, 2], [3, 4], [5, 6]],
-                  "grid": [[0], [0.5], [1]]},
+                  "grid": [[0], [0.5], [1]],
+                  "cloud": [[index / 40, 1, index % 3]
+                            for index in range(90)]},
     "models": {"u": {}, "logits": {}, "curve": {"inputs": ["x"]},
                "both": {"inputs": ["x"], "outputs": ["head", "tail"]},
                "after": {"inputs": ["centered"]}},
@@ -61,6 +63,15 @@ FORMULAS = [
     "sqrt(mean(gap^2))", "relation / (std(y) * std(curve))", "std(gap)",
     "mean(sort(gap, dim=0)[10:20])", "norm(y)", "mean(share)",
     "sum(mean(z, dim=0)^2)", "chamfer(z, z @ mix)", "sum(dist(z))",
+    # 件ごとの点の集まり. cloud と mix は, 件に依らない 1 つの集まり
+    "chamfer(tables, 2 * tables)", "chamfer(tables, cloud)",
+    "chamfer(cloud, tables @ mix)", "chamfer(tables, mix[:1]) / a",
+    "chamfer(reshape(z, -1, 1, 3), tables)", "chamfer(z, cloud)",
+    "chamfer(transpose(z), transpose(z @ mix))", "chamfer(mix, cloud)",
+    "std(dist(tables))", "std(dist(tables, 2 * tables))",
+    "mean(min(dist(tables, cloud), dim=2))", "std(dist(cloud, tables)[:, 3])",
+    "std(min(dist(reshape(z, -1, 1, 3), tables), dim=2))",
+    "max(dist(z, cloud))", "std(dist(stack(tables, 2 * tables, dim=1)))",
     "nce(z, z @ mix)", "max(cumsum(y, dim=0))", "sum(diff(y, dim=0)^2)",
     "std(max(x, y))", "max(sum(x), sum(y))", "std(roll(y, 1, dim=0))",
     "mean(cumprod(cos(y), dim=0))", "std(cumprod(z, dim=1)[:, -1])",
@@ -537,6 +548,60 @@ def test_filters_are_measured_row_by_row(
         hook.remove()
     assert found[5] == pytest.approx(found[12], rel=1e-5)
     assert max(given[5]) == 5 if apart else given[5] == given[12]
+
+
+@pytest.mark.parametrize("formula, most", [
+    ("chamfer(made, given)", 1), ("chamfer(made, one)", 1),
+    ("mean(min(dist(made, given), dim=2))", 1),
+    ("std(min(dist(made, given), dim=2))", 3 * 9),
+    # 1 件が 1 つの点の値は, 全ての件を 1 つの集まりとみなすので, つなげる
+    ("chamfer(made[:, 0], one)", 3 * 3)
+])
+def test_clouds_are_measured_item_by_item(formula: str, most: int) -> None:
+    """
+    件ごとの点の集まりどうしの距離は, 点どうしの距離の表を残さずに 1 回ずつ計算し,
+    最後の回の件数が少なくても, 1 件ずつの値の平均になることを確かめる関数
+
+    Parameters
+    ----------
+    formula: str
+        測る式. made と given は件ごとの点の集まり, one は件に依らない集まり
+    most: int
+        1 回分の値として残す数の上限
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    made, given = torch.randn(7, 9, 3), 3 * torch.rand(7, 20, 3)
+    one = torch.randn(90, 3)
+    definition = {"constants": {"one": one.tolist()},
+                  "measures": {"値": {"formula": formula}}}
+    rows = {"made": made, "given": given, "h": made[:, 0, :1]}
+    gauge = gauged(definition, [
+        {name: value[start:start + 3] for name, value in rows.items()}
+        for start in (0, 3, 6)
+    ])
+    sizes = [(item[0] if isinstance(item, tuple) else item).numel()
+             for values in gauge.kept.values() for item in values]
+    assert max(sizes) == most
+
+    # 1 件ずつの表から, 直に計算した値
+    tables = [torch.cdist(first, second) for first, second
+              in zip(made, [one] * 7 if "one" in formula else given)]
+    gaps = torch.stack([table.amin(1) for table in tables])
+    if "made[" in formula:
+        table = torch.cdist(made[:, 0], one)
+        wanted = (table.amin(0) ** 2).mean() + (table.amin(1) ** 2).mean()
+    elif "chamfer" in formula:
+        wanted = (gaps ** 2).mean() + torch.stack([
+            table.amin(0) ** 2 for table in tables
+        ]).mean()
+    else:
+        wanted = gaps.std() if "std" in formula else gaps.mean()
+    assert float(gauge.values()["値"]) == pytest.approx(float(wanted),
+                                                       rel=1e-5)
 
 
 def test_rows_of_graph_are_gathered_in_each_batch() -> None:

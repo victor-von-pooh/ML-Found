@@ -43,6 +43,10 @@ LAST = {"cosine": 1, "cross": 1, "pick": 1, "stft": 1, "istft": 2, "fft2": 2,
 # 分の軸の数 (これより軸が多ければ, 前の軸に件が並ぶ)
 RAYS = (3, 2, 1, 1)
 
+# 点の集まりを比べる関数 (最後の 2 つの軸が点の数と座標. これより軸が多ければ, 前
+# の軸に件が並ぶ)
+CLOUDS = ("dist", "chamfer")
+
 # 番号が同じ値をまとめる関数
 GATHERERS = ("sum_at", "min_at", "max_at")
 
@@ -637,6 +641,11 @@ class Reader:
             return self.read_conv(tree, sides)
         if name == "resample":
             return self.read_resample(tree, sides)
+        if name == "dist":
+            back = self.cloud_back(tree)
+            return WHOLE if back is None else (
+                self.value(tree).ndim - len(tree.args) - back
+            )
         if side == FIXED or not others <= {side}:
             return WHOLE
         ndim = self.value(tree.args[0]).ndim
@@ -747,6 +756,28 @@ class Reader:
             return WHOLE
 
         return sides[0]
+
+    def cloud_back(self, tree: ast.Call) -> Optional[int]:
+        """
+        件ごとの点の集まりを比べる式で, 件が並ぶ軸を調べる関数
+
+        Parameters
+        ----------
+        tree: ast.Call
+            CLOUDS の関数の式 (どれかの引数が件に依る)
+
+        Returns
+        ----------
+        back: Optional[int]
+            件が並ぶ軸が, 点の数の軸のいくつ前か (1 件が 1 つの点の値のように,
+            件をまたいで比べる式なら None)
+        """
+        backs = {self.value(part).ndim - 2 - self.side(part)
+                 if self.side(part) not in (WHOLE, PLACE) else 0
+                 for part in tree.args if self.side(part) != FIXED}
+        back = max(backs) if len(backs) == 1 else 0
+
+        return back if back > 0 else None
 
     def read_reshape(self, tree: ast.Call, side: Side) -> Side:
         """

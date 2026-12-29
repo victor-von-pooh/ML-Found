@@ -632,7 +632,8 @@ def test_hub_model_is_left(tmp_path: Path) -> None:
 def test_source_is_left(tmp_path: Path) -> None:
     """
     式の名前と違うデータの中の名前を, 定義の入力に残すことを確かめる関数. 前後
-    の何行かの値を並べた名前では, 列の並びのまま残す
+    の何行かの値を並べた名前では, 列の並びのまま残す. 写真などの前後の行の値で
+    は, 元の値と, 並べる行がどの件かの列を, 辞書のまま残す
 
     Parameters
     ----------
@@ -645,12 +646,19 @@ def test_source_is_left(tmp_path: Path) -> None:
     """
     class Settings:
         cfg = OmegaConf.create({"data": {"names": {
-            "min_": "min", "x": "x", "今まで": ["位置_prev1", "位置"]
+            "min_": "min", "x": "x", "今まで": ["位置_prev1", "位置"],
+            "次の写真": {"of": "x", "rows": ["path_next1"]},
+            "次の角度": {"of": ["columns.肩", "columns.肘"],
+                         "rows": ["path_next1"]}
         }}})
 
     sources = portable.sources_of(Settings())
-    assert sources == {"min_": "min", "x": "x",
-                       "今まで": ["位置_prev1", "位置"]}
+    assert sources == {
+        "min_": "min", "x": "x", "今まで": ["位置_prev1", "位置"],
+        "次の写真": {"of": "x", "rows": ["path_next1"]},
+        "次の角度": {"of": ["columns.肩", "columns.肘"],
+                     "rows": ["path_next1"]}
+    }
     assert portable.sources_of(object()) == {}
     item = portable.input_of("min_", torch.rand(4, 1), {}, {"min_": "min"})
     assert item == {"shape": [2, 1], "dtype": "float32", "source": "min"}

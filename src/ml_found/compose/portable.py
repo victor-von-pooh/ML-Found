@@ -217,19 +217,42 @@ def sources_of(experiment: Any) -> dict:
     ----------
     sources: dict
         名前の組 (書いていなければ空). 前後の何行かの値を並べた名前のように, 列
-        が何本もあれば, 列の名前の並び
+        が何本もあれば, 列の名前の並び. 写真などの前後の行の値なら, of (元の値の,
+        データセットの中の名前) と rows (並べる行がどの件かの列の並び) の辞書
     """
     data = (getattr(experiment, "cfg", None) or {}).get("data") or {}
     names = data.get("names") if isinstance(data, Mapping) or hasattr(
         data, "get"
     ) else None
-    sources = {
-        str(name): [str(column) for column in source]
-        if isinstance(source, Sequence) and not isinstance(source, str)
-        else str(source) for name, source in (names or {}).items()
-    }
+    sources = {str(name): plain_source(source)
+               for name, source in (names or {}).items()}
 
     return sources
+
+
+def plain_source(source: Any) -> Any:
+    """
+    データセットの中の名前を, 定義に書ける文字と並びと辞書にする関数
+
+    Parameters
+    ----------
+    source: Any
+        config に書いた名前か, 名前の並びか, それを値に持つ辞書
+
+    Returns
+    ----------
+    plain: Any
+        同じ形の, 文字とリストと辞書
+    """
+    if isinstance(source, Mapping):
+        plain: Any = {str(key): plain_source(value)
+                      for key, value in source.items()}
+    elif isinstance(source, Sequence) and not isinstance(source, str):
+        plain = [str(column) for column in source]
+    else:
+        plain = str(source)
+
+    return plain
 
 
 def borrowed(takes: Mapping, sources: Mapping[str, Any]) -> dict:
@@ -335,7 +358,7 @@ def portable(
     name: str
         使う値の名前
     sources: Mapping[str, Any]
-        式の名前から, データセットの中の名前 (列が何本もあれば並び)
+        式の名前から, データセットの中の名前 (sources_of の結果)
     place: Path
         定義を書くディレクトリ (公開のモデルの設定が写してある)
     seen: Mapping[str, Mapping] = MappingProxyType({})
@@ -551,7 +574,7 @@ def input_of(
     places: Mapping[str, Mapping]
         範囲から引く座標
     sources: Mapping[str, Any]
-        式の名前から, データセットの中の名前 (列が何本もあれば並び)
+        式の名前から, データセットの中の名前 (sources_of の結果)
 
     Returns
     ----------

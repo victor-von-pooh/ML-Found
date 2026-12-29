@@ -414,6 +414,60 @@ def test_large_outputs_are_not_kept() -> None:
     assert set(sizes.values()) == {2} and len(sizes) == 4
 
 
+@pytest.mark.parametrize("light, most", [
+    ("rays(image, pose, lens)", 5),
+    ("rays(image, pose, lens, spots)", 5),
+    ("rays(zeros(3, 4, 5), pose, lens)", 5),
+    # 件に並ぶ番号を 1 列で渡すと, 全ての写真で使う画素になるので分けない
+    ("rays(image, pose, lens, spots[:, 0])", 12)
+])
+def test_rays_are_measured_photo_by_photo(light: str, most: int) -> None:
+    """
+    写真の画素を通る光線を使う測る式は, 写真を 1 回の枚数ずつモデルに渡し, 全て
+    の写真を 1 回で渡したときと同じ値になることを確かめる関数
+
+    Parameters
+    ----------
+    light: str
+        光線の式
+    most: int
+        12 枚を 5 枚ずつに分けたときに, 1 回にモデルに渡す枚数の最大
+
+    Returns
+    ----------
+    None
+    """
+    torch.manual_seed(0)
+    photos = {
+        "image": torch.rand(12, 3, 4, 5), "pose": torch.randn(12, 3, 4),
+        "lens": torch.rand(12, 4) + 0.5,
+        "spots": torch.randint(0, 20, (12, 6))
+    }
+    composition = Composition({
+        "models": {"u": {}}, "values": {"light": light},
+        "terms": {"差": {"formula": "mse(x, y)"}}, "measures": {
+            "PSNR": {"formula": "-log(mse(u(light[0] + light[1]), light[2]))"},
+            "ばらつき": {"formula": "std(sum(u(light[1]), dim=1))"}
+        }
+    })
+    network, given = Net(3, 3), []
+    network.register_forward_pre_hook(
+        lambda _, inputs: given.append(len(inputs[0]))
+    )
+    joint = joint_of(composition, {"u": network}, 0)
+    rows = {**photos, "x": torch.rand(12, 1), "y": torch.rand(12, 1)}
+    found = {}
+    for size in (12, 5):
+        given.clear()
+        loader = loaders_of(composition, {"train": rows, "test": rows},
+                            size)["test"]
+        found[size] = totals_of(composition, joint, loader, "test",
+                                torch.device("cpu"))["values"]
+    assert max(given) == most
+    for name in composition.measures:
+        assert found[5][name] == pytest.approx(found[12][name], rel=1e-5)
+
+
 def test_rows_of_graph_are_gathered_in_each_batch() -> None:
     """
     1 回に渡した中での番号で選ぶ式は, 1 回ごとに選ぶことを確かめる関数 (頂点

@@ -256,6 +256,36 @@ def save_moving(
     )
 
 
+def save_another(
+    composer: "Composer", rows: Sequence[dict[str, Any]]
+) -> None:
+    """
+    データから 1 つに決まらない値の, 別の答えの例を評価の表に書く関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    rows: Sequence[dict[str, Any]]
+        値の行 (another_answer の結果)
+
+    Returns
+    ----------
+    None
+    """
+    save_evaluation(
+        composer.experiment, "another", rows, "valid",
+        epoch=composer.history.records[-1]["epoch"],
+        description="渡したデータだけでは 1 つに決まらない値。value が結果の値"
+                    "、another がデータに同じくらい合う別の答えの値。kind が「決"
+                    "まっている値」の行は、求める値ではなく、データから決まって"
+                    "いる比や和など。この表に無い求める値は、どちらの答えでもほ"
+                    "とんど同じ。usable が true なら、学習の後に使う値もほとんど"
+                    "同じ",
+        title="同じくらい合う別の答え"
+    )
+
+
 def save_starts(
     composer: "Composer", found: Mapping[str, Any],
     epoch: Optional[int] = None

@@ -35,7 +35,7 @@ ROADS = {
 
 
 def learned(
-    folder: Path, uses: dict, written: Optional[dict] = None
+    folder: Path, uses: dict, written: Optional[dict] = None, **parts: dict
 ) -> tuple[Path, dict]:
     """
     道の網を 1 枚ずつ学習し, 実験の場所と学習に使ったデータを返す関数
@@ -48,6 +48,8 @@ def learned(
         使う値
     written: Optional[dict] = None
         config の data (省くと NAMES と TABLES)
+    parts: dict
+        式の定義に足す項目 (繰り返しなど)
 
     Returns
     ----------
@@ -59,7 +61,7 @@ def learned(
         written
     )
     _, run_dir = learn(
-        folder, {**ROADS, "uses": uses}, {"L": network({"x": 2}, 1)},
+        folder, {**ROADS, **parts, "uses": uses}, {"L": network({"x": 2}, 1)},
         tensors=tensors, epochs=2, batch_size=3, written=written
     )
 
@@ -115,6 +117,43 @@ def test_tables_are_left(tmp_path: Path) -> None:
         }[table][torch.arange(count)])
         assert torch.allclose(once.float(), torch.cat(alone).float(),
                               atol=1e-5)
+
+
+def test_every_step_of_rows_is_left(tmp_path: Path) -> None:
+    """
+    頂点の値を何回か伝えた, 全ての回の値も, 頂点を先頭に移して残すことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    run_dir, roads = learned(tmp_path, {
+        "伝わり方": {"formula": "h", "table": "nodes"}
+    }, loops={"伝える": {"steps": 3, "state": {"h": {
+        "start": "見込み", "next": "0.5 * (h + sum_at(h[src] * 道, dst, h))"
+    }}}})
+    models, reasons = left(run_dir)
+    assert not reasons
+    model = models["伝わり方"]
+    assert model.spec["formula"] == "einsum('ab->ba', h)"
+    assert model.spec["outputs"]["value"] == {
+        "shape": [2, 4], "dtype": "float32", "table": "nodes"
+    }
+    count = len(roads["道"])
+    with torch.no_grad():
+        once, *alone = (model(**{
+            key: roads[key][index] for key in model.spec["inputs"]
+        }) for index in (
+            torch.arange(count), *torch.arange(count).split(1)
+        ))
+    assert once.shape == (len(roads["答え"][torch.arange(count)]), 4)
+    assert torch.allclose(once, torch.cat(alone), atol=1e-5)
 
 
 @pytest.mark.parametrize("use, written", [

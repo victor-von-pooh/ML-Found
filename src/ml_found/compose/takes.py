@@ -386,13 +386,10 @@ def check_takes(viewer: Viewer, name: str) -> None:
     made, values = handed_values(viewer, name)
     for key, source in files.items():
         check_file(viewer, key, values[key], source)
-    formula = use.formula
-    if made.item_axis(Part(name, formula, made.kind(formula)), None,
-                      made.count, True):
-        raise FormulaError(
-            "計算した値の先頭に件が並びません。transpose(…) などで、件を先頭に"
-            "並べる式にしてください。"
-        )
+    # 渡した値だけでも件ごとに値が決まるか (件が先頭に並ばない値は, 残すときに先
+    # 頭に移す)
+    made.item_axis(Part(name, use.formula, made.kind(use.formula)), None,
+                   made.count, True)
 
 
 def check_file(

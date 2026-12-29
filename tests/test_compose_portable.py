@@ -298,6 +298,77 @@ def test_loop_and_complex_are_left(tmp_path: Path) -> None:
     torch.testing.assert_close(model(waves[:4]), expected)
 
 
+@pytest.mark.parametrize("size", [1, 4, 20])
+def test_rows_behind_other_axes_come_first(tmp_path: Path, size: int) -> None:
+    """
+    件が先頭に並ばない値は, 件を先頭に移して残すことを確かめる関数
+
+    繰り返しの全ての回の値では, 確かめに使う件の数や学習の件の数が, 回の数と同じ
+    でも取り違えない. 1 件だけで学習しても, 新しい何件かを渡せる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    size: int
+        学習の件の数 (4 と 20 は, 始めの値も入れた回の数と同じ)
+
+    Returns
+    ----------
+    None
+    """
+    tensors = {split: {"x": values["x"][:1].repeat(size, 1)
+                       + torch.arange(size)[:, None] / size}
+               for split, values in rows(2).items()}
+    definition = {
+        "models": {"L": {}},
+        "loops": {
+            "短く": {"steps": 3, "state": {
+                "p": {"start": "x", "next": "p + 0.1 * L(p)"}
+            }},
+            "長く": {"steps": 19, "state": {
+                "q": {"start": "x", "next": "q + 0.1 * L(q)"}
+            }}
+        },
+        "terms": {"着く": {"formula": "mean((p[-1] - 1)^2)"}},
+        "uses": {
+            "短い道": {"formula": "p"}, "長い道": {"formula": "q"},
+            "横": {"formula": "q[:, :, 0]"},
+            "縦": {"formula": "transpose(L(x))"},
+            "正か": {"formula": "q > 0"}, "着いた所": {"formula": "q[-1]"}
+        }
+    }
+    composer, run_dir = learn(
+        tmp_path, definition, {"L": network({"x": 2}, 2)}, tensors=tensors,
+        epochs=2
+    )
+    models, reasons = left(run_dir)
+    assert not reasons
+    net, fresh = composer.model.eval().callables["L"], torch.rand(5, 2)
+    with torch.no_grad():
+        path = [fresh]
+        for _ in range(19):
+            path.append(path[-1] + 0.1 * net(path[-1]))
+        long = torch.stack(path, dim=1)
+        for name, expected in {
+            "短い道": long[:, :4], "長い道": long, "横": long[:, :, 0],
+            "縦": net(fresh), "正か": (long > 0).float(),
+            "着いた所": long[:, -1]
+        }.items():
+            torch.testing.assert_close(models[name](fresh), expected)
+
+    # 軸を動かしたことを, 値の説明に残す
+    specs = {name: model.spec for name, model in models.items()}
+    assert specs["長い道"]["formula"] == "einsum('abc->bac', q)"
+    assert specs["長い道"]["outputs"]["value"]["shape"] == [2, 20, 2]
+    assert specs["長い道"]["description"] == (
+        "q の 2 番目の軸に件が並ぶので, 件を先頭に移した値. 1 件の形は 20 x 2 "
+        "で, ほかの軸の順は変わらない"
+    )
+    assert specs["着いた所"]["formula"] == "q[-1]"
+    assert "description" not in specs["着いた所"]
+
+
 def test_given_rows_are_left(tmp_path: Path) -> None:
     """
     件に依らず毎回渡す表は, 1 行を 1 件とみなす式では受け取るデータに, 雑音から
@@ -366,7 +437,6 @@ def remade(values: dict, networks: dict, generator: Any) -> dict:
     ("plain", "モデル E は、部品をつないだ定義から組み立てたものではない"),
     ("remade", "データを作り替えています"),
     ("graphs", "1 件ごとに行の数が違うデータ"),
-    ("turned", "件を先頭に並べる式"),
     ("paired", "求める値 z は、学習用の件と 1 つずつ対応している"),
     ("followed", "求める値 z は、学習用の件と 1 つずつ対応している"),
 ])
@@ -403,14 +473,6 @@ def test_reason_is_left(
         definition = {**GUESS, "uses": {"道のり": {
             "formula": "L(stack(出発点, dim=1))[:, 0]"
         }}}
-    elif case == "turned":
-        networks = {"L": network({"x": 3}, 2)}
-        tensors = rows(3)
-        definition = {
-            "models": {"L": {}}, "terms": {"小さく": {
-                "formula": "mean(L(x)^2)"
-            }}, "uses": {"縦": {"formula": "transpose(L(x))"}}
-        }
     elif case in ("paired", "followed"):
         networks, tensors = {"G": network({"z": 3}, 3)}, rows(3)
         definition = {

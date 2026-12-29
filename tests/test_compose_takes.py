@@ -272,6 +272,39 @@ def test_loop_values_and_conditions_are_taken(tmp_path: Path) -> None:
         )
 
 
+def test_steps_of_measured_start_are_left(tmp_path: Path) -> None:
+    """
+    測った始めの値を渡して, 繰り返しの全ての回の値を計算できることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"始め": [1, 2]}, "unknowns": {"減り": {"low": 0.1, "high": 1}},
+        "values": {"熱": "2 * 始め"},
+        "loops": {"進む": {"steps": 5, "state": {
+            "u": {"start": "熱", "next": "u - 0.1 * 減り * u"}
+        }}},
+        "terms": {"差": {"formula": "mean((u[-1] - 始め)^2)"}},
+        "uses": {"冷め方": {"formula": "u", "takes": {"熱": None}}}
+    }
+    composer, run_dir = learn(tmp_path, definition, {}, epochs=1)
+    models, reasons = left(run_dir)
+    assert not reasons
+    model, fresh = models["冷め方"], torch.rand(3, 1)
+    assert list(model.spec["inputs"]) == ["熱"]
+    rate = composer.model.unknowns.actual()["減り"].detach()
+    torch.testing.assert_close(model(熱=fresh), torch.stack([
+        fresh * (1 - 0.1 * rate) ** step for step in range(6)
+    ], dim=1))
+
+
 def test_values_made_together_are_told() -> None:
     """
     同じ繰り返しで進める 2 つの値の片方だけを渡すと, もう片方を計算し直せないこ

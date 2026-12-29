@@ -8,6 +8,7 @@ import warnings
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 
+from omegaconf import OmegaConf
 import torch
 from torch import nn
 
@@ -53,6 +54,7 @@ from ml_found.compose.whole import Gauge, gauge_of
 from ml_found.training.history import History
 from ml_found.training.trainer import Trainer
 from ml_found.utils.batch import move_to_device
+from ml_modelcontrol.formula.syntax import DRAWS
 
 if TYPE_CHECKING:
     from ml_found.experiment import Experiment
@@ -63,6 +65,9 @@ HEAVY = 10.0
 # 比べる相手を無作為に試すのにかける秒数の目安と, 1 回にかかる時間を測る回数
 TRIAL_SECONDS = 60.0
 TIMED_TRIALS = 20
+
+# 学習の終わりの学習率が, 始めのこの割合以下なら, 値が落ち着いたとみなす
+SETTLED_RATE = 0.01
 
 
 class Composer(Trainer):
@@ -143,6 +148,9 @@ class Composer(Trainer):
         # 受け取る値と答えの大きさをそろえるかを, 学習の前に決めたもの (始めのエポ
         # ックで run.json に残す)
         self.decided: Optional[list[Decided]] = None
+
+        # 値が落ち着いていれば, 最後の時点を答えにするか (prefers_last が決める)
+        self.prefers_last = False
 
     def extra_state_dict(self) -> dict:
         """
@@ -310,6 +318,62 @@ class Composer(Trainer):
         history = super(Composer, self).fit(train_loader, valid_loader)
 
         return history
+
+    def finish(self, elapsed_time: float) -> None:
+        """
+        最良の時点と最後の時点のどちらを答えにするかを決めてから, 結果を保存する
+        関数
+
+        Parameters
+        ----------
+        elapsed_time: float
+            学習にかかった秒数
+
+        Returns
+        ----------
+        None
+        """
+        if self.prefers_last and self.has_settled():
+            self.forget_best()
+            self.trainer_cfg = OmegaConf.merge(self.trainer_cfg,
+                                               {"select_best": False})
+            self.run_status.update(force=True, select_best=False)
+            self.logger.info(
+                "更新のたびに乱数を引き直す課題なので、検証の値がたまたま良かった"
+                "途中の時点ではなく、最後の時点を答えにします。途中の時点を使うと"
+                "きは、config の trainer.monitor に valid/loss と書いてください。"
+            )
+        super(Composer, self).finish(elapsed_time)
+
+    def has_settled(self) -> bool:
+        """
+        予定の最後まで学習し, 値が落ち着いた所で終わったかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        settled: bool
+            学習率を終わりまで下げていて, 最後の時点の検証の loss と重みが全て有
+            限なら True. 途中で止めた学習と, 学習率を下げない設定では, 最後の時
+            点の値が揺れているので False
+        """
+        if self.stopped_by_request or self.partial_weights:
+            return False
+        lowered = all(
+            group["lr"] <= SETTLED_RATE * group.get("initial_lr", 0.0)
+            for group in self.optimizer.param_groups
+        )
+        record = self.history.records[-1]
+        finite = math.isfinite(record.get("valid/loss", record["train/loss"]))
+        settled = lowered and finite and all(
+            bool(torch.isfinite(weight).all())
+            for weight in self.eval_model().parameters()
+        )
+
+        return settled
 
     def on_epoch_start(self, phase: str) -> None:
         """
@@ -1119,6 +1183,10 @@ def train_composition(
             notes = [*notes, f"{text}始めました。"]
     composer = Composer(composition, joint, experiment, len(loaders["train"]),
                         balanced, settled)
+    composer.prefers_last = not settled and prefers_last(
+        composition, cfg.trainer,
+        held_out=bool(tensors) and not composition.paired
+    )
     note = "" if composer.starts is None else lost_note(composer)
     if note:
         notes = [*notes, note]
@@ -1327,6 +1395,42 @@ def choose_best(
         settled = {"select_best": False}
 
     return settled
+
+
+def prefers_last(
+    composition: Composition, trainer: Any, held_out: bool
+) -> bool:
+    """
+    値が落ち着いていれば, 最後の時点を答えにする課題かを返す関数
+
+    検証の乱数はいつも同じなので, 更新のたびに乱数を引き直す課題では, その乱数に
+    たまたま合った途中の時点が最良に見える. 小さくする式が「報酬 x 選んだ手の確率
+    の log」なら, 値は良さを表さず, 学び始めの時点が最良に見える. 検証用に分けたデ
+    ータがある課題では, 最良の時点を選ぶと過学習を防げるので, 今までどおり選ぶ
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    trainer: Any
+        使う人が書いた trainer の設定
+    held_out: bool
+        学習に使わない検証用のデータがあるか
+
+    Returns
+    ----------
+    prefers: bool
+        「=」の行の乱数を使う式があり, 検証用のデータも, 使う人が書いた選び方も無
+        ければ True
+    """
+    written = composition.settings["best"] is not None \
+        or trainer.monitor is not None or trainer.early_stopping.use \
+        or not (trainer.select_best and trainer.restore_best)
+    drawn = any(composition.uses(term.formula) & {*DRAWS}
+                for term in composition.terms.values())
+    prefers = drawn and not (written or held_out)
+
+    return prefers
 
 
 def even_scales(

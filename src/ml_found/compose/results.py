@@ -293,7 +293,7 @@ def save_starts(
             for index in range(count)]
     save_evaluation(
         composer.experiment, "starts", rows, "valid",
-        epoch=composer.checkpoint.best_epoch if epoch is None else epoch,
+        epoch=measured_epoch(composer, epoch),
         description="始めの値の違う組ごとの値。chosen が結果に使った組、total "
                     "が小さくする式の合計、worst が満たす式を最も大きく破った"
                     "量",

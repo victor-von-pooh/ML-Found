@@ -78,6 +78,25 @@ def test_last_moment_is_the_answer(tmp_path: Path, way: str) -> None:
     assert evaluation(run_dir, "measures")["rows"][0]["離れ方"] < 0.01
 
 
+def test_starts_tell_the_last_moment(tmp_path: Path) -> None:
+    """
+    最後の時点を答えにする課題では, 始めの値の違う組ごとの表にも, 最後のエポッ
+    クを書くことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, firms("式", starts=3), epochs=2)
+    assert composer.final_weights == "last"
+    assert evaluation(run_dir, "starts")["epoch"] == 2
+
+
 def test_written_choice_is_kept(tmp_path: Path) -> None:
     """
     最良の時点を選ぶ値を best か trainer.monitor に書いた課題では, 書いたとおり

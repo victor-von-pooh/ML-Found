@@ -2607,11 +2607,7 @@ class Trainer:
         self.checkpoint.load_state_dict(state["checkpoint"])
         self.warn_select_best_change(state)
         if not self.trainer_cfg.select_best:
-            self.checkpoint.best_value = None
-            self.checkpoint.best_epoch = 0
-            self.checkpoint.best_tiebreak = None
-            self.checkpoint.best_model_state = None
-            self.shared_weights.drop("best")
+            self.forget_best()
         elif self.checkpoint.best_model_state is None:
             self.restore_best_weights(state, checkpoint_path)
 
@@ -3684,6 +3680,24 @@ class Trainer:
 
         # エポックの途中で止めたときに戻すための状態は, 学習の後は不要なので解放
         self.drop_start_state()
+
+    def forget_best(self) -> None:
+        """
+        これまでに選んだベストモデルの記録と重みを手放す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        self.checkpoint.best_value = None
+        self.checkpoint.best_epoch = 0
+        self.checkpoint.best_tiebreak = None
+        self.checkpoint.best_model_state = None
+        self.shared_weights.drop("best")
 
     def drop_start_state(self) -> None:
         """

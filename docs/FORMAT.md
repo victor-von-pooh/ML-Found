@@ -170,6 +170,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 | `error` | 文字か null | 止まった原因のエラー |
 
 - `monitor`, `mode`, `select_best` は, 学習で使った値. 式を config に書いた課題 (`compose`) では, 書いていなければ ML-Found が課題を見て決めることがあり, 決めた値は `config.yaml` には書かない. 選び方を知りたいときは `run.json` を読む
+    - 更新のたびに乱数を引き直し, 検証用のデータを分けない課題では, 学習の間は `select_best` が true で, 最後の時点を答えにすると決めた学習の終わりに false に変わる (`best_epoch` と `best_value` も null に戻る)
 - **Scheduler の引数** (`scheduler_params`): config から作った Scheduler も, 自分で作って `Trainer` に渡した Scheduler も, 同じ形で書く. 値は学習を始めるときのもの
     - **元にする値**: Scheduler の状態 (`state_dict()`) を, 状態の名前のまま書く. 学習の進捗で変わる値 (`last_epoch`, `CyclicLR` 以外の `base_lrs`, ReduceLROnPlateau の `best` など), 内部の値, 他の引数から決まる値 (ReduceLROnPlateau の `mode_worse`, `default_min_lr`) は除く
     - **名前を変えて持つ引数**: 状態での名前で書く (`OneCycleLR` の `epochs` と `steps_per_epoch` は `total_steps`, `pct_start` は `_schedule_phases` の区切りのステップ, `anneal_strategy` は `_anneal_func_type`, `CyclicLR` の `max_lr` は `max_lrs`, `base_lr` は `base_lrs`)

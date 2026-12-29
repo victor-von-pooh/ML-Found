@@ -199,20 +199,20 @@ class Look:
 
         return rest
 
-    def release(self, now: torch.Tensor) -> None:
+    def release(self, stopped: torch.Tensor) -> None:
         """
-        範囲の端で外へ動こうとしている要素を, 動かなかった要素から除く関数
+        範囲の端や条件が止めている要素を, 動かなかった要素から除く関数
 
         Parameters
         ----------
-        now: torch.Tensor
-            要素ごとに, 今の値で勾配が 0 でなければ True
+        stopped: torch.Tensor
+            要素ごとに, 止めていれば True
 
         Returns
         ----------
         None
         """
-        self.marks = self.marks & ~(self.held & now)
+        self.marks = self.marks & ~stopped
 
     def add(self, near: torch.Tensor, far: torch.Tensor) -> None:
         """
@@ -617,7 +617,11 @@ def look_at(
                for name, look in hits.items()) or perf_counter() > limit:
             break
     for name, look in hits.items():
-        look.release(now[name])
+        # 範囲の端の外へ動こうとしている要素と, ちょうど守っている条件が止めている要素
+        # は, 勾配が 0 でなくても, 動かないのが正しい
+        look.release(look.held & now[name])
+        if look.marks.any():
+            look.release(gripped(composer, made, name, values))
         if not look.marks.any():
             look.settled = True
             continue
@@ -625,6 +629,15 @@ def look_at(
             look.reason, look.settled = PULLED, True
             continue
         look.add(close[name], far[name])
+
+        # softmax に渡す値のように, 範囲の端がもう一番良く, 勾配が 0 に張り付いた値
+        if look.reason == CUT and bool((look.held & look.marks).any()) and (
+            is_least(composer, made, name, values, tried, limit)
+        ):
+            look.release(look.held)
+            if not look.marks.any():
+                look.settled = True
+                continue
         if look.met is not False:
             look.met = is_met(composer, made, name, values, tried, limit)
         if look.best is not False and look.reason == POINT:
@@ -642,6 +655,76 @@ def look_at(
         ):
             look.works = working_start(composer, made, name, looks, values,
                                        tried, limit)
+
+
+def gripped(
+    composer: "Composer", made: Mapping[str, Any], name: str,
+    values: Mapping[str, torch.Tensor]
+) -> torch.Tensor:
+    """
+    ちょうど守っている条件が止めている要素を調べる関数
+
+    道の始めと終わりを条件で決めて, 始めの道もそこを通る課題では, 条件に書いた要素だけ
+    が始めの値のままになる. ほかの式の勾配は 0 でないが, 動くと条件を破る
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    made: Mapping[str, Any]
+        1 回分の値
+    name: str
+        求める値の名前
+    values: Mapping[str, torch.Tensor]
+        名前から, 今の値
+
+    Returns
+    ----------
+    held: torch.Tensor
+        要素ごとに, 差が 0 の = の条件だけで値が決まるか, 勾配のとおりに動くと差が 0
+        の条件を破るなら True. たまたま大小の条件の境目にいて勾配が 0 の要素と, 条件
+        を守る側へ動ける要素は False
+    """
+    composition = composer.composition
+    held = torch.zeros_like(values[name], dtype=torch.bool)
+    rules = {
+        key: term for key, term in composition.terms.items()
+        if term.formula.relation is not None
+        and name in composition.uses(term.formula)
+        and (term.moves is None or name in term.moves)
+    }
+    if not rules:
+        return held
+    slope = torch.nan_to_num(gradients_of(composer, made, values)[name],
+                             posinf=0.0, neginf=0.0)
+    given = {**values, name: values[name].clone().requires_grad_()}
+    with torch.enable_grad():
+        scope = composition.scope(composer.model, made, generator_of("trial"),
+                                  given)
+        for key, term in rules.items():
+            gap = term.formula.gap(composition.scope_of(key, scope))
+            exact = gap[gap == 0]
+            if not exact.numel() or not exact.requires_grad:
+                continue
+            found, = torch.autograd.grad(
+                exact.sum(), [given[name]], retain_graph=True,
+                allow_unused=True
+            )
+            if found is None:
+                continue
+
+            # 勾配と逆の向きに動くと, 差がどちらへ変わるか. 大小の条件は, 大きくな
+            # る向きだけが破る向き. = の条件は, 1 つの差が 1 つの要素で決まるなら,
+            # 勾配が 0 でも動けない (合計を決める条件では, 他の要素と一緒に動ける)
+            turn = -(found.conj() * slope).real
+            if term.formula.relation != "==":
+                held |= turn > 0
+            elif int((found != 0).sum()) <= exact.numel():
+                held |= found != 0
+            else:
+                held |= turn != 0
+
+    return held
 
 
 def is_met(
@@ -1012,8 +1095,37 @@ def slopes_of(
     Returns
     ----------
     sloped: dict[str, torch.Tensor]
-        名前から, 要素ごとに, 勾配が 0 でなければ True (動かすものを式ごとに決めた
-        課題では, その値を動かす式だけの勾配. 計算できない勾配は 0 とみなす)
+        名前から, 要素ごとに, 勾配が 0 でなければ True (計算できない勾配は 0 とみな
+        す)
+    """
+    slopes = gradients_of(composer, made, values)
+    sloped = {name: slope.isfinite() & (slope != 0)
+              for name, slope in slopes.items()}
+
+    return sloped
+
+
+def gradients_of(
+    composer: "Composer", made: Mapping[str, Any],
+    values: Mapping[str, torch.Tensor]
+) -> dict[str, torch.Tensor]:
+    """
+    選んだ値での, 小さくする値の勾配を計算する関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    made: Mapping[str, Any]
+        1 回分の値
+    values: Mapping[str, torch.Tensor]
+        名前から, 範囲を -1 から 1 に直した値
+
+    Returns
+    ----------
+    slopes: dict[str, torch.Tensor]
+        名前から勾配 (動かすものを式ごとに決めた課題では, その値を動かす式だけの勾
+        配)
     """
     composition = composer.composition
     given = {name: value.clone().requires_grad_()
@@ -1035,10 +1147,8 @@ def slopes_of(
             for name, slope in zip(chosen, found):
                 if slope is not None:
                     slopes[name] = slopes[name] + slope
-    sloped = {name: slope.isfinite() & (slope != 0)
-              for name, slope in slopes.items()}
 
-    return sloped
+    return slopes
 
 
 def amounts(

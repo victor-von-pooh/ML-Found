@@ -354,6 +354,55 @@ def test_met_penalty_is_told_apart(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize(("unknowns", "terms", "rows"), [
+    # 始めと終わりを条件で決めた道. 始めの道の端は, 条件をちょうど守っている
+    ({"道": {"shape": [9], "start": "linspace(0, 1, 9)^2"}},
+     {"短さ": "sum(diff(道)^2)", "始め": "道[0] = 0", "終わり": "道[-1] = 1"}, []),
+    ({"s": {"start": 0}, "k": {}},
+     {"差": "(k - s - 1)^2 + (s - 1)^2", "決まり": "s = 0"}, []),
+    ({"s": {"start": 0}}, {"差": "(s - 1)^2", "上限": "s <= 0"}, []),
+    ({"s": {"start": 0}}, {"差": "(s + 1)^2", "下限": "s >= 0"}, []),
+    # 端を罰で書いた道では, 端も動く
+    ({"道": {"shape": [9], "start": "linspace(0, 1, 9)^2"}},
+     {"短さ": "sum(diff(道)^2)", "始め": "9 * 道[0]^2", "終わり": "道[-1] = 1"},
+     []),
+    # 途中の点だけが 0 に切れている道
+    ({"道": {"shape": [5], "start": "stack(0, 0.2, -1, 0.7, 1)"}},
+     {"高さ": "sum((relu(道) - 0.5)^2)", "始め": "道[0] = 0", "終わり": "道[-1] = 1"},
+     [("道", "番号 3", "cut")]),
+    # たまたま条件の境目から始めた, 0 どうしの掛け算
+    ({"a": {"start": 0}, "b": {"start": 0}},
+     {"差": "(a * b - 1)^2", "上限": "a <= 0"},
+     [("a", "", "point"), ("b", "", "point")]),
+    # 合計だけを決める条件は, 1 つずつの値を止めていない
+    ({"w": {"shape": [3], "start": 0}},
+     {"差": "(w[0] * w[1] * w[2] - 1)^2", "合計": "sum(w) = 0"},
+     [("w", "", "point")]),
+    # 範囲の端がもう一番良い, softmax に渡す値と, 端から動かせば良くなる値
+    ({"z": {"shape": [2], "low": -99, "high": 99, "start": "stack(99, -99)"},
+      "k": {}}, {"費用": "sum(softmax(z) * stack(1, 3)) + (k - 1)^2"}, []),
+    ({"z": {"shape": [2], "low": -99, "high": 99, "start": "stack(-99, 99)"},
+      "k": {}}, {"費用": "sum(softmax(z) * stack(1, 3)) + (k - 1)^2"},
+     [("z", "", "cut")])
+])
+def test_values_held_in_place_are_not_told(
+    tmp_path: Path, unknowns: dict, terms: dict[str, str], rows: list[tuple]
+) -> None:
+    """
+    条件か範囲の端が正しい所で止めている要素は, 動かなかった値として伝えない. 同じ値
+    の中でも, 勾配が 0 で動かなかった要素は伝える
+    """
+    _, run = learn(tmp_path, {
+        "unknowns": unknowns,
+        "terms": {name: {"formula": text} for name, text in terms.items()},
+        "steps": 5
+    }, rate=0.05, epochs=40)
+    found = [(row["name"], row["part"], row["reason"])
+             for item in load_evaluations(run) if item["name"] == "unmoved"
+             for row in item["rows"]]
+    assert found == rows
+
+
 def test_value_waiting_for_another_is_told(tmp_path: Path) -> None:
     """
     ほかの求める値が 0 に切れたので動かなかった値では, その値の始めの値を変えるよう

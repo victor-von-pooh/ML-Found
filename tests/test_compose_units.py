@@ -9,7 +9,7 @@ from test_compose import learn, solution
 
 from ml_found.compose import Composition
 from ml_found.compose.definition import joint_of
-from ml_found.compose.scales import fit_sizes
+from ml_found.compose.scales import Pull, fit_sizes
 
 # 12 の節がある腕の, 今の角度
 ARM = [0.5, -0.4, 0.6, -0.3, 0.5, 0.2, -0.6, 0.4, -0.2, 0.3, -0.5, 0.2]
@@ -82,6 +82,38 @@ def flow_plan(unit: float) -> dict:
     return definition
 
 
+def path_plan(start: str) -> dict:
+    """
+    書いた形の道から始めて, 柱をよける一番短い道を求める課題を作る関数
+
+    Parameters
+    ----------
+    start: str
+        始めの道の高さの式 (t は進んだ割合)
+
+    Returns
+    ----------
+    definition: dict
+        config の compose
+    """
+    definition = {
+        "constants": {"pillar": [0.5, 0], "t": "linspace(0, 1, 20)",
+                      "begin": f"stack(t, {start}, dim=1)",
+                      "ends": [[0, 0], [1, 0]]},
+        "unknowns": {"path": {"shape": [20, 2], "start": "begin"}},
+        "terms": {
+            "short": {"formula": "sum((path[1:] - path[:-1])^2)",
+                      "weight": 19},
+            "away": {"formula": "sqrt(sum((path - pillar)^2, dim=1)) >= 0.2"},
+            "leave": {"formula": "path[0] = ends[0]"},
+            "reach": {"formula": "path[-1] = ends[1]"}
+        },
+        "steps": 20
+    }
+
+    return definition
+
+
 def sizes_of(definition: dict) -> dict:
     """
     学習の前に決める, 求める値の大きさを返す関数
@@ -139,6 +171,40 @@ def test_small_move_reaches_the_nearest_answer(tmp_path: Path) -> None:
     other.load_state_dict(torch.load(run_dir / "final_model.pt",
                                      weights_only=True), strict=False)
     assert torch.allclose(other.unknowns.actual()["move"], move, rtol=1e-4)
+
+
+@pytest.mark.parametrize("side", [1, -1])
+@pytest.mark.parametrize("start", [
+    # 両端が目標とちょうど合う形
+    "0.5 * sin(pi * t)",
+    # 端が 0.0008 だけずれる形. 端の条件だけに合わせると, 柱の近くまで動けない
+    "0.5 * sin(3.14 * t)"
+])
+def test_path_stays_on_the_side_of_the_start(
+    tmp_path: Path, start: str, side: int
+) -> None:
+    """
+    柱から離れた道から始めて, 始めの道と同じ側で柱をよけることを確かめる関数. 動
+    かす大きさが小さ過ぎると, 学習の間に柱の近くまで届かず, 最後の仕上げが柱を飛
+    び越える
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    start: str
+        始めの道の高さの式
+    side: int
+        始めの道が柱の上 (1) か下 (-1) か
+
+    Returns
+    ----------
+    None
+    """
+    _, run_dir = learn(tmp_path, path_plan(f"{side} * {start}"), epochs=60,
+                       rate=2e-2, settle=True)
+    height = solution(run_dir)["path"][10][1]
+    assert 0.19 < side * height < 0.23
 
 
 @pytest.mark.parametrize("start", [0, 1e-9, -1e-9, 1e-4])
@@ -199,7 +265,11 @@ def test_conditions_against_zero_find_the_size(
       "遠い所": {"formula": "x[2] = 3"}}),
     # 条件が無く, 大きく動いても式の値が悪くならない
     ({"x": {"shape": [2], "start": 0}},
-     {"谷": {"formula": "(1 - x[0])^2 + 100 * (x[1] - x[0]^2)^2"}})
+     {"谷": {"formula": "(1 - x[0])^2 + 100 * (x[1] - x[0]^2)^2"}}),
+    # 条件の破れは小さいが, 残りの式の答えが遠く, 乱数で動いても見つからない
+    ({"x": {"shape": [40], "start": "0.5 * sin(linspace(0, 3.1416, 40))"}},
+     {"なめらか": {"formula": "sum((x[1:] - x[:-1])^2)"},
+      "左の端": {"formula": "x[0] = 0.001"}, "右の端": {"formula": "x[-1] = 0"}})
 ])
 def test_size_is_kept_when_the_answer_may_be_far(
     unknowns: dict, terms: dict
@@ -220,6 +290,35 @@ def test_size_is_kept_when_the_answer_may_be_far(
     None
     """
     assert sizes_of({"unknowns": unknowns, "terms": terms}) == {"x": 1}
+
+
+def test_reach_of_the_other_formulas() -> None:
+    """
+    条件を外して残りの式だけを小さくしたときに動く距離を, 名前ごとに測ることを確か
+    める関数. 複素数の値, 片側だけの範囲を書いた値, 残りの式が使わない値が混ざる
+    課題で, 片側の範囲の外には出ない
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    composition = Composition({
+        "unknowns": {"wave": {"shape": [3], "complex": True, "start": 0},
+                     "depth": {"shape": [2], "low": 0, "start": 1},
+                     "still": {"shape": [2], "start": 4},
+                     "ranged": {"shape": [2], "low": 0, "high": 1}},
+        "terms": {"aim": {"formula": "sum(abs(wave - 20j)^2)"},
+                  "deep": {"formula": "sum((depth + 3)^2) + sum(ranged^2)"},
+                  "keep": {"formula": "still = 4.001"}}
+    })
+    joint = joint_of(composition, None, 0)
+    reach = Pull(composition, joint, composition.steady_terms(), {}).reach()
+    assert reach == pytest.approx({"wave": 20, "depth": 1, "still": 0},
+                                  rel=1e-3)
 
 
 def test_far_answer_is_reached_from_a_small_start(tmp_path: Path) -> None:

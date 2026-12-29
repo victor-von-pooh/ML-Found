@@ -2,6 +2,7 @@
 # 習率で決まるので, 範囲の無い求める値は, 答えに近い大きさを 1 として動かす. 条
 # 件を守らせる強さは, 条件と残りの式の値の散らばりから決める. どちらも, 式や単
 # 位に何倍を掛けても同じ答えに届くようにするため
+from collections import deque
 import math
 from typing import (
     TYPE_CHECKING, Iterable, Mapping, NamedTuple, Optional
@@ -12,6 +13,9 @@ import torch
 from ml_found.compose.checks import untouched
 from ml_found.compose.definition import STAGES, Composition
 from ml_found.compose.endings import is_steady
+from ml_found.compose.finishing import (
+    Lost, MEMORY, descend, lined, split
+)
 from ml_found.compose.parts import Joint, Unknowns
 from ml_found.compose.streams import generator_of
 from ml_modelcontrol.formula.scope import Scope
@@ -50,6 +54,10 @@ SLIGHT = 1e-3
 # 間隔で選ぶ
 SPOTS = 64
 
+# 残りの式だけを小さくして, 始めの値から動く距離を測るときに, 式を計算する回数の
+# 上限
+REACHES = 300
+
 # 式の値の散らばりを測るときに, 値を選ぶ回数
 SCALE_DRAWS = 32
 
@@ -70,6 +78,89 @@ class Trial(NamedTuple):
     width: float
     middle: float
     shares: torch.Tensor
+
+
+class Pull:
+    def __init__(
+        self, composition: Composition, joint: Joint, names: Iterable[str],
+        batch: Mapping
+    ):
+        # 並べた行, 求める値, 1 回分の値と, 乗数を使わない残りの式の名前を保存
+        self.composition, self.joint, self.batch = composition, joint, batch
+        self.terms = [name for name in composition.terms
+                      if name not in names]
+
+        # 動かす値だけを, 1 本の実数の並びにする. ほかの値は始めの値のまま
+        self.begin = begin_of(joint.unknowns)
+        self.line = lined(joint.unknowns, {
+            name: self.begin[name] for name in joint.unknowns.loose()
+        })
+
+        # 計算した回数
+        self.used = 0
+
+    def slope(self, flat: torch.Tensor) -> tuple[float, torch.Tensor]:
+        """
+        残りの式の合計と, その勾配を計算する関数
+
+        Parameters
+        ----------
+        flat: torch.Tensor
+            範囲の片側か両側が無い値を並べたもの
+
+        Returns
+        ----------
+        slope: tuple[float, torch.Tensor]
+            合計と勾配. 計算できなければ, 合計は無限大
+
+        Raises
+        ----------
+        Lost
+            計算の回数の上限に届いた場合
+        """
+        if self.used >= REACHES:
+            raise Lost
+        self.used += 1
+        flat = flat.detach().requires_grad_()
+        values = {**self.begin, **split(flat, self.line.shapes)}
+        with untouched(self.joint), torch.enable_grad():
+            scope = self.composition.scope(
+                self.joint, self.batch, self.composition.generator("train"),
+                values
+            )
+            # 動かす値をどの式も使わないときは, 0 を足して勾配を 0 にする
+            cost = cost_of(self.composition, scope, self.terms)
+            cost = cost + 0 * flat.sum()
+            slope, = torch.autograd.grad(cost, [flat])
+        value = float(cost.detach())
+        if not (math.isfinite(value) and bool(slope.isfinite().all())):
+            value = math.inf
+
+        return value, slope
+
+    def reach(self) -> dict[str, float]:
+        """
+        条件を外して残りの式だけを小さくすると, 始めの値からどれだけ動くかを返す関数
+
+        値を乱数で選んで試すと, 要素の多い値では, 全ての要素が良い向きに動く組がほ
+        とんど無い. 勾配で動かして測る
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        reach: dict[str, float]
+            求める値の名前から, 一番大きく動いた要素の動いた距離
+        """
+        found, _ = descend(self.slope, self.line.flat, self.line.low,
+                           self.line.high, deque(maxlen=MEMORY), REACHES)
+        moved = split((found - self.line.flat).abs(), self.line.shapes)
+        reach = {name: float(part.abs().max())
+                 for name, part in moved.items()}
+
+        return reach
 
 
 class Scales(NamedTuple):
@@ -119,7 +210,11 @@ def fit_sizes(
     # 始めの値を引いて決める値は, 小さくすると始めの値の違いも消えるので, 全ての
     # 値に始めの値を書いた課題だけで, 始めの値からの直しに合わせて小さくする
     near = unknowns.begun.issuperset(loose)
-    opening = opening_of(composition, joint, names, batch) if near else {}
+    opening, reach = {}, {}
+    if near and loose:
+        opening = opening_of(composition, joint, names, batch)
+        if not is_heavy(composition, names):
+            reach = Pull(composition, joint, names, batch).reach()
     groups, finer = [loose] if loose else [], False
     if len(loose) > 1:
         groups += [[name] for name in loose]
@@ -133,8 +228,8 @@ def fit_sizes(
         size = chosen_size(found, now)
         if finer and size == now:
             size = widest_size(found, now)
-        elif near and size <= now and found[now].width > 0:
-            size = finer_size(found, now)
+        elif reach and size <= now and found[now].width > 0:
+            size = finer_size(found, now, max(reach[name] for name in group))
             finer = group is groups[0] and size < now
         sizes.update(dict.fromkeys(group, size))
     unknowns.assign(dict.fromkeys(loose, 1.0))
@@ -183,7 +278,9 @@ def chosen_size(found: Mapping[float, Trial], now: float) -> float:
     return size
 
 
-def finer_size(found: Mapping[float, Trial], now: float) -> float:
+def finer_size(
+    found: Mapping[float, Trial], now: float, reach: float
+) -> float:
     """
     書いた始めの値からの直しが今の大きさよりはるかに小さければ, 小さくする関数
 
@@ -196,6 +293,8 @@ def finer_size(found: Mapping[float, Trial], now: float) -> float:
         大きさから, 試した結果
     now: float
         今の大きさ
+    reach: float
+        残りの式だけを小さくしたときに, 始めの値から動く距離
 
     Returns
     ----------
@@ -204,6 +303,11 @@ def finer_size(found: Mapping[float, Trial], now: float) -> float:
     """
     sizes = [size for size in found if size <= now]
     levels, size = levels_of(found, now), sizes[0]
+
+    # 始めの値で条件を全て満たしていて, 残りの式も動かさなければ, 直しの大きさを測
+    # れない
+    if not levels and not reach:
+        return now
 
     # 小さい側から見て, 破れが最初に最も小さくなる大きさと, 同じ良さで続く大きさの
     # 上の端. もっと大きい大きさでも, 値が振り切れて破れが小さく見えることがある
@@ -216,10 +320,12 @@ def finer_size(found: Mapping[float, Trial], now: float) -> float:
         size = sizes[next((turn for turn in range(row.index(least), end)
                            if row[turn + 1] > EVEN * least), end)]
 
-    # 残りの式を小さくするのに, もっと大きく動かす必要があれば, それに合わせる.
-    # 答えより小さい大きさでは届かないことがあるので, 1 つ上を使う
-    size = max(size, min(sizes, key=lambda item: found[item].rest))
+    # 答えより小さい大きさでは届かないことがあるので, 1 つ上を使う. 残りの式を小
+    # さくするのに, もっと遠くまで動く必要があれば, その距離に合わせる. 届かないま
+    # ま学習を終えると, 最後の仕上げが遠くの別の答えまで一度に動くことがある
     size = min((item for item in sizes if item > size), default=now)
+    size = max(size, min((item for item in sizes if item >= reach),
+                         default=now))
 
     # 今の大きさで動いても, 残りの式が始めの値よりはるかに悪くならなければ, 良
     # い答えから離れる心配が無い
@@ -317,6 +423,26 @@ def levels_of(found: Mapping[float, Trial], now: float) -> dict[float, float]:
     return levels
 
 
+def begin_of(unknowns: Unknowns) -> dict[str, torch.Tensor]:
+    """
+    始めの値を, 1 組分だけ返す関数
+
+    Parameters
+    ----------
+    unknowns: Unknowns
+        求める値 (始めの値を何通りも試すときは, 今の一番良い組を使う)
+
+    Returns
+    ----------
+    values: dict[str, torch.Tensor]
+        名前から, 範囲を -1 から 1 に直した値
+    """
+    values = {name: unknowns.inward(name, value.detach())
+              for name, value in unknowns.actual().items()}
+
+    return values
+
+
 def opening_of(
     composition: Composition, joint: Joint, names: Iterable[str],
     batch: Mapping
@@ -340,9 +466,7 @@ def opening_of(
     opening: dict
         条件の名前から, 要素の番号と, 破った量 (破っていない条件は含めない)
     """
-    unknowns, opening = joint.unknowns, {}
-    values = {name: unknowns.inward(name, value.detach())
-              for name, value in unknowns.actual().items()}
+    opening, values = {}, begin_of(joint.unknowns)
     with untouched(joint), torch.set_grad_enabled(composition.sloped):
         scope = composition.scope(joint, batch,
                                   composition.generator("train"), values)
@@ -413,12 +537,9 @@ def trial_of(
     trial: Trial
         まとめた結果 (どの組も計算できなければ, 値は無限大)
     """
-    # 動かすものを分けた課題と stop を使う課題では, 残りの式の合計が良し悪しを表
-    # さないので比べない
     names, found = list(names), []
     terms = [name for name in composition.terms if name not in names]
-    heavy = (composition.settings["models"] or composition.grouped
-             or composition.stopped(terms))
+    heavy = is_heavy(composition, names)
     for turn in range(SIZE_DRAWS):
         values = trial_values(joint.unknowns, begin, generator, turn % 2 == 1)
         with untouched(joint), torch.set_grad_enabled(composition.sloped):
@@ -457,6 +578,32 @@ def trial_of(
     )
 
     return trial
+
+
+def is_heavy(composition: Composition, names: Iterable[str]) -> bool:
+    """
+    残りの式の値を, 大きさを決めるのに使わない課題かを返す関数
+
+    モデルを使う課題では, 計算が重く, 値もモデルの重みで変わる. 動かすものを分け
+    た課題と stop を使う課題では, 合計が良し悪しを表さない
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    names: Iterable[str]
+        乗数を使う満たす式の名前
+
+    Returns
+    ----------
+    heavy: bool
+        使わない課題か
+    """
+    terms = [name for name in composition.terms if name not in names]
+    heavy = bool(composition.settings["models"] or composition.grouped
+                 or composition.stopped(terms))
+
+    return heavy
 
 
 def trial_values(

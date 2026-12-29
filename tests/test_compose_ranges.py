@@ -6,6 +6,7 @@ import torch
 from test_compose import learn, solution
 
 from ml_found.compose import definition_errors
+from ml_found.compose.definition import Composition, joint_of
 from ml_found.compose.parts import Team, Unknowns
 from ml_found.compose.streams import generator_of
 from ml_found.search import check_variables, run_search
@@ -182,6 +183,87 @@ def test_wrong_ranges_are_told(row: dict, text: str) -> None:
     """
     errors = definition_errors(power_plan(**row))
     assert len(errors) == 1 and text in errors[0], errors
+
+
+@pytest.mark.parametrize(("row", "text"), [
+    # 範囲の外. 外に出た所と, 式を囲む関数を伝える
+    ({"low": 0, "high": 5, "start": "x[:, 0]"},
+     "「p」の始めの値が、書いた範囲 (0 から 5) の外にあります (3 番目 (p[2]))。範"
+     "囲を広げるか、始めの値の式を clip(式, 0, 5) のように囲んで、範囲の中にして"
+     "ください。"),
+    ({"low": 2, "start": "x[:, 0]"},
+     "(2 以上) の外にあります (1 番目 (p[0]))。範囲を広げるか、始めの値の式を ma"
+     "x(式, 2) のように囲んで"),
+    ({"high": 0.5, "start": "x[:, 0]"},
+     "書いた範囲 (0.5 以下) の外にあります。範囲を広げるか、始めの値の式を min(式"
+     ", 0.5) のように囲んで"),
+    ({"low": 0, "high": 5, "start": 9},
+     "(0 から 5) の外にあります。範囲を広げるか、始めの値を範囲の中の値にしてくだ"
+     "さい。"),
+    ({"low": [0, 0, 0], "high": [5, 5, 5], "start": "x[:, 0]"},
+     "書いた範囲の外にあります (3 番目 (p[2]))。範囲を広げるか、始めの値を範囲の"
+     "中の値にしてください。"),
+    # 欠けた値と, 計算できない値
+    ({"start": "gap[:, 0]"},
+     "「p」の始めの値が、有限の数になりません (2 番目 (p[1]))。入れたデータに値の"
+     "欠けた行があれば、埋めるか除いてください。"),
+    ({"start": "mean(gap)"}, "「p」の始めの値が、有限の数になりません。入れた"),
+    ({"start": "log(x[:, 0] - 2)"}, "(1 番目 (p[0])、2 番目 (p[1]))"),
+    ({"shape": [5, 3], "start": "log(x[:, 0] - 2)"},
+     "(p[0, 0]、p[0, 1]、p[1, 0]、ほか 7 か所)"),
+    # 形. 表の列 1 つは, 1 行に 1 つの値でも (件数 × 1) で渡る
+    ({"start": "x"},
+     "「p」の始めの値の形 (3 × 1) が、求める値の形 (3) に合いません。始めの値の最"
+     "後に [:, 0] を付けて、そろえてください。"),
+    ({"start": "x[:2, 0]"},
+     "(2) が、求める値の形 (3) に合いません。始めの値か、求める値の形を直して、そ"
+     "ろえてください。")
+])
+def test_unusable_starts_tell_what_to_fix(row: dict, text: str) -> None:
+    """
+    データから計算した始めの値が使えないときに, 直す所と直し方を, 学習の前に伝え
+    ることを確かめる関数
+
+    Parameters
+    ----------
+    row: dict
+        求める値の行に書く項目
+    text: str
+        文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    given = {"x": torch.tensor([[1.0], [2.0], [9.0]]),
+             "gap": torch.tensor([[1.0], [float("nan")], [3.0]])}
+    error, = definition_errors(power_plan(**row), given=given)
+    assert text in error
+
+
+@pytest.mark.parametrize("start", ["x[:, 0]", "clip(x[:, 0], 0, 5)"])
+def test_starts_are_calculated_from_data(start: str) -> None:
+    """
+    件に依らず毎回渡すデータの列と, 列の式から, 始めの値を計算することを確かめる
+    関数
+
+    Parameters
+    ----------
+    start: str
+        始めの値の式
+
+    Returns
+    ----------
+    None
+    """
+    given = {"x": torch.tensor([[1.0], [2.0], [9.0]])}
+    limits = {"low": 0, "high": 5} if start.startswith("clip") else {}
+    plan = power_plan(start=start, **limits)
+    assert definition_errors(plan, given=given) == []
+    unknowns = joint_of(Composition(plan, given), {}, 0).unknowns
+    assert unknowns.actual()["p"].tolist() == pytest.approx(
+        [1, 2, 5 if limits else 9], abs=1e-3
+    )
 
 
 def test_whole_numbers_are_searched_in_ranges_of_each_value(

@@ -3,7 +3,7 @@ from typing import Any, Mapping, Optional
 
 import torch
 
-from ml_found.compose.ranges import outside_text, shape_of
+from ml_found.compose.ranges import outside_text, shape_of, spots_text
 from ml_found.compose.streams import generator_of
 from ml_modelcontrol.formula.book import Book
 from ml_modelcontrol.formula.compute import compute, shape_text, tensor_of
@@ -162,31 +162,69 @@ def starts_of(
             value = settled(item["start"], fixed, generator)
         except FormulaError as error:
             raise FormulaError(f"「{name}」の始めの値: {error}") from error
-        shape = tuple(shape_of(item))
-        kind = torch.complex64 if item.get("complex") else (
-            torch.get_default_dtype()
-        )
-        if value.is_complex() and not kind.is_complex:
-            raise FormulaError(
-                f"「{name}」の始めの値が複素数です。実部だけを使うときは "
-                "real( ) で囲み、複素数の値を求めるときは complex: true と"
-                "書いてください。"
-            )
-        try:
-            value = tensor_of(value).to(kind)
-            # [0.5] のような 1 個の並びも, 1 つの数の始めの値として使う
-            if not shape and value.numel() == 1:
-                value = value.reshape(shape)
-            value = value.expand(shape).clone()
-        except RuntimeError as error:
-            raise FormulaError(
-                f"「{name}」の始めの値の形 ({shape_text(value)}) が、求める値の"
-                f"形 ({' × '.join(map(str, shape)) or '1 つの数'}) に合いませ"
-                "ん。"
-            ) from error
-        outside = outside_text(name, item, value)
-        if outside:
-            raise FormulaError(outside)
-        starts[name] = value
+        starts[name] = start_of(name, item, value)
 
     return starts
+
+
+def start_of(name: str, item: Mapping, value: torch.Tensor) -> torch.Tensor:
+    """
+    計算した始めの値を, 求める値と同じ形にする関数
+
+    Parameters
+    ----------
+    name: str
+        求める値の名前
+    item: Mapping
+        求める値の設定
+    value: torch.Tensor
+        計算した値
+
+    Returns
+    ----------
+    value: torch.Tensor
+        求める値と同じ形の値
+
+    Raises
+    ----------
+    FormulaError
+        形が合わないか, 値が欠けているか, 範囲の外の場合 (文に, 直し方を入れる)
+    """
+    shape = tuple(shape_of(item))
+    kind = torch.complex64 if item.get("complex") else (
+        torch.get_default_dtype()
+    )
+    if value.is_complex() and not kind.is_complex:
+        raise FormulaError(
+            f"「{name}」の始めの値が複素数です。実部だけを使うときは real( ) で"
+            "囲み、複素数の値を求めるときは complex: true と書いてください。"
+        )
+    try:
+        value = tensor_of(value).to(kind)
+        # [0.5] のような 1 個の並びも, 1 つの数の始めの値として使う
+        if not shape and value.numel() == 1:
+            value = value.reshape(shape)
+        value = value.expand(shape).clone()
+    except RuntimeError as error:
+        # 表の列 1 つは, 1 行に 1 つの値でも (件数 × 1) で渡る
+        fix = "始めの値の最後に [:, 0] を付けて" if (
+            shape and tuple(value.shape) == (*shape[:1], 1)
+        ) else "始めの値か、求める値の形を直して"
+        raise FormulaError(
+            f"「{name}」の始めの値の形 ({shape_text(value)}) が、求める値の形 ("
+            f"{' × '.join(map(str, shape)) or '1 つの数'}) に合いません。{fix}"
+            "、そろえてください。"
+        ) from error
+    broken = ~value.isfinite()
+    if broken.any():
+        raise FormulaError(
+            f"「{name}」の始めの値が、有限の数になりません"
+            f"{spots_text(name, broken)}。入れたデータに値の欠けた行があれば、"
+            "埋めるか除いてください。無ければ、0 で割る所や、負の数の log か sqr"
+            "t が無いかを確認してください。"
+        )
+    outside = outside_text(name, item, value)
+    if outside:
+        raise FormulaError(outside)
+
+    return value

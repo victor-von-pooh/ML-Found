@@ -259,7 +259,8 @@ def test_states_start_with_their_last_shape() -> None:
      "「k」の shape には、1 以上の整数を並べて書いてください (3)。例: [3] か "
      "[8, 2]。1 つの数なら [] です。"),
     ({"unknown": {"shape": [], "start": [1, 2]}},
-     "「k」の始めの値の形 (2) が、求める値の形 (1 つの数) に合いません。")
+     "「k」の始めの値の形 (2) が、求める値の形 (1 つの数) に合いません。始めの値"
+     "か、求める値の形を直して、そろえてください。")
 ])
 def test_mistakes_of_shapes_are_told(change: dict, text: str) -> None:
     """

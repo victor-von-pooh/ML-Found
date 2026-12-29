@@ -1,7 +1,7 @@
 # 求める値の範囲 (low と high) を読む部分. 全ての要素に使う 1 つの数でも, 要素
 # ごとに違う数の並びでも書ける. 並びは, 式の計算と同じように後ろの軸から合わせ
 # るので, 24 時間 × 3 つの発電所の値に, 発電所ごとの 3 つの数だけを書ける
-from typing import Any, Iterable, Mapping, Sequence, Union
+from typing import Any, Iterable, Mapping, Optional, Sequence, Union
 
 import torch
 
@@ -100,7 +100,7 @@ def place_text(name: str, place: Iterable[int]) -> str:
     return text
 
 
-def places_text(places: Sequence[str]) -> str:
+def places_text(places: Sequence[str], count: Optional[int] = None) -> str:
     """
     直す所を並べて, 文に入れる形にする関数
 
@@ -108,15 +108,18 @@ def places_text(places: Sequence[str]) -> str:
     ----------
     places: Sequence[str]
         直す所
+    count: Optional[int] = None
+        直す所の数 (書かなければ, places の数). 初めの何か所かだけを渡すときに書く
 
     Returns
     ----------
     text: str
         初めの SHOWN_PLACES か所と, 残りの数
     """
+    count = len(places) if count is None else count
     text = "、".join(places[:SHOWN_PLACES])
-    if len(places) > SHOWN_PLACES:
-        text += f"、ほか {len(places) - SHOWN_PLACES} か所"
+    if count > SHOWN_PLACES:
+        text += f"、ほか {count - SHOWN_PLACES} か所"
 
     return text
 
@@ -258,11 +261,57 @@ def outside_text(name: str, item: Mapping, value: torch.Tensor) -> str:
             outside |= (sign * parts < sign * torch.as_tensor(limit)).any(0)
     if not outside.any():
         return ""
-    if not any(isinstance(item.get(key), (list, tuple))
-               for key in ("low", "high")):
-        return (f"「{name}」の始めの値が、書いた範囲 ({shown(item.get('low'))}"
-                f" から {shown(item.get('high'))}) の外にあります。")
-    places = places_text([place_text(name, place)
-                          for place in outside.nonzero().tolist()])
+    limits = [item.get(key) for key in ("low", "high")]
+    listed = any(isinstance(limit, (list, tuple)) for limit in limits)
+    if listed:
+        where = ""
+    elif None in limits:
+        where = f" ({limits[0]} 以上) " if limits[1] is None else (
+            f" ({limits[1]} 以下) "
+        )
+    else:
+        where = f" ({limits[0]} から {limits[1]}) "
+    fix = "始めの値を範囲の中の値に"
+    if isinstance(item.get("start"), str) and not (
+        listed or item.get("complex")
+    ):
+        # データから計算した値は, 範囲の端に寄せる関数で囲めば収まる
+        call = "min" if limits[0] is None else "max"
+        inner = ", ".join(str(limit) for limit in limits
+                          if limit is not None)
+        fix = (f"始めの値の式を {call if None in limits else 'clip'}(式, "
+               f"{inner}) のように囲んで、範囲の中に")
+    text = (
+        f"「{name}」の始めの値が、書いた範囲{where}の外にあります"
+        f"{spots_text(name, outside)}。範囲を広げるか、{fix}してください。"
+    )
 
-    return f"「{name}」の始めの値が、書いた範囲の外にあります ({places})。"
+    return text
+
+
+def spots_text(name: str, found: torch.Tensor) -> str:
+    """
+    求める値の一部だけに直す所があるときに, その場所を括弧に入れる関数
+
+    Parameters
+    ----------
+    name: str
+        求める値の名前
+    found: torch.Tensor
+        要素ごとの, 直す所か (1 つ以上が True)
+
+    Returns
+    ----------
+    text: str
+        例: " (p[3, 0]、p[5, 1])". 全ての要素に当てはまるなら空
+    """
+    if found.all():
+        return ""
+
+    # 100 万件の値でも遅くならないように, 文に出す所だけを取り出す
+    spots = found.nonzero()
+    places = [place_text(name, place)
+              for place in spots[:SHOWN_PLACES].tolist()]
+    text = f" ({places_text(places, len(spots))})"
+
+    return text

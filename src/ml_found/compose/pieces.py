@@ -38,6 +38,10 @@ ALONG = ("softmax", "log_softmax", "roll", "diff", "cumsum", "cumprod",
 LAST = {"cosine": 1, "cross": 1, "pick": 1, "stft": 1, "fft2": 2, "ifft2": 2,
         "transpose": 2, "trace": 2, "det": 2, "logdet": 2, "inv": 2, "expm": 2}
 
+# 写真の画素を通る光線の関数に渡す画像, カメラの位置, レンズ, 画素の番号の, 1 件
+# 分の軸の数 (これより軸が多ければ, 前の軸に件が並ぶ)
+RAYS = (3, 2, 1, 1)
+
 # 番号が同じ値をまとめる関数
 GATHERERS = ("sum_at", "min_at", "max_at")
 
@@ -626,6 +630,8 @@ class Reader:
             return self.read_each(tree)
         if name in ("cat", "stack"):
             return self.read_join(tree, sides, dim or 0)
+        if name == "rays":
+            return self.read_rays(tree, sides)
         if side == FIXED or not others <= {side}:
             return WHOLE
         ndim = self.value(tree.args[0]).ndim
@@ -652,6 +658,30 @@ class Reader:
         side -= int(name in REDUCERS and not kept and axis < side)
 
         return side
+
+    def read_rays(self, tree: ast.Call, sides: list) -> Side:
+        """
+        写真の画素を通る光線 (始点, 向き, 画素の値) が, 件にどう依るかを調べる
+        関数
+
+        Parameters
+        ----------
+        tree: ast.Call
+            関数の式
+        sides: list
+            引数を調べた結果 (どれかが件に依る)
+
+        Returns
+        ----------
+        side: Side
+            件に依る引数の全てで, 先頭の軸に件が並ぶなら 0. ほかの並びは WHOLE
+        """
+        led = all(
+            side == FIXED or side == 0 and self.value(part).ndim > own
+            for part, side, own in zip(tree.args, sides, RAYS)
+        )
+
+        return 0 if led else WHOLE
 
     def read_reshape(self, tree: ast.Call, side: Side) -> Side:
         """

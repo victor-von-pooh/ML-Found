@@ -52,8 +52,10 @@ GROUP_POINTS = 1_000
 # 面に出ないので, 長い波形の始めだけの図になる
 CURVE_ROWS = 2_000
 
-# 0 から 1 の画像とみなす値の下限と上限 (学んだモデルの出力は少しはみ出す)
-BRIGHT = (-0.25, 1.25)
+# 0 から 1 の画像とみなす値の下限と上限 (学んだモデルの出力は少しはみ出す). 一番
+# 大きい値が LIT より小さいか, 負の値がその UNDER 倍より大きくはみ出すなら, 波の
+# 高さのような小さい値とみなす
+BRIGHT, LIT, UNDER = (-0.25, 1.25), 0.5, 0.2
 
 # 全ての件は残していない表の説明に足す文
 CUT = "全部で {total:,} 件あるうちの、始めの件だけです。"
@@ -1405,9 +1407,10 @@ def joined_picture(rows: Mapping[str, torch.Tensor]) -> tuple:
     held = values[values.isfinite()]
     low, high = (float(held.min()), float(held.max())) if len(held) else (0, 1)
 
-    # 0 から 1 の画像は明るさを変えない. ほかは, 並べた全ての値の幅に合わせる
-    over = ""
-    if low >= BRIGHT[0] and high <= BRIGHT[1]:
+    # 0 から 1 の画像と, その範囲で全て同じ値の絵は明るさを変えない. ほかは, 並べ
+    # た全ての値の幅に合わせる
+    over, inside = "", BRIGHT[0] <= low and high <= BRIGHT[1]
+    if inside and (low == high or LIT <= high and -UNDER * high <= low):
         over = "はみ出した値は黒か白にしています。" if (
             low < 0 or high > 1
         ) else ""

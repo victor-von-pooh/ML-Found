@@ -209,13 +209,13 @@ def save_moving(
     """
     if not rows:
         return
-    columns = ("name", "kind", "since", "before", "after")
+    columns = ("name", "kind", "since", "until", "before", "after")
     save_evaluation(
         composer.experiment, "moving",
         [{name: row.get(name) for name in columns} for row in rows], "valid",
         epoch=composer.history.records[-1]["epoch"],
         description="動いている途中で学習が終わった値。before が since のエポ"
-                    "ックの値、after が最後のエポックの値",
+                    "ックの値、after が最後のエポック (until) の値",
         title="学習の終わりまで動いていた値"
     )
 

@@ -152,7 +152,7 @@ def test_unfinished_learning_is_told(tmp_path: Path, starts: int) -> None:
     # 文と同じ値を, 評価の表からも読める
     table = evaluation(run_dir, "moving")
     row, = table["rows"]
-    assert table["epoch"] == 20 and row["since"] == 12
+    assert (row["since"], row["until"], table["epoch"]) == (12, 20, 20)
     assert (row["name"], row["kind"]) == ("平均の温度", "確認に使う値")
     assert f"{row['before']:.4g} から {row['after']:.4g} に" in told(run_dir)
 

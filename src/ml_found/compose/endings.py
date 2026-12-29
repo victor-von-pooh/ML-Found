@@ -229,7 +229,8 @@ def changed_reading(
     Returns
     ----------
     reading: Optional[dict[str, Any]]
-        名前, 値の種類, 写したエポック, そのときの値, 最後の値 (無ければ None)
+        名前, 値の種類, 写したエポックと最後のエポック, それぞれの値 (無けれ
+        ば None)
     """
     composition, records = composer.composition, composer.history.records
     end = records[-1]["epoch"]
@@ -254,7 +255,7 @@ def changed_reading(
         if found:
             _, name, before, after = max(found)
             reading = {"name": name, "kind": kind, "since": start,
-                       "before": before, "after": after}
+                       "until": end, "before": before, "after": after}
 
             return reading
 

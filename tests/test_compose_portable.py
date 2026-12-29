@@ -191,6 +191,14 @@ def test_slope_and_unknown_are_left(tmp_path: Path) -> None:
     models, reasons = left(run_dir)
     assert list(reasons) == ["広がりやすさ"]
     assert "学習の結果で見られます" in reasons["広がりやすさ"]
+
+    # 1 つに決まった答えは困ることではないので, ログでは注意にしない
+    line, = [text for text in (run_dir / "train.log").read_text(
+        encoding="utf-8"
+    ).splitlines() if "使う値「広がりやすさ」は、" in text]
+    assert " INFO " in line and line.endswith(reasons["広がりやすさ"])
+    assert "残せませんでした" not in line
+
     model = models["流れ"]
     ranges = {name: (item["low"], item["high"])
               for name, item in model.spec["inputs"].items()}
@@ -421,6 +429,9 @@ def test_reason_is_left(
     assert not models
     assert words in next(iter(reasons.values()))
     assert not (run_dir / "formulas/weights.pt").exists()
+    log = (run_dir / "train.log").read_text(encoding="utf-8")
+    line, = [text for text in log.splitlines() if "残せませんでした" in text]
+    assert " WARNING " in line and words in line
 
 
 def other_models(*args: Any) -> tuple[dict, dict]:

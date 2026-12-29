@@ -1658,6 +1658,31 @@ def test_vertex_errors(item: dict, words: str) -> None:
     assert len(errors) == 1 and words in errors[0]
 
 
+def test_graph_chosen_among_items() -> None:
+    """
+    確かめる始めの 4 件のうち, 両端のグラフが一番大きいときも, ほかのグラフの値を
+    使う式を止めることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    tensors, nets = road_splits(), {"L": nn.Linear(1, 1)}
+    for values in tensors.values():
+        values["重さ"] = torch.tensor([9.0, 4.0, 5.0, 9.0, 4.0, 5.0, 6.0])
+    definition = {**GUESS, "uses": {"値": {
+        "formula": "重さ - max(重さ)", "beside": []
+    }}}
+    errors = definition_errors(definition, nets, tensors)
+    assert len(errors) == 1 and "ほかの件の値も使って" in errors[0], errors
+    definition["uses"]["値"]["formula"] = "重さ - 2"
+    assert definition_errors(definition, nets, tensors) == []
+
+
 def test_single_edges(tmp_path: Path) -> None:
     """
     始めの何件かの辺が 1 本でも, 後の件の辺を落とさずに残すことを確かめる関数

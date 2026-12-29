@@ -44,6 +44,7 @@ from ml_found.compose.splitting import (
 )
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
+from ml_found.compose.unmoved import beginning_of, unmoved_note
 from ml_found.compose.whole import Gauge, gauge_of
 from ml_found.training.history import History
 from ml_found.training.trainer import Trainer
@@ -1100,6 +1101,7 @@ def train_composition(
         before = tried
         notes = [*notes, rival_note(composition, joint)]
 
+    began = beginning_of(composer.model.unknowns)
     with crowd_told(composition, tensors):
         composer.fit(loaders["train"], loaders.get("valid"))
     names, found = data_names(tensors), None
@@ -1143,6 +1145,7 @@ def train_composition(
             ending = growing_ending(composer)
         note += ending.note
         save_moving(composer, ending.rows)
+    note += unmoved_note(composer, began)
     epoch = answer_epoch(composer)
     if found is not None:
         save_starts(composer, found, epoch)

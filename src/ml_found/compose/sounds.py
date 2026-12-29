@@ -1,7 +1,9 @@
 # 学習の後に使う値のうち, 音になるものを WAV にして実験に残す部分. 波の図だけでは
 # 音の良し悪しが分からないので, もとの音, 求めた音, 比べる音を同じ件で聞けるよう
 # にする
-from typing import TYPE_CHECKING, Iterator, NamedTuple, Optional
+from typing import (
+    TYPE_CHECKING, Iterator, Mapping, NamedTuple, Optional, Sequence
+)
 
 import torch
 
@@ -246,10 +248,8 @@ def tracks_of(
         wave, name = wave_of(item.value), normal_name(item.title)
         if wave is None:
             continue
-        same = {data for data in known.values()
-                if data.samples == wave.shape[1]}
-        rates = {data.rate for data in same}
-        rate = next(iter(rates)) if len(rates) == 1 else None
+        same = alike(known, wave)
+        rate = shared_rate(same)
         # 設定に書いた数は, 使う値とサンプル数が同じ値にだけ使う
         if use.rate and made is not None and (
             wave.shape[1] == made.shape[1]
@@ -260,9 +260,7 @@ def tracks_of(
         if rate is None:
             continue
         role = MADE if item is main else GIVEN if name in used else OTHER
-        # チャンネルの数が音のデータと違う値 (分けた 2 つの音など) は, 左右の音で
-        # はなく別々の音とみなす
-        if len(wave) == 1 or len(wave) in {data.channels for data in same}:
+        if not is_apart(wave, same):
             tracks.append(Track(role, item.title, item.title, wave, rate))
         else:
             tracks.extend(
@@ -273,6 +271,114 @@ def tracks_of(
     tracks.sort(key=lambda track: ROLES.index(track.role))
 
     return tracks
+
+
+def alike(known: Mapping[str, Known], wave: torch.Tensor) -> set[Known]:
+    """
+    サンプル数が同じ音のデータを集める関数
+
+    Parameters
+    ----------
+    known: Mapping[str, Known]
+        サンプリング周波数が分かっている音のデータ
+    wave: torch.Tensor
+        (チャンネル, サンプル) の値
+
+    Returns
+    ----------
+    same: set[Known]
+        サンプル数が同じデータの, 周波数と形
+    """
+    same = {data for data in known.values() if data.samples == wave.shape[1]}
+
+    return same
+
+
+def shared_rate(same: set[Known]) -> Optional[int]:
+    """
+    同じ長さの音のデータから, 値のサンプリング周波数を決める関数
+
+    Parameters
+    ----------
+    same: set[Known]
+        サンプル数が同じ音のデータ
+
+    Returns
+    ----------
+    rate: Optional[int]
+        サンプリング周波数 (データが無いか, 2 通りあって決められなければ None)
+    """
+    rates = {data.rate for data in same}
+    rate = next(iter(rates)) if len(rates) == 1 else None
+
+    return rate
+
+
+def is_apart(wave: torch.Tensor, same: set[Known]) -> bool:
+    """
+    チャンネルを左右の音でなく, 別々の音とみなすかを返す関数
+
+    Parameters
+    ----------
+    wave: torch.Tensor
+        (チャンネル, サンプル) の値
+    same: set[Known]
+        サンプル数が同じ音のデータ
+
+    Returns
+    ----------
+    apart: bool
+        チャンネルの数が音のデータと違う値 (分けた 2 つの音など) なら True
+    """
+    apart = len(wave) > 1 and len(wave) not in {
+        data.channels for data in same
+    }
+
+    return apart
+
+
+def sound_form(
+    viewer: Viewer, name: str, shape: Sequence[int], dtype: str
+) -> Optional[dict]:
+    """
+    使う値を新しいデータで計算したときに, 音として書くための決まりを返す関数
+
+    音とみなす値は, 学習の後に WAV にして残す値と同じ
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    name: str
+        使う値の名前
+    shape: Sequence[int]
+        1 件の値の形
+    dtype: str
+        値の型の名前
+
+    Returns
+    ----------
+    form: Optional[dict]
+        rate (サンプリング周波数), axis (1 件の形のうち, サンプルの並ぶ軸),
+        apart (チャンネルを別々の音とみなすか). 音にしない値と, 1 行が 1 つの
+        サンプルになる, 座標から決まる値は None
+    """
+    use = viewer.uses[name]
+    if use.shape or viewer.kind(use.formula) == PLACES or (
+        not dtype.startswith("float")
+    ):
+        return None
+    wave = wave_of(torch.zeros([*shape]))
+    if wave is None:
+        return None
+    same = alike(known_sounds(viewer), wave)
+    rate = use.rate or shared_rate(same)
+    form = None if rate is None else {
+        "rate": rate, "axis": [*shape].index(wave.shape[1]),
+        "apart": is_apart(wave, same)
+    }
+
+    return form
 
 
 def save_tracks(

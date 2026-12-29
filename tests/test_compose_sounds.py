@@ -3,6 +3,7 @@
 学習を終えたモデルで直接計算した値と比べる
 """
 
+import json
 import math
 from pathlib import Path
 import wave
@@ -16,6 +17,7 @@ from ml_found import load_evaluations
 from ml_found.compose import definition_errors
 from ml_found.compose import sounds
 from ml_found.experiment.results import load_samples
+from ml_modelcontrol import build_model, default_spec
 from test_compose import learn, solution
 
 # 1 つの音のサンプル数と, サンプリング周波数
@@ -583,3 +585,72 @@ def test_sound_errors(item: dict, words: str) -> None:
     errors = definition_errors(definition, sound_net(), sound_tensors())
     assert len(errors) == 1, errors
     assert "「答え」" in errors[0] and words in errors[0]
+
+
+@pytest.mark.parametrize("item, given, sound, known", [
+    # もとの音と数の違う音は, 別々の音
+    ({"formula": "S(mix)"}, rates("mix", "high"),
+     {"rate": RATE, "axis": 1, "apart": True}, rates("mix")),
+    ({"formula": "S(mix)[:, 0:1]"}, rates("mix"),
+     {"rate": RATE, "axis": 1, "apart": False}, rates("mix")),
+    # サンプルの軸が先にある値と, 1 本の波形
+    ({"formula": "transpose(S(mix))"}, rates("mix"),
+     {"rate": RATE, "axis": 0, "apart": True}, rates("mix")),
+    ({"formula": "S(mix)[:, 0]"}, rates("mix"),
+     {"rate": RATE, "axis": 0, "apart": False}, rates("mix")),
+    # 書いた数は, 長さの違う値にも使う
+    ({"formula": "S(mix)[:, 0:1, 0:100]", "sound": 16000}, rates("mix"),
+     {"rate": 16000, "axis": 1, "apart": False}, rates("mix")),
+    # 音とみなさない値
+    ({"formula": "S(mix)[:, 0:1, 0:100]"}, rates("mix"), None, rates("mix")),
+    ({"formula": "S(mix)[:, 0:1]"}, {}, None, None),
+    # 雑音から作る音は, データの音を使わない
+    ({"formula": f"S(normal(件数, 1, {SAMPLES}))[:, 0:1]"}, rates("mix"),
+     {"rate": RATE, "axis": 1, "apart": False}, None)
+])
+def test_rates_are_left(
+    tmp_path: Path, item: dict, given: dict, sound: dict, known: dict
+) -> None:
+    """
+    新しいデータで計算した値も音として書けるように, 周波数, サンプルの軸, 別々の
+    音とみなすかが, 式の値の一覧に残ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+    item: dict
+        使う値の設定
+    given: dict
+        音のデータのサンプリング周波数
+    sound: dict
+        値を音として書くための決まり (音とみなさなければ None)
+    known: dict
+        値の計算に使う音のデータのサンプリング周波数 (使わなければ None)
+
+    Returns
+    ----------
+    None
+    """
+    spec = default_spec({"x": {"shape": [1, SAMPLES]}},
+                        {"out": {"shape": [2, SAMPLES]}}, width=4, depth=1)
+    _, run_dir = learn(
+        tmp_path, {**UNMIX, "uses": {"値": item}},
+        {"S": build_model(spec, seed=0)}, tensors=sound_tensors(), epochs=1,
+        sample_rates=given
+    )
+    index = json.loads(
+        (run_dir / "formulas" / "index.json").read_text(encoding="utf-8")
+    )
+    [row] = index["formulas"]
+    assert row["reason"] is None
+    assert (row["sound"], row["rates"]) == (sound, known)
+
+    # 学習の側で WAV にした値と, 音とみなす値が同じ
+    made = [name for name, (sample, _, _) in heard(run_dir).items()
+            if sample["caption"].startswith("求めた音")]
+    assert bool(made) == (sound is not None)
+    if sound:
+        assert len({name.rpartition("_")[2] for name in made}) == (
+            2 if sound["apart"] else 1
+        )

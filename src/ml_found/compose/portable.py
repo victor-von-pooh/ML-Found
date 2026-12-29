@@ -6,8 +6,11 @@ from functools import partial
 from logging import Logger
 from pathlib import Path
 import shutil
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Mapping, Optional, Sequence
+import zipfile
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -16,6 +19,7 @@ from ml_found.compose.laws import Law
 from ml_found.compose.pieces import replaced
 from ml_found.compose.sequences import Padded
 from ml_found.compose.sounds import sound_form
+from ml_found.compose.takes import handed_over
 from ml_found.compose.uses import (
     COUNT, DATA, DRAWN, FIXED, TRIED, Part, Viewer
 )
@@ -24,7 +28,7 @@ from ml_modelcontrol import (
     build_model, dump_spec, save_hub_settings, validate
 )
 from ml_modelcontrol.formula.syntax import (
-    DRAWS, FormulaError, parse_formula
+    DRAWS, FormulaError, normal_name, parse_formula
 )
 
 if TYPE_CHECKING:
@@ -73,6 +77,10 @@ REASONS = {
         "モデル {name} は、既製のモデルに LoRA "
         "などを足して調整したものなので、"
         "まだ新しいデータで計算できません。"
+    ),
+    "unnamed": (
+        "データ {name} の、データセットの中の名前が分からないので、"
+        "ファイルで渡せる形に残せません。"
     ),
     "axis": (
         "計算した値の先頭に件が並ばないので、"
@@ -147,7 +155,13 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
                 "reason": None, "sound": None, "rates": None}
         try:
             with untouched(viewer.joint):
-                spec, weights = portable(viewer, name, sources, place)
+                handed = handed_over(viewer, name) if use.takes else None
+                spec, weights = portable(
+                    viewer, name, sources, place
+                ) if handed is None else portable(
+                    handed.viewer, name, borrowed(use.takes, sources), place,
+                    handed.seen
+                )
         except Exception as error:
             # 書けなくても, 終わった学習の結果は残す. 理由の分からないエラー
             # は, 起きた場所もログに書く
@@ -163,14 +177,19 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
             item["spec"] = f"{index}.yaml"
             dump_spec(spec, place / item["spec"])
             state.update(weights)
-            # 答えを音として書き, 周波数の違う音を渡されたら気付けるように残す
+            if handed is not None and handed.samples:
+                write_samples(place / f"{index}_takes.npz", handed.samples)
+
+            # 答えを音として書き, 周波数の違う音を渡されたら気付けるように残す.
+            # 途中の値に渡す音のファイルは, 読み方を借りるデータの周波数で読む
             value, known = spec["outputs"]["value"], (
                 viewer.composition.sample_rates
             )
             item["sound"] = sound_form(viewer, name, value["shape"][1:],
                                        value["dtype"])
-            item["rates"] = {key: known[key] for key in spec["inputs"]
-                             if key in known} or None
+            read = {key: use.takes.get(key, key) for key in spec["inputs"]}
+            item["rates"] = {key: known[data] for key, data in read.items()
+                             if data in known} or None
         items.append(item)
     if state:
         torch.save(state, place / WEIGHTS)
@@ -209,6 +228,62 @@ def sources_of(experiment: Any) -> dict:
     return sources
 
 
+def borrowed(takes: Mapping, sources: Mapping[str, Any]) -> dict:
+    """
+    測った値を渡す値の, 式の名前からデータセットの中の名前を返す関数
+
+    Parameters
+    ----------
+    takes: Mapping
+        渡す名前から, 読み方を借りるデータの名前 (配列か表で渡すなら None)
+    sources: Mapping[str, Any]
+        式の名前から, データセットの中の名前
+
+    Returns
+    ----------
+    found: dict
+        名前の組. 配列か表で渡すなら, データセットを使わないので空
+
+    Raises
+    ----------
+    Unportable
+        読み方を借りるデータの, データセットの中の名前が分からない場合
+    """
+    files = {name: source for name, source in takes.items() if source}
+    if not files:
+        return {}
+    unknown = [source for source in files.values() if source not in sources]
+    if unknown:
+        raise Unportable(REASONS["unnamed"].format(name="、".join(unknown)))
+    found = {**sources, **{name: sources[source]
+                           for name, source in files.items()}}
+
+    return found
+
+
+def write_samples(path: Path, samples: Mapping[str, np.ndarray]) -> None:
+    """
+    渡す値の見本を, 名前ごとの配列として書く関数
+
+    Parameters
+    ----------
+    path: Path
+        書くファイル (.npz)
+    samples: Mapping[str, np.ndarray]
+        名前から, 先頭に件を並べた配列
+
+    Returns
+    ----------
+    None
+    """
+    # np.savez は引数の名前で配列を受け取り, file などの名前とぶつかるので, 同じ
+    # 形のファイルを自分で書く
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as file:
+        for name, value in samples.items():
+            with file.open(f"{name}.npy", "w") as target:
+                np.lib.format.write_array(target, value, allow_pickle=False)
+
+
 def save_settings(viewer: Viewer, place: Path, logger: Logger) -> None:
     """
     公開のモデルの設定のファイルを, 定義の隣に写す関数
@@ -243,7 +318,8 @@ def save_settings(viewer: Viewer, place: Path, logger: Logger) -> None:
 
 
 def portable(
-    viewer: Viewer, name: str, sources: Mapping[str, Any], place: Path
+    viewer: Viewer, name: str, sources: Mapping[str, Any], place: Path,
+    seen: Mapping[str, Mapping] = MappingProxyType({})
 ) -> tuple[dict, dict]:
     """
     使う値 1 つの定義と重みを作り, 学習のときと同じ値になるかを確かめる関数
@@ -258,6 +334,8 @@ def portable(
         式の名前から, データセットの中の名前 (列が何本もあれば並び)
     place: Path
         定義を書くディレクトリ (公開のモデルの設定が写してある)
+    seen: Mapping[str, Mapping] = MappingProxyType({})
+        測った値を渡す名前から, 学習で見た値の範囲
 
     Returns
     ----------
@@ -304,8 +382,11 @@ def portable(
         raise Unportable(REASONS["axis"])
     scope = viewer.scope(viewer.picked(rows, torch.arange(count)), count,
                          torch.Generator().manual_seed(CHECK_SEED))
-    # 件に依らず毎回渡す表は, 1 行を 1 件とみなす式でだけ, 新しいデータにする
-    names = viewer.given() if kind == DATA else composition.places
+    # 件に依らず毎回渡す表は, 1 行を 1 件とみなす式でだけ, 新しいデータにする. 入
+    # 力はデータの並びの順に書く
+    names = sorted(viewer.given(), key=[
+        *map(normal_name, viewer.data.tensors)
+    ].index) if kind == DATA else composition.places
     given = {key: scope.values[key] for key in names if key in used}
     fixed = {key: scope.values[key] for key in (
         *composition.fixed, *composition.settings["unknowns"]
@@ -326,7 +407,8 @@ def portable(
             "負になる"
         )
     spec["inputs"] = {
-        key: input_of(key, value, composition.places, sources)
+        key: {**input_of(key, value, composition.places, sources),
+              **({"seen": seen[key]} if key in seen else {})}
         for key, value in given.items()
     }
     networks, spec["models"] = models_of(viewer, used - {*laws})

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 import torch
 from torch import nn
 
+from ml_found.compose.another import another_answer
 from ml_found.compose.balance import balanced_terms, even_speeds
 from ml_found.compose.checks import (
     batch_size_of, config_errors, data_names, nonfinite_text
@@ -34,7 +35,7 @@ from ml_found.compose.parts import (
     Joint, Multiplier, Unknowns, batch_count
 )
 from ml_found.compose.results import (
-    save_moving, save_results, save_starts
+    save_another, save_moving, save_results, save_starts
 )
 from ml_found.compose.retry import retry_stuck
 from ml_found.compose.scales import (
@@ -1179,7 +1180,13 @@ def train_composition(
         experiment.logger.info(note)
     else:
         note = ""
-    if not (returned or finish.settled):
+    # 1 つに決まらない値は, 長く学習しても決まらない. 動き続けていても, 途中で終
+    # わったことは伝えない
+    another = None if returned else another_answer(composer, names)
+    if another is not None:
+        note += another.note
+        save_another(composer, another.rows)
+    elif not (returned or finish.settled):
         ending = unsettled_ending(composer, names, scales)
         if not ending.rows:
             ending = moving_ending(composer, names)

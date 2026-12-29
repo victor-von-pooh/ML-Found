@@ -92,7 +92,8 @@ KEYS = {
     "terms": (("formula",), ("weight", "moves")),
     "measures": (("formula",), ("better", "known", "final")),
     "uses": (("formula",), ("beside", "rows", "columns", "path", "surface",
-                            "outline", "cell", "sound", "takes", "table"))
+                            "outline", "cell", "sound", "takes", "table",
+                            "written", "axes"))
 }
 
 # 1 以上の整数を書く項目

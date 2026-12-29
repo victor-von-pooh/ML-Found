@@ -22,6 +22,7 @@ from ml_found.compose.routes import save_routes
 from ml_found.compose.slices import is_layered, sheet_rows, sheets_text
 from ml_found.compose.solids import save_solid
 from ml_found.compose.sounds import save_sounds
+from ml_found.compose.spread import moves_text, spots_of
 from ml_found.compose.uses import (
     DATA, DRAWN, FIXED, GROUPS, PLACES, Found, Shown, Viewer
 )
@@ -158,6 +159,28 @@ class Album:
         placed = self.viewer.kind(self.viewer.uses[name].formula) == PLACES
         found = self.viewer.found(name, LINE_POINTS if placed else PICTURED)
         save_routes(self, found, label, formula_text(found), PICTURED)
+
+    def axes_of(self, found: Found, title: str) -> list:
+        """
+        1 件の値が範囲全体の図になる値の, 図の軸を返す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        title: str
+            図にした値の見出し
+
+        Returns
+        ----------
+        axes: list
+            使う値の axes に書いた軸 (使う値と別の図にした, 横に並べる値では空)
+        """
+        axes = self.viewer.uses[found.name].axes if (
+            title == found.name
+        ) else []
+
+        return axes
 
     def names_of(self, found: Found, title: str) -> Optional[list]:
         """
@@ -633,11 +656,14 @@ class Album:
             place = self.source_text(found, titles, 1, index)
             text = formula_text(found, titles[-1])
             count = len(next(iter(columns.values())))
-            self.save_curve(
-                f"{label}_{index + 1}",
-                numbered("番号", count, columns, self.first),
-                f"{text} ({place})" if place else text
-            )
+            # 1 件の値が座標の範囲全体の値なら, 横軸は番号でなく座標にする
+            axes = self.axes_of(found, titles[-1])
+            spots = spots_of(axes, count)
+            table = numbered("番号", count, columns, self.first) if (
+                spots is None
+            ) else {titled(axes[0].name, columns): spots, **columns}
+            self.save_curve(f"{label}_{index + 1}", table,
+                            f"{text} ({place})" if place else text)
 
     def save_images(
         self, found: Found, shown: list[Shown], label: str
@@ -695,6 +721,9 @@ class Album:
             )
         order = f"上から {'、'.join(rows)}。" if len(rows) > 1 else ""
         order += f"左から {place}。" if place else ""
+        moves = moves_text(self.axes_of(found, titles[-1]),
+                           ("上から下へ", "左から右へ"))
+        order += f"1 枚の中では、{moves}" if moves else ""
         self.save_file(
             label, picture, f"{formula_text(found, titles[-1])}。{order}{text}",
             kind="image"
@@ -752,6 +781,8 @@ class Album:
             self.source_text(found._replace(total=0), titles, count)
         )
         order += f"{place}です。" if place else ""
+        order += moves_text(self.axes_of(found, titles[-1]),
+                            ("断面ごとに", "断面の上から下へ", "左から右へ"))
         self.save_file(
             label, picture, f"{formula_text(found, titles[-1])}。{order}{text}",
             kind="image"
@@ -780,13 +811,17 @@ class Album:
             place = self.source_text(found, [item.title], len(item.value))
             text = formula_text(found, item.title)
             shape = " × ".join(map(str, item.value.shape))
+            axes = self.axes_of(found, item.title)
+            size = item.value.ndim - len(axes)
+            moves = moves_text(axes, [f"{size + order + 1} 番目の軸で"
+                                      for order in range(len(axes))])
             with tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "values.npy"
                 np.save(path, item.value.cpu().numpy())
                 self.save_file(
                     beside_label(label, index), path,
                     f"{text}。{f'{place}。' if place else ''}{shape} の NumPy "
-                    "の配列 (.npy) です。"
+                    f"の配列 (.npy) です。{moves}"
                 )
 
     def save_places(self, name: str, label: str) -> None:

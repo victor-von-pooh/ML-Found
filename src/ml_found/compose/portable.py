@@ -149,6 +149,7 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
     place.mkdir()
     save_settings(viewer, place, composer.logger)
     sources = sources_of(composer.experiment)
+    tables = tables_of(composer.experiment)
     items, state = [], {}
     for index, (name, use) in enumerate(viewer.uses.items(), 1):
         item = {"name": name, "formula": use.formula.text, "spec": None,
@@ -157,7 +158,7 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
             with untouched(viewer.joint):
                 handed = handed_over(viewer, name) if use.takes else None
                 spec, weights = portable(
-                    viewer, name, sources, place
+                    viewer, name, sources, place, tables=tables
                 ) if handed is None else portable(
                     handed.viewer, name, borrowed(use.takes, sources), place,
                     handed.seen
@@ -220,14 +221,58 @@ def sources_of(experiment: Any) -> dict:
         が何本もあれば, 列の名前の並び. 写真などの前後の行の値なら, of (元の値の,
         データセットの中の名前) と rows (並べる行がどの件かの列の並び) の辞書
     """
-    data = (getattr(experiment, "cfg", None) or {}).get("data") or {}
-    names = data.get("names") if isinstance(data, Mapping) or hasattr(
-        data, "get"
-    ) else None
-    sources = {str(name): plain_source(source)
-               for name, source in (names or {}).items()}
+    sources = data_settings(experiment, "names")
 
     return sources
+
+
+def tables_of(experiment: Any) -> dict[str, dict]:
+    """
+    式の名前から, 何の表の 1 行ごとの値かを返す関数
+
+    1 件が表の何行かになるデータ (グラフの頂点と辺など) では, どの表の行を選んで
+    渡すかと, 番号がどの表の行を指すかが, 値だけからは分からない
+
+    Parameters
+    ----------
+    experiment: Any
+        実験 (config の data.tables に, 式の名前から table と points_to がある)
+
+    Returns
+    ----------
+    tables: dict[str, dict]
+        名前から, table (表の名前) と, 番号なら points_to (指す表の名前). 書いて
+        いなければ空
+    """
+    tables = data_settings(experiment, "tables")
+
+    return tables
+
+
+def data_settings(experiment: Any, key: str) -> dict:
+    """
+    config の data に書いた, 式の名前ごとの設定を返す関数
+
+    Parameters
+    ----------
+    experiment: Any
+        実験
+    key: str
+        data の中の項目の名前
+
+    Returns
+    ----------
+    settings: dict
+        式の名前から, 書いてある値 (書いていなければ空)
+    """
+    data = (getattr(experiment, "cfg", None) or {}).get("data") or {}
+    written = data.get(key) if isinstance(data, Mapping) or hasattr(
+        data, "get"
+    ) else None
+    settings = {str(name): plain_source(item)
+                for name, item in (written or {}).items()}
+
+    return settings
 
 
 def plain_source(source: Any) -> Any:
@@ -346,7 +391,8 @@ def save_settings(viewer: Viewer, place: Path, logger: Logger) -> None:
 
 def portable(
     viewer: Viewer, name: str, sources: Mapping[str, Any], place: Path,
-    seen: Mapping[str, Mapping] = MappingProxyType({})
+    seen: Mapping[str, Mapping] = MappingProxyType({}),
+    tables: Mapping[str, Mapping] = MappingProxyType({})
 ) -> tuple[dict, dict]:
     """
     使う値 1 つの定義と重みを作り, 学習のときと同じ値になるかを確かめる関数
@@ -363,6 +409,8 @@ def portable(
         定義を書くディレクトリ (公開のモデルの設定が写してある)
     seen: Mapping[str, Mapping] = MappingProxyType({})
         測った値を渡す名前から, 学習で見た値の範囲
+    tables: Mapping[str, Mapping] = MappingProxyType({})
+        式の名前から, 何の表の 1 行ごとの値か (tables_of の結果)
 
     Returns
     ----------
@@ -376,7 +424,7 @@ def portable(
     FormulaError
         書き出せない場合 (文は, 画面に出す理由)
     """
-    formula = viewer.uses[name].formula
+    formula, table = viewer.uses[name].formula, viewer.uses[name].table
     composition = viewer.composition
     kind = viewer.kind(formula)
     if kind == FIXED:
@@ -392,10 +440,8 @@ def portable(
 
     # 確かめに使う何件か (座標は範囲の中の無作為な点) と, 名前の値
     rows, count = rows_of(viewer, kind)
-    if kind == DATA and (viewer.loose or any(
-        isinstance(value, Padded) for key, value in viewer.data.tensors.items()
-        if key in used
-    )):
+    tables = tables if kind == DATA and table is not None else {}
+    if kind == DATA and has_lines(viewer, used, tables):
         raise Unportable(REASONS["rows"])
     try:
         axis = viewer.item_axis(Part(name, formula, kind), rows, count, True)
@@ -435,7 +481,8 @@ def portable(
         )
     spec["inputs"] = {
         key: {**input_of(key, value, composition.places, sources),
-              **({"seen": seen[key]} if key in seen else {})}
+              **({"seen": seen[key]} if key in seen else {}),
+              **tables.get(key, {})}
         for key, value in given.items()
     }
     networks, spec["models"] = models_of(viewer, used - {*laws})
@@ -468,6 +515,8 @@ def portable(
     value = viewer.value(formula, scope)
     spec["outputs"] = {"value": {"shape": [2, *value.shape[1:]],
                                  "dtype": type_text(value)}}
+    if tables:
+        spec["outputs"]["value"]["table"] = table
     spec = {key: item for key, item in spec.items()
             if item not in ({}, []) or key == "inputs"}
     check_same(spec, weights, given, count, value, place)
@@ -524,6 +573,36 @@ def placed(tree: ast.expr, rows: Mapping[str, ast.expr]) -> ast.expr:
     )
 
     return made
+
+
+def has_lines(
+    viewer: Viewer, used: frozenset, tables: Mapping[str, Mapping]
+) -> bool:
+    """
+    1 件が何行かになり, どの行を渡すかを定義に書けないデータを使うかを返す関数
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    used: frozenset
+        式の値に関わる名前
+    tables: Mapping[str, Mapping]
+        式の名前から, 何の表の 1 行ごとの値か (答えの表を書いていなければ空)
+
+    Returns
+    ----------
+    lines: bool
+        長さの違う列を使うなら True. グラフの頂点や辺のように行の数が違うデータ
+        では, 使うデータか答えが何の表の行かを書いていなければ True
+    """
+    given = {key: value for key, value in viewer.data.tensors.items()
+             if key in used}
+    padded = any(isinstance(value, Padded) for value in given.values())
+    written = bool(tables) and all(key in tables for key in given)
+    lines = padded or viewer.loose and not written
+
+    return lines
 
 
 def rows_of(viewer: Viewer, kind: str) -> tuple[Optional[dict], int]:

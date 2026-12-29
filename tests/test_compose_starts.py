@@ -8,7 +8,7 @@ from test_compose import (
 )
 import torch
 
-from ml_found.compose import Composition, definition_errors
+from ml_found.compose import Composition, definition_errors, finishing
 from ml_found.compose.definition import joint_of, lead_usable
 from ml_found.compose.parts import GENTLE, RAISES, Multiplier, Team
 from ml_found.compose.starts import Starts, clip_groups
@@ -133,7 +133,9 @@ def test_circles_are_packed_with_any_seed(tmp_path: Path, seed: int) -> None:
     assert gaps[int(composer.model.unknowns.leader)].max() <= worst
 
 
-def test_first_start_is_same_as_alone(tmp_path: Path) -> None:
+def test_first_start_is_same_as_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """
     1 組目が, starts を書かないときと同じ始めの値から同じように進むことと,
     1 組なら何も変わらないことを確かめる関数
@@ -142,11 +144,14 @@ def test_first_start_is_same_as_alone(tmp_path: Path) -> None:
     ----------
     tmp_path: Path
         一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        学習の後の仕上げを止める部分 (選んだ組の値だけが変わるため)
 
     Returns
     ----------
     None
     """
+    monkeypatch.setattr(finishing, "SHARE", 0)
     alone, run_dir = learn(tmp_path / "alone", SHARING, epochs=10, rate=2e-2)
     one, _ = learn(tmp_path / "one", {**SHARING, "starts": 1}, epochs=10,
                    rate=2e-2)

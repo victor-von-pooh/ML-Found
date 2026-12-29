@@ -23,6 +23,7 @@ from ml_found.compose.each import fill_rows
 from ml_found.compose.endings import (
     Ending, Midway, is_steady, midway_of, moving_ending
 )
+from ml_found.compose.finishing import finish_values
 from ml_found.compose.holding import hold_terms
 from ml_found.compose.once import keep_fixed
 from ml_found.compose.pairing import crowd_told, paired_note
@@ -1103,31 +1104,40 @@ def train_composition(
     after = totals_of(composition, composer.model, loaders[split], split,
                       composer.device)
 
-    # 学習で始めの解より悪くなったら, 始めの解を答えに戻し, 重みを保存し直す
+    # 学習で始めの解より悪くなったら, 始めの解を答えに戻す
     returned = begun and is_worse(composer, names, after, before)
     if returned:
         begin_from(composition, composer.model, chosen)
         if composer.starts is not None:
+            composer.choose_start(composer.model)
+
+    # 値を直接求める課題は LBFGS で仕上げ, 良くなったときだけ答えにする. 学習で得
+    # た値から変えたら, 組を選び直し, 重みを保存し直して, 式の値も測り直す
+    finish = finish_values(composer, names)
+    if returned or finish.kept:
+        if composer.starts is not None:
             found = composer.choose_start(composer.model)
         composer.save_final_weights(experiment.run_dir)
-        composer.final_weights = "begin"
+        composer.final_weights = "finished" if finish.kept else "begin"
         composer.run_status.update(force=True,
                                    final_weights=composer.final_weights)
         after = totals_of(composition, composer.model, loaders[split], split,
                           composer.device)
-        note = (
-            "学習しても、無作為に試した中で最も良い解より良くならなかったの"
-            "で、その解を答えにしました。学習率を下げるか、starts を"
-            f"{'増やして' if composition.several else '書いて'}ください。"
-        )
+    if returned:
+        note = returned_note(composition, finish.note)
         experiment.logger.warning(note)
+    elif finish.kept:
+        note = finish.note
+        experiment.logger.info(note)
     else:
+        note = ""
+    if not (returned or finish.settled):
         ending = unsettled_ending(composer, names, scales)
         if not ending.rows:
             ending = moving_ending(composer, names)
-        note = ending.note
+        note += ending.note
         save_moving(composer, ending.rows)
-    epoch = 0 if returned else None
+    epoch = answer_epoch(composer)
     if found is not None:
         save_starts(composer, found, epoch)
     save_results(composer, loaders[split], split, after, before,
@@ -1164,6 +1174,56 @@ def lost_note(composer: Composer) -> str:
     ) if lost else ""
 
     return note
+
+
+def returned_note(composition: Composition, finished: str) -> str:
+    """
+    学習で良くならず, 始めの解に戻したことを伝える, 結果の読み方の文を返す関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    finished: str
+        始めの解から仕上げたことを伝える文 (仕上げた値を答えにしていなければ空)
+
+    Returns
+    ----------
+    note: str
+        文
+    """
+    note = (
+        "学習しても、無作為に試した中で最も良い解より良くならなかったので、その"
+        f"解{'に戻しました。' + finished if finished else 'を答えにしました。'}"
+        "学習率を下げるか、starts を"
+        f"{'増やして' if composition.several else '書いて'}ください。"
+    )
+
+    return note
+
+
+def answer_epoch(composer: Composer) -> Optional[int]:
+    """
+    答えにした重みのエポックを返す関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+
+    Returns
+    ----------
+    epoch: Optional[int]
+        学習を始めた解なら 0, 学習の後に仕上げた値なら最後のエポック, ほかは
+        None (最良の時点)
+    """
+    epoch = None
+    if composer.final_weights == "begin":
+        epoch = 0
+    elif composer.final_weights == "finished":
+        epoch = composer.history.records[-1]["epoch"]
+
+    return epoch
 
 
 def choose_best(

@@ -8,7 +8,9 @@ import pytest
 from test_compose import SADDLE, evaluation, learn, solution
 import torch
 
-from ml_found.compose import Composition, composer as composer_module
+from ml_found.compose import (
+    Composition, composer as composer_module, finishing
+)
 from ml_found.compose.composer import begin_from, best_trial, trial_count
 from ml_found.compose.definition import joint_of, loaders_of
 
@@ -40,6 +42,26 @@ CHORD = {
 
 # 学習で始めの解より悪くなったときの文の初め
 RETURNED = "学習しても、無作為に試した中で最も良い解より良くならなかったので、"
+
+
+@pytest.fixture
+def unfinished(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    学習の後の仕上げを止める準備をする関数
+
+    仕上げると値が良くなるので, 始めの解や読んだ重みをそのまま答えにしたかを確か
+    められない
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        値を差し替える部分
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setattr(finishing, "SHARE", 0)
 
 
 def tried_of(
@@ -289,6 +311,7 @@ def test_conditions_keep_drawn_start(tmp_path: Path) -> None:
     ).read_text(encoding="utf-8")
 
 
+@pytest.mark.usefixtures("unfinished")
 @pytest.mark.parametrize("starts, seed", [(1, 0), (1, 1), (3, 1)])
 def test_answer_is_not_worse_than_tried(
     tmp_path: Path, starts: int, seed: int
@@ -338,6 +361,43 @@ def test_answer_is_not_worse_than_tried(
     assert run["status"] == "completed"
 
 
+@pytest.mark.parametrize("starts, seed", [(1, 0), (3, 1)])
+def test_returned_solution_is_finished(
+    tmp_path: Path, starts: int, seed: int
+) -> None:
+    """
+    学習で始めの解より悪くなった課題では, 戻した始めの解から仕上げ, 良くなった値
+    を答えにすることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    starts: int
+        同時に解く組の数
+    seed: int
+        実験の種
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, {**CHORD, "starts": starts},
+                              epochs=20, rate=5e-2, seed=seed)
+    table = evaluation(run_dir, "terms")
+    row, text = table["rows"][0], table["description"]
+    assert row["value"] < 0.99 * row["value_baseline"]
+    assert composer.final_weights == "finished" and table["epoch"] == 20
+    assert f"{RETURNED}その解に戻しました。学習の後に LBFGS で仕上げ" in text
+    assert "を答えにしました" not in text
+    if starts > 1:
+        # 始めの解を入れた最後の組を選び直してから仕上げる
+        rows = evaluation(run_dir, "starts")["rows"]
+        assert [item["chosen"] for item in rows] == [False, False, True]
+        assert rows[-1]["total"] == pytest.approx(row["value"])
+
+
+@pytest.mark.usefixtures("unfinished")
 def test_answer_is_judged_by_best_measure(tmp_path: Path) -> None:
     """
     best を書いた課題では, 始めの解より悪くなったかをその測る式で決めることを確
@@ -410,6 +470,7 @@ def test_lucky_solution_is_not_kept(tmp_path: Path) -> None:
     assert RETURNED not in table["description"]
 
 
+@pytest.mark.usefixtures("unfinished")
 @pytest.mark.parametrize("resumed", [True, False])
 def test_loaded_weights_are_not_replaced(
     tmp_path: Path, resumed: bool

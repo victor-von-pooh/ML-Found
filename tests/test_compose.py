@@ -828,8 +828,8 @@ def test_solution_is_read_from_file(tmp_path: Path) -> None:
     definition = {**LAYOUT, "terms": {"近さ": LAYOUT["terms"]["近さ"]}}
     composer, run_dir = learn(tmp_path, definition, epochs=3)
     again = Joint({}, Unknowns(LAYOUT["unknowns"], 5))
-    state = load_checkpoint(str(run_dir / "best.pt"), torch.device("cpu"))
-    again.load_state_dict(state["model"])
+    again.load_state_dict(load_checkpoint(str(run_dir / "final_model.pt"),
+                                          torch.device("cpu")))
     assert torch.equal(again.unknowns.actual()["p"],
                        composer.model.unknowns.actual()["p"].cpu())
 

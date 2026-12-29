@@ -15,6 +15,7 @@ from ml_found.compose.checks import untouched
 from ml_found.compose.laws import Law
 from ml_found.compose.pieces import replaced
 from ml_found.compose.sequences import Padded
+from ml_found.compose.sounds import sound_form
 from ml_found.compose.uses import (
     COUNT, DATA, DRAWN, FIXED, TRIED, Part, Viewer
 )
@@ -143,7 +144,7 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
     items, state = [], {}
     for index, (name, use) in enumerate(viewer.uses.items(), 1):
         item = {"name": name, "formula": use.formula.text, "spec": None,
-                "reason": None}
+                "reason": None, "sound": None, "rates": None}
         try:
             with untouched(viewer.joint):
                 spec, weights = portable(viewer, name, sources, place)
@@ -162,6 +163,14 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
             item["spec"] = f"{index}.yaml"
             dump_spec(spec, place / item["spec"])
             state.update(weights)
+            # 答えを音として書き, 周波数の違う音を渡されたら気付けるように残す
+            value, known = spec["outputs"]["value"], (
+                viewer.composition.sample_rates
+            )
+            item["sound"] = sound_form(viewer, name, value["shape"][1:],
+                                       value["dtype"])
+            item["rates"] = {key: known[key] for key in spec["inputs"]
+                             if key in known} or None
         items.append(item)
     if state:
         torch.save(state, place / WEIGHTS)

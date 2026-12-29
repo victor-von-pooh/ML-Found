@@ -57,6 +57,11 @@ CURVE_ROWS = 2_000
 # 高さのような小さい値とみなす
 BRIGHT, LIT, UNDER = (-0.25, 1.25), 0.5, 0.2
 
+# -1 から 1 の画像とみなす値の大きさの下限と上限と, チャンネルの値の幅がそろってい
+# るとみなす, 全体の幅に対する割合の下限. 標準化した画像の 3 つの色は幅がほぼそろ
+# い, 横と縦の速さと圧力のような違う量はそろわない
+SIGNED, ALIKE = (0.5, 1.25), 0.75
+
 # 全ての件は残していない表の説明に足す文
 CUT = "全部で {total:,} 件あるうちの、始めの件だけです。"
 
@@ -618,23 +623,33 @@ class Album:
         None
         """
         count = min(len(item.value) for item in shown)
-        rows: dict = {}
+        values: dict = {}
         for item in shown:
             value, title = item.value[:count].cpu(), item.title
             if value.is_complex():
                 value, title = value.abs(), f"{title} (大きさ)"
-            if value.ndim == 3:
-                value = value[:, None]
-            if value.shape[1] in (1, 3):
-                rows[title] = value.float()
-            else:
-                # 色とみなせない数のチャンネルは, 1 つずつの絵にする
-                rows.update({
-                    f"{title} {channel + self.first}":
-                    value[:, channel, None].float()
-                    for channel in range(value.shape[1])
-                })
-        picture, text = joined_picture(rows)
+            values[title] = (
+                value[:, None] if value.ndim == 3 else value
+            ).float()
+
+        # 色とみなせないチャンネルは, 1 つずつの絵にする. 並べる値どうしを比べら
+        # れるように, 同じ数のチャンネルは同じ分け方にして, 同じ番号のチャンネル
+        # の明るさをそろえる
+        rows: dict = {}
+        parts: dict = {}
+        for title, value in values.items():
+            channels = value.shape[1]
+            alike = is_alike([other for other in values.values()
+                              if other.shape[1:] == value.shape[1:]])
+            if channels == 1 or channels == 3 and alike:
+                rows[title] = value
+                continue
+            for channel in range(channels):
+                row = f"{title} {channel + self.first}"
+                rows[row] = value[:, channel, None]
+                if not alike:
+                    parts[row] = str(channel + self.first)
+        picture, text = joined_picture(rows, parts)
         titles = [item.title for item in shown]
         place = self.source_text(found._replace(total=0), titles, count)
         if found.kind == FIXED and not found.matched:
@@ -1389,7 +1404,68 @@ def number_text(value: Any) -> str:
     return text
 
 
-def joined_picture(rows: Mapping[str, torch.Tensor]) -> tuple:
+def is_alike(values: list[torch.Tensor]) -> bool:
+    """
+    チャンネルが, 色のように同じ明るさの決め方で描ける値かを返す関数
+
+    Parameters
+    ----------
+    values: list[torch.Tensor]
+        並べて描く (件, チャンネル, 縦, 横) の値. 1 件の形は同じ
+
+    Returns
+    ----------
+    alike: bool
+        0 から 1 か, -1 から 1 の画像があるか, どのチャンネルも値の幅が同じほど
+        なら True. 違う量が並んでいれば False
+    """
+    # 学習の足りないモデルの答えははみ出すので, 隣の元の画像で決める
+    for value in values:
+        held = value[value.isfinite()]
+        if not len(held):
+            continue
+        low, high = float(held.min()), float(held.max())
+        if is_bright(low, high) or (
+            SIGNED[0] <= -low <= SIGNED[1] and SIGNED[0] <= high <= SIGNED[1]
+        ):
+            return True
+    ends = [(float(held.min()), float(held.max())) for held in (
+        part[part.isfinite()] for part in torch.cat(values).unbind(1)
+    ) if len(held)]
+    whole = max((high for _, high in ends), default=0.0) - min(
+        (low for low, _ in ends), default=0.0
+    )
+    alike = all(high - low >= ALIKE * whole for low, high in ends)
+
+    return alike
+
+
+def is_bright(low: float, high: float) -> bool:
+    """
+    0 から 1 の画像とみなす値かを返す関数
+
+    Parameters
+    ----------
+    low: float
+        一番小さい値
+    high: float
+        一番大きい値
+
+    Returns
+    ----------
+    bright: bool
+        明るさを変えずに描くなら True (その範囲で全て同じ値の絵も)
+    """
+    bright = BRIGHT[0] <= low and high <= BRIGHT[1] and (
+        low == high or LIT <= high and -UNDER * high <= low
+    )
+
+    return bright
+
+
+def joined_picture(
+    rows: Mapping[str, torch.Tensor], parts: Optional[Mapping[str, str]] = None
+) -> tuple:
     """
     同じ大きさの画像を, 縦と横に並べた 1 枚にする関数
 
@@ -1397,37 +1473,54 @@ def joined_picture(rows: Mapping[str, torch.Tensor]) -> tuple:
     ----------
     rows: Mapping[str, torch.Tensor]
         名前から (件, チャンネル, 縦, 横) の値. 1 つが 1 段になる
+    parts: Optional[Mapping[str, str]] = None
+        段の名前から, 明るさをそろえる組の名前 (チャンネルの番号). 無い段は, 残
+        りの全ての段とそろえる
 
     Returns
     ----------
     joined: tuple
         (3, 縦, 横) の 0 から 1 の色と, 明るさの決め方の文
     """
-    values = torch.cat([value.flatten() for value in rows.values()])
-    held = values[values.isfinite()]
-    low, high = (float(held.min()), float(held.max())) if len(held) else (0, 1)
-
-    # 0 から 1 の画像と, その範囲で全て同じ値の絵は明るさを変えない. ほかは, 並べ
-    # た全ての値の幅に合わせる
-    over, inside = "", BRIGHT[0] <= low and high <= BRIGHT[1]
-    if inside and (low == high or LIT <= high and -UNDER * high <= low):
-        over = "はみ出した値は黒か白にしています。" if (
-            low < 0 or high > 1
-        ) else ""
-        low, high = 0.0, 1.0
+    # 組ごとに, 黒と白にする値を決める. 0 から 1 の画像と, その範囲で全て同じ値の
+    # 絵は明るさを変えない. ほかは, 組の全ての値の幅に合わせる
+    parts = parts or {}
+    groups: dict[str, list] = {}
+    for title, value in rows.items():
+        groups.setdefault(parts.get(title, ""), []).append(value.flatten())
+    ends: dict[str, tuple] = {}
+    over, lost = "", 0
+    for part, given in groups.items():
+        values = torch.cat(given)
+        held = values[values.isfinite()]
+        lost += len(values) - len(held)
+        low, high = (float(held.min()), float(held.max())) if len(held) else (
+            0.0, 1.0
+        )
+        if is_bright(low, high):
+            if low < 0 or high > 1:
+                over = "はみ出した値は黒か白にしています。"
+            low, high = 0.0, 1.0
+        ends[part] = low, high
     lines = []
-    for value in rows.values():
+    for title, value in rows.items():
+        low, high = ends[parts.get(title, "")]
         level = ((value - low) / max(high - low, 1e-12)).nan_to_num(0.0)
         level = level.clamp(0, 1).expand(-1, 3, -1, -1)
         scale = max(1, SIDE // max(level.shape[-2:]))
         level = level.repeat_interleave(scale, -1).repeat_interleave(scale, -2)
         gap = torch.ones(3, level.shape[-2], GAP)
-        parts = [part for image in level for part in (gap, image)][1:]
-        lines += [torch.ones(3, GAP, sum(part.shape[-1] for part in parts)),
-                  torch.cat(parts, dim=-1)]
+        tiles = [tile for image in level for tile in (gap, image)][1:]
+        lines += [torch.ones(3, GAP, sum(tile.shape[-1] for tile in tiles)),
+                  torch.cat(tiles, dim=-1)]
     picture = torch.cat(lines[1:], dim=-2)
-    text = f"黒が {low:.3g}、白が {high:.3g} です。{over}"
-    lost = len(values) - len(held)
+    text = "、".join(
+        (f"{part or 'ほか'} は" if parts else "")
+        + f"黒が {low:.3g}、白が {high:.3g}"
+        for part, (low, high) in ends.items()
+    ) + f" です。{over}"
+    if parts:
+        text = f"明るさはチャンネルごとに合わせ、{text}"
     if lost:
         text += f"値にならない所 ({lost:,} か所) は黒にしています。"
 

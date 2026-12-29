@@ -237,6 +237,8 @@ def save_starts(
     best = composer.composition.settings["best"]
     text = f"始めの値の違う {count:,} 組から、{leader} 番の組を選びました。"
     kept = [index for index in range(count) if found["broken"][index] == 0]
+    if found["lost"]:
+        text += f"{found['lost']:,} 組は、式の値を計算できないので除きました。"
     if any(terms):
         text += f"満たす式を守った組は {len(kept):,} 組です。"
     goals = [found["goal"][index] for index in kept

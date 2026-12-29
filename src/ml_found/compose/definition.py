@@ -1751,6 +1751,9 @@ def trial_errors(
     parted = [split for split in CHECKS
               if split in loaders and len(loaders[split]) > 1]
 
+    # 始めの値の違う組があれば, 計算できる組の値で確かめる
+    lost = composition.several and not lead_usable(composition, joint, first)
+
     # 小さくする式が学習の進み具合を使うなら, 途中で長さや番号が合わなくならな
     # いかも確かめる. 測る式は, いつも進み具合が 1 の値で計算するので 1 だけ
     *early, last = STAGES if composition.staged else (None,)
@@ -1763,6 +1766,13 @@ def trial_errors(
     if composition.searchable:
         errors = errors or stuck_errors(
             composition, joint, loaders["train"].even(), loaders["train"].rest
+        )
+    if errors and lost:
+        count = int(composition.settings["starts"])
+        errors.append(
+            f"始めの値の違う {count:,} 組を全て試しましたが、式を計算できる組が"
+            "ありませんでした。求める値の low と high を、計算できる範囲に狭め"
+            "るか、start に計算できる始めの値を書いてください。"
         )
     if errors:
         return errors + unused_errors(composition, used)
@@ -1791,6 +1801,63 @@ def trial_errors(
     errors += unused_errors(composition, used)
 
     return errors
+
+
+def lead_usable(
+    composition: Composition, joint: Joint, batch: Mapping
+) -> bool:
+    """
+    始めの値で式を計算できる初めの組を, 学習の前に値を測る組にする関数
+
+    始めの値は組ごとに引くので, 1 組目だけが計算できないことがある (境目を無作
+    為に引いて, 順が逆になったときなど). 計算できない組は学習で動かないので, 式
+    の確認も大きさの測定も, 計算できる組で行う
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        組を並べた求める値 (使う組の番号を書き換える)
+    batch: Mapping
+        引いた点とデータ
+
+    Returns
+    ----------
+    usable: bool
+        小さくする式と満たす式を全て計算できる組があれば True. 無ければ, 1 組
+        目のままにする
+    """
+    unknowns, second = joint.unknowns, None
+    stages = STAGES if composition.staged else (1.0,)
+    for index in range(int(composition.settings["starts"])):
+        scaled = {name: value.detach()[index]
+                  for name, value in unknowns.scaled.items()}
+        generator = generator_of("trial")
+        with torch.set_grad_enabled(composition.sloped):
+            made = composition.prepared(joint, batch, generator)
+            try:
+                losses = [composition.losses(composition.scope(
+                    joint, made, generator, scaled, stage
+                ))["loss"] for stage in stages]
+                if not all(bool(loss.isfinite().all()) for loss in losses):
+                    continue
+                second = index if second is None else second
+                values = composition.measured(composition.scope(
+                    joint, made, generator, scaled
+                ), final=False).values()
+            except FormulaError:
+                # 書き間違いは, どの組でも同じように止まる. 直す所は, 後の確認
+                # が伝える
+                values = ()
+        if all(bool(value.isfinite().all()) for value in values):
+            unknowns.leader.fill_(index)
+            return True
+
+    # 測る式まで計算できる組が無ければ, 残りの式を計算できる組で伝える
+    unknowns.leader.fill_(second or 0)
+
+    return second is not None
 
 
 def missing_errors(

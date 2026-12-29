@@ -254,10 +254,10 @@ class Starts:
         Returns
         ----------
         found: dict
-            leader (一番良い組の番号) と, 組の順に並べた値. broken (守ったと
-            みなす量を超えて破った量), total (小さくする値の合計), worst
-            (最も大きく破った量), goal (組を選ぶ値), measure/ と測る式の名前
-            から, その値
+            leader (一番良い組の番号), lost (値を計算できない組の数) と, 組の
+            順に並べた値. broken (守ったとみなす量を超えて破った量), total (小
+            さくする値の合計), worst (最も大きく破った量), goal (組を選ぶ値),
+            measure/ と測る式の名前から, その値
 
         Raises
         ----------
@@ -279,6 +279,7 @@ class Starts:
         )]
         if not any(fine):
             raise FormulaError(lost_text(len(fine)))
+        found["lost"] = fine.count(False)
         best = self.composition.settings["best"]
         higher = best is not None and "higher" == (
             self.composition.settings["measures"][best].get("better")

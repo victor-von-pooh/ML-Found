@@ -135,8 +135,8 @@ class Composer(Trainer):
         # の後に調べる
         self.midway: Optional[Midway] = None
 
-        # 受け取る値の大きさをそろえるかを, 学習の前に決めたもの (始めのエポックで
-        # run.json に残す)
+        # 受け取る値と答えの大きさをそろえるかを, 学習の前に決めたもの (始めのエポ
+        # ックで run.json に残す)
         self.decided: Optional[list[Decided]] = None
 
     def extra_state_dict(self) -> dict:
@@ -310,8 +310,8 @@ class Composer(Trainer):
         """
         検証の乱数を毎回同じ値から始め, 測る式を計算する準備をする関数
 
-        求める値の大きさと, 受け取る値の大きさをそろえたかは, ここで run.json に残
-        す. 途中からの再開で重みを読み直した後なので, 学習で使う値になっている
+        求める値の大きさと, 受け取る値と答えの大きさをそろえたかは, ここで run.json
+        に残す. 途中からの再開で重みを読み直した後なので, 学習で使う値になっている
 
         Parameters
         ----------
@@ -1036,7 +1036,7 @@ def train_composition(
         notes = [*notes, note]
         experiment.logger.warning(note)
         warnings.warn(note, stacklevel=2)
-    # 受け取る値の大きさをそろえる. 移動平均などの写しにも同じ値が入るように, 写し
+    # 受け取る値と答えの大きさをそろえる. 移動平均などの写しにも同じ値が入るように, 写し
     # を作る前に行う. 再開元か始めに読む重みに, 前に測った平均と幅が入っていれば,
     # 後で読むときに置き換わる
     #

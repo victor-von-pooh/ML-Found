@@ -293,10 +293,11 @@ def test_state_of_a_repeat_is_not_touched() -> None:
         "terms": {"差": {"formula": "mse(h[-1][:, :1], y)"}}
     }, nets)
     units = standards_in(joint.networks["f"])
-    assert not units["h"].settled
+    assert not units["h_standard"].settled
     seen = rows()["series"][:, [0, 2, 4]]
-    assert torch.allclose(units["x"].mean, seen.mean())
-    assert torch.allclose(units["x"].scale, seen.std(correction=0))
+    unit = units["x_standard"]
+    assert torch.allclose(unit.mean, seen.mean())
+    assert torch.allclose(unit.scale, seen.std(correction=0))
     assert [item.value for item in decided] == ["series[:, step:step + 1]"]
 
 
@@ -327,7 +328,7 @@ def test_models_that_cannot_be_evened_are_left() -> None:
     assert measured({"models": {"f": {}}, "terms": given},
                     {"f": nn.Linear(2, 1)})[1] == []
     inside = {"places": {"x": [0, 1000]}, "models": {"f": {}},
-              "terms": {"差": {"formula": "mean((f(x) - x)^2)"}}}
+              "terms": {"差": {"formula": "mean(d(f(x), x)^2 - f(x))"}}}
     joint, decided = measured(inside, {"f": network({"x": {"shape": [1]}})},
                               {})
     assert decided == [] and untouched(joint.networks["f"])
@@ -372,9 +373,11 @@ def test_value_that_cannot_be_calculated_is_told(
     joint, decided = measured(HEAT, {"f": network({"x": {"shape": [2]}})})
     assert untouched(joint.networks["f"]) and len(decided) == 1
     row, = standards.standard_rows(joint, decided)
-    assert row == {"model": "f", "value": "heat", "used": False, "mean": None,
-                   "scale": None, "reason": "大きさを測れないため: 計算できませ"
-                   "ん。"}
+    assert row == {
+        "model": "f", "place": "input", "value": "heat", "used": False,
+        "mean": None, "scale": None,
+        "reason": "大きさを測れないため: 計算できません。"
+    }
 
 
 @pytest.mark.parametrize("value, mean, scale", [
@@ -479,9 +482,9 @@ def test_added_zeros_are_not_counted() -> None:
 
 def test_worse_start_is_put_back(tmp_path: Path) -> None:
     """
-    そろえると, 学習を始める前の誤差が大きく増える課題 (正解も小さい課題) では,
-    そろえずに学び, 理由を残す. 同じ 1 回分と同じ乱数で比べ, 学習の結果も, 部品
-    を埋めないときと変わらない
+    そろえると, 学習を始める前の誤差が大きく増える課題 (正解も小さいのに, 答えを
+    そろえられない課題) では, そろえずに学び, 理由を残す. 同じ 1 回分と同じ乱数で
+    比べ, 学習の結果も, 部品を埋めないときと変わらない
     """
     item = {"shape": [1, 16], "kind": "wave", "complex": True}
     data = {}
@@ -492,7 +495,8 @@ def test_worse_start_is_put_back(tmp_path: Path) -> None:
         )}
     definition = {
         "models": {"f": {}, "g": {"follows": "f"}},
-        "terms": {"差": {"formula": "mean(abs(f(wave) - conj(wave))**2)"},
+        "terms": {"差": {"formula":
+                         "mean(abs(2 * f(wave) - conj(wave))**2)"},
                   "追う": {"formula": "mean(abs(f(wave) - g(wave))**2)"}}
     }
     trained, run_dir = learn(tmp_path, definition, {

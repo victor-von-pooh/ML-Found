@@ -7,6 +7,7 @@ from pathlib import Path
 import random
 from types import SimpleNamespace
 from typing import Callable, Optional
+from unittest.mock import Mock
 
 import pytest
 import torch
@@ -16,7 +17,7 @@ from ml_found.compose import Composition, definition_errors
 from ml_found.compose.definition import joint_of
 from ml_found.compose.sequences import columns_of
 from ml_found.compose.tuning import (
-    WithoutLora, add_lora, length_limit, lora_layers
+    WithoutLora, add_lora, length_limit, lora_layers, merged_lora
 )
 from ml_found.training import load_trained_weights
 from ml_modelcontrol.formula.compute import Formula
@@ -773,6 +774,49 @@ def test_layers_for_lora_are_chosen() -> None:
         add_lora("net", tiny(), {**settings, "targets": ["w_proj"]}, 0)
     with pytest.raises(ValueError, match="全結合の層がありません"):
         add_lora("net", nn.Conv1d(2, 2, 1), settings, 0)
+
+
+def test_added_weights_are_merged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    足した重みを元の重みに足し込んだ写しは同じ値を返し, 学習したモデルは変わらな
+    いことと, 足し込むと値が変わるものと, 足し込めない層は断ることを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        足し込めない層の代わりに使う
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("peft")
+    settings = {"rank": 2, "alpha": 4, "dropout": 0.5, "targets": None}
+    plain = nn.Sequential(nn.Linear(4, 8), nn.Tanh(), nn.Linear(8, 3))
+    network = copy.deepcopy(plain)
+    add_lora("net", network, settings, 0)
+    for name, param in network.named_parameters():
+        if "lora_B" in name:
+            nn.init.normal_(param)
+    network.eval()
+    before = copy.deepcopy(network.state_dict())
+    merged, x = merged_lora("net", network), torch.randn(5, 4)
+    assert merged.state_dict().keys() == plain.state_dict().keys()
+    with torch.no_grad():
+        torch.testing.assert_close(merged(x), network(x))
+        assert (merged(x) - plain(x)).abs().max() > 0.1
+    assert len(lora_layers(network)) == 2
+    for name, value in network.state_dict().items():
+        assert torch.equal(value, before[name])
+
+    half = copy.deepcopy(plain).half()
+    add_lora("net", half, settings, 0)
+    with pytest.raises(ValueError, match="net の LoRA は、元の重みに足し込め"):
+        merged_lora("net", half)
+    monkeypatch.setattr(type(lora_layers(network)[0]), "merge",
+                        Mock(side_effect=NotImplementedError))
+    with pytest.raises(ValueError, match="net の LoRA は、元の重みに足し込め"):
+        merged_lora("net", network)
 
 
 def rewarded(

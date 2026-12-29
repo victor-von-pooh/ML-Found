@@ -13,6 +13,7 @@ import torch
 from torch import nn
 
 from ml_found.compose import portable
+from ml_found.compose.tuning import lora_layers
 from ml_modelcontrol import build_model, default_spec, dump_spec, load_spec
 from test_compose import evaluation, learn
 from test_compose_laws import TABLE, made_data
@@ -749,22 +750,21 @@ def test_found_law_is_left(tmp_path: Path) -> None:
         assert torch.allclose(found, value.double(), rtol=1e-4)
 
 
-def test_hub_model_is_left(tmp_path: Path) -> None:
+def hub_eyes(origin: Path) -> nn.Module:
     """
-    公開のモデルを使う式を, 元のモデルが無くても組み立てられる形で残すことを確か
-    める関数
+    画像の特徴を取り出す小さな公開のモデルの代わりを, 保存して読む関数
 
     Parameters
     ----------
-    tmp_path: Path
-        一時ディレクトリ
+    origin: Path
+        保存する場所
 
     Returns
     ----------
-    None
+    eyes: nn.Module
+        画像を受け取り, 場所ごとの特徴を返すモデル
     """
     transformers = pytest.importorskip("transformers")
-    origin = tmp_path / "origin"
     torch.manual_seed(0)
     transformers.Dinov2Model(transformers.Dinov2Config(
         image_size=28, patch_size=14, hidden_size=8, mlp_ratio=2,
@@ -781,6 +781,26 @@ def test_hub_model_is_left(tmp_path: Path) -> None:
             "inputs": {"image": "image"}
         }}, "outputs": {"features": "eyes:features"}
     })
+
+    return eyes
+
+
+def test_hub_model_is_left(tmp_path: Path) -> None:
+    """
+    公開のモデルを使う式を, 元のモデルが無くても組み立てられる形で残すことを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    origin = tmp_path / "origin"
+    eyes = hub_eyes(origin)
     definition = {
         "models": {"E": {"frozen": True, "inputs": ["image"],
                          "outputs": ["f"]}, "P": {}},
@@ -805,6 +825,57 @@ def test_hub_model_is_left(tmp_path: Path) -> None:
     assert not reasons
     with torch.no_grad():
         torch.testing.assert_close(models["値"](image=image), expected)
+
+
+def test_tuned_model_is_left(tmp_path: Path) -> None:
+    """
+    LoRA を足したモデルは, 足した重みを元の重みに足し込んで残し, 学習したモデル
+    は LoRA を足したままにすることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("peft")
+    origin, shared = tmp_path / "origin", {"inputs": ["image"]}
+    definition = {
+        "models": {"E": {**shared, "lora": {"rank": 2, "dropout": 0.5}},
+                   "前のE": {**shared, "of": "E", "lora": "off"}, "P": {}},
+        "values": {"特徴": "mean(E(image), dim=1)"},
+        "terms": {"近く": {"formula": "mean((P(特徴) - 3)^2)"}},
+        "uses": {"縮めた": {"formula": "特徴"}, "答え": {"formula": "P(特徴)"},
+                 "前の特徴": {"formula": "mean(前のE(image), dim=1)"}}
+    }
+    generator = torch.Generator().manual_seed(0)
+    composer, run_dir = learn(
+        tmp_path, definition,
+        {"E": hub_eyes(origin), "P": network({"x": 8}, 2)},
+        tensors={split: {"image": torch.rand(8, 3, 28, 28,
+                                             generator=generator)}
+                 for split in ("train", "valid")}, epochs=20
+    )
+    nets, image = composer.model.networks.eval(), torch.rand(3, 3, 28, 28)
+    plain = build_model(nets["E"].spec).eval()
+    shutil.rmtree(origin)
+    models, reasons = left(run_dir)
+    assert sorted(models) == ["答え", "縮めた"]
+    assert "LoRA などを足して調整したもの" in reasons["前の特徴"]
+    weights = torch.load(run_dir / "formulas/weights.pt", weights_only=True)
+    assert not any("lora" in key or "base_layer" in key for key in weights)
+
+    # 学習に使っていない件を, 学習を終えたモデルで計算した値と比べる
+    assert len(lora_layers(nets["E"])) > 0
+    with torch.no_grad():
+        code, start = (item(image).mean(dim=1) for item in (nets["E"], plain))
+        torch.testing.assert_close(models["縮めた"](image=image), code)
+        torch.testing.assert_close(models["答え"](image=image),
+                                   nets["P"](code))
+        assert (code - start).abs().max() > 0.01
 
 
 def test_source_is_left(tmp_path: Path) -> None:

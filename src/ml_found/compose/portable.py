@@ -21,6 +21,7 @@ from ml_found.compose.sequences import Padded
 from ml_found.compose.shape_only import without_shapes, written_of
 from ml_found.compose.sounds import sound_form
 from ml_found.compose.takes import handed_over
+from ml_found.compose.tuning import lora_given, merged_lora
 from ml_found.compose.uses import (
     COUNT, COUPLED, DATA, DRAWN, FIXED, GATHERED, RESHAPED, TRIED, Draws, Part,
     Viewer, changed_axes, is_same
@@ -831,7 +832,8 @@ def models_of(
     Raises
     ----------
     FormulaError
-        定義の無いモデルか, 既製のモデルを調整したものの場合
+        定義の無いモデルか, LoRA を切って呼ぶモデルか, 足した重みを元の重みに
+        足し込めないモデルの場合
     """
     settings = viewer.composition.settings["models"]
     networks, items = {}, {}
@@ -839,11 +841,17 @@ def models_of(
         if name not in used:
             continue
         item = settings.get(name) or {}
-        if any(item.get(key) for key in ("lora", "of")):
+        if item.get("of"):
             raise Unportable(REASONS["tuned"].format(name=name))
         spec = getattr(network, "spec", None)
         if not isinstance(spec, dict) or "nodes" not in spec:
             raise Unportable(REASONS["model"].format(name=name))
+        if lora_given(item):
+            # 定義には LoRA を書けないので, 足した重みを元の重みに足し込む
+            try:
+                network = merged_lora(name, network)
+            except FormulaError as error:
+                raise Unportable(REASONS["tuned"].format(name=name)) from error
         networks[name] = network
         items[name] = {"spec": spec, **{
             key: dict(item[key]) if isinstance(item[key], Mapping)

@@ -66,6 +66,9 @@ SIGNED, ALIKE = (0.5, 1.25), 0.75
 # 全ての件は残していない表の説明に足す文
 CUT = "全部で {total:,} 件あるうちの、始めの件だけです。"
 
+# 数の段と並ぶ, 色の付いた段の組の名前 (チャンネルの番号とは重ならない)
+COLORED = "色"
+
 # 画像どうしの間の幅と, 小さい画像を引き伸ばすときの 1 辺の目安
 GAP, SIDE = 4, 128
 
@@ -1483,16 +1486,26 @@ def joined_picture(
         名前から (件, チャンネル, 縦, 横) の値. 1 つが 1 段になる
     parts: Optional[Mapping[str, str]] = None
         段の名前から, 明るさをそろえる組の名前 (チャンネルの番号). 無い段は, 残
-        りの全ての段とそろえる
+        りの全ての段とそろえる. ただし, 色の付いた段と 1 色の段は, 値の範囲が違
+        えば別に決める
 
     Returns
     ----------
     joined: tuple
         (3, 縦, 横) の 0 から 1 の色と, 明るさの決め方の文
     """
+    # 写真と深度のように, 色と数の段が並ぶなら, 色の段だけを別の組にする. 0 から
+    # 5 の深度に写真の明るさをそろえると, 写真が真っ黒になるため
+    shared = parts or {}
+    colored = [title for title, value in rows.items()
+               if value.shape[1] == 3 and title not in shared]
+    parts = {**shared, **(
+        {title: COLORED for title in colored} if len(colored) < len(rows)
+        else {}
+    )}
+
     # 組ごとに, 黒と白にする値を決める. 0 から 1 の画像と, その範囲で全て同じ値の
     # 絵は明るさを変えない. ほかは, 組の全ての値の幅に合わせる
-    parts = parts or {}
     groups: dict[str, list] = {}
     for title, value in rows.items():
         groups.setdefault(parts.get(title, ""), []).append(value.flatten())
@@ -1510,6 +1523,11 @@ def joined_picture(
                 over = "はみ出した値は黒か白にしています。"
             low, high = 0.0, 1.0
         ends[part] = low, high
+
+    # 範囲が同じなら, 分けて伝えることが無い
+    if COLORED in ends and ends[COLORED] == ends.get(""):
+        del ends[COLORED]
+        parts = shared
     lines = []
     for title, value in rows.items():
         low, high = ends[parts.get(title, "")]
@@ -1534,12 +1552,19 @@ def joined_picture(
             text = "0 から 1 をはみ出した色の値は、0 か 1 にしています。"
     else:
         text = "、".join(
-            (f"{part or 'ほか'} は" if parts else "")
+            ("" if not shared and COLORED not in ends
+             else f"{part} は" if part else "ほかは")
             + f"黒が {low:.3g}、白が {high:.3g}"
-            for part, (low, high) in ends.items()
+            for part, (low, high) in ends.items() if part != COLORED
         ) + f" です。{over}"
-    if parts:
+    if shared:
         text = f"明るさはチャンネルごとに合わせ、{text}"
+    if COLORED in ends:
+        low, high = ends[COLORED]
+        text = f"{'、'.join(colored)} は" + (
+            "元の明るさのままです。" if (low, high) == (0.0, 1.0)
+            else f"黒が {low:.3g}、白が {high:.3g} です。"
+        ) + text
     if lost:
         text += f"値にならない所 ({lost:,} か所) は黒にしています。"
 

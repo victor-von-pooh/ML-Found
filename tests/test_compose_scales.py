@@ -220,6 +220,9 @@ def test_unfinished_values_are_told(tmp_path: Path) -> None:
     for name in ("terms", "solution"):
         told = evaluation(run_dir, name)["description"]
         assert "人数" in told and "low と high に書いて" in told
+    row = evaluation(run_dir, "moving")["rows"][0]
+    assert (row["name"], row["kind"]) == ("人数", "範囲の無い求める値")
+    assert row["before"] is None
 
     # 範囲を書けば届き, 文も出ない
     definition["unknowns"] = {"人数": {"low": 1, "high": 1000, "log": True},

@@ -169,6 +169,9 @@ DECIDED = {
     # 目標の数はデータではない
     "目標": {**problem("a", "a", "b"),
            "terms": {"ずれ": {"formula": "mean((長さ * 0 + a + b - 4)^2)"}}},
+    # 測った長さから計算した費用も, 決めた数に近づけるだけなら測定ではない
+    "測った長さの費用": {**problem("a", "a", "b"), "terms": {
+        "費用": {"formula": "(sum(長さ) * a + sum(長さ) * b - 40)^2"}}},
     # 順番を選ぶ課題は, 試しながら探す
     "番号": {
         "unknowns": {"番": {"shape": [2], "choice": 3}},
@@ -199,6 +202,104 @@ def test_decided_values_are_not_told(tmp_path: Path, name: str) -> None:
                        rate=0.02)
     assert TOLD not in told(run_dir)
     assert "another" not in tables(run_dir)
+
+
+def many_rows(count: int, noise: float) -> dict:
+    """
+    2 つの列に重みを掛けて足した値を, 誤差を付けて測ったデータを作る関数
+
+    Parameters
+    ----------
+    count: int
+        件数
+    noise: float
+        誤差の大きさ
+
+    Returns
+    ----------
+    given: dict
+        列 x, z と, 値 y = 1.5 * x + 0.5 * z + 誤差
+    """
+    generator = torch.Generator().manual_seed(1)
+    x, z, error = torch.randn(3, count, generator=generator)
+    given = {"x": x, "z": z, "y": 1.5 * x + 0.5 * z + noise * error}
+
+    return given
+
+
+# 件数が多ければ, 誤差が大きくても値は決まる. 重み b の標準誤差は, 誤差を件数の
+# 平方根で割った大きさ. 200 件だけは標準誤差が 0.14 になり, 範囲の 1 割 (0.1)
+# ずらした答えもデータに合う
+@pytest.mark.parametrize("form", ["mse(a * x + b * z, y)",
+                                  "mae(a * x + b * z, y)",
+                                  "sqrt(mean((y - a * x - b * z)^2))"])
+@pytest.mark.parametrize("count, noise, undecided", [
+    (200, 2.0, True), (2000, 1.5, False), (20000, 2.0, False),
+    (20000, 5.0, False)
+])
+def test_more_rows_decide_values(
+    tmp_path: Path, form: str, count: int, noise: float, undecided: bool
+) -> None:
+    """
+    測った件数が多く, 値が細かく決まる課題では, 決まらないと言わないことを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    form: str
+        小さくする式
+    count: int
+        件数
+    noise: float
+        測った値の誤差
+    undecided: bool
+        0.1 ずらした重みも, データに合うか
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "unknowns": {"a": {"low": 0, "high": 3}, "b": {"low": 0, "high": 1}},
+        "terms": {"差": {"formula": form}}, "steps": 200
+    }
+    _, run_dir = learn(tmp_path, definition, given=many_rows(count, noise),
+                       epochs=4, rate=0.02)
+    assert (TOLD in told(run_dir)) == undecided
+
+
+@pytest.mark.parametrize("noise", [0.0, 2.0])
+def test_undecided_pair_is_told_with_many_rows(
+    tmp_path: Path, noise: float
+) -> None:
+    """
+    件数が多くても, 比だけが決まる課題では別の答えを伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    noise: float
+        測った値の誤差
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "unknowns": {"a": {"low": 0.5, "high": 6}, "b": {"low": 0.5,
+                                                         "high": 6}},
+        "terms": {"差": {"formula": "mse(a / b * x + 0.5 * z, y)"}},
+        "steps": 200
+    }
+    _, run_dir = learn(tmp_path, definition, given=many_rows(20000, noise),
+                       epochs=4, rate=0.02)
+    text = told(run_dir)
+    assert TOLD in text
+    found = float(text.split(KEPT)[1].split(" = ")[1].split(" ")[0])
+    assert min(abs(found - 1.5), abs(found - 1 / 1.5)) < 0.05
 
 
 # 名前の付き方, 範囲, 値の種類が違う, 1 つに決まらない課題と, 文に出る名前

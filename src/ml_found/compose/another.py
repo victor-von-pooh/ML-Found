@@ -13,7 +13,9 @@ import ast
 from collections import deque
 import logging
 import math
-from typing import TYPE_CHECKING, Any, Iterable, NamedTuple, Optional
+from typing import (
+    TYPE_CHECKING, Any, Callable, Iterable, NamedTuple, Optional, Sequence
+)
 
 from ml_modelcontrol.formula.compute import compute, tensor_of
 from ml_modelcontrol.formula.syntax import FormulaError
@@ -22,7 +24,7 @@ import torch
 from ml_found.compose.finishing import (
     MEMORY, MOVES, Finisher, Lost, can_finish, descend
 )
-from ml_found.compose.flat import Finder
+from ml_found.compose.flat import Finder, FlatTerm
 from ml_found.compose.uses import use_formulas
 
 if TYPE_CHECKING:
@@ -49,6 +51,14 @@ SHIFTS = (0.2, 0.4, 0.8, 1.6)
 # データで元の値がほぼ 0 になる課題のため
 SAME = 0.01
 TINY = 1e-6
+
+# 比べる数が多い課題では, SAME の代わりに, SIGNS を数の個数で割った割合を使う.
+# 値を標準誤差の 2 倍ずらすと, 差の 2 乗の平均は 4 / 個数, 差の大きさの平均はそ
+# の半分の割合だけ増える. 測定が多ければ値は細かく決まるので, 1% 増える答えは,
+# 決まった値から大きく外れている. 単精度の丸め誤差に近い割合 (FINEST) より小さ
+# くはしない
+SIGNS = 4
+FINEST = 1e-5
 
 # ずらした値と一緒に変わったとみなす量の, ずらした幅に対する割合と, 文に 1 つず
 # つ並べる数の上限
@@ -108,9 +118,74 @@ class Fitting(Finder):
 
         return moving
 
-    def is_fitting(self, tree: ast.expr) -> bool:
+    def inner(
+        self, tree: ast.expr, close: Callable[[ast.expr], ast.expr],
+        power: Optional[int]
+    ) -> Optional[FlatTerm]:
         """
-        データとの差だけを小さくする式かを返す関数
+        大きさか 2 乗を取る差の, 答えを替えた式を作る関数
+
+        y - a * x - b のように続けて引いた式も, 答えの側と測った側に分ける
+
+        Parameters
+        ----------
+        tree: ast.expr
+            差か, 差の大きさ
+        close: Callable[[ast.expr], ast.expr]
+            替えた式に, 外側の計算を付ける関数
+        power: Optional[int]
+            平均を求める式で, 足りない累乗 (足りていれば None)
+
+        Returns
+        ----------
+        found: Optional[FlatTerm]
+            答えを替えた式 (差でなければ None)
+        """
+        parts = self.addends(tree, 1)
+        sides = [[item for item in parts if self.is_learned(item[1]) == side]
+                 for side in (True, False)]
+        if len(parts) > 1 and all(sides):
+            answer, known = sides
+            tree = ast.BinOp(added(answer), ast.Sub(), added(
+                [(-sign, item) for sign, item in known]
+            ))
+        found = super(Fitting, self).inner(tree, close, power)
+
+        return found
+
+    def addends(
+        self, tree: ast.expr, sign: int
+    ) -> list[tuple[int, ast.expr]]:
+        """
+        足し算と引き算でつないだ式を, 1 つずつに分ける関数
+
+        Parameters
+        ----------
+        tree: ast.expr
+            式
+        sign: int
+            式の全体に掛かる符号 (1 か -1)
+
+        Returns
+        ----------
+        parts: list[tuple[int, ast.expr]]
+            符号と式の組
+        """
+        found = self.written(tree)
+        if isinstance(found, ast.BinOp) and isinstance(
+            found.op, (ast.Add, ast.Sub)
+        ):
+            right = -sign if isinstance(found.op, ast.Sub) else sign
+            parts = [*self.addends(found.left, sign),
+                     *self.addends(found.right, right)]
+        else:
+            parts = [(sign, tree)]
+
+        return parts
+
+    def gaps(self, tree: ast.expr) -> list[FlatTerm]:
+        """
+        データとの差だけを小さくする式の, 差を返す関数
 
         Parameters
         ----------
@@ -119,23 +194,48 @@ class Fitting(Finder):
 
         Returns
         ----------
-        fitting: bool
-            データとの差か, その足し算なら True
+        gaps: list[FlatTerm]
+            データとの差か, その足し算なら, 足した差の全て. ほかの式なら空
         """
         tree = self.written(tree)
         if isinstance(tree, ast.BinOp) and isinstance(tree.op, ast.Add):
-            fitting = self.is_fitting(tree.left) and (
-                self.is_fitting(tree.right)
-            )
+            sides = [self.gaps(tree.left), self.gaps(tree.right)]
+            gaps = sum(sides, []) if all(sides) else []
         else:
-            fitting = self.find(tree) is not None
+            found = self.find(tree)
+            gaps = [] if found is None else [found]
 
-        return fitting
+        return gaps
 
 
-def is_measured(composition: "Composition") -> bool:
+def added(parts: Sequence[tuple[int, ast.expr]]) -> ast.expr:
     """
-    測ったデータとの差だけを小さくする課題かを返す関数
+    符号の付いた式を足し合わせる関数
+
+    Parameters
+    ----------
+    parts: Sequence[tuple[int, ast.expr]]
+        符号 (1 か -1) と式の組
+
+    Returns
+    ----------
+    tree: ast.expr
+        足し算と引き算でつないだ式
+    """
+    (sign, tree), *rest = parts
+    if sign < 0:
+        tree = ast.UnaryOp(ast.USub(), tree)
+    for sign, item in rest:
+        tree = ast.BinOp(tree, ast.Add() if sign > 0 else ast.Sub(), item)
+
+    return tree
+
+
+def measured_gaps(
+    composition: "Composition"
+) -> list[tuple[ast.expr, FlatTerm]]:
+    """
+    測ったデータとの差だけを小さくする課題の, 差を返す関数
 
     Parameters
     ----------
@@ -144,16 +244,51 @@ def is_measured(composition: "Composition") -> bool:
 
     Returns
     ----------
-    measured: bool
-        守る条件が無く, 全ての式がデータとの差を小さくするなら True
+    gaps: list[tuple[ast.expr, FlatTerm]]
+        小さくする式と, その中の差. 守る条件か, データとの差でない式があれば空
     """
-    finder = Fitting(composition, composition.handed)
-    measured = all(
-        term.formula.relation is None and finder.is_fitting(term.formula.tree)
-        for term in composition.terms.values()
-    )
+    finder, gaps = Fitting(composition, composition.handed), []
+    for term in composition.terms.values():
+        found = [] if term.formula.relation else finder.gaps(term.formula.tree)
+        if not found:
+            return []
+        gaps += [(term.formula.tree, gap) for gap in found]
 
-    return measured
+    return gaps
+
+
+def same_share(finisher: Finisher) -> float:
+    """
+    同じくらい合うとみなす, 式の値の増え方の割合を返す関数
+
+    Parameters
+    ----------
+    finisher: Finisher
+        学習を終えた値を持つもの
+
+    Returns
+    ----------
+    share: float
+        比べる数が多いほど小さい割合
+    """
+    composition = finisher.composer.composition
+    count, signs = 0, SIGNS
+    with torch.set_grad_enabled(composition.sloped):
+        scope = finisher.scope(finisher.begin)
+        for tree, gap in measured_gaps(composition):
+            if ast.dump(gap.tree) != ast.dump(gap.square):
+                # 差の大きさの平均か, 2 乗の平均の平方根
+                signs = SIGNS / 2
+            # 1 つの数と測った列を比べる式では, 答えの側は 1 個なので, 測った列
+            # の長さで数える
+            used = composition.reached(tree) & {*composition.handed}
+            count += max(tensor_of(compute(gap.answer, scope)).numel(), *(
+                len(composition.fixed[name]) for name in used
+                if tensor_of(composition.fixed[name]).ndim
+            ), 1)
+    share = min(SAME, max(signs / count, FINEST))
+
+    return share
 
 
 def another_answer(
@@ -174,7 +309,7 @@ def another_answer(
     another: Optional[Another]
         別の答え (見つからないか, 調べない課題なら None)
     """
-    if not can_finish(composer, data) or not is_measured(
+    if not can_finish(composer, data) or not measured_gaps(
         composer.composition
     ):
         return None
@@ -232,7 +367,8 @@ def farthest(
     base, _ = descend(finisher.slope, finisher.begin, low, high,
                       deque(maxlen=MEMORY), MOVES)
     least, pull = finisher.slope(base)
-    way = flattest(finisher, base, pull, least)
+    share = same_share(finisher)
+    way = flattest(finisher, base, pull, least, share)
     if way is None or not math.isfinite(given):
         return None
     lead = int(way.abs().argmax())
@@ -249,13 +385,15 @@ def farthest(
             break
         try:
             flat, total, limit = shifted(finisher, base, start, way, lead,
-                                         side * shift, least)
+                                         side * shift, least, share)
         except Lost:
             if found is None:
                 raise
             break
         # 一番小さい所に届いていなければ, 結果の値も別の答えと同じほど合わない
-        if not abs(total - least) <= limit or given - least > limit:
+        if not abs(total - least) <= limit or given - least > max(
+            limit, SAME * abs(least)
+        ):
             break
         found, start = (flat, lead, given, total), flat
         if shift == room:
@@ -265,7 +403,8 @@ def farthest(
 
 
 def flattest(
-    finisher: Finisher, base: torch.Tensor, pull: torch.Tensor, least: float
+    finisher: Finisher, base: torch.Tensor, pull: torch.Tensor, least: float,
+    share: float
 ) -> Optional[torch.Tensor]:
     """
     答えの近くで, 式の値が一番変わりにくい向きを返す関数
@@ -284,6 +423,8 @@ def flattest(
         その所の勾配
     least: float
         その所の式の合計
+    share: float
+        同じくらい合うとみなす, 式の合計の増え方の割合
 
     Returns
     ----------
@@ -295,7 +436,7 @@ def flattest(
     Lost
         計算の回数の上限に届いた場合
     """
-    rows, raised = [], SAME * abs(least)
+    rows, raised = [], share * abs(least)
     for index in range(len(base)):
         side = 1 if base[index] + NUDGE <= finisher.high[index] else -1
         moved = base.clone()
@@ -328,7 +469,7 @@ def flattest(
 
 def shifted(
     finisher: Finisher, base: torch.Tensor, start: torch.Tensor,
-    way: torch.Tensor, lead: int, shift: float, least: float
+    way: torch.Tensor, lead: int, shift: float, least: float, share: float
 ) -> tuple[torch.Tensor, float, float]:
     """
     1 つの値をずらして止め, 残りの値を合わせ直す関数
@@ -349,6 +490,8 @@ def shifted(
         base からずらす幅
     least: float
         base の式の合計
+    share: float
+        同じくらい合うとみなす, 式の合計の増え方の割合
 
     Returns
     ----------
@@ -363,7 +506,7 @@ def shifted(
     alone = base.clone()
     alone[lead] = base[lead] + shift
     worse, _ = finisher.slope(alone)
-    limit = max(SAME * abs(least), TINY * abs(worse - least))
+    limit = max(share * abs(least), TINY * abs(worse - least))
 
     low, high = finisher.low.clone(), finisher.high.clone()
     low[lead] = high[lead] = alone[lead]

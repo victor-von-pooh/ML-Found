@@ -8,7 +8,7 @@ from typing import (
 
 import torch
 
-from ml_found.compose.checks import untouched
+from ml_found.compose.checks import number_of, untouched
 from ml_found.compose.labels import first_number
 from ml_found.compose.parts import Unknowns
 from ml_found.compose.streams import generator_of
@@ -36,11 +36,22 @@ SIDES = (-0.9, 0.9)
 # の要素がある
 NUDGE, MOSTLY = 1e-3, 0.5
 
-# 動かなかった理由. 式が値を使っていない, 使っていてもどの値でも式の値が同じ, ちょう
-# ど始めの値の所だけ勾配が 0, 始めの値のまわりで勾配が 0, 式の値は変わるのにどこでも
-# 勾配が 0, 勾配はあるのに動かなかった, 分からない
-UNUSED, IDLE, POINT, CUT, FLAT, PULLED, UNKNOWN = (
-    "unused", "idle", "point", "cut", "flat", "pulled", "unknown"
+# 例に出す始めの値を探すときに, 書いた始めの値を範囲の内側へずらす幅 (範囲を -1 か
+# ら 1 に直した値. 範囲の 1 割にあたる)
+SHIFT = 0.2
+
+# 始めの値が近くで一番良いかを見るために, 引いた値の方へずらす割合. 山の底では式の値
+# の変わり方が幅の 2 乗で小さくなるので, 単精度でも差が出るように, NUDGE より広くする
+STEP = 0.02
+
+# 動かなかった理由. 式が値を使っていない, 使っていてもどの値でも式の値が同じ, もう満
+# たしている条件にしか使っていない, 始めの値が近くでは一番良い, ちょうど始めの値の所
+# だけ勾配が 0, 始めの値のまわりで勾配が 0, 式の値は変わるのにどこでも勾配が 0, 勾配
+# はあるのに動かなかった, 分からない. 評価の表にも書くので, 名前を変えるときは読む側
+# も合わせる
+UNUSED, IDLE, MET, BEST, POINT, CUT, FLAT, PULLED, UNKNOWN = (
+    "unused", "idle", "met", "best", "point", "cut", "flat", "pulled",
+    "unknown"
 )
 
 # どの値でも式の値が変わらないときの, 名前の後に続く文
@@ -49,8 +60,7 @@ SAME = (
     "しては使えません。"
 )
 
-# 始めの値が答えになっている値 (もう満たしている条件にしか使わない値など) もあるので,
-# 使えないとは言い切らない
+# 始めの値がたまたま答えになっている値もあるので, 使えないとは言い切らない
 UNSURE = (
     "は、学習の間に 1 度も動かず、始めの値のままです。始めの値がもう答えになってい"
     "るときのほかは、求めた値としては使えません。"
@@ -66,14 +76,21 @@ MESSAGES = {
         "ませんでした。0 を掛けて消している値や、relu、max、min などでいつも選ばれな"
         "い値で起きます。"
     ),
+    MET: (
+        "は、もう満たしている条件にしか使っていないので、学習の間に動かず、始めの値"
+        "のままです。始めの値のままで、条件を守れています。"
+    ),
+    BEST: (
+        "は、始めの値から少し動かすと式の値が悪くなるので、学習の間に動かず、始めの"
+        "値のままです。始めの値が、近くでは一番良い値です。"
+    ),
     POINT: UNSURE + (
         "ちょうど始めの値の所だけ、勾配が 0 でした。0 どうしを掛けている所などで起"
         "きます。"
     ),
     CUT: UNSURE + (
         "始めの値のまわりでは、勾配が 0 でした。relu や max で 0 に切れている所や、"
-        "sigmoid や softmax が 0 か 1 に張り付いている所、もう満たしている条件にし"
-        "か使わない値で起きます。"
+        "sigmoid や softmax が 0 か 1 に張り付いている所で起きます。"
     ),
     FLAT: UNSURE + (
         "ほかの値に変えると式の値は変わりますが、勾配は 0 のままでした。大小の比べ"
@@ -93,16 +110,16 @@ MESSAGES = {
 
 # ほかの始めの値からなら動くときの直し方. 始めの値を書いたか, 引いたかで違う
 SHIFTED = (
-    "ほかの値からなら動くので、動かすには、始めの値 (unknowns の start) を消すか、"
-    "少しずらしてください。"
+    "ほかの値からなら動くので、動かすには、書いた始めの値を消すか、少しずらしてくだ"
+    "さい。"
 )
 WRITTEN = (
-    "ほかの値からなら動くので、動かすには、書いた始めの値 (unknowns の start) を変え"
-    "るか、0 に切れない式にしてください。"
+    "ほかの値からなら動くので、動かすには、書いた始めの値を変えるか、0 に切れない式"
+    "にしてください。"
 )
 DRAWN = (
     "ほかの値からなら動くので、動かすには、勾配が 0 にならない所から始まるように範囲"
-    "か始めの値 (unknowns の start) を決めるか、0 に切れない式にしてください。"
+    "か始めの値を決めるか、0 に切れない式にしてください。"
 )
 
 
@@ -113,19 +130,29 @@ LED = UNSURE + (
 )
 
 
+class Unmoved(NamedTuple):
+    # 動かなかった値と理由を伝える文と, 評価の表の行 (どちらも, 無ければ空)
+    note: str
+    rows: list[dict[str, Any]]
+
+
 class Still(NamedTuple):
-    # 動かなかった要素 (True) と, その理由と, この値だけを変えても勾配が出るか
+    # 動かなかった要素 (True) と, その理由と, この値だけを変えても勾配が出るかと, 勾
+    # 配が出ることを確かめた始めの値 (元の単位. 1 つの数の値だけ. 無ければ None)
     name: str
     marks: torch.Tensor
     reason: str
     alone: bool = False
+    works: Optional[float] = None
 
 
 class Look:
     # 1 つの求める値の, 動かなかった要素と, 調べて分かったこと
-    def __init__(self, marks: torch.Tensor, alone: bool):
-        # 動かなかった要素と, 値を変えると勾配が出た要素を保存
-        self.marks, self.sloped = marks, torch.zeros_like(marks)
+    def __init__(self, marks: torch.Tensor, held: torch.Tensor, alone: bool):
+        # 動かなかった要素と, そのうち範囲の端にある要素と, 値を変えると勾配が出た要
+        # 素を保存
+        self.marks, self.held = marks, held
+        self.sloped = torch.zeros_like(marks)
 
         # 理由 (分かるまでは None), 勾配の出ない要素も計算に使っているか, その値で式
         # の値が変わるか, 残りの件を調べなくても理由が決まったかを保存
@@ -135,6 +162,12 @@ class Look:
         # 動かなかったほかの値を変えずに, この値だけを変えても勾配が出たかを保存 (ほ
         # かに動かなかった値が無ければ, 調べずに True)
         self.alone = alone
+
+        # もう満たしている条件にしか使っていないかと, 始めの値が近くでは一番良いか (
+        # どちらも, 調べるまでは None) と, 勾配が出ることを確かめた始めの値を保存
+        self.met: Optional[bool] = None
+        self.best: Optional[bool] = None
+        self.works: Optional[float] = None
 
     @property
     def rest(self) -> torch.Tensor:
@@ -153,6 +186,21 @@ class Look:
         rest = self.marks & ~self.sloped
 
         return rest
+
+    def release(self, now: torch.Tensor) -> None:
+        """
+        範囲の端で外へ動こうとしている要素を, 動かなかった要素から除く関数
+
+        Parameters
+        ----------
+        now: torch.Tensor
+            要素ごとに, 今の値で勾配が 0 でなければ True
+
+        Returns
+        ----------
+        None
+        """
+        self.marks = self.marks & ~(self.held & now)
 
     def add(self, near: torch.Tensor, far: torch.Tensor) -> None:
         """
@@ -192,16 +240,25 @@ class Look:
         told: list[Still]
             理由ごとの要素
         """
-        if self.reason and finished and not self.settled:
+        reason = self.reason or (
+            (FLAT if self.changed else IDLE) if self.used
+            else UNUSED if finished else UNKNOWN
+        )
+        if self.met and reason in (POINT, CUT, FLAT):
+            reason = MET
+        elif self.best and reason == POINT:
+            reason = BEST
+        if reason == UNKNOWN:
+            # 端にある要素は, 外へ動こうとしているだけのことが多い
+            self.marks = self.marks & ~self.held
+        if not self.marks.any():
+            told = []
+        elif self.reason and finished and not self.settled:
             # 残りの要素は, どの件の計算にも使っていない
-            told = [Still(name, self.sloped, self.reason, self.alone),
+            told = [Still(name, self.sloped, reason, self.alone, self.works),
                     Still(name, self.rest, UNUSED)]
         else:
-            reason = self.reason or (
-                (FLAT if self.changed else IDLE) if self.used
-                else UNUSED if finished else UNKNOWN
-            )
-            told = [Still(name, self.marks, reason, self.alone)]
+            told = [Still(name, self.marks, reason, self.alone, self.works)]
 
         return told
 
@@ -232,7 +289,8 @@ def at_ends(
     """
     範囲の端にある要素を調べる関数
 
-    端で始めた値は, 端の外へ動こうとしている間も, 端から動かない
+    端で始めた値は, 端の外へ動こうとしている間も, 端から動かない. 勾配が 0 で動かな
+    かったのかは, 今の値で勾配を求めて見分ける
 
     Parameters
     ----------
@@ -260,12 +318,12 @@ def at_ends(
     return held
 
 
-def unmoved_note(
+def unmoved_values(
     composer: "Composer", before: Mapping[str, torch.Tensor],
     loader: Iterable[Mapping[str, Any]]
-) -> str:
+) -> Unmoved:
     """
-    学習で 1 度も動かなかった求める値を伝える, 結果の読み方の文を返す関数
+    学習で 1 度も動かなかった求める値と理由を, 伝える文と表の行にする関数
 
     Parameters
     ----------
@@ -278,33 +336,42 @@ def unmoved_note(
 
     Returns
     ----------
-    note: str
-        文 (無ければ空)
+    unmoved: Unmoved
+        文と行 (無ければ, どちらも空)
     """
-    marks = still_marks(composer, before)
-    if not marks:
-        return ""
-    unknowns, parts = composer.model.unknowns, {}
-    found = reasons_of(composer, marks, loader)
-    first = "、".join(still.name for still in found if still.alone)
-    for name, still, reason, alone in found:
-        message = MESSAGES[reason]
-        if reason in (POINT, CUT) and first and not alone:
+    marks = still_marks(composer, before, ends=True)
+    found = reasons_of(composer, marks, loader) if marks else []
+    if not found:
+        return Unmoved("", [])
+    unknowns, parts, rows = composer.model.unknowns, {}, []
+    first = "、".join(still.name for still in found
+                     if still.alone and still.reason not in (MET, BEST))
+    for still in found:
+        name, message = still.name, MESSAGES[still.reason]
+        led = bool(still.reason in (POINT, CUT) and first and not still.alone)
+        if led:
             message = LED.format(first)
-        elif reason in (POINT, CUT):
+        elif still.reason in (POINT, CUT):
             message += DRAWN if name not in unknowns.begun else (
-                SHIFTED if reason == POINT else WRITTEN
+                SHIFTED if still.reason == POINT else WRITTEN
             )
 
         # 全ての要素が動かなかった値は, 名前だけを書く
-        parts.setdefault(message, {})[name] = "" if still.all() else (
-            still_text(unknowns, name, still)
+        text = "" if still.marks.all() else (
+            still_text(unknowns, name, still.marks)
         )
+        parts.setdefault(message, {})[name] = text
+        rows.append({
+            "name": name, "part": text.strip(), "reason": still.reason,
+            "led": led, "begun": name in unknowns.begun,
+            "start": number_of(unknowns.settings[name].get("start")),
+            "works": None if led else still.works
+        })
     note = "".join(f"求める値の {listed(texts)}{message}"
                    for message, texts in parts.items())
     composer.logger.warning(note)
 
-    return note
+    return Unmoved(note, rows)
 
 
 def listed(texts: Mapping[str, str]) -> str:
@@ -330,7 +397,8 @@ def listed(texts: Mapping[str, str]) -> str:
 
 
 def still_marks(
-    composer: "Composer", before: Mapping[str, torch.Tensor]
+    composer: "Composer", before: Mapping[str, torch.Tensor],
+    ends: bool = False
 ) -> dict[str, torch.Tensor]:
     """
     学習で 1 度も動かなかった要素を, 求める値ごとに調べる関数
@@ -341,6 +409,8 @@ def still_marks(
         学習を終えた Composer
     before: Mapping[str, torch.Tensor]
         学習を始める直前の値
+    ends: bool = False
+        範囲の端で始めて, 端のままの要素も含めるか
 
     Returns
     ----------
@@ -354,9 +424,9 @@ def still_marks(
         return {}
     for name, begun in before.items():
         value = unknowns.scaled[name].detach()
-        still = (value == begun.to(value.device)) & ~at_ends(
-            unknowns, name, value
-        )
+        still = value == begun.to(value.device)
+        if not ends:
+            still &= ~at_ends(unknowns, name, value)
         if composer.starts is not None:
             # 1 つ目の軸は, 始めの値の違う組
             still = still[int(unknowns.leader)]
@@ -433,8 +503,9 @@ def reasons_of(
         name: torch.where(still, draw[name].to(still.device), values[name])
         for name, still in marks.items()
     }} for draw in draws]
-    looks = {name: Look(still, len(marks) == 1)
-             for name, still in marks.items()}
+    looks = {name: Look(still, still & at_ends(
+        joint.unknowns, name, values[name]
+    ), len(marks) == 1) for name, still in marks.items()}
     limit, finished = perf_counter() + SECONDS, False
     try:
         with untouched(joint):
@@ -534,10 +605,18 @@ def look_at(
                for name, look in hits.items()) or perf_counter() > limit:
             break
     for name, look in hits.items():
+        look.release(now[name])
+        if not look.marks.any():
+            look.settled = True
+            continue
         if bool((now[name] & look.marks).any()):
             look.reason, look.settled = PULLED, True
             continue
         look.add(close[name], far[name])
+        if look.met is not False:
+            look.met = is_met(composer, made, name, values)
+        if look.best is not False and look.reason == POINT:
+            look.best = is_best(composer, made, name, values, tried)
         left = bool(look.rest.any()) and is_used(
             composer, made, name, look.rest, values, tried[0], base
         )
@@ -546,6 +625,200 @@ def look_at(
             left or not bool(look.rest.any())
         )
         tell_apart(composer, made, name, look, values, tried, base, limit)
+        if look.works is None and look.reason is not None and not (
+            look.met or look.best
+        ):
+            look.works = working_start(composer, made, name, looks, values,
+                                       tried, limit)
+
+
+def is_met(
+    composer: "Composer", made: Mapping[str, Any], name: str,
+    values: Mapping[str, torch.Tensor]
+) -> bool:
+    """
+    求める値を, もう満たしている条件にしか使っていないかを返す関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    made: Mapping[str, Any]
+        1 回分の値
+    name: str
+        求める値の名前
+    values: Mapping[str, torch.Tensor]
+        名前から, 今の値
+
+    Returns
+    ----------
+    met: bool
+        条件にだけ使っていて, どの条件も破っていなければ True
+    """
+    composition = composer.composition
+    terms = {key: term for key, term in composition.terms.items()
+             if (term.moves is None or name in term.moves)
+             and name in composition.uses(term.formula)}
+    if not terms or any(term.formula.relation is None
+                        for term in terms.values()):
+        return False
+    breaches = composition.breaches(composition.scope(
+        composer.model, made, generator_of("trial"), values
+    ))
+    met = all(float(breaches[key]) == 0 for key in terms)
+
+    return met
+
+
+def is_best(
+    composer: "Composer", made: Mapping[str, Any], name: str,
+    values: Mapping[str, torch.Tensor],
+    tried: Sequence[Mapping[str, torch.Tensor]]
+) -> bool:
+    """
+    始めの値が, 近くのどの値よりも良いかを返す関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    made: Mapping[str, Any]
+        1 回分の値
+    name: str
+        求める値の名前
+    values: Mapping[str, torch.Tensor]
+        名前から, 今の値
+    tried: Sequence[Mapping[str, torch.Tensor]]
+        組ごとの, 名前から引き直した値 (この向きへ少しずらす)
+
+    Returns
+    ----------
+    best: bool
+        この値だけをどの向きへずらしても, 小さくする値が大きくなれば True. 0 どうしの
+        掛け算のように, 片方だけでは変わらなければ False
+    """
+    begun, now = values[name], cost_of(composer, made, name, values)
+    best = all(cost_of(composer, made, name, {
+        **values, name: begun + STEP * (item[name] - begun)
+    }) > now for item in tried)
+
+    return best
+
+
+def cost_of(
+    composer: "Composer", made: Mapping[str, Any], name: str,
+    values: Mapping[str, torch.Tensor]
+) -> float:
+    """
+    1 つの求める値を動かす式の, 小さくする値の合計を返す関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    made: Mapping[str, Any]
+        1 回分の値
+    name: str
+        求める値の名前
+    values: Mapping[str, torch.Tensor]
+        名前から, 範囲を -1 から 1 に直した値
+
+    Returns
+    ----------
+    cost: float
+        合計
+    """
+    composition = composer.composition
+    with torch.set_grad_enabled(composition.sloped):
+        scope = composition.scope(composer.model, made, generator_of("trial"),
+                                  values)
+        shares = composition.shares(scope, composition.losses(scope))
+        cost = float(sum(
+            shares[term].detach()
+            for moves, names in composition.groups().items()
+            if moves is None or name in moves for term in names
+        ))
+
+    return cost
+
+
+def working_start(
+    composer: "Composer", made: Mapping[str, Any], name: str,
+    looks: Mapping[str, Look], values: Mapping[str, torch.Tensor],
+    tried: Sequence[Mapping[str, torch.Tensor]], limit: float
+) -> Optional[float]:
+    """
+    直し方の例に出すために, 勾配が出る始めの値を 1 つ探す関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    made: Mapping[str, Any]
+        1 回分の値
+    name: str
+        求める値の名前
+    looks: Mapping[str, Look]
+        動かなかった値の名前から, 分かったこと
+    values: Mapping[str, torch.Tensor]
+        名前から, 今の値
+    tried: Sequence[Mapping[str, torch.Tensor]]
+        組ごとの, 名前から引き直した値
+    limit: float
+        調べるのをやめる時刻
+
+    Returns
+    ----------
+    start: Optional[float]
+        元の単位の値. 今の値の近くから先に探す. 見つからないか, 1 つの実数でない値な
+        ら None. この値だけを変えても勾配が出なければ, 動かなかった値を全て一緒に変え
+        たときの値
+    """
+    unknowns = composer.model.unknowns
+    if values[name].numel() > 1 or values[name].is_complex():
+        return None
+    near = {**values, **{other: shifted(unknowns, other, values[other])
+                         for other in looks}}
+    for item in (near, *tried):
+        given = {**values, name: item[name]} if looks[name].alone else item
+        if bool(slopes_of(composer, made, given)[name].any()):
+            start = float(unknowns.actual({name: item[name]})[name])
+            return start
+        if perf_counter() > limit:
+            break
+
+    return None
+
+
+def shifted(
+    unknowns: Unknowns, name: str, value: torch.Tensor
+) -> torch.Tensor:
+    """
+    求める値を, 範囲の内側へ少しずらす関数
+
+    Parameters
+    ----------
+    unknowns: Unknowns
+        求める値
+    name: str
+        名前
+    value: torch.Tensor
+        範囲を -1 から 1 に直した値
+
+    Returns
+    ----------
+    moved: torch.Tensor
+        ずらした値 (範囲の片側だけがある値は, その端から離れる向き)
+    """
+    low, high = unknowns.ends(name, value.device) \
+        if name in unknowns.loose() else (-1.0, 1.0)
+    if (low is None) == (high is None):
+        step = torch.where(value.real > 0, -SHIFT, SHIFT)
+    else:
+        step = SHIFT if high is None else -SHIFT
+    moved = value + step
+
+    return moved
 
 
 def tell_apart(

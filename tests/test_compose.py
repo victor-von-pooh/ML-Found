@@ -232,7 +232,7 @@ def learn(
     device: str = "cpu", optimizer: str = "Adam", seed: int = 42,
     batch_size: Optional[int] = None, remake: Optional[Callable] = None,
     row_names: Optional[dict] = None, scheduler: Optional[dict] = None,
-    sample_rates: Optional[dict] = None,
+    sample_rates: Optional[dict] = None, written: Optional[dict] = None,
     **trainer: object
 ) -> tuple[Composer, Path]:
     """
@@ -272,6 +272,8 @@ def learn(
         config の scheduler (settle を書いたときは使わない)
     sample_rates: Optional[dict] = None
         音のデータのサンプリング周波数
+    written: Optional[dict] = None
+        config の data に足す項目 (名前ごとの, データセットの中の名前など)
     trainer: object
         config の trainer に足す項目
 
@@ -290,6 +292,8 @@ def learn(
     }
     if batch_size is not None:
         config["data"] = {"batch_size": batch_size}
+    if written is not None:
+        config["data"] = {**config.get("data", {}), **written}
     if settle:
         scheduler = {"name": "CosineAnnealingLR", "params": {"T_max": "auto"}}
     if scheduler is not None:

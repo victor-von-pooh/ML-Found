@@ -265,6 +265,10 @@ class Use:
         # 使うときに, 計算する代わりに測った値を渡す名前と, 読み方を借りるデータ
         # の名前を保存 (配列か表で渡すなら None)
         self.takes = takes_of(item, self.shape)
+
+        # 1 件が表の何行かになるデータで, 値が何の表の 1 行ごとか (書いていなけれ
+        # ば None) を保存
+        self.table = item.get("table")
         beside = item.get("beside")
         self.beside = None if beside is None else [
             read_formula(text, models) for text in beside
@@ -2757,6 +2761,12 @@ def use_errors(
             errors.append(
                 f"使う値「{name}」の rows には、行の名前の種類を 1 つだけ書いてく"
                 "ださい。名前の並びは、学習のスクリプトから渡します。"
+            )
+            continue
+        if not isinstance(item.get("table") or "", str):
+            errors.append(
+                f"使う値「{name}」の table には、値が何の表の 1 行ごとかを、表の"
+                "名前 1 つで書いてください。"
             )
             continue
         try:

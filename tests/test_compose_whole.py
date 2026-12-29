@@ -489,6 +489,12 @@ def test_rays_are_measured_photo_by_photo(light: str, most: int) -> None:
     # 件ごとの場所, 全ての件で同じ場所, 件に依らない格子
     ("resample(sound, spots)", 9, True), ("resample(image, same)", 6, True),
     ("resample(tile, spots @ [[0.1, 0.1]])", 9, True),
+    # 最後の 2 つの軸, 並べた広がりの数の軸, 書いた軸だけをぼかす式
+    ("blur(image, 1.5)", 128, True), ("blur(image, [1, 2, 0.5])", 128, True),
+    ("blur(sound, 2, dim=1)", 64, True), ("blur(image, 2, dim=-3)", 128, True),
+    # 件の並ぶ軸もぼかす式
+    ("blur(sound, 2)", 64, False), ("blur(image, 2, dim=0)", 128, False),
+    ("blur(square, [1, 0, 1])", 96, False),
     # 件ごとに違う重みと, 件の並ぶ軸に沿って掛ける重み
     ("conv(sound, each)", 62, False), ("conv(alone, line)", 1, False),
     # 件に並ぶ 1 列に合わせた長さ
@@ -501,9 +507,9 @@ def test_filters_are_measured_row_by_row(
     formula: str, size: int, apart: bool
 ) -> None:
     """
-    畳み込み, 音に戻す式, 決めた場所の値を取り出す式は, 件ごとに決まるときだけ
-    1 回の件数ずつ計算し, どの書き方でも全件を 1 回で渡したときと同じ値になるこ
-    とを確かめる関数
+    畳み込み, 音に戻す式, 決めた場所の値を取り出す式, ぼかす式は, 件ごとに決まる
+    ときだけ 1 回の件数ずつ計算し, どの書き方でも全件を 1 回で渡したときと同じ値
+    になることを確かめる関数
 
     Parameters
     ----------

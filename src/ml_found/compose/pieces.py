@@ -30,9 +30,10 @@ EACH = (
 REDUCERS = ("mean", "sum", "prod", "max", "min", "var", "std", "norm",
             "logsumexp", "count", "argmax", "argmin")
 
-# 1 つの軸に沿って計算し, 軸の数は変えない関数 (書かなければ最後の軸)
+# 1 つの軸に沿って計算し, 軸の数は変えない関数 (書かなければ最後の軸. blur だけ
+# は, 書かなければ最後の 2 つか 3 つの軸)
 ALONG = ("softmax", "log_softmax", "roll", "diff", "cumsum", "cumprod",
-         "sort", "argsort", "fft", "ifft")
+         "sort", "argsort", "fft", "ifft", "blur")
 
 # 最後の軸か, 最後の 2 つの軸だけを使う関数と, 使う軸の数
 LAST = {"cosine": 1, "cross": 1, "pick": 1, "stft": 1, "istft": 2, "fft2": 2,
@@ -660,6 +661,10 @@ class Reader:
             return WHOLE
         if name in LAST:
             return side if side < ndim - LAST[name] else WHOLE
+        if name == "blur" and dim is None:
+            # ぼかす軸の数は, 広がりが 1 つの数なら 2 つ, 並びならその数
+            count = max(2, tensor_of(self.value(tree.args[1])).numel())
+            return side if not others and side < ndim - count else WHOLE
         if name not in (*REDUCERS, *ALONG) or others or (
             name in REDUCERS and dim is None
         ):

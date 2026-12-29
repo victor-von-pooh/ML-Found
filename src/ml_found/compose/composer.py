@@ -302,6 +302,9 @@ class Composer(Trainer):
         """
         検証の乱数を毎回同じ値から始め, 測る式を計算する準備をする関数
 
+        求める値の大きさは, 途中からの再開で読み直した後の値を記録するために, こ
+        こで記録する
+
         Parameters
         ----------
         phase: str
@@ -312,6 +315,9 @@ class Composer(Trainer):
         None
         """
         super(Composer, self).on_epoch_start(phase)
+        units = units_of(self.model.unknowns)
+        if units and not self.run_status.data.get("units"):
+            self.run_status.update(force=True, units=units)
         self.generator, self.gauge = None, None
         if phase != "train":
             self.generator = self.composition.generator(phase)
@@ -1333,6 +1339,27 @@ def even_scales(
         )
 
     return scales
+
+
+def units_of(unknowns: Unknowns) -> dict[str, float]:
+    """
+    1 から変えた, 求める値の大きさを返す関数
+
+    Parameters
+    ----------
+    unknowns: Unknowns
+        求める値
+
+    Returns
+    ----------
+    units: dict[str, float]
+        求める値の名前から, 1 として動かす大きさ (整数や順番を試しながら探す課題
+        の値は, 大きさを持たないので空)
+    """
+    units = {name: float(f"{size:.6g}") for name, size
+             in zip(unknowns.settings, unknowns.sizes.tolist()) if size != 1}
+
+    return units
 
 
 def weights_note(composer: Composer) -> str:

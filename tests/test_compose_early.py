@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from torch import nn
 from test_compose import learn, solution
 
 from ml_found.compose import definition_errors
@@ -169,6 +170,29 @@ def test_rows_that_change_are_refused(
         plan["terms"]["small"] = {"formula": "mean(q^2)"}
     error = definition_errors(plan, given=WALK)[0]
     assert text in error
+
+
+def test_row_of_a_model_is_refused() -> None:
+    """
+    モデルで計算する途中の量を始めの値に書くと, 使うモデルの名前を理由に入れて伝
+    えることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    plan = walk_plan("path + 2 * rise", models={"f": {"inputs": ["path"]}},
+                     values={"rise": "f(path)"},
+                     terms={"fit": {"formula": "mean((f(path) - p)^2)"}})
+    error = definition_errors(plan, {"f": nn.Linear(2, 2)}, given=WALK)[0]
+    assert error.startswith(
+        "「p」の始めの値: rise の計算には、学習の前に決まらない モデル f が要るの"
+        "で、使えません。"
+    )
 
 
 def test_other_states_of_the_loop_are_left_out() -> None:

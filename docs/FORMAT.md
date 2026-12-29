@@ -165,6 +165,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 | `seed` | 整数か null | 乱数のシード |
 | `device` | 文字 | 学習したデバイス |
 | `optimizers` | リストか null | Optimizer ごとの辞書. `name` (名前付きの Optimizer の名前, 1 つの場合は null), `optimizer` (クラスの名前), `modules` (その Optimizer が更新する部分の名前のリスト, 1 つの場合は null), `scheduler` (クラスの名前, 使わない場合は null), `scheduler_params` (Scheduler の主な引数の辞書, 使わない場合は null. 下の「Scheduler の引数」). `Trainer` を作れなかった場合は null. パラメータが無いモデルでは空のリスト |
+| `units` | 辞書か null | 値を直接求める課題で, 範囲の無い求める値の名前から, 1 として動かした大きさ. 1 回の更新で動く幅は, 学習率にこの大きさを掛けたもの. 大きさを 1 から変えた値だけを並べ, 1 つも無ければ null |
 | `error` | 文字か null | 止まった原因のエラー |
 
 - `monitor`, `mode`, `select_best` は, 学習で使った値. 式を config に書いた課題 (`compose`) では, 書いていなければ ML-Found が課題を見て決めることがあり, 決めた値は `config.yaml` には書かない. 選び方を知りたいときは `run.json` を読む

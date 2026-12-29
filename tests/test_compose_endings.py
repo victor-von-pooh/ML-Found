@@ -1,5 +1,9 @@
-# 値を直接求める課題で, 答えに届く前に学習が終わったことを伝えるかのテスト
+# 値を直接求める課題で, 答えに届く前に学習が終わったことと, モデルを学習する課
+# 題で, 値が良くなり続けている途中で学習が終わったことを伝えるかのテスト
+import math
+import random
 from pathlib import Path
+from typing import Callable, Optional
 
 import pytest
 import torch
@@ -7,8 +11,12 @@ from test_compose import Net, evaluation, learn, solution
 
 from ml_found import load_evaluations
 from ml_found.compose import composer as composing
+from ml_found.compose.endings import (
+    goodness_of, growing_ending, growth_of
+)
 
 MOVING, RIVAL = "動いている途中で学習が終わった", "良し悪しの目安にはなりません"
+GROWING = "良くなり続けています"
 
 # 左の辺の真ん中から熱を逃がす板. 材料を 3 割だけ置いて, 平均の温度を下げる
 PLATE = {
@@ -295,7 +303,8 @@ def test_learning_is_unchanged(
 
 def test_models_are_not_told(tmp_path: Path) -> None:
     """
-    モデルを学習する課題では, 途中の値を写さず, 何も伝えないことを確認する関数
+    モデルを学習する課題では, 途中の値を写さず, 確認に使う値が無ければ何も伝え
+    ないことを確認する関数
 
     Parameters
     ----------
@@ -314,6 +323,7 @@ def test_models_are_not_told(tmp_path: Path) -> None:
     composer, run_dir = learn(tmp_path, definition, {"u": Net(1, 1)},
                               epochs=4, rate=2e-2)
     assert composer.midway is None and MOVING not in told(run_dir)
+    assert GROWING not in told(run_dir) and "moving" not in tables(run_dir)
 
 
 def test_rival_of_stopped_terms_is_told(tmp_path: Path) -> None:
@@ -333,3 +343,229 @@ def test_rival_of_stopped_terms_is_told(tmp_path: Path) -> None:
     for name, wanted in (("競争", True), ("抵抗", False)):
         _, run_dir = learn(tmp_path / name, SETTLED[name][0], epochs=1)
         assert (RIVAL in told(run_dir)) == wanted
+
+
+def wave(epoch: int, size: float) -> float:
+    """
+    エポックごとに向きを変える, 決まった揺れを返す関数
+
+    Parameters
+    ----------
+    epoch: int
+        エポック
+    size: float
+        揺れの大きさ
+
+    Returns
+    ----------
+    value: float
+        揺れ
+    """
+    value = size * math.sin(2.4 * epoch)
+
+    return value
+
+
+@pytest.mark.parametrize(("value", "side", "known"), [
+    # ゆっくり減る誤差と, 1 に近い割合. 割合は, 値の大きさとの比では 3% も良く
+    # ならないが, 始めから良くなった量の 2 割ほどが, 残りの 6 割にある
+    (lambda e: 0.3 + 0.3 * math.exp(-e / 60), "lower", None),
+    (lambda e: 0.99 - 0.1 * math.exp(-e / 40), "higher", None),
+    # 負の値と, 大きな定数を足した値
+    (lambda e: -5 + 2 * math.exp(-e / 60), "lower", None),
+    (lambda e: -120 - 80 * math.exp(-e / 60), "higher", None),
+    (lambda e: 1000 + math.exp(-e / 60), "lower", None),
+    # 0 をまたいで良くなる値
+    (lambda e: -1 + 2 * math.exp(-e / 80), "lower", None),
+    # 向きを書かず, 正しい値を書いた値. 近づいていれば, どちらの側からでもよい
+    (lambda e: 0.4 + math.exp(-e / 60), None, 0.4),
+    (lambda e: 0.4 - math.exp(-e / 60), None, 0.4),
+    # 揺れながら良くなる値
+    (lambda e: 0.3 + 0.3 * math.exp(-e / 60) + wave(e, 0.02), "lower", None)
+])
+def test_growing_value_is_found(
+    value: Callable[[int], float], side: Optional[str],
+    known: Optional[float]
+) -> None:
+    """
+    学習の終わりまで良くなり続けた値を, 前と後の値と一緒に返すことを確認する関
+    数
+
+    Parameters
+    ----------
+    value: Callable[[int], float]
+        エポックから値を返す関数
+    side: Optional[str]
+        良い向き
+    known: Optional[float]
+        既に分かっている最良の値
+
+    Returns
+    ----------
+    None
+    """
+    points = [(epoch, value(epoch)) for epoch in range(1, 151)]
+    growth = growth_of(points, goodness_of(side, known))
+    assert (growth["since"], growth["until"]) == (60, 150)
+    assert growth["before"] == pytest.approx(value(57), rel=0.1)
+    assert growth["after"] == pytest.approx(value(147), rel=0.1)
+
+    # 逆の向きなら, 悪くなり続けた値
+    turned = {"lower": "higher", "higher": "lower"}.get(side)
+    if turned:
+        assert growth_of(points, goodness_of(turned, None)) is None
+
+
+@pytest.mark.parametrize("value", [
+    # 0 の近くまで下がった後の小さな揺れと, 始めから 0 の近くで揺れるだけの値
+    lambda e: math.exp(-e / 4) + abs(wave(e, 1e-4)), lambda e: wave(e, 1e-3),
+    # 0 の近くで, 残りがさらに半分になっても, 始めから見ればとても小さい
+    lambda e: math.exp(-e / 4) + 1e-3 * math.exp(-e / 100),
+    # 負の値のまわりで揺れるだけの値と, 負の側で悪くなる値
+    lambda e: -3 + wave(e, 0.3), lambda e: -3 - 2 * math.exp(-e / 60),
+    # 見始める前に止まった値と, 残りの前半で良くなって, そこで止まった値
+    lambda e: 0.3 + 0.3 * math.exp(-e / 8),
+    lambda e: 0.3 + 0.3 * max(1 - e / 90, 0),
+    # 悪くなってから戻っただけの値
+    lambda e: 0.3 + 0.2 * math.sin(math.pi * e / 150),
+    # 変わらない値と, 数にならなかった値
+    lambda e: 0.0, lambda e: math.nan if e == 100 else 1 / e
+])
+def test_settled_value_is_not_growing(value: Callable[[int], float]) -> None:
+    """
+    揺れているだけの値, もう止まった値, 悪くなった値を, 良くなり続けているとは
+    みなさないことを確認する関数
+
+    Parameters
+    ----------
+    value: Callable[[int], float]
+        エポックから, 小さいほど良い値を返す関数
+
+    Returns
+    ----------
+    None
+    """
+    points = [(epoch, value(epoch)) for epoch in range(1, 151)]
+    assert growth_of(points, goodness_of("lower", None)) is None
+
+
+def test_unclear_growth_is_not_found() -> None:
+    """
+    たまたま良くなったように見える値, 記録の少ない値, 良い向きの分からない値で
+    は, 良くなり続けているとはみなさないことを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # -3 のまわりで揺れているだけなのに, 前より後が 0.26 小さくなった並び
+    draws = random.Random(0)
+    shaken = [(epoch, draws.gauss(-3, 0.3)) for epoch in range(1, 61)]
+    assert growth_of(shaken, goodness_of("lower", None)) is None
+
+    short = [(epoch, 1 / epoch) for epoch in range(1, 10)]
+    assert growth_of(short, goodness_of("lower", None)) is None
+    assert goodness_of(None, None) is None
+
+
+# 曲線をモデルで学ぶ課題. 確認に使う値だけを, 元の曲線とのずれで測る
+CURVE = {
+    "places": {"x": [-3, 3]}, "points": 64, "check_points": 64, "steps": 2,
+    "models": {"u": {}},
+    "terms": {"合わせる": {"formula": "mse(u(x), sin(2 * x))"}},
+    "measures": {"ずれ": {"formula": "sqrt(mse(u(x), sin(2 * x)))",
+                          "better": "lower"},
+                 "大きさ": {"formula": "mean(u(x)^2)"}}
+}
+
+
+def test_growing_model_is_told(tmp_path: Path) -> None:
+    """
+    モデルを学習する課題で, 値が良くなり続けている途中で学習が終わったら, 警告
+    にせずに伝え, 評価の表にも残すことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composer, run_dir = learn(tmp_path, CURVE, {"u": Net(1, 1)}, epochs=40,
+                              rate=2e-3, settle=True)
+    row, = evaluation(run_dir, "moving")["rows"]
+    assert (row["name"], row["kind"]) == ("ずれ", "確認に使う値")
+    assert (row["since"], row["until"]) == (16, 40)
+    assert row["before"] > row["after"] > 0
+    log = (run_dir / "train.log").read_text(encoding="utf-8")
+    seen = f"6 割でも、ずれ の検証の値が {row['before']:.4g} から "
+    for text in (told(run_dir), log):
+        assert seen in text and GROWING in text
+        assert "エポックを増やして" in text
+        assert MOVING not in text
+    assert "WARNING" not in next(
+        line for line in log.splitlines() if GROWING in line
+    )
+
+    # 見始める前の時点を答えに選んだら, 後の値は答えと関係が無い
+    composer.checkpoint.best_epoch = 16
+    assert not growing_ending(composer).rows
+    composer.checkpoint.best_epoch = 17
+    assert growing_ending(composer).rows
+
+
+def test_early_stopped_model_is_told_to_wait(tmp_path: Path) -> None:
+    """
+    Early Stopping で早く終えた学習では, エポックでなく, 待つ回数を増やすことを
+    勧めることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # どんなに良くなっても改善とみなさない幅にして, 決まったエポックで止める
+    stopping = {"use": True, "patience": 30, "min_delta": 100.0}
+    composer, run_dir = learn(tmp_path, CURVE, {"u": Net(1, 1)}, epochs=400,
+                              rate=2e-3, early_stopping=stopping)
+    row, = evaluation(run_dir, "moving")["rows"]
+    assert composer.early_stopping.stopped and row["until"] == 31
+    assert "待つ回数 (trainer.early_stopping.patience) を増やして" in (
+        told(run_dir)
+    )
+    assert "エポックを増やして" not in told(run_dir)
+
+
+def test_fixed_model_is_not_told(tmp_path: Path) -> None:
+    """
+    学習しないモデルだけを使って値を求める課題では, 良くなり続けていたことを伝
+    えないことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "models": {"u": {"frozen": True}}, "steps": 1,
+        "unknowns": {"z": {"shape": [1], "low": -3, "high": 3}},
+        "terms": {"差": {"formula": "sum((u(z) - 5)^2)"}},
+        "measures": {"残り": {"formula": "sum((u(z) - 5)^2)",
+                              "better": "lower"}}
+    }
+    _, run_dir = learn(tmp_path, definition, {"u": Net(1, 1)}, epochs=40)
+    assert GROWING not in told(run_dir)

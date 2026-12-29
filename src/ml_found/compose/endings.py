@@ -1,10 +1,15 @@
-# 値を直接求める課題で, 答えに届く前に学習が終わったかを調べる部分. 学習の途中
-# の求める値を 1 回だけ写しておき, 学習の後の値と比べる. 学習の計算は変えない
+# 値が良くなる途中で学習が終わったかを調べる部分. 学習の計算は変えない. 値を直
+# 接求める課題では, 学習の途中の求める値を 1 回だけ写しておき, 学習の後の値と比
+# べる. モデルを学習する課題では, 確認に使う値の記録を見る
+import math
+import statistics
 from typing import (
-    TYPE_CHECKING, Any, Iterable, NamedTuple, Optional, Sequence
+    TYPE_CHECKING, Any, Callable, Iterable, NamedTuple, Optional, Sequence
 )
 
 import torch
+
+from ml_found.compose.definition import learned_models
 
 if TYPE_CHECKING:
     from ml_found.compose.composer import Composer
@@ -27,6 +32,28 @@ SMALL = 1e-3
 # この割合を掛けた量より大きく変わっているかを見る
 LATE = 0.1
 
+# モデルを学習する課題で, 値を見始める所 (学習の長さの割合). 学習率をだんだん下
+# げる課題では, 終わりの方だけを見ると, 学習が足りなくても値が動かない
+GROWTH_SINCE = 0.4
+
+# その後に値が良くなった量が, 値の大きさのこの割合以上なら, 良くなり続けている
+# 途中とみなす. 1 に近い割合や, 大きな定数を足した値は, 大きく良くなっても値の
+# 大きさとの比が小さいので, 最初の記録から良くなった量のこの割合以上でもよい
+GROWN = 0.03
+
+# 0 に近い値は, 小さな揺れでも値の大きさとの比が大きくなるので, 最初の記録から
+# 良くなった量の, この割合より小さい良くなり方は数えない
+TRIVIAL = 0.002
+
+# 良くなった量が, 揺れ (直線を当てはめた残りの標準偏差) のこの倍に届かなければ,
+# たまたまとみなす
+SHAKEN = 2
+
+# 値を見るのに要る記録の数と, 前と後の値をならす記録の数の下限と割合
+FEWEST = 10
+SMOOTHED = 3
+SMOOTHED_SHARE = 0.05
+
 
 class Midway(NamedTuple):
     """
@@ -41,9 +68,9 @@ class Midway(NamedTuple):
 
 class Ending(NamedTuple):
     """
-    動いている途中で学習が終わったかの読み方
+    値が動いているか, 良くなり続けている途中で学習が終わったかの読み方
 
-    note は結果の読み方の文, rows は動いていた値の行. 途中でなければどちらも空
+    note は結果の読み方の文, rows はその値の行. 途中でなければどちらも空
     """
 
     note: str = ""
@@ -295,5 +322,142 @@ def moving_ending(composer: "Composer", data: Iterable[str]) -> Ending:
         "す。エポックを増やして学習し直してください。", [reading]
     )
     composer.logger.warning(ending.note)
+
+    return ending
+
+
+def goodness_of(
+    side: Optional[str], known: Optional[float]
+) -> Optional[Callable[[float], float]]:
+    """
+    確認に使う値を, 大きいほど良い数に直す関数を返す関数
+
+    Parameters
+    ----------
+    side: Optional[str]
+        良い向き (lower か higher. 書いていなければ None)
+    known: Optional[float]
+        既に分かっている最良の値 (書いていなければ None)
+
+    Returns
+    ----------
+    goodness: Optional[Callable[[float], float]]
+        値を直す関数. 向きが無ければ, 分かっている値に近いほど良いとみなす. ど
+        ちらも無い値は, 良くなったかが分からないので None
+    """
+    if side is not None:
+        sign = 1 if side == "higher" else -1
+        return lambda value: sign * value
+    goodness = None if known is None else (
+        lambda value: -abs(value - known)
+    )
+
+    return goodness
+
+
+def growth_of(
+    points: Sequence[tuple[int, float]], goodness: Callable[[float], float]
+) -> Optional[dict[str, float]]:
+    """
+    値が, 学習の終わりまで良くなり続けていたかを調べる関数
+
+    前と後の値は, 前後のエポックの記録でならす. たまたま良かったエポックを, 良
+    くなったとみなさないため
+
+    Parameters
+    ----------
+    points: Sequence[tuple[int, float]]
+        エポックと値の並び
+    goodness: Callable[[float], float]
+        値を, 大きいほど良い数に直す関数
+
+    Returns
+    ----------
+    growth: Optional[dict[str, float]]
+        前と後のエポック (since, until), 前と後の値 (before, after), 値の大きさ
+        に対する良くなった割合 (share). 良くなり続けていなければ None
+    """
+    count, values = len(points), [value for _, value in points]
+    if count < FEWEST or not all(map(math.isfinite, values)):
+        return None
+    width = max(int(SMOOTHED_SHARE * count), SMOOTHED)
+    middle = round(GROWTH_SINCE * count)
+    before, half, after = (
+        statistics.fmean(values[end - width:end])
+        for end in (middle, (middle + count) // 2, count)
+    )
+    size = max(abs(before), abs(after))
+    gain = goodness(after) - goodness(before)
+    total = goodness(after) - goodness(values[0])
+
+    # 見始めてからの揺れ. 直線を当てはめた残りから測る
+    epochs = [epoch for epoch, _ in points[middle - 1:]]
+    tail = values[middle - 1:]
+    slope, start = statistics.linear_regression(epochs, tail)
+    shake = statistics.pstdev(
+        value - slope * epoch - start for epoch, value in zip(epochs, tail)
+    )
+
+    # 途中で止まった値を除くために, 残りの後ろ半分でも良くなっているかを見る
+    least = min(max(GROWN * size, TRIVIAL * total), GROWN * total)
+    late = goodness(after) - goodness(half)
+    if not (0 < gain <= total and gain >= max(least, SHAKEN * shake)
+            and late >= LATE * least):
+        return None
+    growth = {"since": points[middle - 1][0], "until": points[-1][0],
+              "before": before, "after": after, "share": gain / size}
+
+    return growth
+
+
+def growing_ending(composer: "Composer") -> Ending:
+    """
+    モデルを学習する課題で, 確認に使う値が良くなり続けている途中で学習が終わっ
+    たかの読み方を返す関数
+
+    結果が悪いとは限らず, 長くしても良くならないこともあるので, 警告にはしない
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+
+    Returns
+    ----------
+    ending: Ending
+        読み方 (途中でないか, モデルを学習しない課題なら空)
+    """
+    composition, found = composer.composition, []
+    settings, known = composition.settings, composition.known()
+    if not learned_models(settings["models"]) or composition.searched:
+        return Ending()
+    for name in composition.measures:
+        key = f"valid/{name}"
+        points = [(row["epoch"], row[key]) for row
+                  in composer.history.records if key in row]
+        goodness = goodness_of(settings["measures"][name].get("better"),
+                               known.get(name))
+        growth = None if goodness is None else growth_of(points, goodness)
+        if growth is not None:
+            found.append({"name": name, "kind": "確認に使う値", **growth})
+
+    # 値を見始める前の時点を答えに選んだ課題では, 後の値は答えと関係が無い
+    best = composer.checkpoint.best_epoch
+    found = [row for row in found if not 0 < best <= row["since"]]
+    if not found:
+        return Ending()
+    row = max(found, key=lambda row: row["share"])
+    stopper = composer.early_stopping
+    way = "エポックを増やして" if stopper is None or not stopper.stopped else (
+        "Early Stopping で早く終わったので、待つ回数 (trainer.early_stopping."
+        "patience) を増やして"
+    )
+    ending = Ending(
+        f"学習の終わりの {round(10 * (1 - GROWTH_SINCE))} 割でも、"
+        f"{row['name']} の検証の値が {row['before']:.4g} から "
+        f"{row['after']:.4g} に良くなり続けています。{way}学習し直すと、もっ"
+        "と良くなることがあります。", [row]
+    )
+    composer.logger.info(ending.note)
 
     return ending

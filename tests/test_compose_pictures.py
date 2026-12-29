@@ -96,6 +96,37 @@ def test_channel_brightness() -> None:
     )
 
 
+@pytest.mark.parametrize(("values", "words"), [
+    ([0.0, 0.9], ""), ([0.3, 0.3], ""),
+    ([-0.1, 1.1], "0 から 1 をはみ出した色の値は、0 か 1 にしています。"),
+    ([-1.0, 3.0], "赤、緑、青の値は、-1 を一番暗く、3 を一番明るく描いています。"),
+    ([0.0, 0.9, float("nan")],
+     "値にならない所 (192 か所) は黒にしています。")
+])
+def test_color_words(values: list, words: str) -> None:
+    """
+    色の付いた絵だけのときは黒と白の値を書かず, 白黒の絵が並ぶときは書くことを確
+    かめる関数
+
+    Parameters
+    ----------
+    values: list
+        左からの帯ごとの値
+    words: str
+        期待する文
+
+    Returns
+    ----------
+    None
+    """
+    image = torch.tensor(values).repeat_interleave(4)[:, None]
+    image = image.expand(-1, 8).T.expand(1, 3, -1, -1)
+    _, text = joined_picture({"元": image, "絵": image})
+    assert text == words
+    _, text = joined_picture({"元": image, "形": image[:, :1]})
+    assert text.startswith("黒が ") and "赤" not in text
+
+
 @pytest.mark.parametrize(("scales", "count"), [
     ([3.0, 1.5, 20.0], 6), ([1.0, 1.0, 1.0], 2), ([3.0, 20.0], 4)
 ])
@@ -130,6 +161,7 @@ def test_field_pictures(tmp_path: Path, scales: list, count: int) -> None:
     assert parted is (count > 2)
     if not parted:
         assert "上から 流れ、半分。" in item["caption"]
+        assert "黒が" not in item["caption"]
         return
     names = [f"{name} {channel + 1}" for name in ("流れ", "半分")
              for channel in range(len(scales))]

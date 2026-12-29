@@ -58,6 +58,9 @@ MAX_SAMPLES_INDEX_BYTES = 20 * 1024 * 1024
 # 評価の種類
 EVALUATION_KINDS = ("table", "curve")
 
+# 曲線の描き方の種類 (書かなければ, 隣どうしの点を線で結ぶ)
+CURVE_DRAWS = ("points",)
+
 # 指標の向き (小さいほど良いか, 大きいほど良いか)
 BETTER_VALUES = ("lower", "higher")
 
@@ -515,7 +518,8 @@ def save_evaluation(
     description: Optional[str] = None, kind: str = "table",
     x: Optional[str] = None, baseline: Optional[str] = None,
     guard: bool = False, epoch: Optional[int] = None,
-    better: Optional[Mapping[str, str]] = None, title: Optional[str] = None
+    better: Optional[Mapping[str, str]] = None, title: Optional[str] = None,
+    draw: Optional[str] = None
 ) -> Path:
     """
     学習の後のデータ全体の評価を evaluations/<名前>.json に書く関数
@@ -549,13 +553,16 @@ def save_evaluation(
         同じ向きで, どれか 1 つに書けば他にも広げて書く
     title: Optional[str] = None
         画面の見出しに使う名前 (日本語も使える. None なら書かない)
+    draw: Optional[str] = None
+        曲線の描き方 (curve だけ). points なら, 点を線で結ばない. 横軸の隣どう
+        しにつながりが無いとき (グラフの頂点ごとの値など) に使う
 
     Returns
     ----------
     path: Path
         書いたファイル
     """
-    # 名前, 分割, 種類, 横軸の確認
+    # 名前, 分割, 種類, 横軸, 描き方の確認
     run_dir = run_directory(target)
     check_name(name, "評価")
     if not isinstance(split, str) or split == "":
@@ -567,6 +574,10 @@ def save_evaluation(
         raise ValueError(f"曲線の横軸 x は表の列にしてください: {x!r}")
     if kind == "table" and x is not None:
         raise ValueError("x は kind が curve の場合だけ書けます。")
+    if draw is not None and kind != "curve":
+        raise ValueError("draw は kind が curve の場合だけ書けます。")
+    if draw not in (None, *CURVE_DRAWS):
+        raise ValueError(f"draw は points にしてください: {draw!r}")
     if epoch is not None and (
         not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 0
     ):
@@ -593,6 +604,8 @@ def save_evaluation(
     }
     if title is not None:
         evaluation["title"] = title
+    if draw is not None:
+        evaluation["draw"] = draw
     folder = run_dir / EVALUATIONS_DIR
     folder.mkdir(exist_ok=True)
     path = folder / f"{name}.json"

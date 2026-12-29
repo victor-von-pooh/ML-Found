@@ -46,7 +46,7 @@ IMAGE_SIDE, TABLE_SIDE, TABLE_SIZE = 8, 16, 64
 # 図にする 1 つの値の列の数の上限
 COLUMNS = 4
 
-# グラフの頂点ごとの値などの, 線の図にする行の数の上限
+# グラフの頂点ごとの値などの, 図にする行の数の上限
 GROUP_POINTS = 1_000
 
 # 線の図に残す行の数の上限. ML-Dashboard が評価から読む行の数に合わせる. 超えた行は画
@@ -278,7 +278,8 @@ class Album:
             self.save_curve(label, numbered(order, count, {
                 name: column.tolist() for name, column in columns.items()
                 if isinstance(column, torch.Tensor)
-            }, self.first), f"{text} ({place})" if place else text)
+            }, self.first), f"{text} ({place})" if place else text,
+                self.draw_of(found))
         # 並べ替えた値などもある表では, 行の名前がどの値のものか分からないので
         # 付けない
         names = self.name_columns(found, columns, count, count) or (
@@ -419,6 +420,28 @@ class Album:
 
         return {}
 
+    def draw_of(self, found: Found) -> Optional[str]:
+        """
+        1 行ごとの値の図の描き方を返す関数
+
+        rows を書いた値 (グラフの頂点や辺ごとの値) は, 番号の隣どうしがグラフの
+        中でつながっているとは限らないので, 線で結ばない
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+
+        Returns
+        ----------
+        draw: Optional[str]
+            点を線で結ばないなら points
+        """
+        uses = self.viewer.composition.settings["uses"]
+        draw = "points" if uses[found.name].get("rows") else None
+
+        return draw
+
     def save_whole(
         self, found: Found, shown: list[Shown], label: str
     ) -> None:
@@ -504,7 +527,7 @@ class Album:
     def save_groups(self, found: Found, label: str) -> None:
         """
         1 件が何行かになる値 (グラフの頂点ごとの値など) を, 件と番号の付いた表
-        と, 始めの何件かの線の図にして残す関数
+        と, 始めの何件かの点か線の図にして残す関数
 
         Parameters
         ----------
@@ -549,7 +572,7 @@ class Album:
         self.save_table(label, table, f"{text}。{''.join(notes)}",
                         not whole or count < sum(sizes))
 
-        # 線の図. 列が多ければ, 使う値を含む後ろの何列か. 辺の両端のような頂点
+        # 点か線の図. 列が多ければ, 使う値を含む後ろの何列か. 辺の両端のような頂点
         # の番号は, ほかの値と縦の軸がそろわないので並べない
         *others, last = found.shown
         lined: dict = {}
@@ -558,7 +581,7 @@ class Album:
             lined.update(self.columns(found, item.title, item.value,
                                       self.first))
         drawn = dict(list(lined.items())[-2 * COLUMNS:])
-        start = 0
+        called, start = item_names(names, sizes), 0
         for index, size in enumerate(sizes[:PICTURED]):
             lines = {name: column[start:start + size][:GROUP_POINTS]
                      for name, column in drawn.items()}
@@ -567,11 +590,13 @@ class Album:
             if length < 2:
                 continue
             place = self.source_text(found, titles, 1, index)
+            if called:
+                place += f"「{called[index]}」"
             cut = f"、始めの {length:,} 行" if length < size else ""
             self.save_curve(f"{label}_{index + 1}", {
                 order: list(range(length)),
                 **{name: column.tolist() for name, column in lines.items()}
-            }, f"{text} ({place}{cut})")
+            }, f"{text} ({place}{cut})", self.draw_of(found))
 
     def save_curves(
         self, found: Found, shown: list[Shown], label: str
@@ -825,10 +850,11 @@ class Album:
         )
 
     def save_curve(
-        self, label: str, columns: Mapping[str, list], text: str
+        self, label: str, columns: Mapping[str, list], text: str,
+        draw: Optional[str] = None
     ) -> None:
         """
-        列の並びを, 始めの列を横軸にした線の図にして残す関数
+        列の並びを, 始めの列を横軸にした線か点の図にして残す関数
 
         長い並びは, 始めから終わりまで見えるように行を減らす
 
@@ -840,6 +866,8 @@ class Album:
             列の名前から値の並び
         text: str
             説明 (「。」で閉じない)
+        draw: Optional[str] = None
+            点を線で結ばないなら points
 
         Returns
         ----------
@@ -854,7 +882,7 @@ class Album:
         save_evaluation(
             self.experiment, label, columns, self.viewer.split, kind="curve",
             x=next(iter(columns)), epoch=self.epoch, title=self.title,
-            description=f"{text}。{note}" if note else text
+            description=f"{text}。{note}" if note else text, draw=draw
         )
 
     def save_file(
@@ -1317,6 +1345,37 @@ def numbered(
     table = {title: list(range(first, first + count)), **columns}
 
     return table
+
+
+def item_names(
+    names: Mapping[str, Sequence[str]], sizes: Sequence[int]
+) -> list[str]:
+    """
+    表の行に付けた名前から, 1 件が何行かになる値の件の名前を返す関数
+
+    Parameters
+    ----------
+    names: Mapping[str, Sequence[str]]
+        見出しから, 行ごとの名前. 件の名前 (グラフの名前など) の列は始めにある
+    sizes: Sequence[int]
+        件ごとの行の数
+
+    Returns
+    ----------
+    called: list[str]
+        件ごとの名前. 名前の列が無いか, 始めの列が件の中で 1 つにそろわなければ
+        (辺の始点の名前など) 空
+    """
+    column, start = next(iter(names.values()), []), 0
+    called: list[str] = []
+    for size in sizes:
+        found = {*column[start:start + size]}
+        start += size
+        if len(found) != 1:
+            return []
+        called.append(found.pop())
+
+    return called
 
 
 def shortened(columns: Mapping[str, list], parts: int) -> dict:

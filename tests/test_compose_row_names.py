@@ -12,8 +12,8 @@ from torch import nn
 
 from ml_found.compose import definition_errors
 
-from test_compose import learn
-from test_compose_uses import GUESS, road_splits, sample
+from test_compose import evaluation, learn
+from test_compose_uses import GUESS, road_splits, sample, use_names_in
 
 
 def lines_of(run_dir: Path, name: str) -> tuple[list[str], list[list[str]]]:
@@ -205,6 +205,115 @@ def test_graph_rows_have_names(
     assert "並べられません" not in logs_of(run_dir)
     caption = sample(run_dir, "use_1")[0]["caption"]
     assert ("全部で 7 件あるうちの、始めの件だけ" in caption) == (limit < 7)
+
+
+def test_graph_figures_are_named_points(tmp_path: Path) -> None:
+    """
+    頂点や辺ごとの値の図は, 番号の隣どうしがつながっているとは限らないので, 線で
+    結ばずに点で描くと記録し, 説明に表と同じ網の名前を書くことを確かめる関数. 1
+    行の意味を書いていない値の図は, 今までどおり線で結ぶ
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    tensors = road_splits()
+    names = road_names(tensors)
+    towns = [f"test {town}" for town in range(7)]
+    for split, data in tensors.items():
+        # 学習のコードが渡す辺の名前は, 始めの列が網の名前
+        names[split]["辺"] = {"網の名前": [
+            f"{split} {town}" for town, item in enumerate(data["道"].values)
+            for _ in range(len(item))
+        ], **names[split]["辺"]}
+    definition = {**GUESS, "uses": {
+        "交差点": {"formula": "L(stack(出発点, dim=1))[:, 0]", "rows": "頂点",
+                 "beside": ["答え"]},
+        "通る道": {"formula": "答え[src] + 道", "rows": "辺", "beside": []},
+        "揺れ": {"formula": "答え + noise(答え)", "beside": []}
+    }}
+    _, run_dir = learn(tmp_path, definition, {"L": nn.Linear(1, 1)},
+                       tensors=tensors, epochs=1, row_names=names)
+    assert "use_1_4" in use_names_in(run_dir)
+    for index in range(4):
+        spots, roads, plain = (evaluation(run_dir, f"use_{use}_{index + 1}")
+                               for use in (1, 2, 3))
+        place = f"テスト用の {index + 1} 件目「{towns[index]}」)"
+        assert spots["description"].endswith(place)
+        assert roads["description"].endswith(place)
+        assert (spots["draw"], roads["draw"]) == ("points", "points")
+        assert "「" not in plain["description"] and "draw" not in plain
+
+        # 図の値は, 表の同じ名前の行の値
+        head, rows = lines_of(run_dir, "use_1")
+        wanted = [float(row[-1]) for row in rows if row[2] == towns[index]]
+        assert [row["交差点"] for row in spots["rows"]] == pytest.approx(
+            wanted, rel=1e-4, abs=1e-5
+        )
+
+
+def test_figures_without_item_names(tmp_path: Path) -> None:
+    """
+    名前の始めの列が 1 件の中でそろわなければ (辺の始点の名前など), 件の名前とし
+    て書かないことと, 名前が合わなくても点で描くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    tensors = road_splits()
+    names = road_names(tensors)
+    names["test"]["頂点"] = {"網の名前": ["1 つだけ"]}
+    definition = {**GUESS, "uses": {
+        "通る道": {"formula": "答え[src] + 道", "rows": "辺", "beside": []},
+        "交差点": {"formula": "答え", "rows": "頂点", "beside": []}
+    }}
+    _, run_dir = learn(tmp_path, definition, {"L": nn.Linear(1, 1)},
+                       tensors=tensors, epochs=1, row_names=names)
+    for name in ("use_1_1", "use_2_1"):
+        found = evaluation(run_dir, name)
+        assert found["description"].endswith("(テスト用の 1 件目)")
+        assert found["draw"] == "points"
+
+
+def test_figure_of_one_graph_is_points(tmp_path: Path) -> None:
+    """
+    1 枚のグラフで求めた頂点ごとの値も点で描き, 工場の名前のように求める値に付け
+    た名前だけの図と, 名前の無い値の図は, 今までどおり線で結ぶことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    spots = [f"交差点 {number}" for number in range(20)]
+    first, second = torch.arange(19), torch.arange(1, 20)
+    named = {"shape": [20], "low": 0, "high": 30}
+    _, run_dir = learn(tmp_path, {
+        "unknowns": {"時間": named, "量": {**named, "rows": spots}},
+        "terms": {"差": {"formula": "mean((時間[終] - 時間[始] - 道)^2) + "
+                                   "mean((量 - 3)^2)"}},
+        "uses": {"着く時間": {"formula": "時間", "rows": "頂点"},
+                 "倍の時間": {"formula": "2 * 時間"}, "作る量": {"formula": "量"}}
+    }, given={"始": first, "終": second, "道": torch.ones(19)}, epochs=1,
+        row_names={"頂点": {"頂点の名前": spots}})
+    assert evaluation(run_dir, "use_1")["draw"] == "points"
+    assert "draw" not in evaluation(run_dir, "use_2")
+    assert "draw" not in evaluation(run_dir, "use_3")
 
 
 def test_solved_rows_have_names(tmp_path: Path) -> None:

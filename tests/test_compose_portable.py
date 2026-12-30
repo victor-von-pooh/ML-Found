@@ -265,6 +265,44 @@ def test_solid_is_left_as_gap(
     assert words in models["形"].spec["ui"]["notes"][0]
 
 
+@pytest.mark.parametrize("use, hint", [
+    ({"formula": "reshape(f(x), -1, 1, 3, 4, 5) >= 0.1", "surface": True},
+     {"form": "surface", "relation": ">=", "cell": [1, 1, 1]}),
+    ({"formula": "reshape(f(x), -1, 6, 10) <= 0.1", "outline": True,
+      "cell": [2, 0.5]},
+     {"form": "outline", "relation": "<=", "cell": [2, 0.5]}),
+    ({"formula": "reshape(f(x), -1, 6, 10)"}, None)
+])
+def test_shape_of_each_answer_is_left(
+    tmp_path: Path, use: dict, hint: Optional[dict]
+) -> None:
+    """
+    1 件の答えが立体か平面の形の配列なら, 新しい件でもファイルを作れるように, 形の
+    書き方を残すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    use: dict
+        使う値の書き方
+    hint: Optional[dict]
+        残る書き方 (残らなければ None)
+
+    Returns
+    ----------
+    None
+    """
+    definition = {"models": {"f": {}}, "uses": {"形": use}, "terms": {
+        "差": {"formula": "mean(f(x)^2)"}
+    }}
+    _, run_dir = learn(tmp_path, definition, {"f": network({"x": 2}, 60)},
+                       tensors=rows(2), epochs=1)
+    models, reasons = left(run_dir)
+    assert not reasons
+    assert models["形"].spec.get("ui", {}).get("shape") == hint
+
+
 def test_loop_and_complex_are_left(tmp_path: Path) -> None:
     """
     繰り返しと複素数の値を使う式を, 求めた値と一緒に残すことを確かめる関数

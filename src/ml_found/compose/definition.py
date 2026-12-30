@@ -20,6 +20,7 @@ from ml_found.compose.checks import (
 from ml_found.compose.constants import (
     begun_rows, constants_of, settled, starts_of
 )
+from ml_found.compose.counted import counted_batch
 from ml_found.compose.each import fill_rows
 from ml_found.compose.labels import label_errors
 from ml_found.compose.laws import (
@@ -1760,7 +1761,10 @@ def trial_errors(
     formulas = [*(term.formula for term in composition.terms.values()),
                 *composition.measures.values()]
     used = frozenset().union(*map(composition.uses, formulas))
-    first = loaders["train"].samples()[0]
+    first, errors = counted_batch(composition, joint, loaders["train"],
+                                  "train")
+    if errors:
+        return errors
     joint.train()
 
     # 検証とテストを分けて計算する分割では, 測る式を 1 回分では試さない (件数
@@ -1774,7 +1778,6 @@ def trial_errors(
     # 小さくする式が学習の進み具合を使うなら, 途中で長さや番号が合わなくならな
     # いかも確かめる. 測る式は, いつも進み具合が 1 の値で計算するので 1 だけ
     *early, last = STAGES if composition.staged else (None,)
-    errors: list = []
     for stage in early:
         errors = errors or batch_errors(composition, joint, first, "", False,
                                         False, stage)
@@ -1793,6 +1796,10 @@ def trial_errors(
         )
     if errors:
         return errors + unused_errors(composition, used)
+    for split in [name for name in CHECKS if name in loaders]:
+        errors += counted_batch(composition, joint, loaders[split], split)[1]
+    if errors:
+        return errors
     seen = {(batch_shape(first), not parted)}
     for split, loader in sorted(loaders.items(),
                                 key=lambda pair: pair[0] != "train"):

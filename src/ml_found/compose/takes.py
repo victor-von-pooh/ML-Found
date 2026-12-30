@@ -10,7 +10,7 @@ import torch
 from ml_found.compose.parts import Batches
 from ml_found.compose.sequences import Padded
 from ml_found.compose.uses import (
-    DATA, DRAWN, FIXED, PLACES, Part, Viewer, read_formula
+    COUNT, DATA, DRAWN, FIXED, PLACES, Part, Viewer, read_formula
 )
 from ml_modelcontrol import measure_seen
 from ml_modelcontrol.formula.book import Book
@@ -230,6 +230,49 @@ def named_formulas(viewer: Viewer, names: Any) -> dict[str, Formula]:
     return formulas
 
 
+def uneven_text(
+    viewer: Viewer, formulas: Mapping[str, Formula],
+    values: Mapping[str, torch.Tensor]
+) -> str:
+    """
+    一緒に渡す値の件の数が違うことを伝える文を作る関数
+
+    渡す値は, 使うときに 1 件ずつ組にして読むので, 件の数が違うと組にできない
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    formulas: Mapping[str, Formula]
+        渡す名前と, 一緒に使うデータの名前から, 値を返す式
+    values: Mapping[str, torch.Tensor]
+        何件か計算した値
+
+    Returns
+    ----------
+    text: str
+        文 (件の数が同じなら空)
+    """
+    if len({len(value) for value in values.values()}) < 2:
+        return ""
+
+    # データか座標から作る値と, 作る数を「件数」で書いた値は, 渡した数だけ並ぶ
+    counts = [
+        f"{name} は学習で 1 回に使う件数" if (
+            viewer.kind(formulas[name]) in (DATA, PLACES)
+            or COUNT in viewer.composition.uses(formulas[name])
+        ) else f"{name} は {len(value):,} 件"
+        for name, value in values.items()
+    ]
+    text = (
+        f"takes で一緒に渡す値は、件数をそろえてください。{'、'.join(counts)}なの"
+        "で、使うときに 1 件ずつ組にして渡せません。どの件にも同じ値を使うなら、その"
+        "値を values から constants に移し、takes から外してください。"
+    )
+
+    return text
+
+
 def handed_values(viewer: Viewer, name: str) -> tuple[Viewer, dict]:
     """
     渡す値を何件か作り, 渡しても学習のときと同じ答えになることを確かめる関数
@@ -249,15 +292,23 @@ def handed_values(viewer: Viewer, name: str) -> tuple[Viewer, dict]:
     Raises
     ----------
     FormulaError
-        答えが変わる場合
+        渡す値の件の数が違う場合か, 答えが変わる場合
     """
     use = viewer.uses[name]
     rows, index = rows_of(viewer, viewer.kind(use.formula), SHOWN)
-    values = values_at(viewer, {
-        **named_formulas(viewer, [*use.takes, *needed_data(viewer, name)]),
-        "": use.formula
-    }, rows, index, torch.Generator().manual_seed(SEEN_SEED))
+    formulas = named_formulas(viewer, [*use.takes, *needed_data(viewer, name)])
+    values = values_at(viewer, {**formulas, "": use.formula}, rows, index,
+                       torch.Generator().manual_seed(SEEN_SEED))
     before = values.pop("")
+
+    # 1 件だけ作る値は, 学習のときと同じように, ほかの値のどの件にも同じ値を使う
+    count = max(map(len, values.values()))
+    values = {key: value.expand(count, *value.shape[1:])
+              if len(value) == 1 < count else value
+              for key, value in values.items()}
+    uneven = uneven_text(viewer, formulas, values)
+    if uneven:
+        raise FormulaError(uneven)
     made = swapped(viewer, frozenset(use.takes), values)
 
     # 渡した後にも乱数を引く式は, 引く順番が変わるので比べられない

@@ -8,6 +8,8 @@
 import ast
 from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Optional
 
+import torch
+
 from ml_found.compose.flat import ANSWER, GAPS, Finder
 from ml_modelcontrol.formula.compute import Formula
 
@@ -28,6 +30,8 @@ def add_truth(
     """
     学習で正解とそのまま比べた値なら, 比べた正解を定義の ui に足す関数
 
+    正解は, データセットの正解の配列か, 1 件に 1 つの数 (表の列など)
+
     Parameters
     ----------
     spec: dict
@@ -45,10 +49,38 @@ def add_truth(
     """
     found = compared_data(viewer.composition, formula.tree, viewer.given())
     for name, term in found.items():
-        if sources.get(name) in TRUTHS:
-            spec["ui"] = {**(spec.get("ui") or {}),
-                          "truth": {"data": name, "compared": term}}
-            break
+        source, told = sources.get(name), {"data": name, "compared": term}
+        if isinstance(source, str) and is_number(viewer, name):
+            # 1 件に 1 つの数は, 正解の配列でなく表の列のことが多い. 推論の側が列を
+            # 探せるように, データの中の名前も残す
+            told["source"] = source
+        elif source not in TRUTHS:
+            continue
+        spec["ui"] = {**(spec.get("ui") or {}), "truth": told}
+        break
+
+
+def is_number(viewer: "Viewer", name: str) -> bool:
+    """
+    1 件に 1 つの数のデータかを返す関数
+
+    Parameters
+    ----------
+    viewer: Viewer
+        使う値を計算するもの
+    name: str
+        渡したデータの名前
+
+    Returns
+    ----------
+    number: bool
+        1 件の形が (1,) なら True
+    """
+    data = viewer.data
+    value = None if data is None else data.tensors.get(name)
+    number = isinstance(value, torch.Tensor) and value.shape[1:] == (1,)
+
+    return number
 
 
 def compared_data(

@@ -131,3 +131,28 @@ def test_truth_is_left_in_definition(tmp_path: Path) -> None:
     told = [yaml.safe_load(path.read_text("utf-8")).get("ui")
             for path in sorted((run_dir / "formulas").glob("*.yaml"))]
     assert told == [{"truth": {"data": "y", "compared": "差"}}, None, None]
+
+
+def test_number_keeps_its_place(tmp_path: Path) -> None:
+    """
+    1 件に 1 つの数と比べた値には, 正解の列でなくても, 推論の側が列を探せるデータの
+    中の名前も残す. 比べた数が前後の何行かの列なら残さない
+    """
+    data = {key: value for key, value in rows().items() if key in ("x", "y")}
+    data = {"x": data["x"], "y": data["y"][:, :1], "z": data["y"][:, 1:]}
+    definition = {
+        "models": {"F": {}, "G": {}},
+        "terms": {"差": {"formula": "mse(F(x), y)"},
+                  "別の差": {"formula": "mse(G(x), z)"}},
+        "uses": {"答え": {"formula": "F(x)"}, "別": {"formula": "G(x)"}}
+    }
+    _, run_dir = learn(
+        tmp_path, definition, {name: network({"x": 3}, 1) for name in "FG"},
+        tensors={"train": data, "valid": data}, epochs=1,
+        written={"names": {"x": "x", "y": "columns.高さ", "z": ["次の高さ"]}}
+    )
+    told = [yaml.safe_load(path.read_text("utf-8")).get("ui")
+            for path in sorted((run_dir / "formulas").glob("*.yaml"))]
+    assert told == [{"truth": {
+        "data": "y", "compared": "差", "source": "columns.高さ"
+    }}, None]

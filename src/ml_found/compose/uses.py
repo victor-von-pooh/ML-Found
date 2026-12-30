@@ -163,7 +163,8 @@ class Found(NamedTuple):
     # 決まる値か, rows は渡した座標, axes は動かした座標 (名前と列). sizes は
     # 1 件が何行かになる値の, 件ごとの行の数 (1 件が 1 行なら None). total は
     # 全ての件を一度に渡して計算したときの件の数 (件ごとに計算したなら 0),
-    # matched は使う値とその横の値の行が, データの件の順に並ぶか
+    # matched は使う値とその横の値の行が, データの件の順に並ぶか. lined は座標を 1
+    # つだけ動かして, 点ごとの図を並べるために計算したか
     name: str
     text: str
     kind: str
@@ -174,6 +175,7 @@ class Found(NamedTuple):
     sizes: Optional[list[int]] = None
     total: int = 0
     matched: bool = False
+    lined: bool = False
 
 
 class Part(NamedTuple):
@@ -1110,7 +1112,9 @@ class Viewer:
 
         return beside
 
-    def found(self, name: str, count: int, alone: bool = False) -> Found:
+    def found(
+        self, name: str, count: int, alone: bool = False, lined: bool = False
+    ) -> Found:
         """
         使う値 1 つと, 並べて見せる値を計算する関数
 
@@ -1122,6 +1126,8 @@ class Viewer:
             件の数か, 座標の軸 1 つの点の数
         alone: bool = False
             1 件だけで計算したときと同じ値になるかも確かめるか
+        lined: bool = False
+            座標から決まる値で, 動かす座標を 1 つにするか
 
         Returns
         ----------
@@ -1144,7 +1150,8 @@ class Viewer:
                 return self.whole_found(main, beside)
         rows, axes, size = {}, [], count
         if kind == PLACES:
-            rows, axes = self.grid(self.moving(use.formula), count)
+            moving = self.moving(use.formula)
+            rows, axes = self.grid(moving[:1] if lined else moving, count)
             size = len(next(iter(rows.values())))
         elif DATA in (kind, *(part.kind for part in beside)):
             rows, size = None, min(count, self.count)
@@ -1179,7 +1186,7 @@ class Viewer:
                       if item.value.shape[1:] == first.value.shape[1:]]
         found = Found(name, use.formula.text, kind, [*others, first],
                       {part.title: part.kind for part in parts}, rows or {},
-                      axes, sizes)
+                      axes, sizes, lined=lined and kind == PLACES)
 
         return found
 

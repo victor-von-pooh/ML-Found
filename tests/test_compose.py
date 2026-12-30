@@ -134,6 +134,26 @@ class Net(nn.Module):
         return outputs
 
 
+class Drawn(Net):
+    def forward(self, *values: torch.Tensor) -> torch.Tensor:
+        """
+        渡した値から, 縦と横が 8 の画像を計算する関数
+
+        Parameters
+        ----------
+        values: torch.Tensor
+            値 (最後の軸が列)
+
+        Returns
+        ----------
+        images: torch.Tensor
+            画像
+        """
+        images = super().forward(*values).reshape(-1, 1, 8, 8)
+
+        return images
+
+
 class Flow(nn.Module):
     def __init__(self, inputs: int, names: tuple, named: bool):
         # 親クラスのコンストラクタを呼び出す
@@ -2445,6 +2465,35 @@ def test_results_are_saved_without_gradient(tmp_path: Path) -> None:
         save_paths(composer.composition, composer,
                    {"x": torch.rand(16, 1)}, "test")
     assert not kept
+
+
+def test_fields_try_one_point_first(tmp_path: Path) -> None:
+    """
+    座標から画像を作るモデルには, 図にしない値のために何万もの点を渡さない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    composer, _ = learn(tmp_path, {
+        "places": {"a": [0, 1], "b": [0, 1]}, "points": 4, "check_points": 4,
+        "steps": 1,
+        "models": {"g": {"inputs": ["a", "b"]}, "u": {"inputs": ["a", "b"]}},
+        "terms": {"差": {"formula": "mean(g**2) + mean(u**2)"}}
+    }, {"g": Drawn(2, 64), "u": Net(2, 1)}, epochs=1)
+    asked = {"g": [], "u": []}
+    for name, sizes in asked.items():
+        composer.model.networks[name].register_forward_pre_hook(
+            lambda _, given, sizes=sizes: sizes.append(len(given[0]))
+        )
+    save_fields(composer.composition, composer, "test")
+    assert asked == {"g": [1], "u": [1, 128 * 128]}
 
 
 def test_definition_may_be_config() -> None:

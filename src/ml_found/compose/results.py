@@ -565,7 +565,8 @@ def save_fields(
     座標だけを受け取るモデルの出力を, 座標の範囲で図か曲線にして書く関数
 
     座標が 1 つなら曲線, 2 つ以上なら始めの 2 つを軸にした画像 (残りの座標は
-    範囲の真ん中)
+    範囲の真ん中). 1 点の値が画像や立体になるモデルは図にしない. 計算の途中の
+    値だけでメモリが足りなくなるので, 格子の点を渡す前に 1 点で見る
 
     Parameters
     ----------
@@ -595,12 +596,18 @@ def save_fields(
         for item in inputs[2:]:
             middle = (places[item]["low"] + places[item]["high"]) / 2
             points[item] = torch.full_like(points[inputs[0]], middle)
-        scope = composition.scope(
-            composer.model, move_to_device(points, composer.device)
-        )
-        with torch.no_grad():
-            outputs = named_outputs(composition, name, scope)
-        columns = field_columns(outputs)
+        columns = []
+        for rows in ({item: part[:1] for item, part in points.items()},
+                     points):
+            scope = composition.scope(
+                composer.model, move_to_device(rows, composer.device)
+            )
+            with torch.no_grad():
+                columns = field_columns(
+                    named_outputs(composition, name, scope)
+                )
+            if not columns:
+                break
         for index, (title, column) in enumerate(columns):
             save_field(composer.experiment, f"field_{labels[name]}_{index}",
                        split, list(inputs), axes, column, title)

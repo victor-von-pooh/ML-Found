@@ -114,10 +114,13 @@ class Album:
         if self.viewer.uses[name].shape:
             self.save_shape(name, label)
             return
-        if self.viewer.kind(self.viewer.uses[name].formula) == PLACES:
+
+        # 1 点の値が図や立体なら, 点ごとの表にすると列が何万にもなるので, 1 件ずつ
+        # の値と同じように, 何点かの図を並べる
+        found = self.viewer.found(name, PICTURED, lined=True)
+        if found.lined and way_of(found.shown[-1].value[0])[0] == "table":
             self.save_places(name, label)
             return
-        found = self.viewer.found(name, PICTURED)
         if found.sizes is not None:
             self.save_groups(found, label)
             return
@@ -1071,9 +1074,12 @@ class Album:
         Returns
         ----------
         text: str
-            文 (乱数から作った値と, データから決まる値を分けて書く. 件の無い
-            値なら空)
+            文 (乱数から作った値と, データから決まる値を分けて書く. 座標から決
+            まる図なら, 図ごとに動かした座標の値. 件の無い値なら空)
         """
+        if found.lined:
+            return self.spots_text(found, count, index)
+
         # 検証やテストの代わりに学習用の件で測ったときは, 学習用と書く
         split, titles = self.viewer.split, list(titles)
         if split in self.viewer.composition.replaced:
@@ -1102,6 +1108,40 @@ class Album:
         else:
             text = (f"{'、'.join(drawn)}は{made}、"
                     f"{'、'.join(given)}は{data}")
+
+        return text
+
+    def spots_text(
+        self, found: Found, count: int, index: Optional[int] = None
+    ) -> str:
+        """
+        座標から決まる図を並べたときの, 図ごとの座標の値の文を返す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        count: int
+            並べた図の数
+        index: Optional[int] = None
+            1 つだけを図にしたときの, 0 から数えた番号
+
+        Returns
+        ----------
+        text: str
+            例: a が 0、0.333、0.667、1 (b が 0.5 のとき) の値 (座標を動かして
+            も変わらない図なら空)
+        """
+        if not found.axes:
+            return ""
+        places = self.viewer.composition.places
+        (name, column), = found.axes
+        spots = found.rows[name][:, column].tolist()
+        spots = spots[:count] if index is None else [spots[index]]
+        moving = self.viewer.moving(self.viewer.uses[found.name].formula)
+        title = name if places[name]["size"] == 1 else f"{name} {column + 1}"
+        text = (f"{title} が {'、'.join(f'{spot:.3g}' for spot in spots)}"
+                f"{held_text(places, moving[1:])} の値")
 
         return text
 

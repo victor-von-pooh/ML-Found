@@ -896,7 +896,8 @@ class Album:
         """
         places = self.viewer.composition.places
         moving = self.viewer.moving(self.viewer.uses[name].formula)
-        points = LINE_POINTS if len(moving) == 1 else GRID_POINTS
+        most = LINE_POINTS if len(moving) == 1 else GRID_POINTS
+        points = self.viewer.fitting(name, moving, most)
         found = self.viewer.found(name, points)
 
         # 点ごとの表 (動かした座標の後に, 値を並べる)
@@ -908,6 +909,9 @@ class Album:
         for item in found.shown:
             values.update(self.columns(found, item.title, item.value))
         text = formula_text(found) + held_text(places, moving[2:])
+        if points < most:
+            text += (f"。モデルの計算が重いので、座標ごとに {points} 点だけを計算"
+                     "しています")
         self.save_table(f"{label}_values", {**lines, **values},
                         f"{text}。1 行が 1 点です。")
 
@@ -922,12 +926,15 @@ class Album:
         first, second = lines
         joined = torch.cat([value.float().reshape(points, points)
                             for value in drawn.values()], dim=1)
+        # 点の数を減らした図も, ほかの図と同じ大きさにする
+        scale = most // points
+        joined = joined.repeat_interleave(scale, 0).repeat_interleave(scale, 1)
         held = joined[joined.isfinite()]
         if not len(held):
             raise FormulaError("どの点でも値になりませんでした。")
         low, high = float(held.min()), float(held.max())
         order = f"左から {'、'.join(drawn)}。" if len(drawn) > 1 else ""
-        gap = torch.ones(3, points, GAP)
+        gap = torch.ones(3, most, GAP)
         tiles = heat_map(joined.nan_to_num(low, high, low)).chunk(
             len(drawn), dim=-1
         )

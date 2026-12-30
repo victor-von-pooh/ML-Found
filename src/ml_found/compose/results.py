@@ -21,6 +21,7 @@ from ml_found.compose.labels import (
 )
 from ml_found.compose.parts import Unknowns
 from ml_found.compose.plan import kind_of
+from ml_found.compose.portions import HELD, Weight, load_of
 from ml_found.experiment.results import (
     NAME_PATTERN, save_evaluation, save_sample
 )
@@ -596,21 +597,66 @@ def save_fields(
         for item in inputs[2:]:
             middle = (places[item]["low"] + places[item]["high"]) / 2
             points[item] = torch.full_like(points[inputs[0]], middle)
-        columns = []
-        for rows in ({item: part[:1] for item, part in points.items()},
-                     points):
-            scope = composition.scope(
-                composer.model, move_to_device(rows, composer.device)
-            )
-            with torch.no_grad():
-                columns = field_columns(
-                    named_outputs(composition, name, scope)
-                )
-            if not columns:
-                break
+        count = step = len(points[inputs[0]])
+        with Weight() as one:
+            columns = columns_at(composition, composer, name, points, 0, 1)
+        if not columns:
+            continue
+
+        # 答えが数でも, 途中で画像などを作るモデルでは, 点を分けて計算する. 1 点で
+        # 計算した大きさだけで分けないと決まるモデルは, 2 点では試さない
+        if one.load().room * count > HELD:
+            with Weight() as two:
+                columns_at(composition, composer, name, points, 0, 2)
+            step = max(HELD // load_of(one, two).room, 1)
+        pieces = [
+            columns_at(composition, composer, name, points, start, step)
+            for start in range(0, count, step)
+        ]
+        columns = [
+            (parts[0][0], torch.cat([value for _, value in parts]))
+            for parts in zip(*pieces)
+        ]
         for index, (title, column) in enumerate(columns):
             save_field(composer.experiment, f"field_{labels[name]}_{index}",
                        split, list(inputs), axes, column, title)
+
+
+def columns_at(
+    composition: Composition, composer: "Composer", name: str,
+    points: Mapping[str, torch.Tensor], start: int, count: int
+) -> list[tuple[str, torch.Tensor]]:
+    """
+    決まった番号からの何点かで, 図にするモデルの出力の列を計算する関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    composer: Composer
+        学習を終えた Composer
+    name: str
+        モデルの名前
+    points: Mapping[str, torch.Tensor]
+        座標の名前から, 全ての点の値
+    start: int
+        始めの点の番号
+    count: int
+        点の数
+
+    Returns
+    ----------
+    columns: list[tuple[str, torch.Tensor]]
+        題と, 点ごとの 1 つの値
+    """
+    rows = {item: part[start:start + count] for item, part in points.items()}
+    scope = composition.scope(
+        composer.model, move_to_device(rows, composer.device)
+    )
+    with torch.no_grad():
+        columns = field_columns(named_outputs(composition, name, scope))
+
+    return columns
 
 
 def named_outputs(

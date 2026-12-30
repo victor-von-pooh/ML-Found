@@ -3,12 +3,12 @@
 import ast
 from contextlib import contextmanager, nullcontext
 import copy
-from functools import cached_property
+from functools import cached_property, partial
 from itertools import chain, combinations, product
 import math
 from typing import (
-    TYPE_CHECKING, Any, Iterable, Iterator, Mapping, NamedTuple, Optional,
-    Sequence
+    TYPE_CHECKING, Any, Callable, Iterable, Iterator, Mapping, NamedTuple,
+    Optional, Sequence
 )
 
 import torch
@@ -18,6 +18,7 @@ from ml_found.compose.checks import growth_text, unfinished_text, untouched
 from ml_found.compose.parts import Batch, Batches, Mixed
 from ml_found.compose.pieces import check_single
 from ml_found.compose.plan import Plan, double_numbers, kind_of
+from ml_found.compose.portions import HELD, Weight, load_of, points_of
 from ml_found.compose.sequences import Padded
 from ml_found.compose.spread import axes_of, check_axes
 from ml_found.compose.streams import generator_of
@@ -193,8 +194,9 @@ class Draws(TorchFunctionMode):
         # 引く順に, 替えて渡す値を保存
         self.given = given
 
-        # 引いた値の入れ物を用意
+        # 引いた値と, 同じ引き方で別の形の値を引く関数の入れ物を用意
         self.values: list[torch.Tensor] = []
+        self.makers: list[Callable] = []
 
     def __torch_function__(
         self, func: Any, types: Any, args: tuple = (),
@@ -227,10 +229,21 @@ class Draws(TorchFunctionMode):
             return value
         order = len(self.values)
         self.values.append(value)
+        self.makers.append(partial(
+            func, *(args[:1] if func is torch.randint else ()),
+            dtype=value.dtype
+        ))
         if order < len(self.given) and self.given[order].shape == value.shape:
             value = self.given[order]
 
         return value
+
+
+class Weighed(NamedTuple):
+    # 何件かだけで式を計算した結果. 途中の値の大きさ, 式ごとの値, 引いた乱数
+    weight: Weight
+    values: list[torch.Tensor]
+    drawn: Draws
 
 
 class Span(NamedTuple):
@@ -1718,28 +1731,150 @@ class Viewer:
             計算した値
         """
         # データの件は, 学習と同じ件数ずつ計算 (1 回に渡せる件数はモデルの
-        # 大きさで決まるため). 並べる値は使う値と同じ Scope で計算し, 途中の
+        # 大きさで決まるため). 座標の点と乱数から作る件は, 途中で画像などを作
+        # る式のときだけ分ける. 並べる値は使う値と同じ Scope で計算し, 途中の
         # 量に使った乱数をそろえる
-        step = self.data.size if parts[0].kind == DATA else size
+        step, draws = (self.data.size, []) if parts[0].kind == DATA else (
+            self.portion(parts, lines, rows, size)
+        )
         generator = self.composition.generator(self.split)
         values: dict = {part.title: [] for part in parts}
         for start in range(0, size, step):
             length = min(step, size - start)
-            scope = self.scope(
-                self.picked(rows, torch.arange(start, start + length)),
-                length, generator
-            )
-            for part in parts:
-                value = self.value(part.formula, scope)
-                axis = lines[part.title]
-                values[part.title].append(
-                    value.cpu() if axis is None
-                    else value.movedim(axis, 0)[:length].cpu()
+            with Draws([
+                value if axis is None else value.narrow(axis, start, length)
+                for value, axis in draws
+            ]):
+                scope = self.scope(
+                    self.picked(rows, torch.arange(start, start + length)),
+                    length, generator
                 )
+                for part in parts:
+                    value = self.value(part.formula, scope)
+                    axis = lines[part.title]
+                    values[part.title].append(
+                        value.cpu() if axis is None
+                        else value.movedim(axis, 0)[:length].cpu()
+                    )
         shown = [Shown(title, torch.cat(pieces) if len(pieces) > 1
                        else pieces[0]) for title, pieces in values.items()]
 
         return shown
+
+    def portion(
+        self, parts: list[Part], lines: Mapping[str, Optional[int]],
+        rows: Optional[Mapping[str, torch.Tensor]], size: int
+    ) -> tuple[int, list[tuple[torch.Tensor, Optional[int]]]]:
+        """
+        座標の点や乱数から作る件を, 1 回にいくつ計算するかを決める関数
+
+        分けるときは, 一度に計算したときと同じ値になるように, 全ての件の乱数を先に
+        引いておく
+
+        Parameters
+        ----------
+        parts: list[Part]
+            計算する式
+        lines: Mapping[str, Optional[int]]
+            見出しから, 件か点が並ぶ軸 (件の無い値なら None)
+        rows: Optional[Mapping[str, torch.Tensor]]
+            座標 (データの件を使うなら None)
+        size: int
+            件か点の数
+
+        Returns
+        ----------
+        step: int
+            1 回に計算する数 (途中の値が大きくなければ size)
+        draws: list[tuple[torch.Tensor, Optional[int]]]
+            引く順に, 全ての件の乱数と, 件が並ぶ軸 (どの件にも同じ値を使うなら
+            None). 分けないなら空
+        """
+        if size <= TRIED or parts[0].kind == FIXED:
+            return size, []
+        # 大きな途中の値の無い式は, 1 点で計算した大きさだけで, 分けないと決まる
+        one = self.weighed(parts, rows, 1)
+        if one.weight.load().room * size <= HELD:
+            return size, []
+        two = self.weighed(parts, rows, 2)
+        step = max(HELD // load_of(one.weight, two.weight).room, 1)
+        if step >= size or one.weight.picked:
+            return size, []
+
+        # 1 つから 2 つに増やしても, 値か乱数が件の数どおりに増えない式は分けない.
+        # normal(16, 4) のように, 作る数を式に書いた値など
+        axes = [changed_axes(after.shape, before.shape, 2)
+                for before, after in zip(one.drawn.values, two.drawn.values)]
+        if any(changed_axes(after.shape, before.shape, 2) != [
+            lines[part.title]
+        ] for part, before, after in zip(parts, one.values, two.values)
+        ) or any(changed is None or len(changed) > 1 for changed in axes):
+            return size, []
+        generator, draws = self.composition.generator(self.split), []
+        for value, maker, changed in zip(one.drawn.values, one.drawn.makers,
+                                         axes):
+            shape = [size if axis in changed else length
+                     for axis, length in enumerate(value.shape)]
+            draws.append((maker(shape, generator=generator),
+                          changed[0] if changed else None))
+
+        return step, draws
+
+    def weighed(
+        self, parts: list[Part], rows: Optional[Mapping[str, torch.Tensor]],
+        count: int
+    ) -> Weighed:
+        """
+        始めの何件かで式を計算して, 途中の値の大きさを測る関数
+
+        Parameters
+        ----------
+        parts: list[Part]
+            計算する式
+        rows: Optional[Mapping[str, torch.Tensor]]
+            座標 (データの件を使うなら None)
+        count: int
+            計算する件か点の数
+
+        Returns
+        ----------
+        weighed: Weighed
+            計算した結果
+        """
+        with Draws() as drawn, Weight() as weight:
+            scope = self.scope(self.picked(rows, torch.arange(count)), count)
+            values = [self.value(part.formula, scope) for part in parts]
+
+        weighed = Weighed(weight, values, drawn)
+
+        return weighed
+
+    def fitting(self, name: str, moving: list, count: int) -> int:
+        """
+        座標から決まる値の図の, 軸 1 つの点の数を決める関数
+
+        Parameters
+        ----------
+        name: str
+            使う値の名前
+        moving: list
+            動かすと値が変わる座標の, 名前と列の番号
+        count: int
+            計算が軽いときの, 軸 1 つの点の数
+
+        Returns
+        ----------
+        count: int
+            軸 1 つの点の数
+        """
+        parts = [Part(name, self.uses[name].formula, PLACES)]
+        rows, axes = self.grid(moving, 2)[0], min(len(moving), 2)
+        one = self.weighed(parts, rows, 1).weight
+        if points_of(one.load(), count, axes) < count:
+            two = self.weighed(parts, rows, 2).weight
+            count = points_of(load_of(one, two), count, axes)
+
+        return count
 
     def item_rows(
         self, parts: list[Part], lines: Mapping[str, Optional[int]], size: int

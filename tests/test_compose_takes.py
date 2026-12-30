@@ -390,8 +390,9 @@ def test_values_made_together_are_told() -> None:
 @pytest.mark.parametrize("values, formula, takes, words", [
     ({"点": "uniform(64, 1)", "物": "uniform(8, 3)"},
      "K(点) @ transpose(物)", ["点", "物"], "点 は 64 件、物 は 8 件なので"),
-    ({"点": "uniform(64, 1)", "条件": "uniform(1, 1)"}, "K(点 + 条件)",
-     ["条件", "点"], "条件 は 1 件、点 は 64 件なので"),
+    ({"点": "uniform(8, 1)", "物": "uniform(64, 3)"},
+     "K(点) @ transpose(物) + 0.1 * noise(K(点) @ transpose(物))",
+     ["点", "物"], "点 は 8 件、物 は 64 件なので"),
     ({"物": "uniform(5, 3)"}, "K(始め) @ transpose(物)", ["始め", "物"],
      "始め は学習で 1 回に使う件数、物 は 5 件なので"),
 ])
@@ -426,7 +427,7 @@ def test_uneven_values_are_told(
     assert "一緒に渡す値は、件数をそろえてください" in error and words in error
 
     # どの件にも同じ値として constants に移すと, 残りの値だけで使える
-    kept = max(takes, key=lambda name: name != "物" and name != "条件")
+    kept, _ = takes
     moved = {name: text for name, text in values.items() if name != kept}
     assert not definition_errors({
         **definition, "constants": moved,
@@ -434,6 +435,55 @@ def test_uneven_values_are_told(
                    if name == kept},
         "uses": {"答え": {"formula": formula, "takes": {kept: None}}}
     }, {"K": network({"x": 1}, 3)})
+
+
+@pytest.mark.parametrize("values, takes", [
+    ({"点": "uniform(64, 1)", "条件": "2 * uniform(1, 1)"}, ["点", "条件"]),
+    ({"点": "uniform(64, 1)", "条件": "2 * uniform(1, 1)"}, ["条件", "点"]),
+    ({"条件": "2 * uniform(1, 1)"}, ["点", "条件"])
+])
+def test_a_single_value_is_given_with_every_item(
+    tmp_path: Path, values: dict, takes: list
+) -> None:
+    """
+    1 件だけ作り, 学習ではどの件にも同じ値を使う条件も, 使うときには件ごとに違う値
+    を渡せることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    values: dict
+        途中の量 (点 が無ければ, 点 は座標)
+    takes: list
+        渡す名前
+
+    Returns
+    ----------
+    None
+    """
+    formula = "K(点 + 条件)"
+    definition = {
+        "places": {"点": [1, 2]} if "点" not in values else {},
+        "models": {"K": {}}, "values": values,
+        "terms": {"差": {"formula": f"mean(({formula} - 点 * 条件)^2)"}},
+        "uses": {"答え": {"formula": formula, "takes": dict.fromkeys(takes)}}
+    }
+    composer, run_dir = learn(tmp_path, definition,
+                              {"K": network({"x": 1}, 1)}, epochs=1)
+    models, reasons = left(run_dir)
+    assert not reasons
+    model, network_of = models["答え"], composer.model.eval().callables["K"]
+    point, condition = torch.rand(5, 1), 2 * torch.rand(5, 1)
+    with torch.no_grad():
+        torch.testing.assert_close(model(点=point, 条件=condition),
+                                   network_of(point + condition))
+
+    # 条件の範囲は, 学習のときと同じように何回か引き直した値で測る
+    seen = model.spec["inputs"]["条件"]["seen"]
+    assert seen["count"] == 16
+    assert not compare_seen(seen, torch.ones(1, 1)).outside.any()
+    assert compare_seen(seen, torch.full((1, 1), 1000.0)).outside.all()
 
 
 @pytest.mark.parametrize("use, words", [

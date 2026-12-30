@@ -300,6 +300,12 @@ def handed_values(viewer: Viewer, name: str) -> tuple[Viewer, dict]:
     values = values_at(viewer, {**formulas, "": use.formula}, rows, index,
                        torch.Generator().manual_seed(SEEN_SEED))
     before = values.pop("")
+
+    # 1 件だけ作る値は, 学習のときと同じように, ほかの値のどの件にも同じ値を使う
+    count = max(map(len, values.values()))
+    values = {key: value.expand(count, *value.shape[1:])
+              if len(value) == 1 < count else value
+              for key, value in values.items()}
     uneven = uneven_text(viewer, formulas, values)
     if uneven:
         raise FormulaError(uneven)

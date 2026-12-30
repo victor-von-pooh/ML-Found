@@ -271,6 +271,13 @@ def test_solid_is_left_as_gap(
     ({"formula": "reshape(f(x), -1, 6, 10) <= 0.1", "outline": True,
       "cell": [2, 0.5]},
      {"form": "outline", "relation": "<=", "cell": [2, 0.5]}),
+    ({"formula": "reshape(f(x), -1, 1, 6, 10) <= 0.1", "outline": True,
+      "axes": [{"name": "幅", "low": 0, "high": 5, "count": 6},
+               {"name": "y", "low": -1, "high": 1, "count": 10}]},
+     {"form": "outline", "relation": "<=", "axes": [
+         {"name": "幅", "low": 0, "high": 5},
+         {"name": "y", "low": -1, "high": 1}
+     ]}),
     ({"formula": "reshape(f(x), -1, 6, 10)"}, None)
 ])
 def test_shape_of_each_answer_is_left(

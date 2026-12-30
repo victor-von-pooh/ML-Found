@@ -645,8 +645,9 @@ def shape_hint(use: Use, size: Sequence[int]) -> dict:
     ----------
     hint: dict
         form (surface か outline), relation (比べる記号), cell (x, y, z の順の 1 マ
-        スの大きさ). 形を取り出さない式と, 1 件の答えが 1 つの形の配列でない式 (座
-        標の式など) では空
+        スの大きさ). 1 件の答えが座標の範囲全体の図になる式では, cell の代わりに
+        axes (x, y, z の順の, 座標の名前と範囲). 形を取り出さない式と, 1 件の答え
+        が 1 つの形の配列でない式 (座標の式など) では空
     """
     if use.shape is None:
         return {}
@@ -654,8 +655,11 @@ def shape_hint(use: Use, size: Sequence[int]) -> dict:
     size = size[1:] if len(size) == count + 1 and size[0] == 1 else size
     if len(size) != count or min(size) < 2:
         return {}
-    hint = {"form": use.shape.key, "relation": use.formula.relation,
-            "cell": [*(use.widths or (1,) * count)]}
+    placed = {"axes": [
+        {"name": axis.name, "low": axis.low, "high": axis.high}
+        for axis in use.axes
+    ]} if use.axes else {"cell": [*(use.widths or (1,) * count)]}
+    hint = {"form": use.shape.key, "relation": use.formula.relation, **placed}
 
     return hint
 

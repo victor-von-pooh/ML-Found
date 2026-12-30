@@ -250,6 +250,66 @@ def test_solids_are_saved_one_by_one(
     assert counter.counts == [1, 1, 1]
 
 
+def test_items_keep_their_range(tmp_path: Path) -> None:
+    """
+    1 件の値が座標の範囲全体の図になる式では, 件ごとに, 範囲のとおりの座標の立体と
+    平面の形が残ることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が渡す一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 半径がデータの玉と円. x は -1 から 1, y は 0 から 2, z は 2 から 6
+    x, y, z = (
+        f"reshape(linspace({low}, {high}, 41), 1, {size})"
+        for low, high, size in (
+            (-1, 1, "-1, 1, 1"), (0, 2, "1, -1, 1"), (2, 6, "1, 1, -1")
+        )
+    )
+    ball = f"{x}^2 + ({y} - 1)^2 + ({z} - 4)^2"
+    axes = [{"name": name, "low": low, "high": high, "count": 41}
+            for name, low, high in (("x", -1, 1), ("y", 0, 2), ("高さ", 2, 6))]
+    radii = torch.tensor([[0.4], [0.7], [3.0]])
+    definition = solved({
+        "玉": {"formula": f"reshape({ball}, 1, 1, 41, 41, 41) <= "
+                          "reshape(r, -1, 1, 1, 1, 1)^2",
+               "written": "x^2 + (y - 1)^2 + (高さ - 4)^2 <= r^2",
+               "axes": axes, "surface": True},
+        "円": {"formula": f"({ball})[:, :, :, 20] <= reshape(r, -1, 1, 1)^2",
+               "axes": axes[:2], "outline": True}
+    }, terms={"差": {"formula": "mean((k - r)^2)"}})
+    run_dir = learn(tmp_path, definition, tensors={
+        name: {"r": radii} for name in ("train", "valid", "test")
+    }, epochs=1)[1]
+    for index, radius in ((1, 0.4), (2, 0.7)):
+        volume, ends = read_stl(sample(run_dir, f"use_1_{index}_stl")[1])
+        assert volume == pytest.approx(4 / 3 * math.pi * radius ** 3, rel=0.05)
+        assert ends == pytest.approx(np.array([
+            np.array([0, 1, 4]) + side * radius for side in (-1, 1)
+        ]), abs=0.02)
+        caption = sample(run_dir, f"use_1_{index}")[0]["caption"]
+        assert caption.startswith("玉 (x^2 + (y - 1)^2 + (高さ - 4)^2 <= r^2)")
+        assert (
+            "x が -1 から 1、y が 0 から 2、z (高さ) が 2 から 6 の範囲を、軸 1 つ"
+            "につき 40 に分けて調べました。"
+        ) in caption
+        (line,), closed = read_dxf(sample(run_dir, f"use_2_{index}_dxf")[1])
+        assert closed == [True] and line.min(axis=0) == pytest.approx(
+            [-radius, 1 - radius], abs=0.02
+        )
+
+    # 範囲の全てが中になる件は, 理由を伝えてファイルを作らない
+    assert "use_1_3" not in use_names_in(run_dir)
+    assert "3 件目は、範囲の全ての点が条件を満たすので、形が決まりません" in (
+        sample(run_dir, "use_1_1")[0]["caption"]
+    )
+
+
 def test_drawn_and_solved_inputs(tmp_path: Path) -> None:
     """
     雑音から作る立体と, 求めた潜在変数から作る立体が残ることを確認する関数

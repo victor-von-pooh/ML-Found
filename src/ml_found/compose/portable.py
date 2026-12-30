@@ -26,7 +26,7 @@ from ml_found.compose.tuning import (
 )
 from ml_found.compose.uses import (
     COUNT, COUPLED, DATA, DRAWN, FACTORS, FIXED, GATHERED, RESHAPED, TRIED,
-    Draws, Part, Viewer, changed_axes, is_same, resized
+    Draws, Part, Use, Viewer, changed_axes, is_same, resized
 )
 from ml_found.experiment.results import write_json_file
 from ml_modelcontrol import (
@@ -582,10 +582,13 @@ def portable(
     if tables:
         spec["outputs"]["value"]["table"] = table
 
-    # 推論の結果の文と図に出す, 書いた式と図の軸と値の説明 (計算には使わない)
+    # 推論の結果の文と図に出す, 書いた式と図の軸と値の説明と, 1 件の答えから形の
+    # ファイルを作るときの書き方 (計算には使わない)
+    hint = shape_hint(use, value.shape[1:])
     spec["ui"] = {**({"formula": shown} if shown != spec["formula"] else {}),
                   **({"axes": [axis._asdict() for axis in use.axes]}
                      if use.axes else {}),
+                  **({"shape": hint} if hint else {}),
                   **({"notes": [text for _, text in notes]}
                      if notes else {})}
     spec = {key: item for key, item in spec.items()
@@ -621,6 +624,39 @@ def weights_of(networks: Mapping[str, nn.Module]) -> dict[str, torch.Tensor]:
             weights[f"models.{name}.{part}"] = copies[id(value)]
 
     return weights
+
+
+def shape_hint(use: Use, size: Sequence[int]) -> dict:
+    """
+    1 件の答えの配列から, 立体や平面の形のファイルを作るときの書き方を返す関数
+
+    答えは左右の差なので, 値だけからは, 立体か平面の形か, 等しい所を面にするのか中
+    の詰まった形にするのかが分からない
+
+    Parameters
+    ----------
+    use: Use
+        使う値
+    size: Sequence[int]
+        1 件の答えの形
+
+    Returns
+    ----------
+    hint: dict
+        form (surface か outline), relation (比べる記号), cell (x, y, z の順の 1 マ
+        スの大きさ). 形を取り出さない式と, 1 件の答えが 1 つの形の配列でない式 (座
+        標の式など) では空
+    """
+    if use.shape is None:
+        return {}
+    count = use.shape.size
+    size = size[1:] if len(size) == count + 1 and size[0] == 1 else size
+    if len(size) != count or min(size) < 2:
+        return {}
+    hint = {"form": use.shape.key, "relation": use.formula.relation,
+            "cell": [*(use.widths or (1,) * count)]}
+
+    return hint
 
 
 def lone_row_axis(viewer: Viewer, formula: Formula) -> int:

@@ -1049,8 +1049,9 @@ def test_strengths_are_updated_for_each_start(
         assert name == "pace" or value.isfinite().all(), name
         if value.shape[:1] == (3,):
             for index, hold in enumerate(alone):
+                # まとめて計算すると, 丸めの差が PC によって残る
                 assert torch.allclose(value[index], hold.state_dict()[name],
-                                      rtol=1e-5), name
+                                      rtol=1e-4, atol=1e-5), name
 
 
 def test_more_starts_than_measured_share_strength() -> None:

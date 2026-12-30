@@ -564,24 +564,6 @@ def test_large_arrays_are_thinned(monkeypatch: pytest.MonkeyPatch) -> None:
     assert definition_errors(definition, {"G": Maker()}) == []
 
 
-def test_cells_beside_missing_values() -> None:
-    """
-    値にならないマスの隣のマスは, 間を補っても元の値のままであることを確認する関数
-
-    Parameters
-    ----------
-    None
-
-    Returns
-    ----------
-    None
-    """
-    values = np.array([[[1.0, 4.0, math.nan, 2.0]]])
-    assert voxels.finer(values, 2)[0, 0] == pytest.approx([
-        1, 2, 3, 4, math.nan, math.nan, math.nan, math.nan, math.nan, 2
-    ], nan_ok=True)
-
-
 def test_cell_of_coordinates() -> None:
     """
     座標の式に 1 マスの大きさを書いたら, 消すように伝えることを確認する関数

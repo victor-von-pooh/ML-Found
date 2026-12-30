@@ -14,8 +14,10 @@ from torch import nn
 
 from ml_found.compose import definition_errors
 from ml_found.compose.solids import piece_text
-from ml_found.compose.surfaces import RECORD, doubtful_cells, surface_of
+from ml_found.compose.thin import doubtful_cells
 from ml_found.compose.uses import CELLS, LEAST_CELLS, MOST_CELLS
+from ml_modelcontrol.shapes import surface_of
+from ml_modelcontrol.shapes.surfaces import RECORD
 from test_compose import learn
 from test_compose_uses import sample, use_names_in
 

@@ -8,12 +8,12 @@ import numpy as np
 import torch
 
 from ml_found.compose.drawings import COLOR, save_drawing, split_text
-from ml_found.compose.outlines import Outline, outline_of
-from ml_found.compose.surfaces import (
-    Surface, doubtful_cells, hidden_cells, surface_of
-)
+from ml_found.compose.spread import Axis, range_text
+from ml_found.compose.thin import doubtful_cells, hidden_cells
 from ml_found.compose.uses import DATA, OUTLINE, Use, Viewer
 from ml_modelcontrol.formula.syntax import FormulaError
+from ml_modelcontrol.shapes import Outline, Surface, outline_of, surface_of
+from ml_modelcontrol.shapes.cells import PROBES, is_numbered
 
 if TYPE_CHECKING:
     from ml_found.compose.figures import Album
@@ -27,14 +27,9 @@ CHUNK = 65_536
 # 点の数
 CHECKED, INNER = 4_096, 4
 
-# 番号の式 (分類の結果など) かを調べる点の数と, 比べる隣の点を範囲に対してずらす割
-# 合. 格子の点だけだと, x == y のような線の式も, 範囲の書き方によって全て整数になる
-PROBES, NUDGE = 4_096, 0.01
-
-# 整数を番号とみなす, 値の幅の上限と, 隣も同じ値になる割合の下限. 桁の大きい値
-# (Pa で書いた応力など) も, 小数の桁が足りずに全て整数になるが, 幅は広く, 隣とは違
-# う値になる
-NARROW, LEAST_KEPT = 64, 0.5
+# 番号の式 (分類の結果など) かを調べるときに, 比べる隣の点を範囲に対してずらす割合.
+# 格子の点だけだと, x == y のような線の式も, 範囲の書き方によって全て整数になる
+NUDGE = 0.01
 
 # 図に描く三角形の数の上限と, 超えたときに格子を粗くする倍率, 粗くしても残す軸 1
 # つの分け方の数
@@ -378,13 +373,10 @@ class Field(Body):
             name if names.count(name) == 1 else f"{name} {span.column + 1}"
             for name, span in zip(names, self.spans)
         ]
-        ranges = "、".join(
-            f"{letter if title == letter else f'{letter} ({title})'} が "
-            f"{span.low:.4g} から {span.high:.4g}"
-            for letter, title, span in zip("xyz", titles, self.spans)
-        )
-        text = (f"{ranges} の範囲を、軸 1 つにつき {self.use.cells} に分けて調べ"
-                "ました。")
+        text = range_text([
+            Axis(title, span.low, span.high, self.use.cells + 1)
+            for title, span in zip(titles, self.spans)
+        ])
         if self.viewer.kind(self.use.formula) == DATA:
             text += ("範囲は、データの最小から最大に、両側へ 1 割ずつ足したもの"
                      "です。")
@@ -536,39 +528,6 @@ def save_body(
             "には単位が無く、1 を 1 mm として開くソフトが多いので、開いた後に大"
             "きさを確認してください。"
         )
-
-
-def is_numbered(
-    gaps: np.ndarray, first: np.ndarray, second: np.ndarray
-) -> bool:
-    """
-    比べる値の差が, 場所ごとに決まる番号 (分類の結果など) の差かを返す関数
-
-    Parameters
-    ----------
-    gaps: np.ndarray
-        左と右の差
-    first: np.ndarray
-        隣どうしを比べる, 選んだ点の差
-    second: np.ndarray
-        選んだ点の隣の差
-
-    Returns
-    ----------
-    numbered: bool
-        全ての値が整数で, 値の幅が狭いか, 隣も同じ値なら True (値にならない所
-        があれば False)
-    """
-    if not (gaps == np.round(gaps)).all():
-        return False
-
-    # 外側を 0 にした応力のように, 1 つの値だけが広く続くこともあるので, 割合は値
-    # の種類ごとに求めて平均する
-    kinds = np.unique(first, return_inverse=True)[1]
-    shares = np.bincount(kinds, first == second) / np.bincount(kinds)
-    numbered = bool(np.ptp(gaps) <= NARROW or shares.mean() >= LEAST_KEPT)
-
-    return numbered
 
 
 def spread_text(use: Use, values: np.ndarray) -> str:

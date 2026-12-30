@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
-from ml_found.compose.outlines import Outline
+from ml_modelcontrol.shapes import Outline
 
 if TYPE_CHECKING:
     from ml_found.compose.figures import Album

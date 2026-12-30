@@ -132,6 +132,34 @@ def moves_text(axes: Sequence[Axis], ways: Sequence[str]) -> str:
     return text
 
 
+def range_text(axes: Sequence[Axis]) -> str:
+    """
+    形を調べた範囲の文を返す関数
+
+    Parameters
+    ----------
+    axes: Sequence[Axis]
+        x, y, z の順の軸
+
+    Returns
+    ----------
+    text: str
+        文. 座標の名前が x, y, z と違えば, 対応も書く
+    """
+    ranges = "、".join(
+        f"{letter if axis.name == letter else f'{letter} ({axis.name})'} が "
+        f"{axis.low:.4g} から {axis.high:.4g}"
+        for letter, axis in zip("xyz", axes)
+    )
+    parts = [f"{axis.count - 1}" for axis in axes]
+    each = f"軸 1 つにつき {parts[0]} に" if len({*parts}) == 1 else (
+        f"順に {'、'.join(parts)} に"
+    )
+    text = f"{ranges} の範囲を、{each}分けて調べました。"
+
+    return text
+
+
 def spots_of(axes: Sequence[Axis], count: int) -> Optional[list[float]]:
     """
     線の図の横軸にする, 座標の値を返す関数

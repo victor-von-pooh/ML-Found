@@ -597,19 +597,18 @@ def save_fields(
         for item in inputs[2:]:
             middle = (places[item]["low"] + places[item]["high"]) / 2
             points[item] = torch.full_like(points[inputs[0]], middle)
-        count, columns, weights = len(points[inputs[0]]), [], []
-        for few in (1, 2):
-            with Weight() as weight:
-                columns = columns_at(composition, composer, name, points, 0,
-                                     few)
-            weights.append(weight)
-            if not columns:
-                break
+        count = step = len(points[inputs[0]])
+        with Weight() as one:
+            columns = columns_at(composition, composer, name, points, 0, 1)
         if not columns:
             continue
 
-        # 答えが数でも, 途中で画像などを作るモデルでは, 点を分けて計算する
-        step = max(HELD // load_of(*weights).room, 1)
+        # 答えが数でも, 途中で画像などを作るモデルでは, 点を分けて計算する. 1 点で
+        # 計算した大きさだけで分けないと決まるモデルは, 2 点では試さない
+        if one.load().room * count > HELD:
+            with Weight() as two:
+                columns_at(composition, composer, name, points, 0, 2)
+            step = max(HELD // load_of(one, two).room, 1)
         pieces = [
             columns_at(composition, composer, name, points, start, step)
             for start in range(0, count, step)

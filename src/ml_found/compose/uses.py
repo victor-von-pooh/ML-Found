@@ -1792,7 +1792,11 @@ class Viewer:
         """
         if size <= TRIED or parts[0].kind == FIXED:
             return size, []
-        one, two = (self.weighed(parts, rows, count) for count in (1, 2))
+        # 大きな途中の値の無い式は, 1 点で計算した大きさだけで, 分けないと決まる
+        one = self.weighed(parts, rows, 1)
+        if one.weight.load().room * size <= HELD:
+            return size, []
+        two = self.weighed(parts, rows, 2)
         step = max(HELD // load_of(one.weight, two.weight).room, 1)
         if step >= size or one.weight.picked:
             return size, []
@@ -1864,10 +1868,11 @@ class Viewer:
             軸 1 つの点の数
         """
         parts = [Part(name, self.uses[name].formula, PLACES)]
-        rows = self.grid(moving, 2)[0]
-        load = load_of(*(self.weighed(parts, rows, count).weight
-                         for count in (1, 2)))
-        count = points_of(load, count, min(len(moving), 2))
+        rows, axes = self.grid(moving, 2)[0], min(len(moving), 2)
+        one = self.weighed(parts, rows, 1).weight
+        if points_of(one.load(), count, axes) < count:
+            two = self.weighed(parts, rows, 2).weight
+            count = points_of(load_of(one, two), count, axes)
 
         return count
 

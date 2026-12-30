@@ -87,6 +87,27 @@ class Weight(TorchFunctionMode):
 
         return value
 
+    def load(self) -> Load:
+        """
+        残した大きさを, 1 点ごとの大きさの上限にして返す関数
+
+        1 点で計算した大きさには, 点の数に依らない表なども入るので, 1 点ごとに増え
+        る大きさより小さくならない
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        load: Load
+            途中の一番大きい値の数と, 一度に使う場所の大きさ
+        """
+        load = Load(max(self.sizes, default=0) or 1,
+                    sum(self.kept) + max(self.spaces, default=0) or 1)
+
+        return load
+
 
 def load_of(one: Weight, two: Weight) -> Load:
     """

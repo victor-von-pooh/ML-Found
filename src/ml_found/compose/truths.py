@@ -27,12 +27,15 @@ PARTS, JOIN = ("real", "imag"), "complex"
 
 def add_truth(
     spec: dict, viewer: "Viewer", formula: Formula,
-    sources: Mapping[str, Any], lengths: Iterable[tuple[str, str]] = ()
+    sources: Mapping[str, Any], lengths: Iterable[tuple[str, str]] = (),
+    paired: Iterable[str] = ()
 ) -> None:
     """
     学習で正解とそのまま比べた値なら, 比べた正解を定義の ui に足す関数
 
-    正解は, データセットの正解の配列か, 1 件に 1 つの数 (表の列など)
+    正解は, データセットの正解の配列か, 1 件に 1 つの数 (表の列など). どちらも無けれ
+    ば, 件と組にした数値の配列 (点群の点ごとの値など) を, 別の項目に残す. 前からある項
+    目を読む推論の側が, データセットの正解と取り違えないようにするため
 
     Parameters
     ----------
@@ -47,6 +50,8 @@ def add_truth(
     lengths: Iterable[tuple[str, str]] = ()
         正解の元の長さのデータと, その正解の, 式の中の名前の組 (read_lengths の結
         果)
+    paired: Iterable[str] = ()
+        件と組にした数値の配列の, データセットの中の名前 (read_paired の結果)
 
     Returns
     ----------
@@ -63,7 +68,35 @@ def add_truth(
         elif source not in TRUTHS:
             continue
         spec["ui"] = {**(spec.get("ui") or {}), "truth": told}
-        break
+        return
+    for name, term in found.items():
+        source = sources.get(name)
+        if isinstance(source, str) and source in paired:
+            told = {"data": name, "compared": term, "source": source}
+            spec["ui"] = {**(spec.get("ui") or {}), "paired_truth": told}
+            return
+
+
+def read_paired(experiment: Any) -> frozenset[str]:
+    """
+    件と組にした数値の配列の, データセットの中の名前を返す関数
+
+    Parameters
+    ----------
+    experiment: Any
+        実験
+
+    Returns
+    ----------
+    names: frozenset[str]
+        名前 (説明を読めなければ空)
+    """
+    info, _ = dataset_notes(experiment)
+    names = frozenset(str(item.get("name"))
+                      for item in listed(info, "materials")
+                      if item.get("kind") == "array")
+
+    return names
 
 
 def read_lengths(

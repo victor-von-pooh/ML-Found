@@ -193,6 +193,44 @@ def test_number_keeps_its_place(tmp_path: Path) -> None:
     }}, None]
 
 
+@pytest.mark.parametrize(("kind", "told"), [
+    ("array", {"paired_truth": {"data": "z", "compared": "別の差",
+                                "source": "pressure"}}),
+    ("image", None), (None, None)
+])
+def test_paired_arrays_are_left_apart(
+    tmp_path: Path, kind: Optional[str], told: Optional[dict]
+) -> None:
+    """
+    件と組にした数値の配列と比べた値には, データセットの正解と別の項目を残す. 写真
+    と比べた値と, データセットの説明の無い学習には残さない. 正解と組の配列の両方と
+    比べた値では, 正解だけを残す
+    """
+    data = {key: value for key, value in rows().items() if key in ("x", "y")}
+    data["z"] = data["y"] + 1
+    written = {"names": {"x": "x", "y": "target", "z": "pressure"}}
+    if kind is not None:
+        written["dataset"] = DATASET
+        write_notes(tmp_path, {"materials": [
+            {"name": "x", "kind": "pointcloud"},
+            {"name": "pressure", "kind": kind},
+        ]}, None)
+    _, run_dir = learn(tmp_path, {
+        "models": {name: {} for name in "FGH"},
+        "terms": {"差": {"formula": "mse(F(x), y)"},
+                  "別の差": {"formula": "mse(G(x), z)"},
+                  "組との差": {"formula": "mse(H(x), z)"},
+                  "正解との差": {"formula": "mse(H(x), y)"}},
+        "uses": {"答え": {"formula": "F(x)"}, "別": {"formula": "G(x)"},
+                 "両方の答え": {"formula": "H(x)"}}
+    }, {name: network({"x": 3}, 2) for name in "FGH"},
+        tensors={"train": data, "valid": data}, epochs=1, written=written)
+    found = [yaml.safe_load(path.read_text("utf-8")).get("ui")
+             for path in sorted((run_dir / "formulas").glob("*.yaml"))]
+    assert found[:2] == [{"truth": {"data": "y", "compared": "差"}}, told]
+    assert found[2] == {"truth": {"data": "y", "compared": "正解との差"}}
+
+
 def fitted_notes(column: Optional[str]) -> dict:
     """
     正解の長さをそろえたデータセットの説明を作る関数

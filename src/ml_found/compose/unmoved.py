@@ -1,14 +1,18 @@
 # 学習の間に 1 度も動かなかった求める値と, その理由を調べる部分. 学習に使う件に出て
 # こない種類の係数などは, 始めの値のまま結果の表に並び, 求めた値と見分けられない. 理
 # 由は, 学習の後に値を変えて式を計算し直して見分ける
+from itertools import product
+import math
 from time import perf_counter
 from typing import (
-    TYPE_CHECKING, Any, Iterable, Mapping, NamedTuple, Optional, Sequence
+    TYPE_CHECKING, Any, Collection, Iterable, Mapping, NamedTuple, Optional,
+    Sequence
 )
 
 import torch
 
 from ml_found.compose.checks import number_of, untouched
+from ml_found.compose.definition import learned_models
 from ml_found.compose.labels import first_number
 from ml_found.compose.parts import Unknowns
 from ml_found.compose.penalties import is_penalty
@@ -41,6 +45,13 @@ NUDGE, MOSTLY = 1e-3, 0.5
 # ら 1 に直した値. 範囲の 1 割にあたる)
 SHIFT = 0.2
 
+# ずらす向きの組を全て試す, 一緒にずらす値の数の上限
+PAIRED = 3
+
+# 例に出す始めの値から進めて, 小さくする値が下がるかを見るときの, 1 回に進める幅 (範
+# 囲を -1 から 1 に直した値) と回数. 範囲の端から端まで進める
+PACE, PACES = 0.05, 40
+
 # 始めの値が近くで一番良いかを見るために, 引いた値の方へずらす割合. 山の底では式の値
 # の変わり方が幅の 2 乗で小さくなるので, 単精度でも差が出るように, NUDGE より広くする
 STEP = 0.02
@@ -54,6 +65,10 @@ WITHIN = (0.25, 0.5, 0.75)
 # 小さくする値が下がったとみなす, 今の値に対する割合. 単精度の丸めでも, 値の組を変え
 # ると終わりの桁が変わる
 LOWER = 1e-6
+
+# 条件をもう守れているとみなす, 引いた値で一番大きく破った量に対する, 今の破った量の
+# 割合. 合計を 1 にする条件などでは, 単精度の丸めの分だけ, ちょうど 0 にはならない
+KEPT = 1e-4
 
 # 動かなかった理由. 式が値を使っていない, 使っていてもどの値でも式の値が同じ, もう守
 # れている条件か罰の式にしか使っていない, 始めの値が近くでは一番良い, ちょうど始めの
@@ -158,6 +173,13 @@ class Still(NamedTuple):
     works: Optional[float] = None
 
 
+class Rules(NamedTuple):
+    # 条件の名前から, 始めの値より破ったとみなす境の量と, 始めの値でもう守れている条件
+    # の名前
+    limits: dict[str, float]
+    kept: frozenset
+
+
 class Look:
     # 1 つの求める値の, 動かなかった要素と, 調べて分かったこと
     def __init__(self, marks: torch.Tensor, held: torch.Tensor, alone: bool):
@@ -198,6 +220,24 @@ class Look:
         rest = self.marks & ~self.sloped
 
         return rest
+
+    @property
+    def wrong(self) -> bool:
+        """
+        始めの値のままでは良くないかもしれない要素が残っているかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        wrong: bool
+            条件や範囲の端が止めている値と, もう守れているか一番良い値では False
+        """
+        wrong = bool(self.marks.any()) and not (self.met or self.best)
+
+        return wrong
 
     def release(self, stopped: torch.Tensor) -> None:
         """
@@ -608,10 +648,12 @@ def look_at(
         return
     near = {name: value + NUDGE * (tried[0][name] - value)
             for name, value in values.items()}
-    now, close = (slopes_of(composer, made, item) for item in (values, near))
+    rules = rules_of(composer, made, values, tried)
+    now, close = (slopes_of(composer, made, item, rules)
+                  for item in (values, near))
     far = {name: torch.zeros_like(look.marks) for name, look in hits.items()}
     for item in tried:
-        slopes = slopes_of(composer, made, item)
+        slopes = slopes_of(composer, made, item, rules)
         far = {name: found | slopes[name] for name, found in far.items()}
         if all(bool((far[name] & look.marks).any())
                for name, look in hits.items()) or perf_counter() > limit:
@@ -621,7 +663,7 @@ def look_at(
         # は, 勾配が 0 でなくても, 動かないのが正しい
         look.release(look.held & now[name])
         if look.marks.any():
-            look.release(gripped(composer, made, name, values))
+            look.release(gripped(composer, made, name, values, rules))
         if not look.marks.any():
             look.settled = True
             continue
@@ -630,18 +672,18 @@ def look_at(
             continue
         look.add(close[name], far[name])
 
-        # softmax に渡す値のように, 範囲の端がもう一番良く, 勾配が 0 に張り付いた値
+        # softmax に渡す値のように, 範囲の端がもう一番良く, 勾配が 0 に張り付いた値.
+        # 一緒に動かしても良くならないので, 端にない要素も伝えない
         if look.reason == CUT and bool((look.held & look.marks).any()) and (
             is_least(composer, made, name, values, tried, limit)
         ):
-            look.release(look.held)
-            if not look.marks.any():
-                look.settled = True
-                continue
+            look.release(look.marks)
+            look.settled = True
+            continue
         if look.met is not False:
             look.met = is_met(composer, made, name, values, tried, limit)
         if look.best is not False and look.reason == POINT:
-            look.best = is_best(composer, made, name, values, tried)
+            look.best = is_best(composer, made, name, values, tried, rules)
         left = bool(look.rest.any()) and is_used(
             composer, made, name, look.rest, values, tried[0], base
         )
@@ -649,17 +691,19 @@ def look_at(
         look.settled = look.reason is not None and (
             left or not bool(look.rest.any())
         )
-        tell_apart(composer, made, name, look, values, tried, base, limit)
-        if look.works is None and look.reason is not None and not (
-            look.met or look.best
-        ):
+        tell_apart(composer, made, name, look, values, tried, base, rules,
+                   limit)
+
+    # 直し方の例では, 伝える値だけを動かすので, 全ての値を調べた後に探す
+    for name, look in hits.items():
+        if look.works is None and look.reason in (POINT, CUT) and look.wrong:
             look.works = working_start(composer, made, name, looks, values,
-                                       tried, limit)
+                                       tried, rules, limit)
 
 
 def gripped(
     composer: "Composer", made: Mapping[str, Any], name: str,
-    values: Mapping[str, torch.Tensor]
+    values: Mapping[str, torch.Tensor], rules: Rules
 ) -> torch.Tensor:
     """
     ちょうど守っている条件が止めている要素を調べる関数
@@ -677,6 +721,8 @@ def gripped(
         求める値の名前
     values: Mapping[str, torch.Tensor]
         名前から, 今の値
+    rules: Rules
+        条件をどれだけ破っているか
 
     Returns
     ----------
@@ -687,31 +733,43 @@ def gripped(
     """
     composition = composer.composition
     held = torch.zeros_like(values[name], dtype=torch.bool)
-    rules = {
+    terms = {
         key: term for key, term in composition.terms.items()
-        if term.formula.relation is not None
-        and name in composition.uses(term.formula)
+        if key in rules.limits and name in composition.uses(term.formula)
         and (term.moves is None or name in term.moves)
     }
-    if not rules:
+    if not terms:
         return held
     slope = torch.nan_to_num(gradients_of(composer, made, values)[name],
                              posinf=0.0, neginf=0.0)
-    given = {**values, name: values[name].clone().requires_grad_()}
+    given = {key: value.clone().requires_grad_()
+             for key, value in values.items()}
+    models = {*learned_models(composition.settings["models"])}
     with torch.enable_grad():
         scope = composition.scope(composer.model, made, generator_of("trial"),
                                   given)
-        for key, term in rules.items():
+        for key, term in terms.items():
             gap = term.formula.gap(composition.scope_of(key, scope))
-            exact = gap[gap == 0]
+            exact = gap[gap.abs() <= (
+                rules.limits[key] if key in rules.kept else 0
+            )]
             if not exact.numel() or not exact.requires_grad:
                 continue
-            found, = torch.autograd.grad(
-                exact.sum(), [given[name]], retain_graph=True,
+            slopes = dict(zip(given, torch.autograd.grad(
+                exact.sum(), [*given.values()], retain_graph=True,
                 allow_unused=True
-            )
+            )))
+            found = slopes[name]
             if found is None:
                 continue
+
+            # 差を変えられる要素の数. a + b = 0 のように, ほかの値と一緒に決まる条
+            # 件では, どちらも動ける
+            free = sum(int((item != 0).sum()) for item in slopes.values()
+                       if item is not None)
+            alone = free <= exact.numel() and not (
+                models & composition.uses(term.formula)
+            )
 
             # 勾配と逆の向きに動くと, 差がどちらへ変わるか. 大小の条件は, 大きくな
             # る向きだけが破る向き. = の条件は, 1 つの差が 1 つの要素で決まるなら,
@@ -719,7 +777,7 @@ def gripped(
             turn = -(found.conj() * slope).real
             if term.formula.relation != "==":
                 held |= turn > 0
-            elif int((found != 0).sum()) <= exact.numel():
+            elif alone:
                 held |= found != 0
             else:
                 held |= turn != 0
@@ -779,7 +837,7 @@ def is_met(
 def is_best(
     composer: "Composer", made: Mapping[str, Any], name: str,
     values: Mapping[str, torch.Tensor],
-    tried: Sequence[Mapping[str, torch.Tensor]]
+    tried: Sequence[Mapping[str, torch.Tensor]], rules: Rules
 ) -> bool:
     """
     始めの値が, 近くのどの値よりも良いかを返す関数
@@ -796,17 +854,22 @@ def is_best(
         名前から, 今の値
     tried: Sequence[Mapping[str, torch.Tensor]]
         組ごとの, 名前から引き直した値 (この向きへ少しずらす)
+    rules: Rules
+        条件をどれだけ破っているか
 
     Returns
     ----------
     best: bool
         この値だけをどの向きへずらしても, 小さくする値が大きくなれば True. 0 どうしの
-        掛け算のように, 片方だけでは変わらなければ False
+        掛け算のように, 片方だけでは変わらなければ False. a + b = 0 のような条件で
+        は, 片方だけをずらすと破るので, もう守れている条件は入れない
     """
-    begun, now = values[name], cost_of(composer, made, name, values)
-    best = all(cost_of(composer, made, name, {
+    left = rules.kept
+    begun = values[name]
+    now = cost_of(composer, made, (name,), values, left)
+    best = all(cost_of(composer, made, (name,), {
         **values, name: begun + STEP * (item[name] - begun)
-    }) > now for item in tried)
+    }, left) > now for item in tried)
 
     return best
 
@@ -844,7 +907,7 @@ def is_least(
         どの値でも下がらなければ True (時刻までに調べ終わらなければ, 分からないので
         False)
     """
-    begun, now = values[name], cost_of(composer, made, name, values)
+    begun, now = values[name], cost_of(composer, made, (name,), values)
     alone = all(item[other] is value for item in tried
                 for other, value in values.items() if other != name)
     pairs = [(others, item) for item in tried
@@ -855,11 +918,11 @@ def is_least(
     for between, chosen in ((False, pairs), (True, pairs[:paths])):
         for others, item in chosen:
             first = {**others, name: begun}
-            floor = cost_of(composer, made, name, first)
+            floor = cost_of(composer, made, (name,), first)
             costs = path_costs(
                 composer, made, name, first, item[name], floor
             ) if between else [
-                cost_of(composer, made, name, {**first, name: item[name]})
+                cost_of(composer, made, (name,), {**first, name: item[name]})
             ]
 
             # ほかの値を変えて下がった分は, この値の働きではない
@@ -903,11 +966,11 @@ def path_costs(
     low, high = 0.0, 1.0
     for _ in range(HALVES):
         middle = (low + high) / 2
-        cost = cost_of(composer, made, name, {
+        cost = cost_of(composer, made, (name,), {
             **values, name: begun + middle * (goal - begun)
         })
         low, high = (middle, high) if cost == floor else (low, middle)
-    costs = [cost_of(composer, made, name, {
+    costs = [cost_of(composer, made, (name,), {
         **values, name: begun + min(share, 1.0) * (goal - begun)
     }) for share in (*(high + part for part in BEYOND), *WITHIN)]
 
@@ -915,11 +978,11 @@ def path_costs(
 
 
 def cost_of(
-    composer: "Composer", made: Mapping[str, Any], name: str,
-    values: Mapping[str, torch.Tensor]
+    composer: "Composer", made: Mapping[str, Any], chosen: Collection[str],
+    values: Mapping[str, torch.Tensor], left: Collection[str] = ()
 ) -> float:
     """
-    1 つの求める値を使い, 動かす式の, 小さくする値の合計を返す関数
+    選んだ求める値のどれかを使い, 動かす式の, 小さくする値の合計を返す関数
 
     Parameters
     ----------
@@ -927,10 +990,12 @@ def cost_of(
         学習を終えた Composer
     made: Mapping[str, Any]
         1 回分の値
-    name: str
+    chosen: Collection[str]
         求める値の名前
     values: Mapping[str, torch.Tensor]
         名前から, 範囲を -1 から 1 に直した値
+    left: Collection[str] = ()
+        入れない式の名前
 
     Returns
     ----------
@@ -945,8 +1010,11 @@ def cost_of(
         cost = float(sum(
             shares[term].detach()
             for moves, names in composition.groups().items()
-            if moves is None or name in moves for term in names
-            if name in composition.uses(composition.terms[term].formula)
+            for term in names if term not in left and any(
+                (moves is None or name in moves)
+                and name in composition.uses(composition.terms[term].formula)
+                for name in chosen
+            )
         ))
 
     return cost
@@ -955,10 +1023,10 @@ def cost_of(
 def working_start(
     composer: "Composer", made: Mapping[str, Any], name: str,
     looks: Mapping[str, Look], values: Mapping[str, torch.Tensor],
-    tried: Sequence[Mapping[str, torch.Tensor]], limit: float
+    tried: Sequence[Mapping[str, torch.Tensor]], rules: Rules, limit: float
 ) -> Optional[float]:
     """
-    直し方の例に出すために, 勾配が出る始めの値を 1 つ探す関数
+    直し方の例に出すために, 学習すると今より良くなる始めの値を 1 つ探す関数
 
     Parameters
     ----------
@@ -974,34 +1042,190 @@ def working_start(
         名前から, 今の値
     tried: Sequence[Mapping[str, torch.Tensor]]
         組ごとの, 名前から引き直した値
+    rules: Rules
+        条件をどれだけ破っているか
     limit: float
         調べるのをやめる時刻
 
     Returns
     ----------
     start: Optional[float]
-        元の単位の値. 今の値の近くから先に探す. 見つからないか, 1 つの実数でない値な
-        ら None. この値だけを変えても勾配が出なければ, 動かなかった値を全て一緒に変え
-        たときの値
+        元の単位の値. この値だけを変えても勾配が出なければ, 動かなかった値を全て一緒
+        に変えたときの値. 今の値の近くから先に探し, 今より条件を破る値と, 小さくする
+        値が今より下がらない値は, 学習するとまた動かない所に戻るので選ばない. 見つか
+        らないか, 1 つの実数でない値なら None
     """
     unknowns = composer.model.unknowns
     if values[name].numel() > 1 or values[name].is_complex():
         return None
-    near = {**values, **{other: shifted(unknowns, other, values[other])
-                         for other in looks}}
-    for item in (near, *tried):
-        given = {**values, name: item[name]} if looks[name].alone else item
-        if bool(slopes_of(composer, made, given)[name].any()):
-            start = float(unknowns.actual({name: item[name]})[name])
-            return start
+    moved = [name] if looks[name].alone else [
+        other for other, look in looks.items() if look.wrong
+    ]
+
+    # 0 どうしの掛け算では, 大きい側と小さい側のどちらへずらすかで, 着く所が違う. 全
+    # てを同じ側へずらした組を先に試す
+    sides = [(back,) * len(moved) for back in (False, True)]
+    if len(moved) <= PAIRED:
+        sides += [side for side in product((False, True), repeat=len(moved))
+                  if side not in sides]
+    near = [{**values, **{
+        other: shifted(unknowns, other, values[other], back)
+        for other, back in zip(moved, side)
+    }} for side in sides]
+    now, later = cost_of(composer, made, moved, values), []
+    now -= LOWER * abs(now)
+    for item in (*near, *tried):
+        given = {**values, **{other: torch.where(
+            looks[other].marks, item[other], values[other]
+        ) for other in moved}}
+        if bool(slopes_of(composer, made, given, rules)[name].any()) and all(
+            broken <= rules.limits[key] for key, broken
+            in broken_by(composer, made, given).items()
+        ):
+            if cost_of(composer, made, moved, given) < now:
+                return float(unknowns.actual({name: given[name]})[name])
+            later.append(given)
         if perf_counter() > limit:
-            break
+            return None
+    for given in later:
+        if leads_down(composer, made, given, {
+            other: looks[other].marks for other in moved
+        }, now, limit):
+            return float(unknowns.actual({name: given[name]})[name])
 
     return None
 
 
+def leads_down(
+    composer: "Composer", made: Mapping[str, Any],
+    values: Mapping[str, torch.Tensor], marks: Mapping[str, torch.Tensor],
+    goal: float, limit: float
+) -> bool:
+    """
+    選んだ値から勾配の逆の向きへ進めると, 小さくする値が決めた値より下がるかを返す関
+    数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    made: Mapping[str, Any]
+        1 回分の値
+    values: Mapping[str, torch.Tensor]
+        名前から, 進め始める値
+    marks: Mapping[str, torch.Tensor]
+        進める求める値の名前から, 要素ごとに, 進めるなら True
+    goal: float
+        決めた値
+    limit: float
+        調べるのをやめる時刻
+
+    Returns
+    ----------
+    down: bool
+        下がれば True. a * b を負の数に合わせる課題で, どちらも同じ正の数から始めた
+        ときのように, 元の動けない所へ戻るなら False
+    """
+    loose = composer.model.unknowns.loose()
+    for _ in range(PACES):
+        slopes = gradients_of(composer, made, values)
+        values = {**values, **{
+            name: values[name] - PACE * mark * slopes[name].nan_to_num().sgn()
+            for name, mark in marks.items()
+        }}
+        values = {name: value if name in loose or value.is_complex()
+                  else value.clamp(-1, 1) for name, value in values.items()}
+        if cost_of(composer, made, [*marks], values) < goal:
+            return True
+        if perf_counter() > limit:
+            break
+
+    return False
+
+
+def rules_of(
+    composer: "Composer", made: Mapping[str, Any],
+    values: Mapping[str, torch.Tensor],
+    tried: Sequence[Mapping[str, torch.Tensor]]
+) -> Rules:
+    """
+    始めの値で, 条件をどれだけ破っているかを調べる関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    made: Mapping[str, Any]
+        1 回分の値
+    values: Mapping[str, torch.Tensor]
+        名前から, 今の値
+    tried: Sequence[Mapping[str, torch.Tensor]]
+        組ごとの, 名前から引き直した値
+
+    Returns
+    ----------
+    rules: Rules
+        条件ごとの, 今の破った量か, 守れているとみなす量の大きい方と, もう守れている条
+        件
+    """
+    broken = broken_by(composer, made, values)
+    far = [broken_by(composer, made, item)
+           for item in tried[-len(SIDES) - 1:]] if broken else []
+    margins = {name: KEPT * max((
+        item[name] for item in far if math.isfinite(item[name])
+    ), default=0.0) for name in broken}
+    rules = Rules(
+        {name: max(size, margins[name]) for name, size in broken.items()},
+        frozenset(name for name, size in broken.items()
+                  if size <= margins[name])
+    )
+
+    return rules
+
+
+def broken_by(
+    composer: "Composer", made: Mapping[str, Any],
+    values: Mapping[str, torch.Tensor]
+) -> dict[str, float]:
+    """
+    選んだ値で, 条件をどれだけ破るかを調べる関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    made: Mapping[str, Any]
+        1 回分の値
+    values: Mapping[str, torch.Tensor]
+        名前から, 範囲を -1 から 1 に直した値
+
+    Returns
+    ----------
+    broken: dict[str, float]
+        条件の名前から, 一番大きく破った量 (守れていれば 0. 計算できなければ無限大)
+    """
+    composition, broken = composer.composition, {}
+    if all(term.formula.relation is None
+           for term in composition.terms.values()):
+        return broken
+    with torch.set_grad_enabled(composition.sloped):
+        scope = composition.scope(composer.model, made, generator_of("trial"),
+                                  values)
+        for name, term in composition.terms.items():
+            if term.formula.relation is None:
+                continue
+            gap = term.formula.gap(composition.scope_of(name, scope)).detach()
+            size = gap.abs() if term.formula.relation == "==" else (
+                gap.clamp(min=0)
+            )
+            broken[name] = max(size.nan_to_num(math.inf).flatten().tolist(),
+                               default=0.0)
+
+    return broken
+
+
 def shifted(
-    unknowns: Unknowns, name: str, value: torch.Tensor
+    unknowns: Unknowns, name: str, value: torch.Tensor, back: bool = False
 ) -> torch.Tensor:
     """
     求める値を, 範囲の内側へ少しずらす関数
@@ -1014,11 +1238,14 @@ def shifted(
         名前
     value: torch.Tensor
         範囲を -1 から 1 に直した値
+    back: bool = False
+        逆の向きへずらすか
 
     Returns
     ----------
     moved: torch.Tensor
-        ずらした値 (範囲の片側だけがある値は, その端から離れる向き)
+        ずらした値. 範囲の真ん中の向きか, 範囲の片側だけがある値では, その端から離れ
+        る向き. 逆の向きでは範囲の外に出る要素も, この向きにずらす
     """
     low, high = unknowns.ends(name, value.device) \
         if name in unknowns.loose() else (-1.0, 1.0)
@@ -1027,6 +1254,12 @@ def shifted(
     else:
         step = SHIFT if high is None else -SHIFT
     moved = value + step
+    if back:
+        other = value - step
+        inside = torch.ones_like(other, dtype=torch.bool)
+        inside &= True if low is None else other.real >= low
+        inside &= True if high is None else other.real <= high
+        moved = torch.where(inside, other, moved)
 
     return moved
 
@@ -1035,7 +1268,7 @@ def tell_apart(
     composer: "Composer", made: Mapping[str, Any], name: str, look: Look,
     values: Mapping[str, torch.Tensor],
     tried: Sequence[Mapping[str, torch.Tensor]],
-    base: Optional[list[torch.Tensor]], limit: float
+    base: Optional[list[torch.Tensor]], rules: Rules, limit: float
 ) -> None:
     """
     1 つの求める値だけを変えて, 勾配が出るか, 式の値が変わるかを調べる関数
@@ -1056,6 +1289,8 @@ def tell_apart(
         組ごとの, 名前から引き直した値
     base: Optional[list[torch.Tensor]]
         今の値での, 式ごとの値
+    rules: Rules
+        条件をどれだけ破っているか
     limit: float
         調べるのをやめる時刻
 
@@ -1070,7 +1305,7 @@ def tell_apart(
         if look.reason is None:
             look.changed = is_changed(composer, made, name, other, base)
         else:
-            slopes = slopes_of(composer, made, other)
+            slopes = slopes_of(composer, made, other, rules)
             look.alone = bool((slopes[name] & look.marks).any())
         if perf_counter() > limit:
             return
@@ -1078,10 +1313,13 @@ def tell_apart(
 
 def slopes_of(
     composer: "Composer", made: Mapping[str, Any],
-    values: Mapping[str, torch.Tensor]
+    values: Mapping[str, torch.Tensor], rules: Rules
 ) -> dict[str, torch.Tensor]:
     """
     選んだ値での, 小さくする値の勾配が 0 でない要素を調べる関数
+
+    始めの値で守れている条件の勾配は, 破る所へ動かしたときだけ出る. 条件に押し戻され
+    るだけで, 答えには近づかないので, その条件にしか使わない値のほかでは数えない
 
     Parameters
     ----------
@@ -1091,6 +1329,8 @@ def slopes_of(
         1 回分の値
     values: Mapping[str, torch.Tensor]
         名前から, 範囲を -1 から 1 に直した値
+    rules: Rules
+        条件をどれだけ破っているか
 
     Returns
     ----------
@@ -1098,7 +1338,15 @@ def slopes_of(
         名前から, 要素ごとに, 勾配が 0 でなければ True (計算できない勾配は 0 とみな
         す)
     """
-    slopes = gradients_of(composer, made, values)
+    composition = composer.composition
+    slopes = gradients_of(composer, made, values, rules.kept)
+    bound = {name for name in values if rules.kept and not any(
+        name in composition.uses(term.formula)
+        for key, term in composition.terms.items() if key not in rules.kept
+    )}
+    if bound:
+        whole = gradients_of(composer, made, values)
+        slopes.update({name: whole[name] for name in bound})
     sloped = {name: slope.isfinite() & (slope != 0)
               for name, slope in slopes.items()}
 
@@ -1107,7 +1355,7 @@ def slopes_of(
 
 def gradients_of(
     composer: "Composer", made: Mapping[str, Any],
-    values: Mapping[str, torch.Tensor]
+    values: Mapping[str, torch.Tensor], left: Collection[str] = ()
 ) -> dict[str, torch.Tensor]:
     """
     選んだ値での, 小さくする値の勾配を計算する関数
@@ -1120,6 +1368,8 @@ def gradients_of(
         1 回分の値
     values: Mapping[str, torch.Tensor]
         名前から, 範囲を -1 から 1 に直した値
+    left: Collection[str] = ()
+        入れない式の名前
 
     Returns
     ----------
@@ -1136,9 +1386,9 @@ def gradients_of(
                                   given)
         shares = composition.shares(scope, composition.losses(scope))
         for moves, names in composition.groups().items():
-            cost = sum(shares[name] for name in names)
+            cost = sum(shares[name] for name in names if name not in left)
             chosen = [name for name in given if moves is None or name in moves]
-            if not chosen or not cost.requires_grad:
+            if not chosen or not getattr(cost, "requires_grad", False):
                 continue
             found = torch.autograd.grad(
                 cost, [given[name] for name in chosen], retain_graph=True,

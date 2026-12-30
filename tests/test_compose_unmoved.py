@@ -279,6 +279,48 @@ def test_working_starts_are_kept(
     assert "unmoved" not in [item["name"] for item in load_evaluations(run)]
 
 
+@pytest.mark.parametrize(("starts", "terms", "works"), [
+    # 0 から大きい側へずらすと条件を破る値
+    ({"a": 0, "b": 0}, {"差": "(a * b - 2)^2", "上": "a <= 0"}, [-0.6, -0.6]),
+    # 片方ずつの条件. 違う向きにずらす
+    ({"a": 0, "b": 0}, {"差": "(a * b + 2)^2", "上": "a <= 0", "下": "b >= 0"},
+     [-0.6, 0.6]),
+    # 条件が止めている値は動かさない
+    ({"a": 0, "b": 0, "s": 0},
+     {"差": "(a * b - 2)^2 + (s - 1)^2", "決まり": "s = 0"}, [0.6, 0.6]),
+    # 同じ向きにずらすと条件を破るか, 学習でまた 0 に戻る値
+    ({"a": 0, "b": 0}, {"差": "(a * b + 1)^2", "合計": "a + b = 0"}, [0.6, -0.6]),
+    ({"a": 0, "b": 0}, {"差": "(a * b + 1)^2"}, [0.6, -0.6]),
+    # 守れる所が見つからなければ, 値を書かない
+    ({"a": 0, "b": 0}, {"差": "(a * b - 1)^2", "決まり": "a^2 + b^2 = 0"},
+     [None, None])
+])
+def test_working_starts_keep_the_rules(
+    tmp_path: Path, starts: dict[str, float], terms: dict[str, str],
+    works: list[Optional[float]]
+) -> None:
+    """
+    例に出す始めの値は, 今より条件を破らず, 学習すると良くなる値から選ぶ
+    """
+    definition = {
+        "unknowns": {name: {"low": -3, "high": 3, "start": start}
+                     for name, start in starts.items()},
+        "terms": {name: {"formula": text} for name, text in terms.items()},
+        "steps": 5
+    }
+    _, run = learn(tmp_path / "first", definition)
+    rows = evaluation(run, "unmoved")["rows"]
+    assert not any(row["led"] for row in rows)
+    assert [row["works"] for row in rows] == [
+        work if work is None else pytest.approx(work) for work in works
+    ]
+    if None not in works:
+        for row in rows:
+            definition["unknowns"][row["name"]]["start"] = row["works"]
+        _, run = learn(tmp_path / "again", definition)
+        assert "unmoved" not in [row["name"] for row in load_evaluations(run)]
+
+
 def test_parts_and_led_values_are_kept(tmp_path: Path) -> None:
     """
     表の一部の行だけが動かなかったことと, 先に直す値がほかにあることも表に書く. 1 つ
@@ -378,12 +420,23 @@ def test_met_penalty_is_told_apart(tmp_path: Path) -> None:
     ({"w": {"shape": [3], "start": 0}},
      {"差": "(w[0] * w[1] * w[2] - 1)^2", "合計": "sum(w) = 0"},
      [("w", "", "point")]),
+    ({"a": {"start": 0}, "b": {"start": 0}},
+     {"差": "(a * b + 1)^2", "合計": "a + b = 0"},
+     [("a", "", "point"), ("b", "", "point")]),
+    # 条件を破る所でだけ勾配の出る値は, ほかの値からも動けない
+    ({"a": {"start": 0}, "k": {}},
+     {"差": "(round(a) + 1)^2 + (k - 1)^2", "上限": "a <= 0"},
+     [("a", "", "flat")]),
     # 範囲の端がもう一番良い, softmax に渡す値と, 端から動かせば良くなる値
     ({"z": {"shape": [2], "low": -99, "high": 99, "start": "stack(99, -99)"},
       "k": {}}, {"費用": "sum(softmax(z) * stack(1, 3)) + (k - 1)^2"}, []),
     ({"z": {"shape": [2], "low": -99, "high": 99, "start": "stack(-99, 99)"},
       "k": {}}, {"費用": "sum(softmax(z) * stack(1, 3)) + (k - 1)^2"},
-     [("z", "", "cut")])
+     [("z", "", "cut")]),
+    # 端にない要素も, 一緒に動かしても良くならない
+    ({"z": {"shape": [3], "low": -9, "high": 9, "start": "stack(9, 0, -9)"},
+      "k": {}}, {"費用": "sum(softmax(20 * z) * stack(1, 3, 4)) + (k - 1)^2"},
+     [])
 ])
 def test_values_held_in_place_are_not_told(
     tmp_path: Path, unknowns: dict, terms: dict[str, str], rows: list[tuple]

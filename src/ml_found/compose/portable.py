@@ -564,9 +564,7 @@ def portable(
         ("generator", bool(used & {*DRAWS})),
         ("count", COUNT in used and COUNT not in fixed)
     ) if needed]
-    weights = {f"models.{key}.{part}": value.detach().cpu().clone()
-               for key, network in networks.items()
-               for part, value in network.state_dict().items()}
+    weights = weights_of(networks)
     weights.update({f"fixed.{key}": value.detach().cpu().clone()
                     for key, value in fixed.items()
                     if isinstance(value, torch.Tensor)})
@@ -588,6 +586,34 @@ def portable(
     check_same(spec, weights, given, count, value, place)
 
     return spec, weights
+
+
+def weights_of(networks: Mapping[str, nn.Module]) -> dict[str, torch.Tensor]:
+    """
+    ファイルに書くモデルの重みを, 名前を付けて写す関数
+
+    Parameters
+    ----------
+    networks: Mapping[str, nn.Module]
+        名前からモデル
+
+    Returns
+    ----------
+    weights: dict[str, torch.Tensor]
+        「models.<モデルの名前>.<重みの名前>」から重み (CPU). 入口と出口で同じ重
+        みを使う言語モデルのように, 1 つの重みに名前が 2 つあるモデルでは, 2 つ
+        の名前が同じテンソルを指す (torch.save は, 同じテンソルを 1 回だけ書く)
+    """
+    weights = {}
+    for name, network in networks.items():
+        # keep_vars が無いと, 同じ重みでも名前ごとに別のテンソルになる
+        state, copies = network.state_dict(keep_vars=True), {}
+        for part, value in state.items():
+            if id(value) not in copies:
+                copies[id(value)] = value.detach().cpu().clone()
+            weights[f"models.{name}.{part}"] = copies[id(value)]
+
+    return weights
 
 
 def lone_row_axis(viewer: Viewer, formula: Formula) -> int:
@@ -892,25 +918,55 @@ def models_of(
         if name not in used:
             continue
         item = settings.get(name) or {}
-        if isinstance(network, WithoutLora):
-            network = untuned(network)
-        spec = getattr(network, "spec", None)
-        if not isinstance(spec, dict) or "nodes" not in spec:
-            raise Unportable(REASONS["model"].format(name=name))
-        if lora_given(item):
-            # 定義には LoRA を書けないので, 足した重みを元の重みに足し込む
-            try:
-                network = merged_lora(name, network)
-            except FormulaError as error:
-                raise Unportable(str(error)) from error
-        networks[name] = network
-        items[name] = {"spec": spec, **{
+        networks[name] = left_network(name, network, item)
+        items[name] = {"spec": networks[name].spec, **{
             key: dict(item[key]) if isinstance(item[key], Mapping)
             else list(item[key]) for key in ("inputs", "outputs")
             if item.get(key)
         }}
 
     return networks, items
+
+
+def left_network(
+    name: str, network: nn.Module, item: Optional[Mapping]
+) -> nn.Module:
+    """
+    学習したモデルを, 定義と重みで残せる形にして返す関数
+
+    Parameters
+    ----------
+    name: str
+        モデルの名前
+    network: nn.Module
+        学習したモデル
+    item: Optional[Mapping]
+        models の行
+
+    Returns
+    ----------
+    network: nn.Module
+        定義 (spec) を持つモデル. LoRA で調整したモデルは, 足した重みを元の重み
+        に足し込んだ写しで, LoRA を切って呼ぶモデルは, LoRA を付ける前の写し
+
+    Raises
+    ----------
+    FormulaError
+        定義の無いモデルか, 足した重みを元の重みに足し込めないモデルの場合
+    """
+    if isinstance(network, WithoutLora):
+        network = untuned(network)
+    spec = getattr(network, "spec", None)
+    if not isinstance(spec, dict) or "nodes" not in spec:
+        raise Unportable(REASONS["model"].format(name=name))
+    if lora_given(item):
+        # 定義には LoRA を書けないので, 足した重みを元の重みに足し込む
+        try:
+            network = merged_lora(name, network)
+        except FormulaError as error:
+            raise Unportable(str(error)) from error
+
+    return network
 
 
 def check_same(

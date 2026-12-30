@@ -941,6 +941,36 @@ def test_unmerged_model_is_told(
     assert "E の重みは、半分の精度" in reasons["特徴"]
 
 
+def test_shared_weight_is_written_once(tmp_path: Path) -> None:
+    """
+    入口と出口で同じ重みを使うモデルでは, その重みを 1 回だけ書くことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    model = nn.Sequential(nn.Embedding(500, 20), nn.Linear(20, 500, False))
+    model[1].weight = model[0].weight
+    weights = portable.weights_of({"f": model})
+    assert [*weights] == ["models.f.0.weight", "models.f.1.weight"]
+    torch.save(weights, tmp_path / "weights.pt")
+    assert (tmp_path / "weights.pt").stat().st_size < 1.1 * 4 * 500 * 20
+    read = torch.load(tmp_path / "weights.pt")
+    assert all(torch.equal(value, model[0].weight) for value in read.values())
+
+    # 写した後に学習を続けても, 写した重みは変わらない
+    before = weights["models.f.0.weight"].clone()
+    with torch.no_grad():
+        model[0].weight += 1
+    assert torch.equal(weights["models.f.0.weight"], before)
+
+
 def test_source_is_left(tmp_path: Path) -> None:
     """
     式の名前と違うデータの中の名前を, 定義の入力に残すことを確かめる関数. 前後

@@ -1,6 +1,7 @@
 """
 cross entropy で数える所 (番号が -100 でない所) の無い件が混ざっても学習が止まらない
-ことと, 分割の全体に数える所が無ければ学習の前に止まることを確認するテスト
+こと, 学習か検証の全体に数える所が無ければ学習の前に止まること, テストだけなら検証の
+値で学習を終えることを確認するテスト
 """
 from pathlib import Path
 
@@ -170,7 +171,7 @@ def test_blank_rows_lower_every_loss_by_the_same_share() -> None:
 
 
 @pytest.mark.parametrize("split, place", [
-    ("train", "学習"), ("valid", "検証"), ("test", "テスト")
+    ("train", "学習"), ("valid", "検証")
 ])
 @pytest.mark.parametrize("formula", ["ce(scores, y)", "2 * loss + 1"])
 def test_split_without_counted_places_is_told(
@@ -205,8 +206,79 @@ def test_split_without_counted_places_is_told(
         f"「差」の式の ce で数える所が、{place}のデータに 1 つもありません (番"
         "号が -100 の所は数えません)。番号の「y」が全て -100 なので、正解を付け"
         f"た件を{place}のデータに入れてください。"
-    ) + (split != "train") * (
+    ) + (split == "valid") * (
         "データの分け方 (割合か乱数の種) を変えると入ることもあります。"
+    )
+
+
+@pytest.mark.parametrize("rows, size", [(12, 4), (2, 1)])
+def test_blank_test_split_is_left_out(
+    tmp_path: Path, rows: int, size: int
+) -> None:
+    """
+    テストの正解だけが全て数えない所なら, 止めずに学習し, 検証の値を結果に出して理由
+    を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    rows: int
+        検証とテストの件の数
+    size: int
+        1 回に渡す件数
+
+    Returns
+    ----------
+    None
+    """
+    tensors = {"train": tensors_of(40, 8), "valid": tensors_of(rows, 1, 1),
+               "test": tensors_of(rows, rows, 2)}
+    note = (
+        "テストのデータには「差」の式の ce で数える所が 1 つも無いので、テストの"
+        "値は出しません (番号が -100 の所は数えません)。番号の「y」が、テストの"
+        "データでは全て -100 です。結果には、検証のデータの値を出します。"
+    )
+    with pytest.warns(UserWarning, match="テストの値は出しません") as told:
+        composer, run_dir = learn(
+            tmp_path, DEFINITION, {"f": model_of()}, tensors=tensors,
+            epochs=3, rate=0.02, batch_size=size
+        )
+    assert note in [str(item.message) for item in told]
+    found = evaluation(run_dir, "measures")
+    assert found["split"] == "valid" and note in found["description"]
+    with torch.no_grad():
+        guess = composer.model.eval().networks["f"](
+            tensors["valid"]["x"]
+        ).argmax(2)
+    kept = tensors["valid"]["y"] >= 0
+    assert found["rows"][0]["当たった割合"] == pytest.approx(
+        float((guess == tensors["valid"]["y"])[kept].double().mean()),
+        rel=1e-5
+    )
+
+
+def test_blank_test_split_without_valid_is_told() -> None:
+    """
+    検証のデータが無く, テストの正解が全て数えない所なら, 検証のデータを足すように伝
+    えることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    tensors = {"train": tensors_of(12, 4), "test": tensors_of(12, 12)}
+    [error] = definition_errors(DEFINITION, {"f": model_of()}, tensors,
+                                cfg={"data": {"batch_size": 4}})
+    assert error == (
+        "「差」の式の ce で数える所が、テストのデータに 1 つもありません (番号が"
+        " -100 の所は数えません)。番号の「y」が全て -100 なので、正解を付けた件を"
+        "分けて、検証のデータとして渡してください。テストの値を出さずに学習できま"
+        "す。"
     )
 
 
@@ -244,6 +316,63 @@ def test_line_of_the_mark_is_told() -> None:
         "ば、学習のデータの正解が全て数えない所なので、正解を付けた件を学習のデー"
         "タに入れてください。"
     )
+
+
+@pytest.mark.parametrize("line", [
+    "uniform_noise(x[:, :, 0]) < 0.01", "mean(t) < 0", "progress < 0.5"
+])
+def test_labels_that_change_every_time_do_not_stop(line: str) -> None:
+    """
+    数える所を乱数か範囲の点か学習の進み具合で決める式は, 引いたときに数える所が無く
+    ても止めないことを確かめる関数
+
+    Parameters
+    ----------
+    line: str
+        数える所を決める式
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        **DEFINITION, "places": {"t": [0, 1]}, "values": {
+            **DEFINITION["values"], "taken": f"where({line}, y, -100)"
+        }, "terms": {
+            "差": {"formula": "ce(scores, taken)"}
+        }, "measures": {
+            "当たった割合": DEFINITION["measures"]["当たった割合"]
+        }
+    }
+    tensors = {name: tensors_of(rows, 0, rows) for name, rows in {
+        "train": 12, "valid": 1, "test": 1
+    }.items()}
+    assert definition_errors(definition, {"f": model_of()}, tensors) == []
+
+
+def test_labels_made_by_a_function_do_not_stop() -> None:
+    """
+    値を作り替える関数が番号を決める課題は, 始めは数える所が無くても止めないことを確
+    かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    tensors = {name: tensors_of(12, 4) for name in ("train", "valid", "test")}
+    definition = {**DEFINITION, "measures": {
+        "点数の大きさ": {"formula": "mean(scores ** 2)", "better": "lower"}
+    }}
+    assert definition_errors(
+        definition, {"f": model_of()}, tensors,
+        remake=lambda values, networks, generator: {
+            **values, "y": torch.full_like(values["y"], -100)
+        }
+    ) == []
 
 
 def test_formulas_are_tried_on_counted_rows() -> None:

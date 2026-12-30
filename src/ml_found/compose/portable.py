@@ -142,6 +142,10 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
     ----------
     None
     """
+    # 正解と比べた値を見分ける部分は, 見本の図を描く部分を通してこのファイルを読む
+    # ので, 使うときに読む
+    from ml_found.compose.truths import add_truth
+
     place.mkdir()
     save_settings(viewer, place, composer.logger)
     sources = sources_of(composer.experiment)
@@ -177,6 +181,9 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
         else:
             item["spec"] = f"{index}.yaml"
             add_columns(spec, use.takes or {}, sources)
+            if handed is None:
+                # 途中の値を直に渡す値は, 正解のあるデータの件を受け取らない
+                add_truth(spec, viewer, use.formula, sources)
             dump_spec(spec, place / item["spec"])
             state.update(weights)
             if handed is not None and handed.samples:

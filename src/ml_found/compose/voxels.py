@@ -9,11 +9,12 @@ from typing import TYPE_CHECKING, Union
 import numpy as np
 import torch
 
-from ml_found.compose.solids import Body, save_body, spread_text
+from ml_found.compose.solids import Body, save_body
 from ml_found.compose.spread import range_text
 from ml_found.compose.uses import FIXED, Found, Use, voxels_of
 from ml_modelcontrol.formula.syntax import FormulaError
 from ml_modelcontrol.shapes import Cells, Outline, Points, Span, Surface
+from ml_modelcontrol.shapes.shape import empty_text
 
 if TYPE_CHECKING:
     from ml_found.compose.figures import Album
@@ -145,7 +146,10 @@ class Voxels(Body):
             )
         broken = int(np.isnan(self.cells.gaps).sum())
         if broken:
-            text += f"値にならないマスが {broken:,} 個あり、外とみなしました。"
+            text += (
+                f"値にならない{'点' if self.use.axes else 'マス'}が {broken:,} "
+                "個あり、外とみなしました。"
+            )
 
         return text
 
@@ -162,16 +166,8 @@ class Voxels(Body):
         text: str
             直す所の文
         """
-        spread = spread_text(self.use, self.cells.gaps)
-        if not spread:
-            text = "どのマスでも値になりませんでした。"
-        elif not self.solid:
-            text = f"値が等しくなる所がありません ({spread})。"
-        elif (self.cells.values < 0).all():
-            text = f"全てのマスが条件を満たすので、形が決まりません ({spread})。"
-        else:
-            text = f"条件を満たすマスがありません ({spread})。"
-        if spread:
+        text = empty_text(self.cells)
+        if np.isfinite(self.cells.gaps).any():
             text += "比べる数を変えてください。"
 
         return text

@@ -76,12 +76,7 @@ def read_photos(experiment: Any) -> Photos:
         見分け方 (データセットを使わない課題や, 説明を読めないときは, 全て値の範
         囲から決める)
     """
-    data = (getattr(experiment, "cfg", None) or {}).get("data") or {}
-    written = data.get("dataset") if hasattr(data, "get") else None
-    if not isinstance(written, str) or not written.strip():
-        return Photos({}, None)
-    place = resolve_from(written, Path(experiment.project_dir))
-    info = read_notes(place)
+    info, place = dataset_notes(experiment)
     if not info:
         return Photos({}, None)
 
@@ -100,6 +95,31 @@ def read_photos(experiment: Any) -> Photos:
     photos = Photos(known, rest)
 
     return photos
+
+
+def dataset_notes(experiment: Any) -> tuple[dict, Optional[Path]]:
+    """
+    学習に使ったデータセットの説明と, 場所を返す関数
+
+    Parameters
+    ----------
+    experiment: Any
+        実験 (config の data.dataset に, データセットの場所がある)
+
+    Returns
+    ----------
+    notes: tuple[dict, Optional[Path]]
+        説明 (dataset.yaml の中身) とディレクトリ. データセットを使わない課題では,
+        空の辞書と None. 説明を読めなければ, 空の辞書とディレクトリ
+    """
+    data = (getattr(experiment, "cfg", None) or {}).get("data") or {}
+    written = data.get("dataset") if hasattr(data, "get") else None
+    if not isinstance(written, str) or not written.strip():
+        return {}, None
+    place = resolve_from(written, Path(experiment.project_dir))
+    notes = read_notes(place), place
+
+    return notes
 
 
 def part_looks(info: Mapping, place: Path) -> dict[str, bool]:

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Optional
 import torch
 
 from ml_found.compose.flat import ANSWER, GAPS, Finder
+from ml_found.compose.photos import dataset_notes, listed
 from ml_modelcontrol.formula.compute import Formula
 
 if TYPE_CHECKING:
@@ -25,7 +26,8 @@ PARTS, JOIN = ("real", "imag"), "complex"
 
 
 def add_truth(
-    spec: dict, viewer: "Viewer", formula: Formula, sources: Mapping[str, Any]
+    spec: dict, viewer: "Viewer", formula: Formula,
+    sources: Mapping[str, Any], lengths: Iterable[tuple[str, str]] = ()
 ) -> None:
     """
     学習で正解とそのまま比べた値なら, 比べた正解を定義の ui に足す関数
@@ -42,12 +44,16 @@ def add_truth(
         使う値の式
     sources: Mapping[str, Any]
         式の名前から, データセットの中の名前
+    lengths: Iterable[tuple[str, str]] = ()
+        正解の元の長さのデータと, その正解の, 式の中の名前の組 (read_lengths の結
+        果)
 
     Returns
     ----------
     None
     """
-    found = compared_data(viewer.composition, formula.tree, viewer.given())
+    found = compared_data(viewer.composition, formula.tree, viewer.given(),
+                          lengths)
     for name, term in found.items():
         source, told = sources.get(name), {"data": name, "compared": term}
         if isinstance(source, str) and is_number(viewer, name):
@@ -58,6 +64,44 @@ def add_truth(
             continue
         spec["ui"] = {**(spec.get("ui") or {}), "truth": told}
         break
+
+
+def read_lengths(
+    experiment: Any, sources: Mapping[str, Any]
+) -> frozenset[tuple[str, str]]:
+    """
+    長さをそろえた正解の, 1 件ごとの元の長さが入ったデータを探す関数
+
+    長さの違う正解は, データの分析の段階が後ろを埋めてそろえ, 元の長さを表の列に
+    残す. 列の名前はデータセットの説明に, 式の中の名前は config にある
+
+    Parameters
+    ----------
+    experiment: Any
+        実験
+    sources: Mapping[str, Any]
+        式の名前から, データセットの中の名前
+
+    Returns
+    ----------
+    lengths: frozenset[tuple[str, str]]
+        元の長さのデータと, その正解の, 式の中の名前の組 (長さをそろえていないか,
+        説明を読めなければ空)
+    """
+    info, _ = dataset_notes(experiment)
+    side = info
+    for key in ("arrays", "target", "fitted"):
+        side = side.get(key) if isinstance(side, Mapping) else None
+    column = side.get("column") if isinstance(side, Mapping) else None
+    places = [f"{item.get('name')}.{column}"
+              for item in listed(info, "materials")
+              if column and item.get("kind") == "table"]
+    truths = [name for name, source in sources.items() if source in TRUTHS]
+    lengths = frozenset((name, truth) for name, source in sources.items()
+                        if isinstance(source, str) and source in places
+                        for truth in truths)
+
+    return lengths
 
 
 def is_number(viewer: "Viewer", name: str) -> bool:
@@ -84,7 +128,8 @@ def is_number(viewer: "Viewer", name: str) -> bool:
 
 
 def compared_data(
-    composition: "Composition", tree: ast.expr, data: Iterable[str]
+    composition: "Composition", tree: ast.expr, data: Iterable[str],
+    lengths: Iterable[tuple[str, str]] = ()
 ) -> dict[str, str]:
     """
     式の値と, そのまま比べているデータを返す関数
@@ -97,6 +142,8 @@ def compared_data(
         値の式
     data: Iterable[str]
         渡したデータの名前
+    lengths: Iterable[tuple[str, str]] = ()
+        正解の元の長さのデータと, その正解の名前の組
 
     Returns
     ----------
@@ -108,7 +155,7 @@ def compared_data(
     finder = Finder(composition, data)
     whole = finder.written(tree)
     found = {name: term for (name, part), term in sides_of(
-        finder, whole
+        finder, whole, lengths
     ).items() if part is None}
 
     # 実部と虚部を別々に比べて, つないだ値. 両方を比べていれば, 値の全体を比べた
@@ -116,7 +163,7 @@ def compared_data(
     if isinstance(whole, ast.Call) and whole.func.id == JOIN and (
         len(whole.args) == len(PARTS)
     ):
-        real, imag = (sides_of(finder, side) for side in whole.args)
+        real, imag = (sides_of(finder, side, lengths) for side in whole.args)
         for (name, part), term in real.items():
             if part == PARTS[0] and (name, PARTS[1]) in imag:
                 found.setdefault(name, term)
@@ -126,7 +173,7 @@ def compared_data(
 
 
 def sides_of(
-    finder: Finder, tree: ast.expr
+    finder: Finder, tree: ast.expr, lengths: Iterable[tuple[str, str]] = ()
 ) -> dict[tuple[str, Optional[str]], str]:
     """
     式の値と差を取っているデータを, 小さくする式と確認の値から探す関数
@@ -137,6 +184,8 @@ def sides_of(
         差の式の, 答えの側を見分けるもの
     tree: ast.expr
         値の式
+    lengths: Iterable[tuple[str, str]] = ()
+        正解の元の長さのデータと, その正解の名前の組
 
     Returns
     ----------
@@ -158,8 +207,12 @@ def sides_of(
             continue
         for target in facing(finder, flat.tree):
             # 印や重みのデータも使う差は除く. 印の無い所の値は決まらないので, 全
-            # 体を比べた誤差には意味が無い
-            used = finder.composition.reached(flat.tree) - {ANSWER, target[0]}
+            # 体を比べた誤差には意味が無い. 長さをそろえるために埋めた所を除く印
+            # は別. 埋めた所は元の正解に無いので, 元の正解の全体と比べている
+            used = finder.composition.reached(flat.tree) - {
+                ANSWER, target[0], *(name for name, truth in lengths
+                                     if truth == target[0])
+            }
             if not used & (finder.moving | finder.learned):
                 found.setdefault(target, name)
 

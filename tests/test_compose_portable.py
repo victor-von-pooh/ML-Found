@@ -260,6 +260,10 @@ def test_solid_is_left_as_gap(
     assert models["形"].spec["formula"] == f"{call} - 0.1"
     assert words in models["形"].spec["description"]
 
+    # 答えは差なので, 比べる式には替えずに, 推論の画面に出す読み方を残す
+    assert [*models["形"].spec["ui"]] == ["notes"]
+    assert words in models["形"].spec["ui"]["notes"][0]
+
 
 def test_loop_and_complex_are_left(tmp_path: Path) -> None:
     """
@@ -366,8 +370,15 @@ def test_rows_behind_other_axes_come_first(tmp_path: Path, size: int) -> None:
         "q の 2 番目の軸に件が並ぶので, 件を先頭に移した値. 1 件の形は 20 x 2 "
         "で, ほかの軸の順は変わらない"
     )
+
+    # 推論の画面には, 件を移すために包んだ式でなく, 書いた式を出す
+    assert specs["長い道"]["ui"] == {"formula": "q", "notes": [
+        "式の値は 2 番目の軸に件が並ぶので、件を先頭に移しています。1 件の答え"
+        "の形は 20 x 2 で、ほかの軸の順は変わりません。"
+    ]}
+    assert specs["縦"]["ui"]["formula"] == "transpose(L(x))"
     assert specs["着いた所"]["formula"] == "q[-1]"
-    assert "description" not in specs["着いた所"]
+    assert not {"description", "ui"} & {*specs["着いた所"]}
 
 
 @pytest.mark.parametrize("formula, word", [
@@ -472,6 +483,13 @@ def test_data_only_for_shapes_is_left_out(tmp_path: Path) -> None:
     assert spec["description"] == (
         "動き は, 乱数の形を決めるためだけに使うので, 受け取らない"
     )
+    told = "動き は、乱数の形を決めるためだけに式にあるので、値は使いません。"
+    assert spec["ui"] == {"notes": [told]}
+    assert models["横"].spec["ui"] == {
+        "formula": definition["uses"]["横"]["formula"], "notes": [told]
+    }
+    assert models["全ての回"].spec["ui"]["notes"][0] == told
+    assert len(models["全ての回"].spec["ui"]["notes"]) == 2
     assert "description" not in models["ずらした動き"].spec
     assert models["ずらした動き"].spec["values"]["始め"] == "noise(幅)"
 
@@ -511,8 +529,10 @@ def test_given_rows_are_left(tmp_path: Path) -> None:
         "uses": {"予想": {"formula": "L(表)"},
                  "作った値": {"formula": "L(normal(件数, 3)) * mean(表)"}}
     }
-    composer, run_dir = learn(tmp_path, definition, {"L": network({"x": 3}, 2)},
-                              given={"表": table}, epochs=2)
+    composer, run_dir = learn(
+        tmp_path, definition, {"L": network({"x": 3}, 2)},
+        given={"表": table}, epochs=2
+    )
     models, reasons = left(run_dir)
     assert not reasons
     guess, made = models["予想"], models["作った値"]

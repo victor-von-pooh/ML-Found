@@ -37,7 +37,7 @@ from ml_found.compose.parts import (
     Joint, Multiplier, Unknowns, batch_count
 )
 from ml_found.compose.results import (
-    save_another, save_moving, save_results, save_starts
+    save_another, save_moving, save_results, save_starts, save_unmoved
 )
 from ml_found.compose.retry import retry_stuck
 from ml_found.compose.scales import (
@@ -51,7 +51,7 @@ from ml_found.compose.standards import (
 )
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
-from ml_found.compose.unmoved import beginning_of, unmoved_note
+from ml_found.compose.unmoved import beginning_of, unmoved_values
 from ml_found.compose.whole import Gauge, gauge_of
 from ml_found.training.history import History
 from ml_found.training.trainer import Trainer
@@ -1270,7 +1270,9 @@ def train_composition(
             ending = growing_ending(composer)
         note += ending.note
         save_moving(composer, ending.rows)
-    note += unmoved_note(composer, began, loaders["train"])
+    unmoved = unmoved_values(composer, began, loaders["train"])
+    note += unmoved.note
+    save_unmoved(composer, unmoved.rows)
     epoch = answer_epoch(composer)
     if found is not None:
         save_starts(composer, found, epoch)

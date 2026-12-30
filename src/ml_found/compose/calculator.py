@@ -280,7 +280,7 @@ def calculated_rows(
     rows = [{"name": name, "formula": formula.text, "kind": "確認に使う値",
              "value": values[0][name]}
             for name, formula in composition.measures.items()]
-    rows += [{"name": name, "formula": use["formula"],
+    rows += [{"name": name, "formula": use.get("written", use["formula"]),
               "kind": "学習の後に使う値", "value": None}
              for name, use in composition.settings["uses"].items()]
     if len(values) < 2:

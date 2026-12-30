@@ -286,6 +286,36 @@ def save_another(
     )
 
 
+def save_unmoved(
+    composer: "Composer", rows: Sequence[dict[str, Any]]
+) -> None:
+    """
+    学習の間に 1 度も動かなかった値と理由を, 評価の表に書く関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    rows: Sequence[dict[str, Any]]
+        値の行 (unmoved_values の結果. 無ければ, 表を書かない)
+
+    Returns
+    ----------
+    None
+    """
+    if not rows:
+        return
+    save_evaluation(
+        composer.experiment, "unmoved", rows, "valid",
+        epoch=composer.history.records[-1]["epoch"],
+        description="学習の間に 1 度も動かず、始めの値のままの値。part が動かなか"
+                    "った要素 (空なら全て)、reason が動かなかった理由、start が書"
+                    "いた始めの値。works は、その値から始めれば動き出すことを確か"
+                    "めた値。led が true の値は、ほかの動かなかった値を直すと動く",
+        title="学習の間に動かなかった値"
+    )
+
+
 def save_starts(
     composer: "Composer", found: Mapping[str, Any],
     epoch: Optional[int] = None

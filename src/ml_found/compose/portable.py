@@ -176,6 +176,7 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
                 )
         else:
             item["spec"] = f"{index}.yaml"
+            add_columns(spec, use.takes or {}, sources)
             dump_spec(spec, place / item["spec"])
             state.update(weights)
             if handed is not None and handed.samples:
@@ -329,6 +330,36 @@ def borrowed(takes: Mapping, sources: Mapping[str, Any]) -> dict:
     return found
 
 
+def add_columns(
+    spec: dict, takes: Mapping, sources: Mapping[str, Any]
+) -> None:
+    """
+    配列か表で渡す名前のうち, データの値をそのまま使うものの, データセットの中の名
+    前を定義の ui に足す関数
+
+    文字の列は, 種類に付けた番号で学習する. 推論パッケージを作る側が, 列の種類の名
+    前を探して, 番号の代わりに名前でも渡せるようにするために使う
+
+    Parameters
+    ----------
+    spec: dict
+        定義 (書き足す)
+    takes: Mapping
+        渡す名前から, 読み方を借りるデータの名前 (配列か表で渡すなら None)
+    sources: Mapping[str, Any]
+        式の名前から, データセットの中の名前
+
+    Returns
+    ----------
+    None
+    """
+    columns = {name: sources[name] for name in spec["inputs"]
+               if name in takes and takes[name] is None
+               and isinstance(sources.get(name), str)}
+    if columns:
+        spec["ui"] = {**(spec.get("ui") or {}), "columns": columns}
+
+
 def write_samples(path: Path, samples: Mapping[str, np.ndarray]) -> None:
     """
     渡す値の見本を, 名前ごとの配列として書く関数
@@ -473,32 +504,46 @@ def portable(
             if key in used and isinstance(network, Law)}
     spec: dict = {"format_version": 4, "name": name,
                   "formula": written.formula.text}
-    shape, notes = viewer.uses[name].shape, []
-    if shape or laws:
+    use, notes = viewer.uses[name], []
+    shape = use.shape
+    if shape or laws or use.reworded:
         spec["formula"] = ast.unparse(spelled(written.formula.tree, laws))
+
+    # 推論の結果に出す式. 計算の都合で書き換えただけなら, 書いた式を出す
+    shown = formula.text if use.reworded or (
+        written.left_out and not shape and not laws
+    ) else spec["formula"]
     if shape:
         # 立体の表面や平面の形の輪郭は, 満たすかどうかの 0 か 1 でなく, 左右の
         # 差で残す
-        notes.append(
+        notes.append((
             f"{formula.text} の左右の差. 条件を満たす側 ({shape.whole}の中) で"
-            "負になる"
-        )
+            "負になる",
+            "答えは、条件の左右の差です。負の所が、条件を満たす側 "
+            f"({shape.whole}の中) です。"
+        ))
     if written.left_out:
-        notes.append(f"{', '.join(written.left_out)} は, 乱数の形を決めるため"
-                     "だけに使うので, 受け取らない")
+        notes.append((
+            f"{', '.join(written.left_out)} は, 乱数の形を決めるためだけに使う"
+            "ので, 受け取らない",
+            f"{'、'.join(written.left_out)} は、乱数の形を決めるためだけに式に"
+            "あるので、値は使いません。"
+        ))
     value = viewer.value(formula, scope)
     if axis:
         # 繰り返しの全ての回の値などは, 件が先頭に並ばない. 推論の段階は先頭を件
         # とみなすので, 件の軸を先頭に移した式にして残す
         value = value.movedim(axis, 0)
         spec["formula"] = rows_first(spec["formula"], axis, value.ndim)
-        notes.append(
+        sizes = " x ".join(map(str, value.shape[1:]))
+        notes.append((
             f"{formula.text} の {axis + 1} 番目の軸に件が並ぶので, 件を先頭に"
-            f"移した値. 1 件の形は {' x '.join(map(str, value.shape[1:]))} で, "
-            "ほかの軸の順は変わらない"
-        )
+            f"移した値. 1 件の形は {sizes} で, ほかの軸の順は変わらない",
+            f"式の値は {axis + 1} 番目の軸に件が並ぶので、件を先頭に移していま"
+            f"す。1 件の答えの形は {sizes} で、ほかの軸の順は変わりません。"
+        ))
     if notes:
-        spec["description"] = ". ".join(notes)
+        spec["description"] = ". ".join(text for text, _ in notes)
     spec["inputs"] = {
         key: {**input_of(key, value, composition.places, sources),
               **({"seen": seen[key]} if key in seen else {}),
@@ -529,6 +574,13 @@ def portable(
                                  "dtype": type_text(value)}}
     if tables:
         spec["outputs"]["value"]["table"] = table
+
+    # 推論の結果の文と図に出す, 書いた式と図の軸と値の説明 (計算には使わない)
+    spec["ui"] = {**({"formula": shown} if shown != spec["formula"] else {}),
+                  **({"axes": [axis._asdict() for axis in use.axes]}
+                     if use.axes else {}),
+                  **({"notes": [text for _, text in notes]}
+                     if notes else {})}
     spec = {key: item for key, item in spec.items()
             if item not in ({}, []) or key == "inputs"}
     check_same(spec, weights, given, count, value, place)

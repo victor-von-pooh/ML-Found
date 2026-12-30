@@ -13,6 +13,8 @@ from test_compose import evaluation, learn, solution
 from ml_found import load_evaluations
 from ml_found.compose import unmoved
 from ml_found.compose.another import LOOSE
+from ml_found.compose.definition import Composition
+from ml_found.compose.penalties import is_penalty
 
 UNMOVED = "始めの値のままです"
 
@@ -23,6 +25,8 @@ CUT = "始めの値のまわりでは、勾配が 0 でした。"
 IDLE = "範囲の中のほかの値をいくつか試しても、式の値は変わりませんでした。"
 FLAT = "ほかの値に変えると式の値は変わりますが、勾配は 0 のままでした。"
 PULLED = "学習率が小さ過ぎないかを確認"
+MET = "もう守れている条件か、relu などで書いた罰がもう 0 の式にしか使って"
+BEST = "始めの値が、近くでは一番良い値です。"
 MATERIALS, SLOPES = ["ゴム", "木", "鉄", "氷"], [0.9, 0.5, 0.2, 0.1]
 
 # 材質ごとの係数を, 物理の式を測った値に合わせて求める課題
@@ -167,12 +171,48 @@ def test_resumed_run_tells_too(tmp_path: Path) -> None:
     # relu で 0 に切れた所から始めた値
     ({"k": {"shape": [4], "start": "linspace(-1.5, 1.5, 4)"}},
      {"差": "sum((relu(k) - 1)^2)"}, "k の 番号 1、番号 2 は、", CUT),
-    # 小さくする式に出てこない, もう満たしている条件だけに使う値
+    # 小さくする式に出てこない, もう満たしている条件だけに使う値. 条件の境目にいる値
+    # も, 範囲のどこでも条件を守れる値も同じ
     ({"k": {}, "m": {"start": 0.5}}, {"差": "(k - 1)^2", "条件": "m <= 1"},
+     "求める値の m は、", MET),
+    ({"k": {}, "m": {"start": 1}}, {"差": "(k - 1)^2", "条件": "m <= 1"},
+     "求める値の m は、", MET),
+    ({"k": {}, "m": {}}, {"差": "(k - 1)^2", "条件": "m <= 9"},
+     "求める値の m は、", MET),
+    # 同じ値を小さくする式にも使うなら, 0 に切れた所から動けば良くなることがある
+    ({"m": {"start": -1.5}}, {"差": "(relu(m) - 1)^2", "条件": "m <= 1"},
      "求める値の m は、", CUT),
+    # 始めの値がもう答えの値. 範囲の端が答えのときも同じ
+    ({"k": {"start": 1}}, {"差": "(k - 1)^2 + 5"}, "求める値の k は、", BEST),
+    ({"k": {"low": 0, "start": 0}}, {"差": "k^2"}, "求める値の k は、", BEST),
+    # 範囲の端で始めた値も, 外へ動こうとしていなければ伝える
+    ({"a": {"low": 0, "start": 0}, "b": {"low": 0, "start": 0}},
+     {"差": "(a * b - 1)^2"}, "求める値の a、b は、", POINT),
     # softmax が 0 と 1 に張り付いた所
     ({"k": {}, "z": {"shape": [2], "start": "stack(-1, 1)"}},
      {"差": "(k - 1)^2 + softmax(100 * z)[0]"}, "求める値の z は、", CUT),
+    # relu などで書いた罰が 0 に切れた所. 罰の境目でも, 1 つの式に足し合わせても, いく
+    # つかの値で決まる罰でも, 条件と一緒に使う値でも同じ
+    ({"k": {}, "厚さ": {"start": 1.5}},
+     {"差": "(k - 1)^2", "強さ": "relu(1 - 厚さ)"}, "求める値の 厚さ は、", MET),
+    ({"k": {}, "厚さ": {"start": 1}}, {"差": "(k - 1)^2 + relu(1 - 厚さ)"},
+     "求める値の 厚さ は、", MET),
+    ({"幅": {"start": 1.5}, "高さ": {"start": 1.5}},
+     {"広さ": "relu(1 - 幅 * 高さ)"}, "求める値の 幅、高さ は、", MET),
+    ({"k": {}, "厚さ": {"shape": [3], "start": 1.5}},
+     {"差": "(k - 1)^2 + 0.5 * mean(max(1 - 厚さ, 0)^2) - min(厚さ[0] - 1, 0)"},
+     "求める値の 厚さ は、", MET),
+    ({"厚さ": {"start": 1.5}},
+     {"強さ": "relu(1 - 厚さ)", "上限": "厚さ <= 1.9"},
+     "求める値の 厚さ は、", MET),
+    # 罰と同じ形でも, 切れていない所で良くなる値
+    ({"k": {"start": -1}}, {"得": "-relu(k)"}, "求める値の k は、", CUT),
+    ({"k": {"start": -1}}, {"得": "relu(k)^2 - 0.02 * relu(k)"},
+     "求める値の k は、", CUT),
+    ({"k": {"start": -1}}, {"差": "(relu(k) - 0.01)^2"},
+     "求める値の k は、", CUT),
+    ({"k": {"shape": [64], "start": -1}}, {"差": "mean((relu(k) - 0.05)^2)"},
+     "求める値の k は、", CUT),
     # 0 を掛けて消している値と, どこでも 0 に切れている値
     ({"k": {"shape": [3]}}, {"差": "sum((k * stack(0, 1, 1) - 1)^2)"},
      "k の 番号 1 は、", IDLE),
@@ -200,9 +240,167 @@ def test_reasons_are_told(
     })
     text = told(run)
     assert text.count(UNMOVED) == 1 and words in text
-    assert [item for item in (UNUSED, IDLE, POINT, CUT, FLAT, PULLED)
-            if item in text] == [reason]
-    assert ("unknowns の start" in text) is (reason in (POINT, CUT))
+    assert [item for item in (UNUSED, IDLE, MET, BEST, POINT, CUT, FLAT,
+                              PULLED) if item in text] == [reason]
+    assert ("始めの値を" in text) is (reason in (POINT, CUT))
+
+
+@pytest.mark.parametrize(("unknowns", "terms", "rows"), [
+    # 0 どうしの掛け算と, 0 に切れた所から始めた値と, 範囲から引いた値
+    ({"a": {"start": 0}, "b": {"start": 0}}, {"差": "(a * b - 1)^2"},
+     [("a", "", "point", True, 0), ("b", "", "point", True, 0)]),
+    ({"k": {"start": -1}}, {"差": "(relu(k - 0.5) - 1)^2"},
+     [("k", "", "cut", True, -1)]),
+    ({"k": {"high": 0.9}, "m": {"start": "1 / 2"}},
+     {"差": "(relu(k - 0.5) - 0.2)^2 + (relu(m - 1) - 1)^2"},
+     [("k", "", "cut", False, None), ("m", "", "cut", True, None)])
+])
+def test_working_starts_are_kept(
+    tmp_path: Path, unknowns: dict, terms: dict[str, str], rows: list[tuple]
+) -> None:
+    """
+    動かなかった値と理由と書いた始めの値を表に書き, 例に出す始めの値から学習し直すと
+    動く
+    """
+    definition = {
+        "unknowns": {name: {"low": -3, "high": 3, **item}
+                     for name, item in unknowns.items()},
+        "terms": {name: {"formula": text} for name, text in terms.items()},
+        "steps": 5
+    }
+    _, run = learn(tmp_path / "first", definition)
+    table = evaluation(run, "unmoved")["rows"]
+    assert [(row["name"], row["part"], row["reason"], row["begun"],
+             row["start"]) for row in table] == rows
+    assert not any(row["led"] for row in table)
+    for row in table:
+        definition["unknowns"][row["name"]]["start"] = row["works"]
+    _, run = learn(tmp_path / "again", definition)
+    assert "unmoved" not in [item["name"] for item in load_evaluations(run)]
+
+
+def test_parts_and_led_values_are_kept(tmp_path: Path) -> None:
+    """
+    表の一部の行だけが動かなかったことと, 先に直す値がほかにあることも表に書く. 1 つ
+    の数でない値には, 始めの値の例を出さない
+    """
+    _, run = learn(tmp_path, {
+        "unknowns": {
+            "向き": {"shape": [4], "low": -2, "high": 2, "rows": MATERIALS,
+                   "start": "stack(-1, 1, 1, 1)"},
+            "色": {"shape": [4], "low": 0, "high": 2, "start": 1}
+        },
+        "terms": {"差": {"formula": "mean((色[材質] * relu(向き[材質]) - 力)^2)"
+                         }},
+        "steps": 5
+    }, rate=0.05, tensors={"train": measured([0, 1]),
+                           "valid": measured([0, 1])})
+    rows = evaluation(run, "unmoved")["rows"]
+    assert [(row["name"], row["part"], row["reason"], row["led"],
+             row["works"]) for row in rows] == [
+        ("向き", "ゴム", "cut", False, None),
+        ("向き", "鉄、氷", "unused", False, None),
+        ("色", "番号 1", "cut", True, None),
+        ("色", "番号 3、番号 4", "unused", False, None)
+    ]
+
+
+@pytest.mark.parametrize(("formula", "penalty"), [
+    ("relu(1 - k)", True), ("mean(relu(1 - k)^2) + (m - 1)^2", True),
+    ("5 * sum(max(0, 1 - k), dim=0)", True), ("-min(k - 1, 0)", True),
+    ("abs(min(k - 1, 0)) / 3", True), ("sqrt(clip(1 - k, 0, 9))", True),
+    ("where(k < 1, 1 - k, 0)", True), ("mean((k < 1) * (1 - k))", True),
+    ("(m - 1)^2", True), ("罰 + m^2", True), ("m * relu(m - k)", True),
+    # 測った値に合わせる式の中や, 切れない所にも使う式
+    ("(relu(k) - m)^2", False), ("abs(m - relu(k))", False),
+    ("mse(min(m, k), 1)", False), ("relu(1 - k) + 0.1 * k", False),
+    ("m / relu(1 - k)", False), ("max(1 - k, 2)", False),
+    ("mean(k)", False), ("exp(relu(k))", False), ("2^relu(k)", False),
+    ("(罰 + m)^2", False)
+])
+def test_penalties_are_found_by_their_form(
+    formula: str, penalty: bool
+) -> None:
+    """
+    守れていれば 0 に切れる罰にだけ使う値を, 式の形から見分ける
+    """
+    composition = Composition({
+        "unknowns": {"k": {}, "m": {}}, "values": {"罰": "relu(2 - k)"},
+        "terms": {"差": {"formula": formula}}
+    })
+    tree = composition.terms["差"].formula.tree
+    assert is_penalty(composition, tree, "k") is penalty
+
+
+def test_met_penalty_is_told_apart(tmp_path: Path) -> None:
+    """
+    0 どうしの掛け算と, もう 0 の罰を 1 つの式に足した課題では, 罰にだけ使う値を直す
+    所に入れない
+    """
+    _, run = learn(tmp_path, {
+        "unknowns": {
+            "a": {"low": -2, "high": 2, "start": 0},
+            "b": {"low": -2, "high": 2, "start": 0},
+            "厚さ": {"low": 0, "high": 5, "start": 4}
+        },
+        "terms": {"差": {"formula": "(a * b - 1)^2 + relu(1 - 厚さ)"}},
+        "steps": 5
+    })
+    rows = evaluation(run, "unmoved")["rows"]
+    assert [(row["name"], row["reason"], row["led"], row["works"] is None)
+            for row in rows] == [
+        ("a", "point", False, False), ("b", "point", False, False),
+        ("厚さ", "met", False, True)
+    ]
+
+
+@pytest.mark.parametrize(("unknowns", "terms", "rows"), [
+    # 始めと終わりを条件で決めた道. 始めの道の端は, 条件をちょうど守っている
+    ({"道": {"shape": [9], "start": "linspace(0, 1, 9)^2"}},
+     {"短さ": "sum(diff(道)^2)", "始め": "道[0] = 0", "終わり": "道[-1] = 1"}, []),
+    ({"s": {"start": 0}, "k": {}},
+     {"差": "(k - s - 1)^2 + (s - 1)^2", "決まり": "s = 0"}, []),
+    ({"s": {"start": 0}}, {"差": "(s - 1)^2", "上限": "s <= 0"}, []),
+    ({"s": {"start": 0}}, {"差": "(s + 1)^2", "下限": "s >= 0"}, []),
+    # 端を罰で書いた道では, 端も動く
+    ({"道": {"shape": [9], "start": "linspace(0, 1, 9)^2"}},
+     {"短さ": "sum(diff(道)^2)", "始め": "9 * 道[0]^2", "終わり": "道[-1] = 1"},
+     []),
+    # 途中の点だけが 0 に切れている道
+    ({"道": {"shape": [5], "start": "stack(0, 0.2, -1, 0.7, 1)"}},
+     {"高さ": "sum((relu(道) - 0.5)^2)", "始め": "道[0] = 0", "終わり": "道[-1] = 1"},
+     [("道", "番号 3", "cut")]),
+    # たまたま条件の境目から始めた, 0 どうしの掛け算
+    ({"a": {"start": 0}, "b": {"start": 0}},
+     {"差": "(a * b - 1)^2", "上限": "a <= 0"},
+     [("a", "", "point"), ("b", "", "point")]),
+    # 合計だけを決める条件は, 1 つずつの値を止めていない
+    ({"w": {"shape": [3], "start": 0}},
+     {"差": "(w[0] * w[1] * w[2] - 1)^2", "合計": "sum(w) = 0"},
+     [("w", "", "point")]),
+    # 範囲の端がもう一番良い, softmax に渡す値と, 端から動かせば良くなる値
+    ({"z": {"shape": [2], "low": -99, "high": 99, "start": "stack(99, -99)"},
+      "k": {}}, {"費用": "sum(softmax(z) * stack(1, 3)) + (k - 1)^2"}, []),
+    ({"z": {"shape": [2], "low": -99, "high": 99, "start": "stack(-99, 99)"},
+      "k": {}}, {"費用": "sum(softmax(z) * stack(1, 3)) + (k - 1)^2"},
+     [("z", "", "cut")])
+])
+def test_values_held_in_place_are_not_told(
+    tmp_path: Path, unknowns: dict, terms: dict[str, str], rows: list[tuple]
+) -> None:
+    """
+    条件か範囲の端が正しい所で止めている要素は, 動かなかった値として伝えない. 同じ値
+    の中でも, 勾配が 0 で動かなかった要素は伝える
+    """
+    _, run = learn(tmp_path, {
+        "unknowns": unknowns,
+        "terms": {name: {"formula": text} for name, text in terms.items()},
+        "steps": 5
+    }, rate=0.05, epochs=40)
+    found = [(row["name"], row["part"], row["reason"])
+             for item in load_evaluations(run) if item["name"] == "unmoved"
+             for row in item["rows"]]
+    assert found == rows
 
 
 def test_value_waiting_for_another_is_told(tmp_path: Path) -> None:
@@ -221,7 +419,8 @@ def test_value_waiting_for_another_is_told(tmp_path: Path) -> None:
     })
     first, second = told(run).split("求める値の ")[-2:]
     assert first.startswith("向き の 番号 1 は、") and CUT in first
-    assert second.startswith("色 の 番号 1 は、") and "start" not in second
+    assert second.startswith("色 の 番号 1 は、")
+    assert "始めの値を" not in second
     assert "向き も変えると動くので、向き を先に直してください。" in second
 
 

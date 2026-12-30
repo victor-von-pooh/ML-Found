@@ -2,6 +2,7 @@
 # するか表にするかは, 1 件分の形から決める (画像は絵, 立体の格子は断面の絵, 信号
 # と波形は線の図, 数値が少ないものは表)
 import csv
+from functools import cached_property
 import math
 from pathlib import Path
 import tempfile
@@ -17,11 +18,13 @@ from ml_found.compose.clouds import save_clouds
 from ml_found.compose.labels import (
     first_number, named_values, row_title, table_size
 )
+from ml_found.compose.photos import Photos, is_field, read_photos
 from ml_found.compose.portable import save_formulas
 from ml_found.compose.routes import save_routes
 from ml_found.compose.slices import is_layered, sheet_rows, sheets_text
 from ml_found.compose.solids import save_solid
 from ml_found.compose.sounds import save_sounds
+from ml_found.compose.spread import moves_text, spots_of
 from ml_found.compose.uses import (
     DATA, DRAWN, FIXED, GROUPS, PLACES, Found, Shown, Viewer
 )
@@ -55,7 +58,8 @@ CURVE_ROWS = 2_000
 
 # 0 から 1 の画像とみなす値の下限と上限 (学んだモデルの出力は少しはみ出す). 一番
 # 大きい値が LIT より小さいか, 負の値がその UNDER 倍より大きくはみ出すなら, 波の
-# 高さのような小さい値とみなす
+# 高さのような小さい値とみなす. データセットの説明から数値の場と分かる値には使わ
+# ない
 BRIGHT, LIT, UNDER = (-0.25, 1.25), 0.5, 0.2
 
 # -1 から 1 の画像とみなす値の大きさの下限と上限と, チャンネルの値の幅がそろってい
@@ -158,6 +162,28 @@ class Album:
         placed = self.viewer.kind(self.viewer.uses[name].formula) == PLACES
         found = self.viewer.found(name, LINE_POINTS if placed else PICTURED)
         save_routes(self, found, label, formula_text(found), PICTURED)
+
+    def axes_of(self, found: Found, title: str) -> list:
+        """
+        1 件の値が範囲全体の図になる値の, 図の軸を返す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        title: str
+            図にした値の見出し
+
+        Returns
+        ----------
+        axes: list
+            使う値の axes に書いた軸 (使う値と別の図にした, 横に並べる値では空)
+        """
+        axes = self.viewer.uses[found.name].axes if (
+            title == found.name
+        ) else []
+
+        return axes
 
     def names_of(self, found: Found, title: str) -> Optional[list]:
         """
@@ -288,6 +314,48 @@ class Album:
         )
         self.save_table(label, numbered(order, count, {**names, **columns},
                                         self.first), f"{text}。{note}")
+
+    @cached_property
+    def photos(self) -> Photos:
+        """
+        値が写真か, 数値の場かの見分け方を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        photos: Photos
+            データセットの説明から決めた見分け方
+        """
+        photos = read_photos(self.experiment)
+
+        return photos
+
+    def looks_of(
+        self, found: Found, titles: Iterable[str]
+    ) -> dict[str, Optional[bool]]:
+        """
+        並べる値が, 写真かを返す関数
+
+        Parameters
+        ----------
+        found: Found
+            計算した結果
+        titles: Iterable[str]
+            並べる値の見出し
+
+        Returns
+        ----------
+        looks: dict[str, Optional[bool]]
+            見出しから, 写真なら True, 数値なら False, 分からなければ None
+        """
+        looks = {title: self.photos.is_photo(
+            found.text if title == found.name else title
+        ) for title in titles}
+
+        return looks
 
     def unknown_of(self, found: Found, title: str) -> Mapping:
         """
@@ -633,11 +701,14 @@ class Album:
             place = self.source_text(found, titles, 1, index)
             text = formula_text(found, titles[-1])
             count = len(next(iter(columns.values())))
-            self.save_curve(
-                f"{label}_{index + 1}",
-                numbered("番号", count, columns, self.first),
-                f"{text} ({place})" if place else text
-            )
+            # 1 件の値が座標の範囲全体の値なら, 横軸は番号でなく座標にする
+            axes = self.axes_of(found, titles[-1])
+            spots = spots_of(axes, count)
+            table = numbered("番号", count, columns, self.first) if (
+                spots is None
+            ) else {titled(axes[0].name, columns): spots, **columns}
+            self.save_curve(f"{label}_{index + 1}", table,
+                            f"{text} ({place})" if place else text)
 
     def save_images(
         self, found: Found, shown: list[Shown], label: str
@@ -659,11 +730,14 @@ class Album:
         None
         """
         count = min(len(item.value) for item in shown)
+        titles = [item.title for item in shown]
+        looks = self.looks_of(found, titles)
         values: dict = {}
         for item in shown:
             value, title = item.value[:count].cpu(), item.title
             if value.is_complex():
                 value, title = value.abs(), f"{title} (大きさ)"
+                looks[title] = looks[item.title]
             values[title] = (
                 value[:, None] if value.ndim == 3 else value
             ).float()
@@ -675,18 +749,19 @@ class Album:
         parts: dict = {}
         for title, value in values.items():
             channels = value.shape[1]
-            alike = is_alike([other for other in values.values()
-                              if other.shape[1:] == value.shape[1:]])
+            same = {name: other for name, other in values.items()
+                    if other.shape[1:] == value.shape[1:]}
+            alike = is_alike([*same.values()],
+                             is_field(looks[name] for name in same))
             if channels == 1 or channels == 3 and alike:
                 rows[title] = value
                 continue
             for channel in range(channels):
                 row = f"{title} {channel + self.first}"
-                rows[row] = value[:, channel, None]
+                rows[row], looks[row] = value[:, channel, None], looks[title]
                 if not alike:
                     parts[row] = str(channel + self.first)
-        picture, text = joined_picture(rows, parts)
-        titles = [item.title for item in shown]
+        picture, text = joined_picture(rows, parts, looks)
         place = self.source_text(found._replace(total=0), titles, count)
         if found.kind == FIXED and not found.matched:
             # 1 行が 1 件とは言い切れない値は, 何行目かだけを書く
@@ -695,6 +770,9 @@ class Album:
             )
         order = f"上から {'、'.join(rows)}。" if len(rows) > 1 else ""
         order += f"左から {place}。" if place else ""
+        moves = moves_text(self.axes_of(found, titles[-1]),
+                           ("上から下へ", "左から右へ"))
+        order += f"1 枚の中では、{moves}" if moves else ""
         self.save_file(
             label, picture, f"{formula_text(found, titles[-1])}。{order}{text}",
             kind="image"
@@ -742,8 +820,11 @@ class Album:
         None
         """
         rows, count = sheet_rows(shown, self.first)
-        picture, text = joined_picture(rows)
         titles = [item.title for item in shown]
+        field = is_field(self.looks_of(found, titles).values())
+        picture, text = joined_picture(
+            rows, looks={title: False for title in rows} if field else None
+        )
         order = sheets_text(shown[-1].value.shape[-3], self.first)
         order += f"上から {'、'.join(rows)}。" if len(rows) > 1 else ""
 
@@ -752,6 +833,8 @@ class Album:
             self.source_text(found._replace(total=0), titles, count)
         )
         order += f"{place}です。" if place else ""
+        order += moves_text(self.axes_of(found, titles[-1]),
+                            ("断面ごとに", "断面の上から下へ", "左から右へ"))
         self.save_file(
             label, picture, f"{formula_text(found, titles[-1])}。{order}{text}",
             kind="image"
@@ -780,13 +863,17 @@ class Album:
             place = self.source_text(found, [item.title], len(item.value))
             text = formula_text(found, item.title)
             shape = " × ".join(map(str, item.value.shape))
+            axes = self.axes_of(found, item.title)
+            size = item.value.ndim - len(axes)
+            moves = moves_text(axes, [f"{size + order + 1} 番目の軸で"
+                                      for order in range(len(axes))])
             with tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "values.npy"
                 np.save(path, item.value.cpu().numpy())
                 self.save_file(
                     beside_label(label, index), path,
                     f"{text}。{f'{place}。' if place else ''}{shape} の NumPy "
-                    "の配列 (.npy) です。"
+                    f"の配列 (.npy) です。{moves}"
                 )
 
     def save_places(self, name: str, label: str) -> None:
@@ -1474,7 +1561,7 @@ def number_text(value: Any) -> str:
     return text
 
 
-def is_alike(values: list[torch.Tensor]) -> bool:
+def is_alike(values: list[torch.Tensor], field: bool = False) -> bool:
     """
     チャンネルが, 色のように同じ明るさの決め方で描ける値かを返す関数
 
@@ -1482,6 +1569,8 @@ def is_alike(values: list[torch.Tensor]) -> bool:
     ----------
     values: list[torch.Tensor]
         並べて描く (件, チャンネル, 縦, 横) の値. 1 件の形は同じ
+    field: bool = False
+        数値の場と分かっているか (値の範囲から画像とみなさない)
 
     Returns
     ----------
@@ -1490,7 +1579,7 @@ def is_alike(values: list[torch.Tensor]) -> bool:
         なら True. 違う量が並んでいれば False
     """
     # 学習の足りないモデルの答えははみ出すので, 隣の元の画像で決める
-    for value in values:
+    for value in [] if field else values:
         held = value[value.isfinite()]
         if not len(held):
             continue
@@ -1510,7 +1599,7 @@ def is_alike(values: list[torch.Tensor]) -> bool:
     return alike
 
 
-def is_bright(low: float, high: float) -> bool:
+def is_bright(low: float, high: float, field: bool = False) -> bool:
     """
     0 から 1 の画像とみなす値かを返す関数
 
@@ -1520,6 +1609,8 @@ def is_bright(low: float, high: float) -> bool:
         一番小さい値
     high: float
         一番大きい値
+    field: bool = False
+        数値の場と分かっているか
 
     Returns
     ----------
@@ -1527,14 +1618,16 @@ def is_bright(low: float, high: float) -> bool:
         明るさを変えずに描くなら True (その範囲で全て同じ値の絵も)
     """
     bright = BRIGHT[0] <= low and high <= BRIGHT[1] and (
-        low == high or LIT <= high and -UNDER * high <= low
+        low == high or not field and LIT <= high and -UNDER * high <= low
     )
 
     return bright
 
 
 def joined_picture(
-    rows: Mapping[str, torch.Tensor], parts: Optional[Mapping[str, str]] = None
+    rows: Mapping[str, torch.Tensor],
+    parts: Optional[Mapping[str, str]] = None,
+    looks: Optional[Mapping[str, Optional[bool]]] = None
 ) -> tuple:
     """
     同じ大きさの画像を, 縦と横に並べた 1 枚にする関数
@@ -1547,6 +1640,9 @@ def joined_picture(
         段の名前から, 明るさをそろえる組の名前 (チャンネルの番号). 無い段は, 残
         りの全ての段とそろえる. ただし, 色の付いた段と 1 色の段は, 値の範囲が違
         えば別に決める
+    looks: Optional[Mapping[str, Optional[bool]]] = None
+        段の名前から, 写真なら True, 数値の場なら False. 無い段は, 値の範囲から
+        決める
 
     Returns
     ----------
@@ -1566,8 +1662,11 @@ def joined_picture(
     # 組ごとに, 黒と白にする値を決める. 0 から 1 の画像と, その範囲で全て同じ値の
     # 絵は明るさを変えない. ほかは, 組の全ての値の幅に合わせる
     groups: dict[str, list] = {}
+    states: dict[str, list] = {}
     for title, value in rows.items():
-        groups.setdefault(parts.get(title, ""), []).append(value.flatten())
+        part = parts.get(title, "")
+        groups.setdefault(part, []).append(value.flatten())
+        states.setdefault(part, []).append((looks or {}).get(title))
     ends: dict[str, tuple] = {}
     over, lost = "", 0
     for part, given in groups.items():
@@ -1577,7 +1676,7 @@ def joined_picture(
         low, high = (float(held.min()), float(held.max())) if len(held) else (
             0.0, 1.0
         )
-        if is_bright(low, high):
+        if is_bright(low, high, is_field(states[part])):
             if low < 0 or high > 1:
                 over = "はみ出した値は黒か白にしています。"
             low, high = 0.0, 1.0

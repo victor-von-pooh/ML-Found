@@ -19,6 +19,12 @@ from ml_modelcontrol.formula.syntax import FormulaError
 # 守ったとみなすと, 破れの小ささだけで, 小さくする値の悪い組を選んでしまう
 SLACK = 1e-4
 
+# 学習しながら強さを決める条件で, 守ったとみなす破った量の, 比べる値の大きさに対
+# する割合. 範囲の点ごとの条件は, 乗数で満たす条件ほど細かくは守れない. わずかに破
+# ると小さくする値も同じくらい良くなるので, 差がこの割合より小さい組は同じ良さとみ
+# なし, 破った量の小さい方を選ぶ
+HELD_SLACK = 0.01
+
 # 比べる値の片側が 0 の条件で, 値の大きさの目安を測る組の数の上限
 SCALE_GROUPS = 16
 
@@ -116,6 +122,7 @@ class Starts:
             partial(self.loss_of, joint, batch, None, progress=progress),
             scaled, *pressure_states(joint)
         )
+        self.record(joint, batch, found)
         fine = found["loss"].detach().isfinite()
         if not fine.any():
             raise FormulaError(lost_text(len(fine)))
@@ -164,7 +171,8 @@ class Starts:
         ----------
         found: dict
             loss (合計) と式ごとの値. 動かすものを式ごとに決めた課題では,
-            share/ と式の名前から, 合計に足す値も入れる
+            share/ と式の名前から, 合計に足す値も入れる. 学習しながら強さを決
+            める条件があれば, gap/ と式の名前から, 左と右の差も入れる
         """
         scope = self.composition.scope(joint, batch, generator, scaled,
                                        progress)
@@ -173,13 +181,67 @@ class Starts:
                           {"value": pulls[name], "strength": strengths[name]})
             for name, multiplier in joint.pressures.items()
         }
+        gaps = {}
+
+        def pressed(name: str, gap: torch.Tensor) -> torch.Tensor:
+            """
+            学習しながら強さを決める条件の, 小さくする値を計算する関数
+
+            Parameters
+            ----------
+            name: str
+                条件の名前
+            gap: torch.Tensor
+                左と右の差
+
+            Returns
+            ----------
+            value: torch.Tensor
+                条件を守らせるために足す値
+            """
+            hold, gaps[name] = joint.holds.named[name], gap.detach()
+            value = hold.pressed(gap, hold.made(batch), pulls[name],
+                                 strengths[name])
+
+            return value
+
+        if joint.holds is not None:
+            multipliers.update({name: partial(pressed, name)
+                                for name in joint.holds.names})
         found = self.composition.losses(scope, multipliers)
         if self.composition.grouped:
             shares = self.composition.shares(scope, found, multipliers)
             found.update({f"share/{name}": value
                           for name, value in shares.items()})
+        found.update({f"gap/{name}": gap for name, gap in gaps.items()})
 
         return found
+
+    def record(self, joint: Joint, batch: Mapping, found: dict) -> None:
+        """
+        学習しながら強さを決める条件の, 組ごとの破った量を記録する関数
+
+        Parameters
+        ----------
+        joint: Joint
+            学習する求める値
+        batch: Mapping
+            引いた点
+        found: dict
+            loss_of の結果を組の順に並べたもの. 左と右の差は取り除く
+
+        Returns
+        ----------
+        None
+        """
+        if joint.holds is None:
+            return
+        for name, hold in joint.holds.named.items():
+            hold.record(found.pop(f"gap/{name}"), hold.made(batch))
+        joint.holds.record(torch.stack([
+            self.composition.goal(found, apart).detach()
+            for apart in joint.holds.apart
+        ]))
 
     def gaps(
         self, joint: Joint, names: Iterable[str], progress: float = 1.0,
@@ -240,7 +302,8 @@ class Starts:
 
         条件を守った組の中で, 小さくする値の合計 (best を書いた課題では, その
         測る式) が最も良い組を選ぶ. 守った組が無ければ, 破った量が最も小さい
-        組を選ぶ
+        組を選ぶ. 学習しながら強さを決める条件があれば, 良さがほぼ同じ組の中か
+        ら, 破った量が最も小さい組を選ぶ
 
         Parameters
         ----------
@@ -288,10 +351,14 @@ class Starts:
             (broken, -goal if higher else goal)
             for broken, goal in zip(found["broken"], found["goal"])
         ]
-        found["leader"] = min(
-            (index for index, usable in enumerate(fine) if usable),
-            key=orders.__getitem__
-        )
+        usable = [index for index, usable in enumerate(fine) if usable]
+        leader = min(usable, key=orders.__getitem__)
+        if joint.holds is not None:
+            broken, goal = orders[leader]
+            near = [index for index in usable if orders[index][0] == broken
+                    and orders[index][1] - goal <= HELD_SLACK * abs(goal)]
+            leader = min(near, key=found["worst"].__getitem__)
+        found["leader"] = leader
 
         return found
 
@@ -328,7 +395,7 @@ class Starts:
                 total = total + term.weight * term.formula.value(scope)
                 continue
             amount = term.formula.broken(scope).abs()
-            excess = torch.relu(amount - self.slack(name, scope))
+            excess = torch.relu(amount - self.slack(joint, name, scope))
             broken = broken + term.weight * (excess ** 2).mean()
             worst = torch.maximum(worst, amount.max())
         measures = composition.measured(scope, final=False)
@@ -341,15 +408,18 @@ class Starts:
 
         return worth
 
-    def slack(self, name: str, scope: Scope) -> torch.Tensor:
+    def slack(self, joint: Joint, name: str, scope: Scope) -> torch.Tensor:
         """
         条件を守ったとみなす破った量を, 要素ごとに決める関数
 
         1 つの条件に, 大きさの違う上限が並ぶことがある. 全体の大きさから決め
-        ると, 小さい側の違反を見逃す
+        ると, 小さい側の違反を見逃す. 範囲の点ごとの条件では, 点によって比べる
+        値が 0 に近づくので, 全ての点の中で一番大きいものから決める
 
         Parameters
         ----------
+        joint: Joint
+            測る求める値
         name: str
             満たす式の名前
         scope: Scope
@@ -362,9 +432,13 @@ class Starts:
             決める
         """
         left, right = self.composition.terms[name].formula.sizes(scope)
-        size = torch.maximum(left, right)
-        slack = SLACK * torch.where((left > 0) & (right > 0), size,
-                                    self.scales[name])
+        scale, share = self.scales[name], SLACK
+        if joint.holds is not None and name in joint.holds.names:
+            left, right, scale = (item.amax(0, keepdim=True) if item.ndim
+                                  else item for item in (left, right, scale))
+            share = HELD_SLACK
+        slack = share * torch.where((left > 0) & (right > 0),
+                                    torch.maximum(left, right), scale)
 
         return slack
 
@@ -539,9 +613,12 @@ def pressure_states(joint: Joint) -> tuple[dict, dict]:
     states: tuple[dict, dict]
         満たす式の名前から, 組を 1 つ目の軸に並べた乗数と強さ
     """
+    held = {} if joint.holds is None else joint.holds.named
     states = (
-        {name: item.value for name, item in joint.pressures.items()},
-        {name: item.strength for name, item in joint.pressures.items()}
+        {**{name: item.value for name, item in joint.pressures.items()},
+         **{name: hold.multiplier() for name, hold in held.items()}},
+        {name: item.strength
+         for name, item in {**joint.pressures, **held}.items()}
     )
 
     return states

@@ -1,6 +1,7 @@
 # 始めの値の違う組を同時に解く starts のテスト
 import math
 from pathlib import Path
+from statistics import median_low
 
 import pytest
 from test_compose import (
@@ -8,8 +9,11 @@ from test_compose import (
 )
 import torch
 
-from ml_found.compose import Composition, definition_errors, finishing
-from ml_found.compose.definition import joint_of, lead_usable
+from ml_found.compose import (
+    Composition, definition_errors, finishing, holding
+)
+from ml_found.compose.definition import joint_of, lead_usable, loaders_of
+from ml_found.compose.holding import MEASURED_GROUPS, Hold, Waves, hold_terms
 from ml_found.compose.parts import GENTLE, RAISES, Multiplier, Team
 from ml_found.compose.starts import Starts, clip_groups
 from ml_found.compose.streams import generator_of
@@ -872,3 +876,238 @@ def test_joined_optimizer_is_refused(tmp_path: Path) -> None:
     """
     with pytest.raises(AssertionError, match="optimizer に LBFGS を使えません"):
         learn(tmp_path, {**LAYOUT, "starts": 4}, optimizer="LBFGS")
+
+
+# 山にかけて両端を留めたひも. 山に触れる所まではまっすぐに張り, 伸びは 4.42 にな
+# る. 傾きは, まとめて計算できるように, 微分した式で書く. 山の高さは毎回渡すデー
+# タから読む
+ROPE = {
+    "places": {"t": [0, 1]}, "unknowns": {"c": {"shape": [5]}},
+    "values": {
+        "f": " + ".join(f"c[{number - 1}] * sin({number} * pi * t)"
+                        for number in range(1, 6)),
+        "傾き": " + ".join(
+            f"c[{number - 1}] * {number} * pi * cos({number} * pi * t)"
+            for number in range(1, 6)
+        ),
+        "山": "sum(頂) - 8 * (t - 0.5)^2"
+    },
+    "terms": {"伸び": {"formula": "mean(傾き^2)"},
+              "越える": {"formula": "f >= 山"}},
+    "points": 128, "steps": 20
+}
+PEAK = {"頂": torch.tensor([1.0])}
+
+
+@pytest.mark.parametrize("together", [True, False])
+def test_point_conditions_are_kept_for_every_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, together: bool
+) -> None:
+    """
+    重みを書いていない, 範囲の点ごとの条件を, どの組でも強さを上げて守らせる.
+    強さは組ごとに違う始めの値から決め, 良さがほぼ同じ組の中からは, 破った量の
+    小さい組を選ぶ. まとめて計算できない式でも同じになる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        まとめて計算できないことにするもの
+    together: bool
+        まとめて計算するか
+
+    Returns
+    ----------
+    None
+    """
+    if not together:
+        monkeypatch.setattr(Starts, "agrees", lambda *parts: False)
+    composer, run_dir = learn(tmp_path, {**ROPE, "starts": 3}, given=PEAK,
+                              epochs=60, rate=2e-2, settle=True)
+    assert composer.starts.together == together
+    rows = evaluation(run_dir, "starts")["rows"]
+    assert [row["total"] for row in rows] == pytest.approx([4.42] * 3,
+                                                           abs=0.03)
+    worst = [row["worst"] for row in rows]
+    assert max(worst) < 0.01
+    assert worst[[row["chosen"] for row in rows].index(True)] == min(worst)
+    hold, = composer.model.holds.parts
+    assert len(set(hold.strength.tolist())) == 3
+    log = (run_dir / "train.log").read_text(encoding="utf-8")
+    assert "越える は、学習しながら、始めの値の組ごとに、守れていない分" in log
+    assert "満たす式を守った組は 3 組です。" in log
+
+
+def test_first_held_start_is_same_as_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    強さを学習しながら決める条件でも, 1 組目が, starts を書かないときと同じよう
+    に進むことと, 途中から再開しても通しと同じになることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        短い学習でも強さを見直し, 全体の長さで見直し方を変えないようにするもの
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setattr(holding, "UNTIL", 2)
+    monkeypatch.setattr(holding, "LEAST_TOTAL", 0)
+    definition = {**ROPE, "steps": 7, "starts": 3}
+    alone, _ = learn(tmp_path / "alone", {**definition, "starts": 1},
+                     given=PEAK, epochs=10, rate=2e-2)
+    team, _ = learn(tmp_path / "team", definition, given=PEAK, epochs=10,
+                    rate=2e-2)
+    _, half = learn(tmp_path / "half", definition, given=PEAK, epochs=7,
+                    rate=2e-2)
+    again, _ = learn(tmp_path / "again", definition, given=PEAK, epochs=10,
+                     rate=2e-2, resume_from=str(half / "last.pt"))
+    wanted, found = alone.model.state_dict(), team.model.state_dict()
+    assert float(wanted["holds.parts.0.most"]) > 0
+    assert wanted["holds.count"] == 70 - 60
+    for name, value in wanted.items():
+        shared = name.endswith(("count", "size", "cross", "low", "wide",
+                                "turns", "sizes"))
+        first = found[name] if shared else (
+            found[name][:, 0] if name in (
+                "holds.total", "holds.least", "holds.most"
+            ) else found[name][0]
+        )
+        assert torch.allclose(first.reshape(value.shape), value, rtol=1e-3,
+                              atol=1e-4), name
+    for name, value in again.model.state_dict().items():
+        assert torch.equal(found[name], value), name
+
+
+@pytest.mark.parametrize("relation", ["<=", "=="])
+@pytest.mark.parametrize("kind", ["要素", "座標", "強さだけ"])
+def test_strengths_are_updated_for_each_start(
+    relation: str, kind: str
+) -> None:
+    """
+    強さと乗数を, 組ごとに 1 組だけのときと同じように直し, 計算できない値の出た
+    組は, 乗数を変えず, 次の見直しから元に戻ることを確かめる関数
+
+    Parameters
+    ----------
+    relation: str
+        比べる記号
+    kind: str
+        乗数の持ち方
+
+    Returns
+    ----------
+    None
+    """
+    waves = Waves({"x": {"low": 0, "high": 1, "size": 1}}) if (
+        kind == "座標"
+    ) else None
+    batch = {"x": torch.linspace(0, 1, 40)[:, None]}
+    begins, size = [0.5, 4.0, 1.0], 1.0
+    parts = [relation, kind == "要素", waves]
+
+    def hold_of(strength: object) -> Hold:
+        """
+        同じ条件の, 強さだけが違うものを作る関数
+
+        Parameters
+        ----------
+        strength: object
+            始めの強さ (組を並べるときはリスト)
+
+        Returns
+        ----------
+        hold: Hold
+            条件を守らせる部分
+        """
+        return Hold(batch["x"] * 0, parts[0], strength, *parts[1:], size=size)
+
+    team, alone = hold_of(begins), [hold_of(begin) for begin in begins[:2]]
+    shape = torch.stack([batch["x"] - 0.5, torch.sin(7 * batch["x"]),
+                         batch["x"] ** 2])
+    span = torch.ones(3)
+    for turn, scale in enumerate([1.0, 0.9, 0.2, 0.19, 0.18]):
+        gaps = scale * shape
+        if turn == 1:
+            gaps[2, 3] = math.nan
+        lost = (2, 3) if kind == "要素" else 2
+        before = team.multiplier()[lost].clone()
+        team.record(gaps, team.made(batch))
+        team.update(span, span, False, span > 0)
+        for hold, gap in zip(alone, gaps):
+            hold(batch, gap)
+            hold.update(span[0], span[0], False, span[0] > 0)
+        assert turn != 1 or torch.equal(team.multiplier()[lost], before)
+    assert team.strength[0] > begins[0]
+    for name, value in team.state_dict().items():
+        assert name == "pace" or value.isfinite().all(), name
+        if value.shape[:1] == (3,):
+            for index, hold in enumerate(alone):
+                # まとめて計算すると, 丸めの差が PC によって残る
+                assert torch.allclose(value[index], hold.state_dict()[name],
+                                      rtol=1e-4, atol=1e-5), name
+
+
+def test_more_starts_than_measured_share_strength() -> None:
+    """
+    始めの強さは決めた数の組でだけ測り, 残りの組は中央値から始めることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    count = MEASURED_GROUPS + 4
+    composition = Composition({**ROPE, "starts": count}, PEAK)
+    joint = joint_of(composition, None, 0)
+    hold_terms(composition, joint, loaders_of(composition)["train"], [], 0,
+               1000)
+    hold, = joint.holds.parts
+    assert hold.strength.shape == hold.pace.shape == (count,)
+    begun = hold.strength.tolist()
+    assert len(set(begun[:MEASURED_GROUPS])) == MEASURED_GROUPS
+    assert set(begun[MEASURED_GROUPS:]) == {
+        median_low(begun[:MEASURED_GROUPS])
+    }
+
+
+def test_small_breach_does_not_decide_the_start(tmp_path: Path) -> None:
+    """
+    範囲の点ごとの条件をわずかに破った組は守ったとみなし, 良さで選ぶ. 大きく破
+    った組は, どれだけ良くても選ばない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"x": [0, 1]}, "unknowns": {"a": {}},
+        "terms": {"小さく": {"formula": "sum(a)"},
+                  "上": {"formula": "a + x >= 1 + x"}},
+        "points": 16, "check_points": 16, "starts": 4
+    }
+    composer, _ = learn(tmp_path, definition, epochs=10)
+    values = composer.model.unknowns.scaled["a"]
+    assert composer.model.holds is not None
+    # a が, ちょうど, 遠い, わずかに破る, 大きく破る
+    for given, leader in (([1.0, 3.0, 0.995, 0.5], 0),
+                          ([1.5, 3.0, 0.995, 0.5], 2),
+                          ([0.9, 0.8, 0.7, 0.5], 0)):
+        with torch.no_grad():
+            values.copy_(torch.tensor(given).reshape(values.shape))
+        assert composer.choose_start(composer.model)["leader"] == leader

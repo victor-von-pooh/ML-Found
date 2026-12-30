@@ -7,11 +7,15 @@
 # 強さとは別に, 条件ごとの乗数も足す. 乗数が小さくする式の引く力と釣り合うので, そ
 # こまで強くしなくても守れる. 値の数がいつも同じ条件 (全体の平均など) は要素ごと
 # に, 範囲の点ごとの条件は座標の滑らかな関数として持つ
+#
+# 始めの値の違う組を同時に解く課題では, 組によって破り方が違うので, 強さと乗数を
+# 組ごとに持つ. 組は 1 つ目の軸に並べる
 import ast
 from functools import partial
 from itertools import chain, combinations_with_replacement, islice
 import math
-from typing import Any, Iterable, Mapping, NamedTuple, Optional
+from statistics import median_low
+from typing import Any, Iterable, Mapping, NamedTuple, Optional, Union
 
 import torch
 from torch import nn
@@ -98,6 +102,10 @@ UNTIL = 0.6
 # 強さの上限 (始めの強さの何倍か)
 LIMIT = 1e6
 
+# 始めの値の違う組ごとに, 始めの強さを測る組の数の上限. 残りの組は, 測った組の中
+# 央値から始める
+MEASURED_GROUPS = 16
+
 # 座標の滑らかな関数を作るために足し合わせる余弦の数と, 係数が大きくなり過ぎない
 # ようにする割合
 WAVES = 32
@@ -155,9 +163,10 @@ class Waves(nn.Module):
 class Hold(nn.Module):
     # 守る条件 1 つを, 強さと乗数を見直しながら守らせる部分
     def __init__(
-        self, gap: torch.Tensor, relation: str, strength: float,
-        single: bool, waves: Optional[Waves] = None, pace: float = math.inf,
-        size: float = math.inf
+        self, gap: torch.Tensor, relation: str,
+        strength: Union[float, list[float]], single: bool,
+        waves: Optional[Waves] = None,
+        pace: Union[float, list[float]] = math.inf, size: float = math.inf
     ):
         # 親クラスのコンストラクタを呼び出す
         super(Hold, self).__init__()
@@ -170,28 +179,32 @@ class Hold(nn.Module):
         # 強さ, 強さの上限, 小さくする式の動いた幅で割ると同じ速さで縮む強さにな
         # る値, 条件に書いた決まった値の大きさ, 学習を通して一番大きく破った量,
         # 前の見直しで破った量, 前に強くしたときの力, 前の見直しで強くしたかを
-        # 定義 (再開できるように一緒に保存する)
-        self.register_buffer("strength", torch.tensor(float(strength)))
-        self.register_buffer("limit", torch.tensor(float(strength) * LIMIT))
-        self.register_buffer("pace", torch.tensor(float(pace)))
+        # 定義 (再開できるように一緒に保存する). 始めの値の違う組を同時に解くと
+        # きは, 強さを組ごとに渡し, どれも組ごとに持つ
+        begin = torch.tensor(strength, dtype=torch.float64)
+        rows = self.rows = list(begin.shape)
+        self.register_buffer("strength", begin.float())
+        self.register_buffer("limit", (begin * LIMIT).float())
+        self.register_buffer("pace", torch.zeros(rows) + torch.tensor(pace))
         self.register_buffer("size", torch.tensor(float(size)))
-        self.register_buffer("most", torch.tensor(0.0))
-        self.register_buffer("last", torch.tensor(math.inf))
-        self.register_buffer("push", torch.tensor(0.0))
-        self.register_buffer("raised", torch.tensor(False))
+        self.register_buffer("most", torch.zeros(rows))
+        self.register_buffer("last", torch.full(rows, math.inf))
+        self.register_buffer("push", torch.zeros(rows))
+        self.register_buffer("raised", torch.zeros(rows, dtype=torch.bool))
 
         # 見直すまでに計算した, 破った量の 2 乗の平均の合計と, 計算した回数
-        self.register_buffer("squares", torch.tensor(0.0))
+        self.register_buffer("squares", torch.zeros(rows))
         self.register_buffer("count", torch.tensor(0.0))
 
         # 乗数 (要素ごとの値か, 余弦の係数) と, 見直すまでの合計を定義
         if single:
-            self.register_buffer("value", torch.zeros_like(gap))
-            self.register_buffer("total", torch.zeros_like(gap))
-        elif waves is not None:
-            width = gap[0].numel()
-            self.register_buffer("value", gap.new_zeros((WAVES, width)))
-            self.register_buffer("total", gap.new_zeros((WAVES, width)))
+            shape = [*rows, *gap.shape]
+        else:
+            shape = [*rows, WAVES, 0 if waves is None else gap[0].numel()]
+        if single or waves is not None:
+            self.register_buffer("value", gap.new_zeros(shape))
+            self.register_buffer("total", gap.new_zeros(shape))
+        if waves is not None:
             self.register_buffer("cross", torch.zeros(WAVES, WAVES))
 
     def forward(self, batch: Mapping, gap: torch.Tensor) -> torch.Tensor:
@@ -210,27 +223,119 @@ class Hold(nn.Module):
         value: torch.Tensor
             条件を守らせるために足す値
         """
-        made, pull = None, 0.0
-        if self.single:
-            pull = self.value
-        elif self.waves is not None:
-            made = self.waves(batch).to(self.value.dtype)
-            pull = self.allowed((made @ self.value).reshape(gap.shape))
-        self.record(gap.detach(), pull, made)
+        made = self.made(batch)
+        self.record(gap.detach(), made)
+        value = self.pressed(gap, made, self.multiplier(), self.strength)
+
+        return value
+
+    def made(self, batch: Mapping) -> Optional[torch.Tensor]:
+        """
+        乗数を座標の関数で持つ条件で, 点ごとの余弦の積を計算する関数
+
+        Parameters
+        ----------
+        batch: Mapping
+            1 回分の点とデータ
+
+        Returns
+        ----------
+        made: Optional[torch.Tensor]
+            (点の数, 余弦の数) の値 (座標の関数を持たない条件では None)
+        """
+        made = None if self.waves is None else (
+            self.waves(batch).to(self.value.dtype)
+        )
+
+        return made
+
+    def multiplier(self) -> torch.Tensor:
+        """
+        乗数を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        value: torch.Tensor
+            要素ごとの値か, 余弦の係数 (乗数を持たない条件では 0). 組を並べたと
+            きは, 1 つ目の軸が組
+        """
+        held = self.single or self.waves is not None
+        value = self.value if held else torch.zeros_like(self.strength)
+
+        return value
+
+    def pressed(
+        self, gap: torch.Tensor, made: Optional[torch.Tensor],
+        value: torch.Tensor, strength: torch.Tensor
+    ) -> torch.Tensor:
+        """
+        渡した乗数と強さで, 小さくする値を計算する関数
+
+        Parameters
+        ----------
+        gap: torch.Tensor
+            左と右の差 (組を並べたときは, 1 組分)
+        made: Optional[torch.Tensor]
+            点ごとの余弦の積 (座標の関数で乗数を持つ条件だけ)
+        value: torch.Tensor
+            1 組分の乗数
+        strength: torch.Tensor
+            1 組分の強さ
+
+        Returns
+        ----------
+        value: torch.Tensor
+            条件を守らせるために足す値
+        """
+        pull = self.pull_at(made, value, gap)
         if self.relation == "==":
             size = gap.real ** 2 + gap.imag ** 2 if gap.is_complex() else (
                 gap ** 2
             )
-            value = self.strength / 2 * size
+            value = strength / 2 * size
             if isinstance(pull, torch.Tensor):
                 drawn = pull.conj() * gap
                 value = value + (drawn.real if drawn.is_complex() else drawn)
         else:
-            raised = torch.relu(pull + self.strength * gap)
-            value = (raised ** 2 - pull ** 2) / (2 * self.strength)
+            raised = torch.relu(pull + strength * gap)
+            value = (raised ** 2 - pull ** 2) / (2 * strength)
         value = value.mean()
 
         return value
+
+    def pull_at(
+        self, made: Optional[torch.Tensor], value: torch.Tensor,
+        gap: torch.Tensor
+    ) -> Union[float, torch.Tensor]:
+        """
+        差の要素ごとの乗数を返す関数
+
+        Parameters
+        ----------
+        made: Optional[torch.Tensor]
+            点ごとの余弦の積 (座標の関数で乗数を持つ条件だけ)
+        value: torch.Tensor
+            乗数
+        gap: torch.Tensor
+            左と右の差
+
+        Returns
+        ----------
+        pull: Union[float, torch.Tensor]
+            差と同じ形の乗数 (乗数を持たない条件では 0)
+        """
+        if self.single:
+            pull = value
+        elif made is not None:
+            pull = self.allowed((made @ value).reshape(gap.shape))
+        else:
+            pull = 0.0
+
+        return pull
 
     def allowed(self, pull: torch.Tensor) -> torch.Tensor:
         """
@@ -252,7 +357,7 @@ class Hold(nn.Module):
 
     @torch.no_grad()
     def record(
-        self, gap: torch.Tensor, pull: Any, made: Optional[torch.Tensor]
+        self, gap: torch.Tensor, made: Optional[torch.Tensor]
     ) -> None:
         """
         次の見直しで使う合計に, 今の破った量を足す関数
@@ -260,9 +365,7 @@ class Hold(nn.Module):
         Parameters
         ----------
         gap: torch.Tensor
-            左と右の差
-        pull: Any
-            今の乗数 (無ければ 0)
+            左と右の差 (組を並べたときは, 1 つ目の軸が組)
         made: Optional[torch.Tensor]
             点ごとの余弦の積 (座標の関数で乗数を持つ条件だけ)
 
@@ -271,14 +374,55 @@ class Hold(nn.Module):
         None
         """
         broken = gap if self.relation == "==" else torch.relu(gap)
-        self.squares += broken.abs().square().mean()
+        self.squares += self.flat(broken.abs().square()).mean(-1)
         self.count += 1
         if self.single:
             self.total += gap
         elif made is not None:
-            wanted = self.allowed(pull + self.strength * gap)
+            wanted = self.allowed(self.pull_at(made, self.value, gap)
+                                  + self.wide(self.strength, gap) * gap)
+            wanted = wanted.reshape(*self.rows, len(made), -1)
             self.cross += (made.mT @ made).real / len(made)
-            self.total += made.mT @ wanted.reshape(len(made), -1) / len(made)
+            self.total += made.mT @ wanted / len(made)
+
+    def flat(self, value: torch.Tensor) -> torch.Tensor:
+        """
+        組の軸を残して, 1 列に並べる関数
+
+        Parameters
+        ----------
+        value: torch.Tensor
+            差と同じ形の値
+
+        Returns
+        ----------
+        flat: torch.Tensor
+            1 列に並べた値 (組を並べたときは, 1 つ目の軸が組)
+        """
+        flat = value.reshape(*self.rows, -1)
+
+        return flat
+
+    def wide(self, value: torch.Tensor, gap: torch.Tensor) -> torch.Tensor:
+        """
+        組ごとの数を, 組を並べた差に掛けられる形にする関数
+
+        Parameters
+        ----------
+        value: torch.Tensor
+            組ごとの数 (組を並べていなければ 1 つの数)
+        gap: torch.Tensor
+            左と右の差
+
+        Returns
+        ----------
+        wide: torch.Tensor
+            形を直した数
+        """
+        if self.rows:
+            value = value.reshape(-1, *[1] * (gap.ndim - 1))
+
+        return value
 
     @torch.no_grad()
     def update(
@@ -297,7 +441,8 @@ class Hold(nn.Module):
         late: bool
             強くするのをやめる時点を過ぎたか
         rival: torch.Tensor
-            条件と小さくする式が競い合っているか (真偽 1 つ)
+            条件と小さくする式が競い合っているか (真偽 1 つ. 組を並べたときは,
+            どれも組ごと)
 
         Returns
         ----------
@@ -326,7 +471,9 @@ class Hold(nn.Module):
         self.strength.mul_(torch.where(
             self.raised, torch.where(weak, *RAISES), 1.0
         ))
-        self.last.copy_(worst)
+
+        # 計算できない値が出た組は, 前の見直しの量のまま比べる
+        self.last.copy_(torch.where(worst.isfinite(), worst, self.last))
         for total in (self.squares, self.count):
             total.zero_()
 
@@ -349,24 +496,43 @@ class Hold(nn.Module):
         added = self.strength * worst ** 2
         if self.single:
             mean = self.total / self.count
-            raised = self.value + self.strength * mean
+            strength = self.wide(self.strength, mean)
+            raised = self.value + strength * mean
 
             # <= では, 余裕があるのに残っている乗数も, 破った量と同じに扱う
             broken = mean.abs() if self.relation == "==" else torch.maximum(
-                mean, -self.value / self.strength
+                mean, -self.value / strength
             ).abs()
-            worst = broken.amax()
-            added = (self.value.abs() * broken
-                     + self.strength * broken ** 2).mean()
-            self.value.copy_(self.allowed(raised))
-            self.total.zero_()
+            worst = self.flat(broken).amax(-1)
+            added = self.flat(self.value.abs() * broken
+                              + strength * broken ** 2).mean(-1)
+            self.renew_value(self.allowed(raised))
         elif self.waves is not None:
-            self.value.copy_(self.fitted())
-            added = added + worst * self.value.abs().square().sum().sqrt()
-            self.total.zero_()
+            self.renew_value(self.fitted())
+            size = self.flat(self.value.abs().square()).sum(-1).sqrt()
+            added = added + worst * size
             self.cross.zero_()
 
         return worst, added
+
+    def renew_value(self, value: torch.Tensor) -> None:
+        """
+        乗数を新しい値に替え, 見直すまでの合計を 0 に戻す関数
+
+        計算できない値になった組は, 前の乗数のままにする (乗数まで計算できなくな
+        り, 元に戻れないため)
+
+        Parameters
+        ----------
+        value: torch.Tensor
+            新しい乗数
+
+        Returns
+        ----------
+        None
+        """
+        self.value.copy_(torch.where(value.isfinite(), value, self.value))
+        self.total.zero_()
 
     def fitted(self) -> torch.Tensor:
         """
@@ -379,7 +545,8 @@ class Hold(nn.Module):
         Returns
         ----------
         value: torch.Tensor
-            (余弦の数, 1 つの点での値の数) の係数
+            (余弦の数, 1 つの点での値の数) の係数 (組を並べたときは, 1 つ目の軸
+            が組)
         """
         # Mac の GPU は倍精度の計算と連立方程式を解く計算に対応しない
         kind = torch.complex128 if self.total.is_complex() else torch.float64
@@ -409,11 +576,31 @@ class Holds(nn.Module):
         self.apart = [frozenset(apart) for _, apart in sides]
 
         # 見直すまでの, 小さくする式の値の合計と回数, 見直しごとの平均の最小と最
-        # 大を定義 (再開できるように一緒に保存する)
-        self.register_buffer("total", torch.zeros(len(sides)))
+        # 大を定義 (再開できるように一緒に保存する). 始めの値の違う組を同時に解く
+        # ときは, 2 つ目の軸に並べる
+        rows = [len(sides), *self.parts[0].rows]
+        self.register_buffer("total", torch.zeros(rows))
         self.register_buffer("count", torch.tensor(0.0))
-        self.register_buffer("least", torch.full((len(sides),), math.inf))
-        self.register_buffer("most", torch.full((len(sides),), -math.inf))
+        self.register_buffer("least", torch.full(rows, math.inf))
+        self.register_buffer("most", torch.full(rows, -math.inf))
+
+    @property
+    def named(self) -> dict[str, Hold]:
+        """
+        条件の名前から, 守らせる部分を引く辞書を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        named: dict[str, Hold]
+            名前から, 守らせる部分
+        """
+        named = dict(zip(self.names, self.parts))
+
+        return named
 
     def pressures(self, batch: Mapping) -> dict:
         """
@@ -430,7 +617,7 @@ class Holds(nn.Module):
             名前から, 差を渡して呼び出すもの
         """
         pressures = {name: partial(hold, batch)
-                     for name, hold in zip(self.names, self.parts)}
+                     for name, hold in self.named.items()}
 
         return pressures
 
@@ -442,12 +629,16 @@ class Holds(nn.Module):
         Parameters
         ----------
         goal: torch.Tensor
-            組ごとの, 強さを決める条件を除いた式の, 重みを掛けた合計
+            同じものを動かす組ごとの, 強さを決める条件を除いた式の, 重みを掛けた
+            合計
 
         Returns
         ----------
         None
         """
+        # 計算できない値は, 最小と最大に入れない (fmin と fmax は NaN を除く)
+        goal = torch.where(goal.isfinite(), goal, math.nan)
+
         # 1 回目の値は, まだ何も学んでいないときの値なので, そのまま比べる
         first = torch.isinf(self.least)
         self.least.copy_(torch.where(first, goal, self.least))
@@ -542,8 +733,7 @@ def held_sides(composition: Composition, joint: Joint) -> list[Side]:
     # 競わせるモデルや stop を使う課題では, 式の合計が良さを表さない. 文章の課題
     # と値を作り替える課題では, 1 回ごとに式の意味が変わる
     if (
-        composition.searched or composition.several
-        or composition.remake is not None
+        composition.searched or composition.remake is not None
         or bool(composition.settings["sequences"])
         or bool(composition.stopped(terms))
     ):
@@ -671,16 +861,18 @@ def hold_terms(
                 f"れないので、守る条件の {'、'.join(names)} は重み 1 のまま学習"
                 "します。守れていなければ、エポック数を増やすか、terms の weight "
                 "に大きな値を書いてください。"]
-    choice = generator_of("hold", seed)
     kept, light, fitted = [], [], []
     with untouched(joint), torch.enable_grad():
         batch = fewer_points(composition, loader.even())
         made = composition.prepared(joint, batch)
-        scope = composition.scope(joint, made,
-                                  generator_of("hold terms", seed))
+        begins = [
+            Begin(composition, composition.scope(
+                joint, made, generator_of("hold terms", seed), scaled
+            ), generator_of("hold", seed))
+            for scaled in measured_groups(composition, joint)
+        ]
         single = {name: is_single(composition, joint, name, batch, data, seed)
                   for name in names}
-        losses = composition.losses(scope)
         for side in sides:
             # 件ごとにデータと等しくする式は, 測った値に合わせる式. 強くすると,
             # 測ったときの誤差にまで合わせてしまうので, 小さくする式と同じに扱う
@@ -693,32 +885,27 @@ def hold_terms(
                 name for name in composition.terms if name not in side.terms
             )}
             params = joint.movable(side.moves)
-            force = slope_size(composition.goal(losses, apart), params)
-            holds, enough = {}, []
+            found = [begin.measured(names, apart, params) for begin in begins]
+            holds = {}
             for name in names:
                 formula = composition.terms[name].formula
-                used = composition.uses(formula)
-                inner = composition.scope_of(name, scope)
-                gap = formula.gap(inner)
-                left, right = formula.sizes(inner)
-                size = float((left + right).square().mean().sqrt())
-                pull = pull_of(gap, params, choice)
-
-                # 左も右も 0 の条件は, 比べる値の大きさが決まらない
-                needed = (size or pull) * pull
-                enough.append(PLAIN * needed > ENOUGH * force)
+                first, used = found[0][name], composition.uses(formula)
                 holds[name] = Hold(
-                    gap.detach(), formula.relation,
-                    start_strength(force, needed), single[name],
+                    first.gap, formula.relation,
+                    by_group(composition, [
+                        item[name].strength for item in found
+                    ]), single[name],
                     None if single[name] else waves_of(
-                        composition, used - data, made, gap, bool(used & data)
+                        composition, used - data, made, first.gap,
+                        bool(used & data)
                     ),
-                    even_pace(force, pull),
-                    fixed_size(formula, composition, inner)
+                    by_group(composition, [item[name].pace for item in found]),
+                    first.size
                 )
+            enough = [item[name].enough for item in found for name in names]
             fitted += equal
             if holds and all(enough) and not equal and is_light(
-                composition, scope, side.terms
+                composition, begins[0].scope, side.terms
             ):
                 light += holds
             elif holds:
@@ -732,11 +919,12 @@ def hold_terms(
         )
     if kept:
         joint.holds = Holds(kept)
+        whose = "始めの値の組ごとに、" if composition.several else ""
         texts.append(
-            f"守る条件の {'、'.join(joint.holds.names)} は、学習しながら、守れて"
-            "いない分だけ強さを上げます。途中の時点では条件を守れていないので、最"
-            "良の時点は選ばず、最後の時点を残します。強さを自分で決めるときは、"
-            "terms の weight に書いてください。"
+            f"守る条件の {'、'.join(joint.holds.names)} は、学習しながら、{whose}"
+            "守れていない分だけ強さを上げます。途中の時点では条件を守れていないの"
+            "で、最良の時点は選ばず、最後の時点を残します。強さを自分で決めるとき"
+            "は、terms の weight に書いてください。"
         )
     if fitted:
         texts.append(
@@ -746,6 +934,128 @@ def hold_terms(
         )
 
     return texts
+
+
+def measured_groups(
+    composition: Composition, joint: Joint
+) -> list[Optional[dict]]:
+    """
+    始めの強さを測る, 求める値を並べる関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習する前のモデルと求める値
+
+    Returns
+    ----------
+    groups: list[Optional[dict]]
+        始めの値の違う組を同時に解く課題では, 組ごとの, 名前から範囲を -1 から 1
+        に直した値 (MEASURED_GROUPS 組まで). ほかの課題では None が 1 つ
+    """
+    if not composition.several:
+        return [None]
+    count = min(int(composition.settings["starts"]), MEASURED_GROUPS)
+    groups: list[Optional[dict]] = [
+        {name: value[index] for name, value in joint.unknowns.scaled.items()}
+        for index in range(count)
+    ]
+
+    return groups
+
+
+def by_group(
+    composition: Composition, values: list[float]
+) -> Union[float, list[float]]:
+    """
+    測った数を, 始めの値の組の数だけ並べる関数
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    values: list[float]
+        測った組ごとの数
+
+    Returns
+    ----------
+    values: Union[float, list[float]]
+        組の順に並べた数. 測っていない組は, 測った組の中央値にする. 組を並べない
+        課題では 1 つの数
+    """
+    if not composition.several:
+        return values[0]
+    rest = int(composition.settings["starts"]) - len(values)
+
+    return [*values, *[median_low(values)] * rest]
+
+
+class Measured(NamedTuple):
+    # 学習の前に測った条件 1 つ. 左と右の差, 始めの強さ, 小さくする式と同じ速さで
+    # 縮む強さに動いた幅を掛けた値, 重み 1 で十分に強いか, 書いた値の大きさ
+    gap: torch.Tensor
+    strength: float
+    pace: float
+    enough: bool
+    size: float
+
+
+class Begin:
+    # 学習の前の値で, 式が引く力を測る部分. 始めの値の違う組を同時に解くときは, 組
+    # ごとに用意する. 乱数はどの組も同じ値を引く
+    def __init__(
+        self, composition: Composition, scope: Any, choice: torch.Generator
+    ):
+        # 並べた行, 名前から値を引くもの, 差を選ぶ乱数を保存
+        self.composition = composition
+        self.scope = scope
+        self.choice = choice
+
+        # 式ごとの値を計算
+        self.losses = composition.losses(scope)
+
+    def measured(
+        self, names: Iterable[str], apart: Iterable[str],
+        params: list[nn.Parameter]
+    ) -> dict[str, Measured]:
+        """
+        条件ごとに, 小さくする式と比べた引く力を測る関数
+
+        Parameters
+        ----------
+        names: Iterable[str]
+            測る条件の名前
+        apart: Iterable[str]
+            小さくする式の合計に入れない式の名前
+        params: list[nn.Parameter]
+            動かすパラメータ
+
+        Returns
+        ----------
+        measured: dict[str, Measured]
+            条件の名前から, 測ったもの
+        """
+        composition, measured = self.composition, {}
+        force = slope_size(composition.goal(self.losses, apart), params)
+        for name in names:
+            formula = composition.terms[name].formula
+            inner = composition.scope_of(name, self.scope)
+            gap = formula.gap(inner)
+            left, right = formula.sizes(inner)
+            size = float((left + right).square().mean().sqrt())
+            pull = pull_of(gap, params, self.choice)
+
+            # 左も右も 0 の条件は, 比べる値の大きさが決まらない
+            needed = (size or pull) * pull
+            measured[name] = Measured(
+                gap.detach(), start_strength(force, needed),
+                even_pace(force, pull), PLAIN * needed > ENOUGH * force,
+                fixed_size(formula, composition, inner)
+            )
+
+        return measured
 
 
 def is_light(

@@ -387,6 +387,55 @@ def test_values_made_together_are_told() -> None:
     assert len(errors) == 1 and "takes に v: null も足して" in errors[0]
 
 
+@pytest.mark.parametrize("values, formula, takes, words", [
+    ({"点": "uniform(64, 1)", "物": "uniform(8, 3)"},
+     "K(点) @ transpose(物)", ["点", "物"], "点 は 64 件、物 は 8 件なので"),
+    ({"点": "uniform(64, 1)", "条件": "uniform(1, 1)"}, "K(点 + 条件)",
+     ["条件", "点"], "条件 は 1 件、点 は 64 件なので"),
+    ({"物": "uniform(5, 3)"}, "K(始め) @ transpose(物)", ["始め", "物"],
+     "始め は学習で 1 回に使う件数、物 は 5 件なので"),
+])
+def test_uneven_values_are_told(
+    values: dict, formula: str, takes: list, words: str
+) -> None:
+    """
+    件の数が違う値は, 使うときに 1 件ずつ組にして渡せないことを, 学習の前に伝える
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    values: dict
+        途中の量
+    formula: str
+        使う値の式
+    takes: list
+        渡す名前
+    words: str
+        文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    definition = {
+        "places": {"始め": [1, 2]}, "models": {"K": {}}, "values": values,
+        "terms": {"差": {"formula": f"mean(({formula})^2)"}},
+        "uses": {"答え": {"formula": formula, "takes": dict.fromkeys(takes)}}
+    }
+    error, = definition_errors(definition, {"K": network({"x": 1}, 3)})
+    assert "一緒に渡す値は、件数をそろえてください" in error and words in error
+
+    # どの件にも同じ値として constants に移すと, 残りの値だけで使える
+    kept = max(takes, key=lambda name: name != "物" and name != "条件")
+    moved = {name: text for name, text in values.items() if name != kept}
+    assert not definition_errors({
+        **definition, "constants": moved,
+        "values": {name: text for name, text in values.items()
+                   if name == kept},
+        "uses": {"答え": {"formula": formula, "takes": {kept: None}}}
+    }, {"K": network({"x": 1}, 3)})
+
+
 @pytest.mark.parametrize("use, words", [
     ({"takes": ["波"]}, "{波: null} のように書いて"),
     ({"takes": {"波": 3}}, "{波: null} のように書いて"),

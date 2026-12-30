@@ -21,7 +21,7 @@ from ml_found.compose.checks import (
 from ml_found.compose.copies import save_copies
 from ml_found.compose.definition import (
     STAGES, Composition, Remake, joint_of, lead_usable, loaders_of,
-    normal_keys, pair_rows, plain, zero_slopes
+    normal_keys, pair_rows, plain, tested_splits, zero_slopes
 )
 from ml_found.compose.each import fill_rows
 from ml_found.compose.endings import (
@@ -1106,16 +1106,20 @@ def train_composition(
         save_again(composer, source)
         return composer
     joint = joint_of(composition, networks, seed)
+
+    # テストの正解が全て数えない所なら, テストのデータを除き, 検証の値を結果に出す
+    tensors, untested = tested_splits(composition, joint, tensors,
+                                      batch_size_of(cfg))
     # 作った値が学習のデータの写しでないかは, 渡されたままのデータと比べる
     handed = tensors
     tensors = keep_fixed(composition, joint, tensors, experiment)
     pair_rows(composition, joint, tensors, batch_size_of(cfg), cfg)
     loaders = loaders_of(composition, tensors, batch_size_of(cfg))
-    note = paired_note(composition)
-    if note:
-        notes = [*notes, note]
-        experiment.logger.warning(note)
-        warnings.warn(note, stacklevel=2)
+    for note in (untested, paired_note(composition)):
+        if note:
+            notes = [*notes, note]
+            experiment.logger.warning(note)
+            warnings.warn(note, stacklevel=2)
     # 受け取る値と答えの大きさをそろえる. 移動平均などの写しにも同じ値が入るように, 写し
     # を作る前に行う. 再開元か始めに読む重みに, 前に測った平均と幅が入っていれば,
     # 後で読むときに置き換わる

@@ -1057,6 +1057,21 @@ class Points:
         """
         yield from ()
 
+    def spans(self) -> Iterator[dict]:
+        """
+        件を順に調べるときの値を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        batches: Iterator[dict]
+            空 (データの件が無い)
+        """
+        yield from ()
+
 
 class Batch(dict):
     # 名前から 1 回分の値を引く辞書. 1 枚のグラフを 1 件とするデータでは, 頂点
@@ -1338,9 +1353,24 @@ class Batches:
             全ての件を分けた値 (even が全ての件なら空). 最後の回だけ件数が少な
             いと計算できない式があるので, どの回も同じ件数にする
         """
-        if self.count <= self.size:
-            return
-        size = min(max(self.size, CHUNK), self.count)
+        if self.count > self.size:
+            yield from self.spans(max(self.size, CHUNK))
+
+    def spans(self, size: Optional[int] = None) -> Iterator[Batch]:
+        """
+        全ての件を, 並べ替えずに, 同じ件数ずつ返す関数
+
+        Parameters
+        ----------
+        size: Optional[int] = None
+            1 回の件数 (None なら, 学習で 1 回に渡す件数)
+
+        Returns
+        ----------
+        batches: Iterator[Batch]
+            件を分けた値. 最後の回は, 件数がそろうように前の回と重ねる
+        """
+        size = min(size or self.size, self.count)
         for start in range(0, self.count, size):
             start = min(start, self.count - size)
             yield self.picked(torch.arange(start, start + size))
@@ -1435,6 +1465,23 @@ class Mixed:
             データの全体から同じ間隔で選んだ件と, 始めの回と同じ範囲の点
         """
         for batch in self.batches.glance(count):
+            yield Batch({**batch, **self.points.even()}, batch.index,
+                        batch.numbered)
+
+    def spans(self) -> Iterator[Batch]:
+        """
+        全ての件を, 並べ替えずに, 1 回に渡す件数ずつ返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        batches: Iterator[Batch]
+            データの件と, 始めの回と同じ範囲の点
+        """
+        for batch in self.batches.spans():
             yield Batch({**batch, **self.points.even()}, batch.index,
                         batch.numbered)
 

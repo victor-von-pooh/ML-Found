@@ -20,6 +20,9 @@ from ml_found.compose.checks import (
 from ml_found.compose.constants import (
     begun_rows, constants_of, settled, starts_of
 )
+from ml_found.compose.counted import (
+    counted_batch, uncounted_errors, untested_note
+)
 from ml_found.compose.each import fill_rows
 from ml_found.compose.labels import label_errors
 from ml_found.compose.laws import (
@@ -1123,6 +1126,46 @@ def loaders_of(
     return loaders
 
 
+def tested_splits(
+    composition: Composition, joint: Joint,
+    tensors: Optional[Mapping[str, Mapping]], batch_size: int
+) -> tuple[Optional[Mapping[str, Mapping]], str]:
+    """
+    正解が全て数えない所のテストのデータを除く関数
+
+    配られるデータには, テスト用の正解を公開せず, 全て数えない所の番号で埋めたものが
+    ある. 検証のデータがあれば学習はできるので, 止めずにテストの値だけを出さない
+
+    Parameters
+    ----------
+    composition: Composition
+        並べた行
+    joint: Joint
+        学習するモデルと求める値
+    tensors: Optional[Mapping[str, Mapping]]
+        分割の名前から, 名前を付けたデータ
+    batch_size: int
+        データを 1 回に渡す件数
+
+    Returns
+    ----------
+    kept: Optional[Mapping[str, Mapping]]
+        学習に使う分割のデータ (除かなければ, 渡したデータのまま)
+    note: str
+        テストの値を出さない理由の文 (除かなければ空)
+    """
+    if not {"train", "valid", "test"} <= {*(tensors or {})}:
+        return tensors, ""
+    loaders = loaders_of(composition, tensors, batch_size)
+    blank = counted_batch(composition, joint, loaders["test"])[1]
+    note = untested_note(composition, blank)
+    if note:
+        tensors = {split: values for split, values in tensors.items()
+                   if split != "test"}
+
+    return tensors, note
+
+
 def pair_rows(
     composition: Composition, joint: Joint,
     tensors: Optional[Mapping[str, Mapping]], batch_size: int, cfg: Any = None
@@ -1545,6 +1588,7 @@ def joint_errors(
         return errors
 
     # 学習と同じ件数の値で計算 (長さの違う列は, 件数を減らす)
+    tensors = tested_splits(composition, joint, tensors, batch_size_of(cfg))[0]
     pair_rows(composition, joint, tensors, batch_size_of(cfg), cfg)
     loaders = loaders_of(
         composition, tensors, TRIAL_SEQUENCES
@@ -1760,7 +1804,10 @@ def trial_errors(
     formulas = [*(term.formula for term in composition.terms.values()),
                 *composition.measures.values()]
     used = frozenset().union(*map(composition.uses, formulas))
-    first = loaders["train"].samples()[0]
+    first, blank = counted_batch(composition, joint, loaders["train"])
+    errors = uncounted_errors(composition, blank, "train")
+    if errors:
+        return errors
     joint.train()
 
     # 検証とテストを分けて計算する分割では, 測る式を 1 回分では試さない (件数
@@ -1774,7 +1821,6 @@ def trial_errors(
     # 小さくする式が学習の進み具合を使うなら, 途中で長さや番号が合わなくならな
     # いかも確かめる. 測る式は, いつも進み具合が 1 の値で計算するので 1 だけ
     *early, last = STAGES if composition.staged else (None,)
-    errors: list = []
     for stage in early:
         errors = errors or batch_errors(composition, joint, first, "", False,
                                         False, stage)
@@ -1793,6 +1839,11 @@ def trial_errors(
         )
     if errors:
         return errors + unused_errors(composition, used)
+    for split in [name for name in CHECKS if name in loaders]:
+        blank = counted_batch(composition, joint, loaders[split])[1]
+        errors += uncounted_errors(composition, blank, split)
+    if errors:
+        return errors
     seen = {(batch_shape(first), not parted)}
     for split, loader in sorted(loaders.items(),
                                 key=lambda pair: pair[0] != "train"):

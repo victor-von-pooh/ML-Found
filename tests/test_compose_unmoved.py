@@ -27,6 +27,8 @@ FLAT = "ほかの値に変えると式の値は変わりますが、勾配は 0 
 PULLED = "学習率が小さ過ぎないかを確認"
 MET = "もう守れている条件か、relu などで書いた罰がもう 0 の式にしか使って"
 BEST = "始めの値が、近くでは一番良い値です。"
+FREE = "この値は、この式からは 1 つに決まりません。"
+LEAST = "今の値のままで構いません。"
 MATERIALS, SLOPES = ["ゴム", "木", "鉄", "氷"], [0.9, 0.5, 0.2, 0.1]
 
 # 材質ごとの係数を, 物理の式を測った値に合わせて求める課題
@@ -190,7 +192,15 @@ def test_resumed_run_tells_too(tmp_path: Path) -> None:
      {"差": "(a * b - 1)^2"}, "求める値の a、b は、", POINT),
     # softmax が 0 と 1 に張り付いた所
     ({"k": {}, "z": {"shape": [2], "start": "stack(-1, 1)"}},
-     {"差": "(k - 1)^2 + softmax(100 * z)[0]"}, "求める値の z は、", CUT),
+     {"差": "(k - 1)^2 + softmax(100 * z)[1]"}, "求める値の z は、", CUT),
+    # もう一番良い所で張り付いた softmax と, 効かない上限. 同じ良さの値がほかにもある
+    ({"k": {}, "z": {"shape": [2], "start": "stack(-1, 1)"}},
+     {"差": "(k - 1)^2 + softmax(100 * z)[0]"}, "求める値の z は、", FREE),
+    ({"k": {}, "上限": {"start": 1.5}}, {"差": "(min(k, 上限) - 0.5)^2"},
+     "求める値の 上限 は、", FREE),
+    # 始めの値のすぐ近くのほかでは, 悪くなる値
+    ({"k": {}, "m": {"start": 0}}, {"差": "(k - 1)^2 + max(abs(m), 0.02)"},
+     "求める値の m は、", LEAST),
     # relu などで書いた罰が 0 に切れた所. 罰の境目でも, 1 つの式に足し合わせても, いく
     # つかの値で決まる罰でも, 条件と一緒に使う値でも同じ
     ({"k": {}, "厚さ": {"start": 1.5}},
@@ -240,8 +250,8 @@ def test_reasons_are_told(
     })
     text = told(run)
     assert text.count(UNMOVED) == 1 and words in text
-    assert [item for item in (UNUSED, IDLE, MET, BEST, POINT, CUT, FLAT,
-                              PULLED) if item in text] == [reason]
+    assert [item for item in (UNUSED, IDLE, MET, BEST, POINT, CUT, FREE,
+                              LEAST, FLAT, PULLED) if item in text] == [reason]
     assert ("始めの値を" in text) is (reason in (POINT, CUT))
 
 
@@ -456,6 +466,41 @@ def test_values_held_in_place_are_not_told(
     assert found == rows
 
 
+@pytest.mark.parametrize(("top", "reason"), [(9.0, "free"), (3.0, "cut")])
+def test_ties_are_looked_for_in_every_batch(
+    tmp_path: Path, top: float, reason: str
+) -> None:
+    """
+    上限の効かない件だけの回で差が変わらなくても, 上限の効く件がほかの回にあれば, 1 つ
+    に決まらないとは言わないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    top: float
+        測った値の上限
+    reason: str
+        動かなかった理由
+
+    Returns
+    ----------
+    None
+    """
+    length = torch.linspace(0.1, 2, 40)[:, None]
+    columns = {"長さ": length, "値": (2.5 * length).clamp(max=top)}
+    _, run = learn(tmp_path, {
+        "unknowns": {"a": {"low": 1, "high": 4},
+                     "上限": {"low": 1, "high": 20, "start": 12}},
+        "terms": {"差": {"formula": "mse(min(a * 長さ, 上限), 値)"}}
+    }, tensors={"train": columns, "valid": columns}, batch_size=4, epochs=20,
+       rate=0.05)
+    table = evaluation(run, "unmoved")["rows"]
+    assert [(row["name"], row["reason"]) for row in table] == [
+        ("上限", reason)
+    ]
+
+
 def test_value_waiting_for_another_is_told(tmp_path: Path) -> None:
     """
     ほかの求める値が 0 に切れたので動かなかった値では, その値の始めの値を変えるよう
@@ -616,7 +661,7 @@ def test_unmoved_values_are_told_once(
         "steps": 20
     }, given=given, rate=0.02, settle=True)
     text = told(run_dir)
-    assert "求める値の 上限 は" in text and CUT in text
+    assert "求める値の 上限 は" in text and text.count("1 度も動かず") == 1
     rows = [row["name"] for item in load_evaluations(run_dir)
             if item["name"] == "another" for row in item["rows"]
             if row["kind"] == LOOSE]

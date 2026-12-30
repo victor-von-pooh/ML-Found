@@ -80,6 +80,20 @@ UNUSED, IDLE, MET, BEST, POINT, CUT, FLAT, PULLED, UNKNOWN = (
     "unknown"
 )
 
+# 始めの値のまわりで勾配が 0 でも, 試したほかの値で良くならなかった理由. 同じ良さの値
+# があれば 1 つに決まらない. 悪くなる値しか無ければ, いくつか試しただけでは, 決まるか
+# 決まらないかを言えない
+FREE, LEAST = "free", "least"
+
+# 始めの値を変えなくてよい理由
+RIGHT = (MET, BEST, FREE, LEAST)
+
+# 試した値で良くならなかった値の, 名前の後に続く文
+TRIED = (
+    "は、学習の間に 1 度も動かず、始めの値のままです。ほかの値をいくつか試しました"
+    "が、小さくする値は今より良くなりませんでした。"
+)
+
 # どの値でも式の値が変わらないときの, 名前の後に続く文
 SAME = (
     "は、学習の間に式の値を 1 度も変えなかったので、始めの値のままです。求めた値と"
@@ -119,6 +133,11 @@ MESSAGES = {
         "始めの値のまわりでは、勾配が 0 でした。relu や max で 0 に切れている所や、"
         "sigmoid や softmax が 0 か 1 に張り付いている所で起きます。"
     ),
+    FREE: TRIED + (
+        "今と変わらない値もあったので、この値は、この式からは 1 つに決まりません。求"
+        "めた値としては使えません。"
+    ),
+    LEAST: TRIED + "今の値のままで構いません。",
     FLAT: UNSURE + (
         "ほかの値に変えると式の値は変わりますが、勾配は 0 のままでした。大小の比べ"
         "や四捨五入、番号を選ぶ計算にだけ使う値で起きます。どれにも当てはまらなけれ"
@@ -198,9 +217,13 @@ class Look:
         self.alone = alone
 
         # もう守れている条件か罰の式にしか使っていないかと, 始めの値が近くでは一番良い
-        # か (どちらも, 調べるまでは None) と, 勾配が出ることを確かめた始めの値を保存
+        # かと, 試したほかの値では良くならないか (どれも, 調べるまでは None) と, 小さく
+        # する値が今と変わらなかった組の番号と, 今より良くなることを確かめた始めの値を
+        # 保存
         self.met: Optional[bool] = None
         self.best: Optional[bool] = None
+        self.least: Optional[bool] = None
+        self.ties: Optional[frozenset] = None
         self.works: Optional[float] = None
 
     @property
@@ -300,12 +323,16 @@ class Look:
             reason = MET
         elif self.best and reason == POINT:
             reason = BEST
+        elif self.least and reason == CUT and finished:
+            reason = FREE if self.ties else LEAST
         if reason == UNKNOWN:
             # 端にある要素は, 外へ動こうとしているだけのことが多い
             self.marks = self.marks & ~self.held
         if not self.marks.any():
             told = []
-        elif self.reason and finished and not self.settled:
+        elif self.reason and finished and not (
+            self.settled or self.used
+        ) and self.rest.any():
             # 残りの要素は, どの件の計算にも使っていない
             told = [Still(name, self.sloped, reason, self.alone, self.works),
                     Still(name, self.rest, UNUSED)]
@@ -397,7 +424,7 @@ def unmoved_values(
         return Unmoved("", [])
     unknowns, parts, rows = composer.model.unknowns, {}, []
     first = "、".join(still.name for still in found
-                     if still.alone and still.reason not in (MET, BEST))
+                     if still.alone and still.reason not in RIGHT)
     for still in found:
         name, message = still.name, MESSAGES[still.reason]
         led = bool(still.reason in (POINT, CUT) and first and not still.alone)
@@ -640,11 +667,15 @@ def look_at(
     """
     base = amounts(composer, made, values)
 
+    # ほかの値では良くならないとみなすのは, 全ての件で確かめた後
+    waiting = [name for name, look in looks.items() if look.least]
+
     # 使っていない値の勾配は 0 なので, 勾配は使っている値だけで求める
     hits = {name: look for name, look in looks.items()
-            if not look.settled and is_used(composer, made, name, look.rest,
-                                            values, tried[0], base)}
-    if not hits:
+            if not look.settled and name not in waiting
+            and is_used(composer, made, name, look.rest, values, tried[0],
+                        base)}
+    if not hits and not waiting:
         return
     near = {name: value + NUDGE * (tried[0][name] - value)
             for name, value in values.items()}
@@ -695,10 +726,24 @@ def look_at(
                    limit)
 
     # 直し方の例では, 伝える値だけを動かすので, 全ての値を調べた後に探す
-    for name, look in hits.items():
-        if look.works is None and look.reason in (POINT, CUT) and look.wrong:
-            look.works = working_start(composer, made, name, looks, values,
-                                       tried, rules, limit)
+    for name in (*hits, *waiting):
+        look, value = looks[name], values[name]
+        single = value.numel() == 1 and not value.is_complex()
+        if look.reason not in (POINT, CUT) or not look.wrong or (
+            look.works is not None or (look.least is False and not single)
+        ):
+            continue
+        found = better_values(composer, made, name, looks, values, tried,
+                              rules, limit)
+        look.least = look.least is not False and look.reason == CUT and (
+            found is None
+        ) and is_least(composer, made, name, values, tried, limit)
+        if look.least:
+            look.settled = False
+            same = same_draws(composer, made, name, values, tried, rules)
+            look.ties = same if look.ties is None else look.ties & same
+        if found is not None and single:
+            look.works = float(found)
 
 
 def gripped(
@@ -935,6 +980,47 @@ def is_least(
     return True
 
 
+def same_draws(
+    composer: "Composer", made: Mapping[str, Any], name: str,
+    values: Mapping[str, torch.Tensor],
+    tried: Sequence[Mapping[str, torch.Tensor]], rules: Rules
+) -> frozenset:
+    """
+    1 つの求める値だけを引いた値に替えても, 小さくする値が今と変わらない組を探す関数
+
+    Parameters
+    ----------
+    composer: Composer
+        学習を終えた Composer
+    made: Mapping[str, Any]
+        1 回分の値
+    name: str
+        求める値の名前
+    values: Mapping[str, torch.Tensor]
+        名前から, 今の値
+    tried: Sequence[Mapping[str, torch.Tensor]]
+        組ごとの, 名前から引き直した値
+    rules: Rules
+        条件をどれだけ破っているか
+
+    Returns
+    ----------
+    same: frozenset
+        組の番号. 差が単精度の丸めの範囲で, 今より条件を破らない組だけ
+    """
+    now, same = cost_of(composer, made, (name,), values), set()
+    for index, item in enumerate(tried):
+        given = {**values, name: item[name]}
+        cost = cost_of(composer, made, (name,), given)
+        if abs(cost - now) <= LOWER * abs(now) and (
+            not torch.equal(item[name], values[name])
+        ) and all(broken <= rules.limits[key] for key, broken
+                  in broken_by(composer, made, given).items()):
+            same.add(index)
+
+    return frozenset(same)
+
+
 def path_costs(
     composer: "Composer", made: Mapping[str, Any], name: str,
     values: Mapping[str, torch.Tensor], goal: torch.Tensor, floor: float
@@ -1020,11 +1106,11 @@ def cost_of(
     return cost
 
 
-def working_start(
+def better_values(
     composer: "Composer", made: Mapping[str, Any], name: str,
     looks: Mapping[str, Look], values: Mapping[str, torch.Tensor],
     tried: Sequence[Mapping[str, torch.Tensor]], rules: Rules, limit: float
-) -> Optional[float]:
+) -> Optional[torch.Tensor]:
     """
     直し方の例に出すために, 学習すると今より良くなる始めの値を 1 つ探す関数
 
@@ -1049,15 +1135,13 @@ def working_start(
 
     Returns
     ----------
-    start: Optional[float]
+    start: Optional[torch.Tensor]
         元の単位の値. この値だけを変えても勾配が出なければ, 動かなかった値を全て一緒
         に変えたときの値. 今の値の近くから先に探し, 今より条件を破る値と, 小さくする
         値が今より下がらない値は, 学習するとまた動かない所に戻るので選ばない. 見つか
-        らないか, 1 つの実数でない値なら None
+        らなければ None
     """
     unknowns = composer.model.unknowns
-    if values[name].numel() > 1 or values[name].is_complex():
-        return None
     moved = [name] if looks[name].alone else [
         other for other, look in looks.items() if look.wrong
     ]
@@ -1083,7 +1167,7 @@ def working_start(
             in broken_by(composer, made, given).items()
         ):
             if cost_of(composer, made, moved, given) < now:
-                return float(unknowns.actual({name: given[name]})[name])
+                return unknowns.actual({name: given[name]})[name]
             later.append(given)
         if perf_counter() > limit:
             return None
@@ -1091,7 +1175,7 @@ def working_start(
         if leads_down(composer, made, given, {
             other: looks[other].marks for other in moved
         }, now, limit):
-            return float(unknowns.actual({name: given[name]})[name])
+            return unknowns.actual({name: given[name]})[name]
 
     return None
 

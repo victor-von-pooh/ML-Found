@@ -56,6 +56,7 @@ from ml_found.compose.whole import Gauge, gauge_of
 from ml_found.training.history import History
 from ml_found.training.trainer import Trainer
 from ml_found.utils.batch import move_to_device
+from ml_found.utils.device import release_memory
 from ml_modelcontrol.formula.syntax import DRAWS
 
 if TYPE_CHECKING:
@@ -1284,6 +1285,8 @@ def train_composition(
                  rival, "".join([*notes, note]),
                  raised_note(composer.plan) + weights_note(composer)
                  + held_note(composer), epoch)
+    # 推論パッケージの書き出しは CPU で計算するので, 使う値の計算で確保した分を返却
+    release_memory(composer.device)
     save_copies(composer, loaders[split], split, handed, epoch)
     save_flat(composer, loaders, split, after["values"], names, epoch)
     save_again(composer, source)

@@ -14,6 +14,7 @@ from torch.utils.data import DataLoader, TensorDataset
 from ml_found.config.loader import load_config
 from ml_found.experiment import register_rng, unregister_rng
 from ml_found.experiment.setup import Experiment, start_experiment
+from ml_found.training import trainer as trainer_module
 from ml_found.training.callbacks import load_checkpoint
 from ml_found.training.history import History
 from ml_found.training.registry import describe_schedulers
@@ -155,6 +156,53 @@ def scripted_step(losses: list) -> Callable[[nn.Module, tuple, str], dict]:
         return outputs
 
     return step
+
+
+@pytest.mark.parametrize("text, count", [
+    ("trainer:\n  epochs: 3\n", 3),
+    # 良くならないので, 早く打ち切る学習
+    ("optimizer:\n  name: SGD\n  params:\n    lr: 0.0\n"
+     "trainer:\n  epochs: 9\n"
+     "  early_stopping:\n    use: true\n    patience: 1\n", 2),
+    # 3 エポックで終えた実験から再開する学習
+    ("trainer:\n  epochs: 5\n  resume_from: {last}\n", 5)
+])
+def test_memory_is_released_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, count: int
+) -> None:
+    """
+    使っていない GPU のメモリを, エポックごとでなく, 学習が全て終わった後に 1 回だけ
+    返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        返した所を記録するための差し替え
+    text: str
+        default に加える YAML の内容
+    count: int
+        学習を終えたときのエポック数
+
+    Returns
+    ----------
+    None
+    """
+    first = make_experiment(tmp_path / "first", "trainer:\n  epochs: 3\n")
+    if "{last}" in text:
+        Trainer(nn.Linear(1, 1), first, regression_step).fit(make_loader())
+    trainer = Trainer(nn.Linear(1, 1), make_experiment(
+        tmp_path / "second", text.format(last=first.run_dir / "last.pt")
+    ), regression_step)
+    released = []
+    monkeypatch.setattr(
+        trainer_module, "release_memory",
+        lambda device: released.append((device, len(trainer.history.records)))
+    )
+    trainer.fit(make_loader())
+
+    assert released == [(torch.device("cpu"), count)]
 
 
 def test_fit_minibatch(tmp_path: Path) -> None:

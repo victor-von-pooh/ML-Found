@@ -47,6 +47,7 @@ from ml_found.training.heartbeat import PostHeartbeat, end_heartbeats
 from ml_found.training.shared import SharedWeights, same_weight
 from ml_found.training.status import STOP_FILE, RunStatus, record_not_started
 from ml_found.utils.batch import find_batch_size, move_to_device
+from ml_found.utils.device import release_memory
 from ml_found.utils.model_summary import (
     count_parameters, save_model_summary, summarize_model
 )
@@ -3798,6 +3799,9 @@ class Trainer:
             best_value=self.checkpoint.best_value,
             final_weights=self.final_weights
         )
+
+        # 終了処理 (評価など) も GPU を使うので, その前に, 学習で使い終わった分を返却
+        release_memory(self.device)
 
         # スクリプトが続ける学習の終了処理 (評価, 推論パッケージの書き出し
         # など) の間, 動いている目印を書き続ける心拍の開始

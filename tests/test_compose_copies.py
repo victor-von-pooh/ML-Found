@@ -3,15 +3,18 @@
 """
 
 import math
+from functools import partial
 from pathlib import Path
+from typing import Any, Callable
 
 import pytest
 import torch
 from torch import nn
 
 from ml_found import load_evaluations
-from ml_found.compose import copies
+from ml_found.compose import composer, copies
 from ml_found.compose.copies import nearest
+from ml_found.training import trainer
 from test_compose import evaluation, learn
 
 
@@ -97,6 +100,63 @@ def drawn(formula: str = "G(normal(件数, 13))", **options: object) -> dict:
     }
 
     return definition
+
+
+def noted(steps: list[str], name: str, whole: Callable, *given: Any) -> None:
+    """
+    名前を残してから, 元の関数を呼ぶ関数
+
+    Parameters
+    ----------
+    steps: list[str]
+        名前を足す並び
+    name: str
+        残す名前
+    whole: Callable
+        元の関数
+    *given: Any
+        元の関数に渡す値
+
+    Returns
+    ----------
+    None
+    """
+    steps.append(name)
+    whole(*given)
+
+
+@pytest.mark.parametrize("used", [True, False])
+@pytest.mark.parametrize("settings", [
+    {}, {"early_stopping": {"use": True, "patience": 1}},
+    {"resume_from": "last.pt"}
+])
+def test_memory_is_released_after_training(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, settings: dict, used: bool
+) -> None:
+    """
+    早く打ち切った学習でも, 再開した学習でも, 使う値の無い課題でも, 学習が終わった所
+    と, 使う値を保存した所で, 使っていない GPU のメモリを 1 回ずつ返す
+    """
+    tensors = pictures((1, 8, 8))
+    model, definition = Album(tensors["train"]["x"], 0.05), drawn()
+    if not used:
+        del definition["uses"]
+    if "resume_from" in settings:
+        _, run_dir = learn(tmp_path / "first", definition, {"G": model},
+                           tensors=tensors, epochs=1, rate=1e-6)
+        settings = {"resume_from": str(run_dir / "last.pt")}
+    steps: list[str] = []
+    for module, name in ((trainer, "release_memory"),
+                         (composer, "save_results"),
+                         (composer, "release_memory"),
+                         (composer, "save_copies")):
+        monkeypatch.setattr(module, name, partial(
+            noted, steps, name, getattr(module, name)
+        ))
+    learn(tmp_path / "second", definition, {"G": model}, tensors=tensors,
+          epochs=3, rate=1e-6, **settings)
+    assert steps == ["release_memory", "save_results", "release_memory",
+                     "save_copies"]
 
 
 @pytest.mark.parametrize("shape, form", [

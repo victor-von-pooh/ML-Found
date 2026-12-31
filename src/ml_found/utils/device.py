@@ -1,3 +1,5 @@
+from typing import Union
+
 import torch
 
 
@@ -60,3 +62,26 @@ def get_device(device: str = "auto") -> torch.device:
         selected = torch.device("cpu")
 
     return selected
+
+
+def release_memory(device: Union[str, torch.device]) -> None:
+    """
+    GPU に確保したまま, もう使っていないメモリを返す関数
+
+    学習の後に推論パッケージを書き出す計算は CPU も使う. GPU と CPU が同じメモリを
+    分け合う PC では, 学習で確保した分を返しておかないと, 書き出しで足りなくなる
+
+    Parameters
+    ----------
+    device: Union[str, torch.device]
+        学習に使ったデバイス (CPU と, 使えない GPU では何もしない)
+
+    Returns
+    ----------
+    None
+    """
+    kind = torch.device(device).type
+    if kind == "mps" and torch.backends.mps.is_available():
+        torch.mps.empty_cache()
+    elif kind == "cuda" and torch.cuda.is_available():
+        torch.cuda.empty_cache()

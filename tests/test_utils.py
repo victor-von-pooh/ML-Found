@@ -1,11 +1,13 @@
 from collections import namedtuple
+from functools import partial
 from pathlib import Path
 
+import pytest
 import torch
 from torch import nn
 
 from ml_found.utils.batch import get_batch_size, move_to_device
-from ml_found.utils.device import get_device
+from ml_found.utils.device import get_device, release_memory
 from ml_found.utils.model_summary import (
     count_parameters, save_model_summary, summarize_model
 )
@@ -45,6 +47,45 @@ def test_get_device_auto() -> None:
     device = get_device("auto")
 
     assert device.type in ("cuda", "mps", "cpu")
+
+
+@pytest.mark.parametrize("usable", [True, False])
+@pytest.mark.parametrize("device, released", [
+    ("mps", ["mps"]), ("cuda:0", ["cuda"]), ("cpu", [])
+])
+def test_release_memory(
+    monkeypatch: pytest.MonkeyPatch, device: str, released: list[str],
+    usable: bool
+) -> None:
+    """
+    学習に使った GPU のメモリだけを返し, 使えない GPU では何もしないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        GPU の無い環境でも呼び出しを記録するための差し替え
+    device: str
+        学習に使ったデバイス
+    released: list[str]
+        メモリを返すデバイスの種類
+    usable: bool
+        GPU を使えるかどうか
+
+    Returns
+    ----------
+    None
+    """
+    called: list[str] = []
+    for kind, module, state in (("mps", torch.mps, torch.backends.mps),
+                                ("cuda", torch.cuda, torch.cuda)):
+        monkeypatch.setattr(module, "empty_cache",
+                            partial(called.append, kind))
+        monkeypatch.setattr(state, "is_available", lambda: usable)
+    release_memory(device)
+    release_memory(torch.device(device))
+
+    assert called == (released * 2 if usable else [])
 
 
 def test_move_to_device_nested() -> None:

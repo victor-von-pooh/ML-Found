@@ -102,7 +102,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 
 ### trained_weights.pt
 
-既製の大きなモデルの一部だけを学習したときに, 学習で変わった重みだけを残すファイル. `torch.load` で読む辞書で, 使うときは学習したときと同じ元のモデルに重ねる.
+学習済みの大きなモデルの一部だけを学習したときに, 学習で変わった重みだけを残すファイル. `torch.load` で読む辞書で, 使うときは学習したときと同じ元のモデルに重ねる.
 
 | 項目 | 型 | 中身 |
 | --- | --- | --- |
@@ -255,7 +255,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 | `output` | 文字か null | 出力の形. `class`, `value`, `distribution`, `position`, `region`, `boxes`, `shape`, `text`, `structured`, `segments`, `image`, `table`, `audio`, `array`, `ranking`, `cluster`, `effect` (ML-Quest の出力の形), `action` (続けて選ぶ行動. 強化学習の方策) |
 | `what` | 文字か null | 出力の意味 (何を出すか. 人が読む文) |
 | `target` | 辞書 | 正解. `kind` (正解の種類. `mask`, `point_cloud`, `column` など. 方策は `reward` (環境の報酬) を推奨. 文字か null), `origin` (正解の出どころ. 下) |
-| `method` | 文字か null | 作り方. `rule` (規則), `pretrained` (既製のモデルをそのまま), `head` (既製の特徴の上に頭だけ学習), `partial` (一部を微調整), `finetune` (全体を微調整), `scratch` (一から学習) |
+| `method` | 文字か null | 作り方. `rule` (規則), `pretrained` (学習済みのモデルをそのまま), `head` (学習済みの特徴の上に頭だけ学習), `partial` (一部を微調整), `finetune` (全体を微調整), `scratch` (一から学習) |
 | `base` | 辞書 | 元にしたもの. `experiment` (元にした実験のディレクトリ), `weights` (元にした重みの名前か場所. Hugging Face のモデルの名前など, 書いた文字列のまま). どちらも文字か null. `scratch` では両方 null |
 | `dataset` | 辞書 | 学習に使ったデータセット. `path` (ML-EDA が書き出したディレクトリ), `name`, `format_version` (その `dataset.yaml` のバージョンで, 1 以上の整数. バージョン 1 (正解が列), 2, 3 がある). どれも null のことがある |
 

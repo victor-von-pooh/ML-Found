@@ -166,7 +166,7 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
     # 名前と下限は ML-EDA, ML-ModelControl, ML-Inference の追加の依存
     # huggingface と同じ
     "huggingface": {
-        "description": "既製のモデル (transformers で Hugging Face のモデルを読み込む)",
+        "description": "学習済みのモデル (transformers で Hugging Face のモデルを読み込む)",
         "checks": [
             {"kind": "module", "name": "transformers", "min_version": "4.40"}
         ],
@@ -188,7 +188,7 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
     # 下限は, LoRA を付けない層を選べる (exclude_modules) ようになったバージョン
     "peft": {
         "description": (
-            "既製のモデルの調整 (peft の LoRA などで、少しの重みだけを足して"
+            "学習済みのモデルの調整 (peft の LoRA などで、少しの重みだけを足して"
             "学習する)"
         ),
         "checks": [

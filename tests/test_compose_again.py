@@ -326,7 +326,7 @@ def test_designed_value_is_left(tmp_path: Path) -> None:
         "models": {"たわみ": {}}, "constants": {"上限": 0.5},
         "terms": {
             "記録": {"formula": "mse(たわみ(x), 値)"},
-            "材料": {"formula": "sum(寸法)"},
+            "入力データ": {"formula": "sum(寸法)"},
             "守る上限": {"formula": "たわみ(cat(寸法)) <= 上限",
                      "moves": ["寸法"]}
         }
@@ -342,7 +342,7 @@ def test_designed_value_is_left(tmp_path: Path) -> None:
     assert index["updates"] == 2
 
     # モデルを測定に合わせる式は使わない
-    assert [*settings["compose"]["terms"]] == ["材料", "守る上限"]
+    assert [*settings["compose"]["terms"]] == ["入力データ", "守る上限"]
     assert settings["compose"]["models"] == {"たわみ": {"frozen": True}}
     assert any(key.startswith("models.たわみ.") for key in state)
 

@@ -822,7 +822,7 @@ FINAL_ONLY = "  checkpoint:\n    final_trainable_only: true\n"
 
 def make_base_model(seed: int = 7) -> nn.Module:
     """
-    決まった値の「既製の」骨格と, 学習する頭を持つモデルを作る関数
+    決まった値の「学習済みの」骨格と, 学習する頭を持つモデルを作る関数
 
     Parameters
     ----------

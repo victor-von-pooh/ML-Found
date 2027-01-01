@@ -1,4 +1,4 @@
-# 学習の前に, 既製のモデルを加工する部分. 少しの重みだけを足す LoRA を付け,
+# 学習の前に, 学習済みのモデルを加工する部分. 少しの重みだけを足す LoRA を付け,
 # 途中の計算の結果を捨ててメモリを減らし, 加工する前のモデルとしても呼べるよう
 # にする. 学習の後には, 足した重みを元の重みに足し込んだモデルを作る
 import contextlib
@@ -499,7 +499,7 @@ def save_memory(name: str, network: nn.Module) -> None:
 
 def length_limit(network: nn.Module) -> Optional[int]:
     """
-    既製のモデルが受け取れる, 列の長さの上限を返す関数
+    学習済みのモデルが受け取れる, 列の長さの上限を返す関数
 
     Parameters
     ----------

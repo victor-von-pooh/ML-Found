@@ -1,5 +1,4 @@
-# config の environment に書いた式から作る, Gymnasium の形の環境. Gymnasium が
-# 要るので, make_formula_env から読み込む
+# config の environment に書いた式から作る, Gymnasium の形の環境
 from typing import Any, Mapping, Optional, Union
 
 import gymnasium
@@ -56,7 +55,7 @@ class FormulaEnv(gymnasium.Env):
         Parameters
         ----------
         seed: Optional[int] = None
-            環境の乱数の種 (None なら乱数の続き)
+            環境の乱数の種
         options: Optional[dict] = None
             使わない (Gymnasium の決まり)
 
@@ -87,7 +86,7 @@ class FormulaEnv(gymnasium.Env):
         Parameters
         ----------
         action: Any
-            行動の番号か, 範囲のある値の並び (範囲の外の値は, 範囲に収める)
+            行動の番号か, 範囲のある値の並び
 
         Returns
         ----------
@@ -100,8 +99,7 @@ class FormulaEnv(gymnasium.Env):
         truncated: bool
             終わらないまま, 歩数の上限に達したか
         info: dict
-            安全の違反 (violation を書いた場合) と, うまくいったか (success を
-            書いた場合)
+            安全の違反と, うまくいったか
         """
         if self.state is None:
             raise ValueError("step の前に reset を呼んでください。")
@@ -180,11 +178,8 @@ class FormulaEnv(gymnasium.Env):
         """
         複数のエピソードを同時に進めて, 経験を貯める関数
 
-        RolloutLoader と EvaluationLoader は, この関数を持つ環境では 1 つずつ
-        進める代わりにこれを使う. 式を 1 歩ごとに計算する時間が, エピソードの
-        数によらずほぼ同じなので, まとめるほど速い. RolloutLoader の steps で
-        集める量を決めたときは, まとめた全てのエピソードを終わりまで進めるので,
-        1 つずつ進めるときより多めに集まる
+        RolloutLoader と EvaluationLoader は, この関数がある環境ではこれを
+        使う
 
         Parameters
         ----------
@@ -199,10 +194,9 @@ class FormulaEnv(gymnasium.Env):
         count: int
             エピソードの数
         seed: Union[None, int, list[int]] = None
-            None なら環境の乱数の続き, 数なら環境の乱数の種, 並びならエピソード
-            ごとの種 (reset に同じ種を渡したときと, 同じ始まりになる)
+            数なら環境の乱数の種, 並びならエピソードごとの種
         max_steps: Optional[int] = None
-            歩数の上限 (None なら環境の上限)
+            歩数の上限
         safety_key: Optional[str] = None
             安全の違反を数える info の名前
         success_key: Optional[str] = None

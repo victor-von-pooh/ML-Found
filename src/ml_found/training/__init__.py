@@ -2,8 +2,7 @@ from typing import TYPE_CHECKING
 
 from ml_found.lazy import lazy_attributes
 
-# 型の検査と IDE が定義に飛べるように, 公開の名前を読む (動かすときは
-# 読まない)
+# 型の検査と IDE のために公開の名前を読む (動かすときは読まない)
 if TYPE_CHECKING:
     from ml_found.training.anomaly import average_precision, precision_at_k
     from ml_found.training.callbacks import (
@@ -37,9 +36,7 @@ if TYPE_CHECKING:
         qini_coefficient, qini_curve, uplift_at_k
     )
 
-# パッケージの公開の名前と, その名前を持つモジュール. 読むのは初めて使う
-# とき (OPTIMIZER_PARAM_NAMES のような名前だけを使う画面が, PyTorch を
-# 読まずに使えるように)
+# パッケージの公開の名前と, その名前を持つモジュール (初めて使うときに読む)
 SOURCES = {
     "average_precision": "ml_found.training.anomaly",
     "precision_at_k": "ml_found.training.anomaly",

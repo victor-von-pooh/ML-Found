@@ -1,6 +1,5 @@
-# 学習の間に 1 度も動かなかった求める値と, その理由を調べる部分. 学習に使う件に出て
-# こない種類の係数などは始めの値のまま結果の表に並び, 求めた値と見分けられない. 理
-# 由は学習の後に値を変えて式を計算し直して見分ける
+# 学習の間に 1 度も動かなかった求める値と, その理由を調べる部分. 理由は学習の後に
+# 値を変えて式を計算し直して見分ける
 from itertools import product
 import math
 from time import perf_counter
@@ -30,59 +29,43 @@ SHOWN = 5
 DRAWS = 8
 SECONDS = 20.0
 
-# 引いた値の組に足す, 範囲の下の端と上の端の近くの値 (範囲を -1 から 1 に直した値).
-# min(計算した値, 上限) のように, 端の近くだけで効く値は引いた値では当たらないこ
-# とがある
+# 引いた値の組に足す, 範囲の下の端と上の端の近くの値 (範囲を -1 から 1 に直した値)
 SIDES = (-0.9, 0.9)
 
-# 始めの値のすぐ近くを見るために, 引いた値の方へずらす割合と, 引いた値で勾配が出た要
-# 素のうち, ずらすだけで勾配が出た要素がこの割合より多ければ, ちょうど始めの値の所だ
-# け勾配が 0 とみなす割合. 要素が多いと, 0 に切れた値の中にも, たまたま境目のすぐ近く
-# の要素がある
+# 引いた値の方へずらす割合と, 始めの値の所だけ勾配が 0 とみなす要素の割合
 NUDGE, MOSTLY = 1e-3, 0.5
 
-# 例に出す始めの値を探すときに, 書いた始めの値を範囲の内側へずらす幅 (範囲を -1 か
-# ら 1 に直した値. 範囲の 1 割にあたる)
+# 例に出す始めの値を, 範囲の内側へずらす幅 (範囲の 1 割にあたる)
 SHIFT = 0.2
 
 # ずらす向きの組を全て試す, 一緒にずらす値の数の上限
 PAIRED = 3
 
-# 例に出す始めの値から進めて, 小さくする値が下がるかを見るときの, 1 回に進める幅 (範
-# 囲を -1 から 1 に直した値) と回数. 範囲の端から端まで進める
+# 例に出す始めの値から進めるときの, 1 回に進める幅と回数
 PACE, PACES = 0.05, 40
 
-# 始めの値が近くで一番良いかを見るために, 引いた値の方へずらす割合. 山の底では式の値
-# の変わり方が幅の 2 乗で小さくなるので, 単精度でも差が出るように, NUDGE より広くする
+# 始めの値が近くで一番良いかを見るための, ずらす割合 (NUDGE より広くする)
 STEP = 0.02
 
-# 始めの値より小さくする値が下がる値を探すときに, 始めの値から引いた値までの間も調べ
-# る組の数と, 式の値が変わり始める所を半分ずつ狭めて探す回数と, その先で調べる割合.
-# 引いた値は行き過ぎて, かえって悪くなることがある
+# 間も調べる組の数と, 値が変わり始める所を半分ずつ狭めて探す回数と, その先の割合
 PATHS, HALVES, BEYOND = 4, 10, (0.0, 0.01, 0.05)
 WITHIN = (0.25, 0.5, 0.75)
 
-# 小さくする値が下がったとみなす, 今の値に対する割合. 単精度の丸めでも, 値の組を変え
-# ると終わりの桁が変わる
+# 小さくする値が下がったとみなす, 今の値に対する割合
 LOWER = 1e-6
 
-# 条件をもう守れているとみなす, 引いた値で一番大きく破った量に対する, 今の破った量の
-# 割合. 合計を 1 にする条件などでは, 単精度の丸めの分だけ, ちょうど 0 にはならない
+# 条件をもう守れているとみなす, 引いた値で一番大きく破った量に対する割合
 KEPT = 1e-4
 
-# 動かなかった理由. 式が値を使っていない, 使っていてもどの値でも式の値が同じ, もう守
-# れている条件か罰の式にしか使っていない, 始めの値が近くでは一番良い, ちょうど始めの
-# 値の所だけ勾配が 0, 始めの値のまわりで勾配が 0, 式の値は変わるのにどこでも勾配が 0,
-# 勾配はあるのに動かなかった, 分からない. 評価の表にも書くので, 名前を変えるときは読
-# む側も合わせる
+# 動かなかった理由 (順に, 値を使っていない, どの値でも式の値が同じ, 条件か罰の式
+# にしか使っていない, 近くでは一番良い, 勾配が 0 の 3 通り, 勾配はあるのに動かな
+# かった, 分からない). 評価の表にも書くので, 名前を変えるときは読む側も合わせる
 UNUSED, IDLE, MET, BEST, POINT, CUT, FLAT, PULLED, UNKNOWN = (
     "unused", "idle", "met", "best", "point", "cut", "flat", "pulled",
     "unknown"
 )
 
-# 始めの値のまわりで勾配が 0 でも, 試したほかの値で良くならなかった理由. 同じ良さの値
-# があれば 1 つに決まらない. 悪くなる値しか無ければ, いくつか試しただけでは, 決まるか
-# 決まらないかを言えない
+# 始めの値のまわりで勾配が 0 でも, 試したほかの値で良くならなかった理由
 FREE, LEAST = "free", "least"
 
 # 始めの値を変えなくてよい理由
@@ -183,8 +166,7 @@ class Unmoved(NamedTuple):
 
 
 class Still(NamedTuple):
-    # 動かなかった要素 (True) と, その理由と, この値だけを変えても勾配が出るかと, 勾
-    # 配が出ることを確かめた始めの値 (元の単位. 1 つの数の値だけ. 無ければ None)
+    # 動かなかった要素 (True) と, その理由と, 勾配が出るかと, 確かめた始めの値
     name: str
     marks: torch.Tensor
     reason: str
@@ -193,8 +175,7 @@ class Still(NamedTuple):
 
 
 class Rules(NamedTuple):
-    # 条件の名前から, 始めの値より破ったとみなす境の量と, 始めの値でもう守れている条件
-    # の名前
+    # 条件の名前から破ったとみなす境の量と, もう守れている条件の名前
     limits: dict[str, float]
     kept: frozenset
 
@@ -202,24 +183,19 @@ class Rules(NamedTuple):
 class Look:
     # 1 つの求める値の, 動かなかった要素と, 調べて分かったこと
     def __init__(self, marks: torch.Tensor, held: torch.Tensor, alone: bool):
-        # 動かなかった要素と, そのうち範囲の端にある要素と, 値を変えると勾配が出た要
-        # 素を保存
+        # 動かなかった要素と, 範囲の端にある要素と, 勾配が出た要素を保存
         self.marks, self.held = marks, held
         self.sloped = torch.zeros_like(marks)
 
-        # 理由 (分かるまでは None), 勾配の出ない要素も計算に使っているか, その値で式
-        # の値が変わるか, 残りの件を調べなくても理由が決まったかを保存
+        # 理由 (分かるまでは None), 計算に使っているか, 式の値が変わるかを保存
         self.reason: Optional[str] = None
         self.used = self.changed = self.settled = False
 
-        # 動かなかったほかの値を変えずに, この値だけを変えても勾配が出たかを保存 (ほ
-        # かに動かなかった値が無ければ, 調べずに True)
+        # この値だけを変えても勾配が出たかを保存 (ほかに無ければ True)
         self.alone = alone
 
-        # もう守れている条件か罰の式にしか使っていないかと, 始めの値が近くでは一番良い
-        # かと, 試したほかの値では良くならないか (どれも, 調べるまでは None) と, 小さく
-        # する値が今と変わらなかった組の番号と, 今より良くなることを確かめた始めの値を
-        # 保存
+        # 条件か罰の式にしか使っていないか, 近くでは一番良いか (調べるまでは None),
+        # 値が変わらなかった組の番号, 今より良くなる始めの値を保存
         self.met: Optional[bool] = None
         self.best: Optional[bool] = None
         self.least: Optional[bool] = None
@@ -368,8 +344,7 @@ def at_ends(
     """
     範囲の端にある要素を調べる関数
 
-    端で始めた値は端の外へ動こうとしている間も, 端から動かない. 勾配が 0 で動かな
-    かったのかは今の値で勾配を求めて見分ける
+    端で始めた値は, 端の外へ動こうとしている間も端から動かない
 
     Parameters
     ----------
@@ -494,9 +469,7 @@ def still_marks(
     Returns
     ----------
     marks: dict[str, torch.Tensor]
-        名前から, 要素ごとに, 動かなかったら True (動かなかった要素のある名前だけ.
-        始めの値の違う組を並べたときは, 答えにした組). 1 度も更新していない学習
-        と, 始めの解に戻した学習では空
+        名前から, 要素ごとに, 動かなかったら True (無ければ空)
     """
     unknowns, marks = composer.model.unknowns, {}
     if not composer.global_step or composer.final_weights == "begin":
@@ -573,8 +546,7 @@ def reasons_of(
         values = {name: value[int(joint.unknowns.leader)]
                   for name, value in values.items()}
 
-    # 0 どうしを掛けた値は片方だけを変えても勾配が 0 のままなので, 動かなかった値を
-    # 全て同時に引き直す
+    # 0 どうしを掛けた値は片方だけでは勾配が 0 のままなので, 全て同時に引き直す
     draws = [joint.unknowns.draw(generator_of("unmoved", seed))
              for seed in range(DRAWS)]
     draws += [sided(joint.unknowns, draws[0], side) for side in SIDES]
@@ -601,8 +573,7 @@ def reasons_of(
             else:
                 finished = True
     except (RuntimeError, ValueError):
-        # 引き直した値では計算できない式や, メモリが足りない課題でも, 学習の結果は残
-        # す
+        # 引き直した値で計算できない式やメモリが足りない課題でも, 結果は残す
         composer.logger.debug("動かなかった理由の計算に失敗", exc_info=True)
     reasons = [still for name, look in looks.items()
                for still in look.told(name, finished)]
@@ -690,8 +661,7 @@ def look_at(
                for name, look in hits.items()) or perf_counter() > limit:
             break
     for name, look in hits.items():
-        # 範囲の端の外へ動こうとしている要素と, ちょうど守っている条件が止めている要素
-        # は勾配が 0 でなくても, 動かないのが正しい
+        # 範囲の端の外へ動こうとする要素と, 条件が止めている要素は動かないのが正しい
         look.release(look.held & now[name])
         if look.marks.any():
             look.release(gripped(composer, made, name, values, rules))
@@ -703,8 +673,7 @@ def look_at(
             continue
         look.add(close[name], far[name])
 
-        # softmax に渡す値のように, 範囲の端がもう一番良く, 勾配が 0 に張り付いた値.
-        # 一緒に動かしても良くならないので, 端にない要素も伝えない
+        # 範囲の端がもう一番良く, 勾配が 0 に張り付いた値 (端にない要素も伝えない)
         if look.reason == CUT and bool((look.held & look.marks).any()) and (
             is_least(composer, made, name, values, tried, limit)
         ):
@@ -753,8 +722,7 @@ def gripped(
     """
     ちょうど守っている条件が止めている要素を調べる関数
 
-    道の始めと終わりを条件で決めて, 始めの道もそこを通る課題では, 条件に書いた要素だけ
-    が始めの値のままになる. ほかの式の勾配は 0 でないが, 動くと条件を破る
+    道の始めと終わりを条件で決めた課題では, 条件に書いた要素だけが動かない
 
     Parameters
     ----------
@@ -772,9 +740,7 @@ def gripped(
     Returns
     ----------
     held: torch.Tensor
-        要素ごとに, 差が 0 の = の条件だけで値が決まるか, 勾配のとおりに動くと差が 0
-        の条件を破るなら True. たまたま大小の条件の境目にいて勾配が 0 の要素と, 条件
-        を守る側へ動ける要素は False
+        要素ごとに, 差が 0 の条件で値が決まるか, 動くと破るなら True
     """
     composition = composer.composition
     held = torch.zeros_like(values[name], dtype=torch.bool)
@@ -808,8 +774,7 @@ def gripped(
             if found is None:
                 continue
 
-            # 差を変えられる要素の数. a + b = 0 のように, ほかの値と一緒に決まる条
-            # 件では, どちらも動ける
+            # 差を変えられる要素の数 (一緒に決まる条件では, どちらも動ける)
             free = sum(int((item != 0).sum()) for item in slopes.values()
                        if item is not None)
             alone = free <= exact.numel() and not (
@@ -817,8 +782,7 @@ def gripped(
             )
 
             # 勾配と逆の向きに動くと, 差がどちらへ変わるか. 大小の条件は大きくな
-            # る向きだけが破る向き. = の条件は 1 つの差が 1 つの要素で決まるなら,
-            # 勾配が 0 でも動けない (合計を決める条件では, 他の要素と一緒に動ける)
+            # る向きだけが破る向き
             turn = -(found.conj() * slope).real
             if term.formula.relation != "==":
                 held |= turn > 0
@@ -856,8 +820,7 @@ def is_met(
     Returns
     ----------
     met: bool
-        条件と罰の式にだけ使っていて, どの条件も破っておらず, 値を変えても罰が今より
-        下がらなければ True
+        条件と罰の式にだけ使っていて, どれも破らず, 罰も下がらなければ True
     """
     composition = composer.composition
     terms = {key: term for key, term in composition.terms.items()
@@ -905,9 +868,7 @@ def is_best(
     Returns
     ----------
     best: bool
-        この値だけをどの向きへずらしても, 小さくする値が大きくなれば True. 0 どうしの
-        掛け算のように, 片方だけでは変わらなければ False. a + b = 0 のような条件で
-        は片方だけをずらすと破るので, もう守れている条件は入れない
+        この値だけをどの向きへずらしても, 小さくする値が大きくなれば True
     """
     left = rules.kept
     begun = values[name]
@@ -927,9 +888,7 @@ def is_least(
     """
     求める値を変えても, 小さくする値が今より下がらないかを返す関数
 
-    罰の式は 0 に切れた所がもう一番良い. -relu(k) のように 0 に切れて動けない値なら,
-    切れていない所のどこかで下がる. 動かなかったほかの値と一緒に変えないと下がらない値
-    もあるので, ほかの値も変えた所でも調べる
+    ほかの値と一緒に変えないと下がらない値もあるので, ほかの値も変えた所で調べる
 
     Parameters
     ----------
@@ -949,8 +908,7 @@ def is_least(
     Returns
     ----------
     least: bool
-        どの値でも下がらなければ True (時刻までに調べ終わらなければ, 分からないので
-        False)
+        どの値でも下がらなければ True (調べ終わらなければ False)
     """
     begun, now = values[name], cost_of(composer, made, (name,), values)
     alone = all(item[other] is value for item in tried
@@ -1136,18 +1094,14 @@ def better_values(
     Returns
     ----------
     start: Optional[torch.Tensor]
-        元の単位の値. この値だけを変えても勾配が出なければ, 動かなかった値を全て一緒
-        に変えたときの値. 今の値の近くから先に探し, 今より条件を破る値と, 小さくする
-        値が今より下がらない値は, 学習するとまた動かない所に戻るので選ばない. 見つか
-        らなければ None
+        元の単位の値 (見つからなければ None)
     """
     unknowns = composer.model.unknowns
     moved = [name] if looks[name].alone else [
         other for other, look in looks.items() if look.wrong
     ]
 
-    # 0 どうしの掛け算では, 大きい側と小さい側のどちらへずらすかで, 着く所が違う. 全
-    # てを同じ側へずらした組を先に試す
+    # 0 どうしの掛け算では, ずらす側で着く所が違うので, 同じ側の組を先に試す
     sides = [(back,) * len(moved) for back in (False, True)]
     if len(moved) <= PAIRED:
         sides += [side for side in product((False, True), repeat=len(moved))
@@ -1186,8 +1140,7 @@ def leads_down(
     goal: float, limit: float
 ) -> bool:
     """
-    選んだ値から勾配の逆の向きへ進めると, 小さくする値が決めた値より下がるかを返す関
-    数
+    選んだ値から勾配の逆の向きへ進めると, 小さくする値が下がるかを返す関数
 
     Parameters
     ----------
@@ -1207,8 +1160,7 @@ def leads_down(
     Returns
     ----------
     down: bool
-        下がれば True. a * b を負の数に合わせる課題で, どちらも同じ正の数から始めた
-        ときのように, 元の動けない所へ戻るなら False
+        下がれば True. 元の動けない所へ戻るなら False
     """
     loose = composer.model.unknowns.loose()
     for _ in range(PACES):
@@ -1249,8 +1201,7 @@ def rules_of(
     Returns
     ----------
     rules: Rules
-        条件ごとの, 今の破った量か, 守れているとみなす量の大きい方と, もう守れている条
-        件
+        条件ごとの破った量と, もう守れている条件
     """
     broken = broken_by(composer, made, values)
     far = [broken_by(composer, made, item)
@@ -1328,8 +1279,7 @@ def shifted(
     Returns
     ----------
     moved: torch.Tensor
-        ずらした値. 範囲の真ん中の向きか, 範囲の片側だけがある値では, その端から離れ
-        る向き. 逆の向きでは範囲の外に出る要素も, この向きにずらす
+        ずらした値 (範囲の真ん中の向きか, 端から離れる向き)
     """
     low, high = unknowns.ends(name, value.device) \
         if name in unknowns.loose() else (-1.0, 1.0)
@@ -1402,8 +1352,7 @@ def slopes_of(
     """
     選んだ値での, 小さくする値の勾配が 0 でない要素を調べる関数
 
-    始めの値で守れている条件の勾配は, 破る所へ動かしたときだけ出る. 条件に押し戻され
-    るだけで, 答えには近づかないので, その条件にしか使わない値のほかでは数えない
+    守れている条件の勾配は, その条件にしか使わない値のほかでは数えない
 
     Parameters
     ----------
@@ -1419,8 +1368,7 @@ def slopes_of(
     Returns
     ----------
     sloped: dict[str, torch.Tensor]
-        名前から, 要素ごとに, 勾配が 0 でなければ True (計算できない勾配は 0 とみな
-        す)
+        名前から, 要素ごとに, 勾配が 0 でなければ True
     """
     composition = composer.composition
     slopes = gradients_of(composer, made, values, rules.kept)
@@ -1458,8 +1406,7 @@ def gradients_of(
     Returns
     ----------
     slopes: dict[str, torch.Tensor]
-        名前から勾配 (動かすものを式ごとに決めた課題では, その値を動かす式だけの勾
-        配)
+        名前から勾配 (式ごとに動かすものを決めた課題では, その式だけの勾配)
     """
     composition = composer.composition
     given = {name: value.clone().requires_grad_()
@@ -1580,9 +1527,7 @@ def is_used(
     Returns
     ----------
     used: bool
-        使っていれば True. 0 に切れた値も計算には使っているので, 数でない値 (NaN) に
-        替えて, 式の値が変わるかを見る. 大小の比べだけに使う値は NaN では変わらない
-        ので, 引き直した値でも見る
+        使っていれば True
     """
     begun = values[name]
     used = any(

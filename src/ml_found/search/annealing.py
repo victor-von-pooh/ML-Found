@@ -6,15 +6,14 @@ import numpy as np
 from ml_found.search.moves import Mover
 from ml_found.search.variables import Variable, random_batch
 
-# 初めの温度を決めるために, 全て採用しながら動く回数の上限と, 全体に対する割合
+# 初めの温度を決めるために, 全て採用しながら動く回数の上限と割合
 WARMUP_COUNT = 300
 WARMUP_SHARE = 0.1
 
 # 悪くなる動きを, 初めにこの割合で採用する温度から始める
 START_ACCEPT = 0.4
 
-# 温度を決める段で計算できる組が続かなかった場合に, 冷やす段で温度を決める
-# までに見る動きの数
+# 温度が決まらなかった場合に, 冷やす段で温度を決めるまでに見る動きの数
 SCALE_COUNT = 20
 
 # 終わりの温度の, 初めの温度に対する割合
@@ -33,8 +32,7 @@ WEIGHT_LIMITS = (1e-6, 1e9)
 # 最近の採用した割合を数えるときに, 1 回ごとに昔の回を薄める割合
 MEMORY = 0.99
 
-# 採用が続いているとみなす, 最近の採用した割合の下限. これより大きいと, 次に採用
-# されるまでに試す見込みの数が 1 になり, まとめて渡せなくなる
+# 採用が続いているとみなす, 最近の採用した割合の下限
 CHAINED_RATE = 2 / 3
 
 # 計算できない組の費用と破った量
@@ -42,8 +40,7 @@ UNKNOWN = (math.inf, math.inf)
 
 
 class Annealing:
-    # 順番, 整数, 番号の選択と, 連続の値の混ざったものを探す焼きなまし.
-    # ask で試す組を受け取り, tell で費用と破った量を返すと 1 段進む
+    # 種類の混ざったものを探す焼きなまし. ask で組を受け取り, tell で返す
     def __init__(
         self, variables: dict[str, Variable], budget: int, seed: int,
         batch_size: int = 1
@@ -61,15 +58,14 @@ class Annealing:
             self.warm_end, budget - int(budget * FINISH_SHARE)
         )
 
-        # 今の組と最良の組, その費用と破った量 (初めは無作為に選んだ組)
+        # 今の組と最良の組, その費用と破った量
         first = random_batch(variables, np.random.default_rng([seed, 0]), 1)
         self.state = {name: array[0] for name, array in first.items()}
         self.now = UNKNOWN
         self.best_state = self.state
         self.best = UNKNOWN
 
-        # 試した回数, 温度, 守る条件の重み, 最近の採用した割合. 温度は費用の
-        # 変化の大きさが分かるまで無限大 (計算できる組への動きを全て採用)
+        # 試した回数, 温度, 守る条件の重み, 最近の採用した割合
         self.tried = 0
         self.start_temperature = math.inf
         self.weight = 1.0
@@ -97,15 +93,13 @@ class Annealing:
         Returns
         ----------
         batch: dict[str, np.ndarray]
-            名前ごとの値, 1 つ目の次元が組
+            名前ごとの値
         """
         # 初めの 1 回は今の組そのもの
         if self.tried == 0:
             self.asked, self.moved = [self.state], []
         else:
-            # まとめて渡せる場合は, 次に採用されるまでに試す見込みの数だけ作る.
-            # 採用が続いていれば, 次に断られるまでの数にする (その組より後ろの結
-            # 果は使わずに捨てる)
+            # 次に採用 (採用が続いていれば断られる) されるまでの数を作る
             width, chained = min(self.batch_size, self.steps_left()), False
             if self.tried >= self.warm_end:
                 chained = self.chained
@@ -113,8 +107,7 @@ class Annealing:
                 expected = round(1 / max(rare, 1 / self.batch_size))
                 width = min(width, max(expected, 1))
 
-            # 採用が続いていれば, 採用されるとみなして前の組から順に, そうでな
-            # ければ, どれも今の組から動かす
+            # 採用が続いていれば前の組から順に, そうでなければ今の組から
             self.asked, self.moved, state = [], [], self.state
             for _ in range(width):
                 candidate, moved = self.mover.propose(state)
@@ -141,7 +134,7 @@ class Annealing:
         Returns
         ----------
         chained: bool
-            最近の採用した割合が CHAINED_RATE より大きければ True
+            最近の採用した割合が下限より大きければ True
         """
         chained = self.rate > CHAINED_RATE
 
@@ -158,9 +151,9 @@ class Annealing:
         Returns
         ----------
         left: int
-            1 以上の回数 (仕上げの段は数えず, まとめて渡せる上限)
+            1 以上の回数
         """
-        # 段の途中で採用の決まりが変わらないように, 段の終わりまでに制限
+        # 採用の決まりが変わらないよう, 段の終わりまでに制限
         left = self.batch_size
         for end in (self.warm_end, self.cool_end):
             if self.tried < end:
@@ -176,15 +169,15 @@ class Annealing:
         Parameters
         ----------
         costs: list[float]
-            ask の組ごとの費用, 計算できない組は無限大
+            ask の組ごとの費用
         broken: list[float]
-            ask の組ごとの, 守る条件を破った量. 計算できない組は無限大
+            ask の組ごとの, 守る条件を破った量
 
         Returns
         ----------
         None
         """
-        # 試した回数で段を判定し, 最良の組を更新
+        # 段を判定し, 最良の組を更新
         results = list(zip(costs, broken))
         tried = self.tried
         self.tried += len(results)
@@ -224,15 +217,14 @@ class Annealing:
         ----------
         None
         """
-        # 計算できない組ばかりで温度が決まっていなければ, ここで決定
+        # 温度が決まっていなければ, ここで決定
         if math.isinf(self.start_temperature):
             changes = [(*self.now, *result) for result in results]
             self.changes += [item for item in changes if is_known(item)]
             if len(self.changes) >= SCALE_COUNT:
                 self.set_scale()
 
-        # 前から順に見て, 後ろの組が続きにならない所で終了 (採用が続くとみなし
-        # て作った組なら採用しなかった組, そうでなければ採用した組)
+        # 前から順に見て, 後ろの組が続きにならない所で終了
         chained, finishing = self.chained, tried >= self.cool_end
         temperature = self.temperature(tried)
         for candidate, moved, result in zip(self.asked, self.moved, results):
@@ -264,8 +256,7 @@ class Annealing:
         Returns
         ----------
         temperature: float
-            初めの温度から終わりの温度まで, 同じ割合で下がる値. 初めの温度が
-            決まるまでは無限大
+            初めの温度から終わりの温度まで, 同じ割合で下がる値
         """
         # 冷やす段の中の進み具合から計算
         length = max(self.cool_end - self.warm_end, 1)
@@ -286,8 +277,7 @@ class Annealing:
         ----------
         None
         """
-        # 破ってばかりなら重く, 守ってばかりなら軽くする. 条件を守る組と破る
-        # 組の境目に良い組があることが多く, 境目の両側を行き来させるため
+        # 境目の両側を行き来させるため, 破ってばかりなら重くする
         self.seen[self.now[1] > 0] += 1
         if sum(self.seen) < WEIGHT_PERIOD:
             return
@@ -323,7 +313,6 @@ class Annealing:
         self.first_weight = self.weight
 
         # 悪くなった動きの平均の大きさを, 決めた割合で採用する温度
-        # (Ben-Ameur 2004 の初めの見積もり)
         rises = [
             rise for item in pairs
             if (rise := energy_change(item[:2], item[2:], self.weight)) > 0
@@ -346,7 +335,7 @@ class Annealing:
         state: dict
             今の組と最良の組, 温度, 重み, 乱数の状態など
         """
-        # 組の配列は書き換えないので, 写さずに保存
+        # 書き換えないので写さずに保存
         state = {name: getattr(self, name) for name in STATE_NAMES}
         state["seen"] = list(self.seen)
         state["changes"] = list(self.changes)
@@ -400,7 +389,7 @@ def is_better(
     Returns
     ----------
     better: bool
-        破った量が減ったか, 同じ量で費用が減った場合は True
+        破った量か費用が減った場合は True
     """
     better = (new[1], new[0]) < (old[1], old[0])
 
@@ -414,7 +403,7 @@ def is_known(numbers: tuple[float, ...]) -> bool:
     Parameters
     ----------
     numbers: tuple[float, ...]
-        1 つ以上の組の費用と破った量
+        費用と破った量
 
     Returns
     ----------
@@ -444,8 +433,7 @@ def energy_change(
     Returns
     ----------
     change: float
-        正の値なら悪化. 計算できない組に動く場合は無限大, 計算できない組から
-        動く場合は負の無限大か 0
+        正の値なら悪化
     """
     # 計算できない組どうしは同じ良さ, 計算できる組を優先
     if not is_known(new):

@@ -1,6 +1,4 @@
-# 式で書いた環境の始まりと 1 歩を計算する部分. 式は 1 つのエピソードの値で書き,
-# 多くのエピソードは torch.vmap でまとめて進める (1 歩ごとに式を木から計算する
-# ので, 1 つずつ進めると学習が終わらないため)
+# 式で書いた環境の始まりと 1 歩を計算する部分. torch.vmap でまとめて進める
 import math
 from typing import Any, Callable, Iterable, Mapping, Optional, Union
 
@@ -18,8 +16,7 @@ from ml_modelcontrol.formula.syntax import FormulaError
 # 状態の値の型 (整数か小数か) が決まるまで, 試しに進める回数の上限
 SETTLE_STEPS = 4
 
-# 式の乱数ごとの, 環境の乱数からの引き方. pick は 0 から 1 の値を引き, 確率を
-# 順に足した幅のどこに入るかで番号を選ぶ
+# 式の乱数ごとの, 環境の乱数からの引き方
 SOURCES = {
     "normal": "normal", "noise": "normal", "uniform": "uniform",
     "uniform_noise": "uniform", "pick": "uniform", "randint": "randint"
@@ -28,7 +25,7 @@ SOURCES = {
 
 class Draws:
     def __init__(self, values: Optional[Iterable[torch.Tensor]] = None):
-        # 先に引いた乱数 (None なら, 何を引くかを書き留めるだけ) を保存
+        # 先に引いた乱数を保存 (None なら何を引くかを書き留めるだけ)
         self.values = None if values is None else list(values)
         self.used = 0
 
@@ -50,7 +47,7 @@ class Draws:
         Returns
         ----------
         value: torch.Tensor
-            乱数 (pick なら, 選んだ番号)
+            乱数
 
         Raises
         ----------
@@ -87,8 +84,7 @@ class Draws:
 
 
 class DrawnScope(Scope):
-    # 先に引いた乱数を使う Scope. まとめて進めても, エピソードごとの乱数の列が
-    # 1 つずつ進めたときと同じになる
+    # 先に引いた乱数を使う Scope. まとめて進めても乱数の列は変わらない
     generator: Draws
 
     def draw(self, name: str, inputs: list) -> torch.Tensor:
@@ -138,8 +134,7 @@ class Dynamics:
             if self.shapes else None for key in ("low", "high")
         )
 
-        # 状態の形と型, 始まりと 1 歩で引く乱数, 観測の数を, 試しに計算して
-        # 保存
+        # 状態の形と型, 引く乱数, 観測の数を, 試しに計算して保存
         self.forms: dict = {}
         self.opening, self.moving, self.size = self.settle()
 
@@ -159,7 +154,7 @@ class Dynamics:
         Returns
         ----------
         kind: str
-            discrete (番号で選ぶ) か box (範囲のある値)
+            discrete か box
         """
         kind = "box" if self.choices is None else "discrete"
 
@@ -177,7 +172,7 @@ class Dynamics:
         Returns
         ----------
         sloped: bool
-            あれば True (環境を進めるときも, 勾配の計算が必要)
+            あれば True
         """
         sloped = bool(self.rules.book.slopes or self.rules.opening.slopes)
 
@@ -203,8 +198,7 @@ class Dynamics:
         scope: DrawnScope
             式に渡す Scope
         """
-        # 歩の番号は状態と同じように歩ごとに変わる値として渡す. ただの整数だと,
-        # 乱数の上限と数が, 試しに進めた始めの歩の番号で決まったままになる
+        # 歩の番号は, 乱数の数が固まらないよう歩ごとに変わる値として渡す
         values = {**self.fixed, **values, STEP: torch.tensor(values[STEP])}
         scope = DrawnScope(values, book, generator=draws,
                            device=torch.device("cpu"))
@@ -227,7 +221,7 @@ class Dynamics:
         state: dict
             状態の名前から値
         found: dict
-            observation (始めの観測)
+            observation
         """
         draws = drawn if isinstance(drawn, Draws) else Draws(drawn)
         scope = self.scope(self.rules.opening, {STEP: 0}, draws)
@@ -252,9 +246,9 @@ class Dynamics:
         state: Mapping[str, torch.Tensor]
             今の状態
         action: torch.Tensor
-            行動 (番号か, 範囲のある値を 1 列に並べたもの)
+            行動
         step: int
-            今の歩の番号 (0 から)
+            今の歩の番号
         drawn: Union[Draws, list[torch.Tensor]]
             先に引いた乱数
 
@@ -263,8 +257,7 @@ class Dynamics:
         following: dict
             進んだ後の状態
         found: dict
-            reward, success, failure, violation のうち式を書いたものと,
-            observation (進んだ後の観測)
+            reward, success, failure, violation, observation
         """
         draws = drawn if isinstance(drawn, Draws) else Draws(drawn)
         scope = self.scope(
@@ -277,8 +270,7 @@ class Dynamics:
         }
         self.check_last(state, following)
 
-        # 報酬と終わりは進んだ後の状態から計算. 行動か乱数で決まる量は,
-        # この歩で起きたことの値をそのまま渡す
+        # 報酬と終わりは進んだ後の状態から計算
         after = scope.child({
             **following,
             **{name: scope[source]
@@ -420,8 +412,7 @@ class Dynamics:
         Returns
         ----------
         fitted: torch.Tensor
-            形と型をそろえた値 (決める前なら, 計算したままの形と型. 1 つの数は,
-            表の番号にそのまま使えるように軸を無くす)
+            形と型をそろえた値
 
         Raises
         ----------
@@ -477,8 +468,7 @@ class Dynamics:
                 state, found = self.begin(first)
                 following, _ = self.advance(state, action, 0, moves)
 
-                # 0 で始めて小数を足す状態は小数に, 1 つの数で始めて並びになる
-                # 状態は並びにして, 変わらなくなるまで試す
+                # 形と型が変わらなくなるまで試す
                 forms = {
                     name: (following[name].shape
                            if value.numel() == 1 else value.shape,
@@ -504,8 +494,7 @@ class Dynamics:
         Returns
         ----------
         batched: bool
-            できれば True. 微分 (d) と at を使う式はまとめて計算できないので
-            1 つずつ計算する
+            できれば True. 微分 (d) と at を使う式は 1 つずつ計算する
         """
         actions = torch.zeros(2, dtype=torch.long) if self.kind == (
             "discrete"
@@ -529,14 +518,14 @@ class Dynamics:
         Parameters
         ----------
         drawn: list[torch.Tensor]
-            エピソードごとに引いた乱数 (先頭の軸がエピソード)
+            エピソードごとに引いた乱数
         count: int
             エピソードの数
 
         Returns
         ----------
         state: dict
-            状態の名前から, 先頭の軸がエピソードの値
+            状態の名前から値
         found: dict
             observation
         """
@@ -564,7 +553,7 @@ class Dynamics:
         Parameters
         ----------
         state: Mapping[str, torch.Tensor]
-            今の状態 (先頭の軸がエピソード)
+            今の状態
         actions: torch.Tensor
             エピソードごとの行動
         step: int
@@ -577,7 +566,7 @@ class Dynamics:
         following: dict
             進んだ後の状態
         found: dict
-            報酬, 終わり, 観測など (advance と同じ名前)
+            報酬, 終わり, 観測など
         """
         with torch.set_grad_enabled(self.sloped):
             if self.batched:
@@ -616,9 +605,7 @@ class Dynamics:
         message: Optional[str]
             画面に出す文 (全て有限の数なら None)
         """
-        # 毎歩確かめるので, 初めに合計だけを見る. 観測にも報酬にも使わない
-        # 状態は NaN だけを見る (NaN との大小は常に偽で, 終わりの条件が成り
-        # 立たないまま進むため)
+        # 毎歩確かめるので, 初めに合計と NaN だけを見る
         total = sum(value.sum() for value in found.values())
         lost = any(bool(value.isnan().any()) for value in state.values())
         if bool(torch.isfinite(total)) and not lost:
@@ -648,8 +635,7 @@ class Group:
         self, dynamics: Dynamics, count: int,
         source: Union[np.random.Generator, list[np.random.Generator]]
     ):
-        # 環境の式と, 乱数の元 (1 つなら全てのエピソードで使い, 並びならエピ
-        # ソードごとに使う) と, エピソードの数を保存
+        # 環境の式と, 乱数の元と, エピソードの数を保存
         self.dynamics = dynamics
         self.source = source
         self.count = count
@@ -699,7 +685,7 @@ class Group:
         Returns
         ----------
         found: dict
-            reward, success, failure, violation (書いた式だけ) と, observation
+            reward, success, failure, violation, observation
         """
         drawn = pull(self.dynamics.moving, self.source, self.count)
         state, found = self.dynamics.advance_many(
@@ -734,8 +720,7 @@ class Group:
 
 def valued(label: str, function: Callable, *inputs: Any) -> Any:
     """
-    式を計算し, エラーの文に, どの式かを添える関数 (途中の量で起きたエラー
-    はその行の名前が付いているのでそのまま)
+    式を計算し, エラーの文に, どの式かを添える関数
 
     Parameters
     ----------
@@ -821,23 +806,21 @@ def pull(
     """
     式が使う乱数を, 使う順に先に引く関数
 
-    環境の乱数 (Gymnasium の np_random) から引くので, 学習の再開で乱数を戻せる
-
     Parameters
     ----------
     plan: list[tuple]
         引く乱数の種類, 整数の上限, 形, 型
     source: Union[np.random.Generator, list[np.random.Generator]]
-        乱数の元. 並びなら, エピソードごとに 1 つ
+        乱数の元
     count: Optional[int] = None
-        エピソードの数 (None なら 1 つ分で, エピソードの軸を付けない)
+        エピソードの数
 
     Returns
     ----------
     values: list[torch.Tensor]
         引いた値
     """
-    # エピソードごとの乱数では, 1 つずつ進めたときと同じ順に引く
+    # 1 つずつ進めたときと同じ順に引く
     if isinstance(source, list):
         rows = [pull(plan, rng) for rng in source]
         values = [torch.stack(items) for items in zip(*rows)]
@@ -854,7 +837,7 @@ def pull(
             value = draw((*shape, 2) if kind.is_complex else shape,
                          dtype=np.float32)
         if kind.is_complex:
-            # 正規分布は, 大きさの 2 乗の平均が 1 になるように分ける
+            # 大きさの 2 乗の平均が 1 になるように分ける
             size = math.sqrt(2) if name == "normal" else 1
             value = (value[..., 0] + 1j * value[..., 1]) / size
         values.append(torch.as_tensor(np.asarray(value)).to(kind))

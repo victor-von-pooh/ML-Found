@@ -1,5 +1,4 @@
-# 式の形を決めた後に, 式の中の数を合わせる値に合わせる計算. 全体に掛ける数と
-# 足す数は 1 回で解き, 中の数は Levenberg-Marquardt 法で少しずつ動かす
+# 式の中の数を, Levenberg-Marquardt 法で合わせる値に合わせる計算
 from collections.abc import Sequence
 from typing import NamedTuple, Optional
 
@@ -16,8 +15,7 @@ RETRIES = 5
 # 始めの数で計算できないときに, 数を引き直す回数の上限
 REDRAWS = 8
 
-# 値の散らばりが平均に対してこの割合より小さい式は, 行によらず同じ値とみなす
-# (差がほとんど丸めになり, 大きな数を掛けて引くだけの式が選ばれるため)
+# 値の散らばりがこの割合より小さい式は, 行によらず同じ値とみなす
 FLAT = 1e-7
 
 
@@ -30,7 +28,7 @@ class Fit(NamedTuple):
 
 
 class Solved(NamedTuple):
-    # 中の数を決めたときの, 一番良い Fit の値と, 式の値, 傾き, 行ごとのずれ
+    # 一番良い Fit の値と, 式の値, 傾き, 行ごとのずれ
     loss: float
     scale: float
     shift: float
@@ -60,7 +58,7 @@ def solved(
     Returns
     ----------
     found: Optional[Solved]
-        合わせた結果 (計算できない行があれば None)
+        合わせた結果
     """
     value, slope = values_of(
         with_numbers(node, iter(numbers)), columns, len(numbers)
@@ -69,7 +67,7 @@ def solved(
         return None
     value = np.broadcast_to(value, target.shape)
 
-    # 掛ける数と足す数は平均からの差の比で計算
+    # 掛ける数と足す数は平均からの差の比
     middle, level = value.mean(), target.mean()
     spread = value - middle
     power = (spread ** 2).mean()
@@ -98,18 +96,18 @@ def fit_numbers(
     Parameters
     ----------
     node: Node
-        式の木 (中の数は始めの値に使う)
+        式の木
     columns: Sequence[np.ndarray]
         列ごとの値
     target: np.ndarray
         合わせる値
     rng: np.random.Generator
-        始めの数で計算できないときに, 数を引き直す乱数生成器
+        数を引き直す乱数生成器
 
     Returns
     ----------
     fit: Optional[Fit]
-        合わせた結果 (どの数でも計算できなければ None)
+        合わせた結果
     """
     numbers = np.array(numbers_of(node))
     count = len(numbers)
@@ -162,7 +160,7 @@ def moved(
         if now.loss == 0 or not is_finite(now.slope):
             break
 
-        # 掛ける数と足す数も一緒に動くとして, 中の数を動かす幅を計算
+        # 中の数を動かす幅を計算
         slopes = np.vstack([
             now.value, np.ones_like(target),
             np.broadcast_to(now.scale * now.slope,

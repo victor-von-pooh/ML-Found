@@ -1,6 +1,4 @@
-# config の compose に並べた行を読み, 1 歩分の値から式の値を計算する. 学ばせ方
-# は選ばせず, 書いた行から決まる (データがあればデータの件を, 無ければ範囲
-# から引いた点を渡す)
+# config の compose に並べた行を読み, 1 歩分の値から式の値を計算する
 import ast
 import copy
 import keyword
@@ -62,13 +60,11 @@ from ml_modelcontrol.formula.syntax import (
     parse_formula
 )
 
-# compose に書かなかった項目の値. points は範囲から 1 回に引く点の数, steps は
-# データが無いときの 1 エポックの更新の回数, check_points は検証とテストの点
-# の数, trials は比べる相手を無作為に試す回数の上限 (書かなければ, 1 分を超え
-# る見込みのときに減らす), starts は始めの値を変えて同時に解く組の数, best は最
-# 良の時点を選ぶ測る式の名前, search は勾配を使わずに試しながら探す設定 (true
-# か, budget と method), uses は学習の後に使う値の式, unknown_lr はモデルと一緒
-# に求める値だけの学習率 (書かなければ optimizer の学習率)
+# compose に書かなかった項目の値
+# - points, steps, check_points: 1 回に引く点の数, 更新の回数, 検証の点の数
+# - trials, starts, best: 試す回数の上限, 組の数, 最良の時点を選ぶ測る式
+# - search, uses: 試しながら探す設定, 学習の後に使う値の式
+# - unknown_lr: 求める値だけの学習率 (書かなければ optimizer の学習率)
 DEFAULTS = {
     "places": {}, "sequences": {}, "unknowns": {}, "constants": {},
     "models": {}, "values": {}, "loops": {}, "terms": {}, "measures": {},
@@ -77,12 +73,9 @@ DEFAULTS = {
 }
 
 # それぞれの行に必ず書く項目と, 書いてもよい項目. measures の better を書かない
-# 値 (使ったお金, 着いた位置など) は良し悪しを決めずに値だけを残す. terms の
-# weight を書かないと 1. ただし, 次の 2 つの課題では自動で決める
-# - 範囲から引いた点で, 微分方程式と境界などの条件だけを守らせる課題. 条件ごと
-#   の重みを学習の前に決める (balance.py)
-# - 小さくする式と守る条件を一緒に書いた課題. 条件を守らせる強さを, 学習しながら
-#   上げる (holding.py)
+# 値は値だけを残す. terms の weight を書かないと 1. ただし次の課題では自動で決める
+# - 範囲から引いた点で条件だけを守らせる課題 (balance.py)
+# - 小さくする式と守る条件を一緒に書いた課題 (holding.py)
 KEYS = {
     "places": (("low", "high"), ("size",)),
     "sequences": ((), ("column", "prompt", "answer", "scored")),
@@ -102,8 +95,7 @@ KEYS = {
 # 1 以上の整数を書く項目
 COUNTS = ("points", "steps", "check_points", "trials", "starts")
 
-# 始めの値を変えた 2 組目からの種を, 組ごとに離す数. 実験の種を 1 ずつ変えて
-# 比べても, 別の実験の組と同じ始めの値にならないように大きくする
+# 始めの値を変えた 2 組目からの種を, 組ごとに離す数
 SEED_STEP = 1_000_003
 
 # 学習の進み具合を使う式を, 学習の前に試す時点
@@ -115,16 +107,13 @@ CHECKS = ("valid", "test")
 # 勾配が 0 でないかを見る所の数
 FLAT_TRIALS = 8
 
-# 丸めで違うだけかもしれない差の, 式が使う最も大きい数に対する割合 (単精度で
-# 1,000 個ほどを足したときの丸めより大きい数)
+# 丸めで違うだけかもしれない差の, 式が使う最も大きい数に対する割合
 FLAT_ROOM = 1e-4
 
-# 長さの違う列を渡す課題で, 定義を確かめるときに渡す件数. 大きな言語モデルを
-# CPU で計算することがあるので少なくする
+# 長さの違う列を渡す課題で, 定義を確かめるときに渡す件数
 TRIAL_SEQUENCES = 2
 
-# 1 歩分の値を, 式の計算の前に作り替える関数. 渡すのは値, 名前ごとのモデル,
-# 乱数生成器 (検証とテストで毎回同じ値にするため. 学習では None)
+# 1 歩分の値を, 式の計算の前に作り替える関数. 渡すのは値, モデル, 乱数生成器
 Remake = Callable[[dict, dict, Optional[torch.Generator]], Mapping]
 
 
@@ -147,8 +136,7 @@ class RowScope(Scope):
     ):
         super(RowScope, self).__init__(*values, **options)
 
-        # データを使わない式のための, 求める値の全てを引く Scope (その式が無け
-        # れば None) を保存
+        # データを使わない式のための Scope を保存 (その式が無ければ None)
         self.whole = whole
 
 
@@ -157,17 +145,14 @@ class Composition:
         self, definition: Mapping, given: Optional[Mapping] = None,
         remake: Optional[Remake] = None, draw: int = 0
     ):
-        # 1 歩分の値を作り替える関数と, 毎回同じにする乱数の番号を保存 (乱数を変
-        # えて計算し直すときだけ, 0 でない数にする)
+        # 1 歩分の値を作り替える関数と, 毎回同じにする乱数の番号を保存
         self.remake = remake
         self.draw = draw
 
-        # 使う値の表に並べる, 行の名前の入れ物を用意 (train_composition に渡し
-        # た row_names)
+        # 使う値の表に並べる行の名前の入れ物を用意 (渡された row_names)
         self.row_names: Mapping = {}
 
-        # 音のデータの名前から, サンプリング周波数の入れ物を用意 (train_composition に
-        # 渡した sample_rates)
+        # 音のデータの名前から, サンプリング周波数の入れ物を用意 (sample_rates)
         self.sample_rates: Mapping[str, int] = {}
 
         # 書かなかった項目を補った定義を保存
@@ -195,8 +180,7 @@ class Composition:
         # 測る式ごとの, 分けて計算する部分の入れ物を用意 (1 回だけ調べる)
         self.divisions: dict = {}
 
-        # 件と 1 つずつ対応すると書いた求める値の名前を保存 (形には, fill_rows で
-        # 件の数を足してある)
+        # 件と 1 つずつ対応すると書いた求める値の名前を保存 (形には件の数が入る)
         self.each_names = [name for name, item
                            in self.settings["unknowns"].items()
                            if item.get("each")]
@@ -204,25 +188,21 @@ class Composition:
                for name in self.each_names):
             raise ValueError("each と書いた値の形に、件の数が足してありません。")
 
-        # 学習用の件と 1 つずつ対応する値の名前と, 代わりに学習用の件で測る分割
-        # の入れ物を用意 (pair_rows で決める)
+        # 学習用の件と対応する値の名前と, 学習用の件で測る分割を用意 (pair_rows)
         self.paired: list[str] = []
         self.replaced: list[str] = []
 
-        # そのうちの, 渡した件の行だけを選んで小分けに渡す値と, 小分けにしても求
-        # める値の全てで計算する式の名前を用意 (splitting.py で決める)
+        # 渡した件の行だけを小分けに渡す値と, 式の名前を用意 (splitting.py)
         self.followed: tuple[str, ...] = ()
         self.apart: frozenset = frozenset()
 
-        # 学習用の値を順に返すものを用意 (loaders_of で決める. 学習で見た値の範囲
-        # を測るときに使う)
+        # 学習用の値を順に返すものを用意 (loaders_of. 学習で見た範囲を測る)
         self.learned: Any = None
 
         # 1 回に渡す件数を減らせば, 小分けに渡せる課題か
         self.divisible = False
 
-        # 固定したモデルの値のうち, 学習の前に計算してデータに加えたものの名前を
-        # 用意 (keep_fixed で決める)
+        # 固定したモデルの値のうち, 学習の前にデータに加えたものの名前を用意
         self.saved: frozenset = frozenset()
 
         # 途中の量と繰り返しを保存
@@ -243,8 +223,7 @@ class Composition:
         # 件に依らず毎回渡すデータの名前を保存
         self.handed = list(given)
 
-        # 試しながら探す課題では, 単精度に丸めたデータと, それから計算した値の
-        # 名前を保存 (条件の判定で, 丸めの分だけ幅を広げるため)
+        # 試しながら探す課題では, 単精度に丸めたデータと値の名前を保存
         rounded = {name for name, value in given.items()
                    if self.searched and is_rounded(value)}
         texts = Book(rows={
@@ -377,8 +356,7 @@ class Composition:
         """
         決めた式のうち, stop を使うものを返す関数
 
-        stop はほかの式で動かすものを決まった数として扱うときに使う. 式ごとに
-        別のものを良くするので, 足した値は良し悪しを表さない
+        stop はほかの式で動かすものを決まった数として扱うときに使う
 
         Parameters
         ----------
@@ -529,11 +507,7 @@ class Composition:
         """
         いつも同じ条件になる満たす式を返す関数
 
-        モデル, 範囲の点, データ, 乱数のどれも使わない式がこれに当たる. 条件
-        ごとに乗数を持てるので, 重みを大きくしなくても条件を満たせる. ほかの
-        満たす式は破った量の 2 乗に重みを掛けて小さくするだけになる. 学習の
-        進み具合を使う式も, 値が少しずつしか変わらず乗数で追えるので, これに含
-        める
+        モデル, 点, データ, 乱数を使わない式と, 進み具合を使う式が当たる
 
         Parameters
         ----------
@@ -543,8 +517,7 @@ class Composition:
         Returns
         ----------
         steady: list[str]
-            満たす式の名前 (値を作り替える関数があれば, 何が変わるか分からな
-            いので空)
+            満たす式の名前 (値を作り替える関数があれば空)
         """
         if self.remake is not None:
             return []
@@ -581,8 +554,7 @@ class Composition:
         """
         1 歩分の値を, 渡された関数で作り替える関数
 
-        作り替える間は, 学習するモデルも評価の状態 (dropout を切るなど) に
-        し, 勾配を計算しない
+        作り替える間は, 学習するモデルも評価の状態にし, 勾配を計算しない
 
         Parameters
         ----------
@@ -627,13 +599,9 @@ class Composition:
         generator: Optional[torch.Generator] = None
             式の中の乱数の生成器 (None なら学習の乱数)
         unknowns: Optional[Mapping[str, torch.Tensor]] = None
-            求める値の代わりに試す, 範囲を -1 から 1 に直した値 (None なら
-            joint が持つ値). 方程式が解けないときは, 試した値だけを避けられる
-            ように, エラーにせず NaN にする
+            求める値の代わりに試す値 (None なら joint が持つ値)
         progress: float = 1.0
-            学習の進み具合. 検証とテストでは, 途中の時点どうしを同じ条件で比べ
-            られるように 1 のまま使う. 試しながら探す課題では, 試した組どうしを
-            同じ条件で比べられるように, いつも 1
+            学習の進み具合 (検証とテストと, 探す課題では 1 のまま)
 
         Returns
         ----------
@@ -695,8 +663,7 @@ class Composition:
         Returns
         ----------
         scope: Scope
-            データを使わない式で, 小分けにすると値が変わるもの (割合の合計な
-            ど) なら, 求める値の全てを引く Scope
+            小分けにすると値が変わる式なら, 求める値の全てを引く Scope
         """
         apart = name in self.apart and isinstance(scope, RowScope)
 
@@ -714,9 +681,7 @@ class Composition:
         Returns
         ----------
         generator: torch.Generator
-            乱数生成器. 試しながら探す課題では, どの分割でも同じ乱数にする
-            (地図や需要を乱数で作った課題で, 探した課題とは別の課題で測らない
-            ように)
+            乱数生成器 (試しながら探す課題では, どの分割でも同じ乱数)
         """
         generator = generator_of(
             "search" if self.searched else f"check {split}", self.draw
@@ -740,8 +705,7 @@ class Composition:
         Returns
         ----------
         losses: dict
-            loss (合計) と, 式の名前ごとの重みを掛ける前の値 (小さくする式も
-            満たす式も無い計算だけの課題では空)
+            loss (合計) と, 式の名前ごとの重みを掛ける前の値 (無ければ空)
         """
         if not self.terms:
             return {}
@@ -848,10 +812,9 @@ class Composition:
         測る式の値を計算する関数
 
         検証とテストのデータを何件かずつに分けるときは, 代わりに whole.py の
-        Gauge が全件の値を計算する. 1 件ごとに決まる値は分けて計算し, 全件を
-        つなげて使う (合計 4 GB まで). 平均, 合計, 最大, 最小はつなげない.
-        データの番号で件を選ぶ式 (h[head] など) は, 1 回に渡した中で選ぶ.
-        小さくする式と満たす式の値は, 1 回ごとの値の平均
+        Gauge が全件の値を計算する (1 件ごとに決まる値だけをつなげ, 合計 4 GB
+        まで). データの番号で件を選ぶ式 (h[head] など) は, 1 回に渡した中で選
+        ぶ. 小さくする式と満たす式の値は, 1 回ごとの値の平均
 
         Parameters
         ----------
@@ -909,8 +872,7 @@ class Composition:
         Returns
         ----------
         amount: torch.Tensor
-            左と右の差と同じ形 (書いていない所は無限大). 点, データ, 学習の進
-            み具合で変わる量は含めない
+            左と右の差と同じ形 (書いていない所は無限大)
         """
         known = {*self.fixed, *self.book.rows, *CONSTANTS, *FUNCTIONS} - set(
             DRAWS
@@ -1001,8 +963,7 @@ def normal_definition(definition: Mapping) -> dict:
     """
     名前の字の形を, 式を読んだときと同じ形にそろえる関数
 
-    式を読むと, 全角の英字などが別の字に直る. 同じ見た目の名前が「無い」と
-    言われないように, 書いた名前も同じ字にする
+    式を読むと全角の英字などが別の字に直るので, 書いた名前も同じ字にする
 
     Parameters
     ----------
@@ -1085,19 +1046,14 @@ def loaders_of(
     composition: Composition
         並べた行
     tensors: Optional[Mapping[str, Mapping]] = None
-        分割の名前 (train, valid, test) から, 名前を付けたデータ (sequences
-        の行で使う列は長さの違う並びのリストでよい)
+        分割の名前から, 名前を付けたデータ
     batch_size: int = 64
         データを 1 回に渡す件数
 
     Returns
     ----------
     loaders: dict
-        分割の名前から, 値を順に返すもの. 学習用の件と 1 つずつ対応する値があ
-        る課題では, 行がずれないように, 学習用の全ての件をいつも同じ順で一度に
-        渡す (ほかの件に対応する値は無いので, どの分割でも学習用の件を渡す).
-        1 エポックの更新の回数は, 小分けに渡すときから変えない. 渡した件の行だ
-        けを選べる値 (followed) なら, 並べ替えて小分けに渡す
+        分割の名前から, 値を順に返すもの
     """
     settings, places = composition.settings, composition.places
     points, checks = int(settings["points"]), int(settings["check_points"])
@@ -1133,8 +1089,7 @@ def tested_splits(
     """
     正解が全て数えない所のテストのデータを除く関数
 
-    配られるデータには, テスト用の正解を公開せず, 全て数えない所の番号で埋めたものが
-    ある. 検証のデータがあれば学習はできるので, 止めずにテストの値だけを出さない
+    検証のデータがあれば学習はできるので, 止めずにテストの値だけを出さない
 
     Parameters
     ----------
@@ -1213,8 +1168,7 @@ def whole_loaders(
     """
     データを件に分けずに, 分割ごとに 1 回で渡すものを作る関数
 
-    試しながら探す課題で使う. 合計の条件 (重さの合計など) を, 一部の件だけで
-    測らないようにするため
+    試しながら探す課題で使う. 合計の条件を一部の件だけで測らないため
 
     Parameters
     ----------
@@ -1254,11 +1208,7 @@ def joint_of(
     Returns
     ----------
     joint: Joint
-        まとめたもの (lora などを書いたモデルは, 渡したモデル自身を加工する.
-        始めの値の違う組を同時に解くときは, 求める値が Team. 1 組目は 1 組だ
-        けのときに初めに引く値と同じ. 学習の前に, 1 組だけのときはその値を, 組
-        を並べたときは最後の組を, 無作為に試した中で最も良い解に替えることがあ
-        る)
+        まとめたもの (組を同時に解くときは, 求める値が Team になる)
 
     Raises
     ----------
@@ -1326,8 +1276,7 @@ def definition_errors(
     given: Optional[Mapping] = None
         件に依らず毎回渡すデータ
     cfg: Any = None
-        load_project_config で読んだ config. 渡すと, 1 回の件数を学習とそろ
-        え, optimizer と早期終了の設定も確認
+        load_project_config で読んだ config (渡すと学習の設定も確認)
     remake: Optional[Remake] = None
         1 歩分の値を, 式の計算の前に作り替える関数
 
@@ -1429,8 +1378,7 @@ def column_errors(
     columns = {split: normal_keys(values)
                for split, values in (tensors or {}).items()}
 
-    # 1 つの分割にあれば, ほかの分割も同じ直しで済むことが多いので伝えない.
-    # 列の名前の書き間違いなら, 使われていない列は間違いを直せば無くなる
+    # 1 つの分割にあれば, ほかの分割も同じ直しで済むことが多いので伝えない
     for split, values in columns.items():
         errors = errors or sequence_errors(sequences, split, values)
     errors = errors or loose_errors(sequences, columns.values())
@@ -1450,8 +1398,7 @@ def model_calls(composition: Composition) -> dict[str, list[list]]:
     Returns
     ----------
     calls: dict[str, list[list]]
-        モデルの名前から, 呼ぶ所ごとの渡す値の名前 (名前だけでない式は None).
-        括弧を付けずに使うモデルは, inputs に書いた名前
+        モデルの名前から, 渡す値の名前 (名前だけでない式は None)
     """
     book = composition.book
     calls = {name: [list(names)] if names else []
@@ -1481,8 +1428,7 @@ def passing_errors(
     """
     長さの違う列を, モデルが受け取れるかを確かめる関数
 
-    長すぎる件が後ろにだけあると, 学習を始めてから止まる. 止まらずに, 学んで
-    いない位置の値で計算が進むモデルもある
+    長すぎる件が後ろにだけあると, 学習を始めてから止まる
 
     Parameters
     ----------
@@ -1696,8 +1642,7 @@ class Single:
         Returns
         ----------
         single: bool
-            1 つの数なら True. 計算できない式も, 理由は後の確認が伝えるので
-            True
+            1 つの数なら True (計算できない式も True)
         """
         try:
             value = compute(tree, self.scope)
@@ -1810,16 +1755,14 @@ def trial_errors(
         return errors
     joint.train()
 
-    # 検証とテストを分けて計算する分割では, 測る式を 1 回分では試さない (件数
-    # の少ない回だけでは計算できない式も, 全件なら計算できるため)
+    # 検証とテストを分けて計算する分割では, 測る式を 1 回分では試さない
     parted = [split for split in CHECKS
               if split in loaders and len(loaders[split]) > 1]
 
     # 始めの値の違う組があれば, 計算できる組の値で確かめる
     lost = composition.several and not lead_usable(composition, joint, first)
 
-    # 小さくする式が学習の進み具合を使うなら, 途中で長さや番号が合わなくならな
-    # いかも確かめる. 測る式はいつも進み具合が 1 の値で計算するので 1 だけ
+    # 小さくする式が進み具合を使うなら, 長さや番号が合うかも確かめる
     *early, last = STAGES if composition.staged else (None,)
     for stage in early:
         errors = errors or batch_errors(composition, joint, first, "", False,
@@ -1877,9 +1820,7 @@ def lead_usable(
     """
     始めの値で式を計算できる初めの組を, 学習の前に値を測る組にする関数
 
-    始めの値は組ごとに引くので, 1 組目だけが計算できないことがある (境目を無作
-    為に引いて, 順が逆になったときなど). 計算できない組は学習で動かないので, 式
-    の確認も大きさの測定も, 計算できる組で行う
+    始めの値は組ごとに引くので, 1 組目だけが計算できないことがある
 
     Parameters
     ----------
@@ -1893,8 +1834,7 @@ def lead_usable(
     Returns
     ----------
     usable: bool
-        小さくする式と満たす式を全て計算できる組があれば True. 無ければ, 1 組
-        目のままにする
+        全ての式を計算できる組があれば True (無ければ 1 組目のまま)
     """
     unknowns, second = joint.unknowns, None
     stages = STAGES if composition.staged else (1.0,)
@@ -1915,8 +1855,7 @@ def lead_usable(
                     joint, made, generator, scaled
                 ), final=False).values()
             except FormulaError:
-                # 書き間違いは, どの組でも同じように止まる. 直す所は後の確認
-                # が伝える
+                # 書き間違いは, どの組でも同じように止まる
                 values = ()
         if all(bool(value.isfinite().all()) for value in values):
             unknowns.leader.fill_(index)
@@ -2101,7 +2040,7 @@ def batch_errors(
     measured: bool
         測る式も計算するか
     progress: Optional[float] = None
-        学習の進み具合 (None なら 1. 式が使わないときは渡さない)
+        学習の進み具合 (None なら 1)
 
     Returns
     ----------
@@ -2121,8 +2060,7 @@ def batch_errors(
         made = composition.prepared(joint, batch, generator)
         scope = composition.scope(joint, made, generator, progress=progress)
         for name, formula in tried.items():
-            # 途中の量は, 初めに使った式の状態で計算した値を使い回す. 学習の形で
-            # 計算した値を確かめるように, 小さくする式を先に並べておく
+            # 途中の量は, 初めに使った式の状態で計算した値を使い回す
             with nullcontext() if name in formulas else measuring(
                 composition, joint
             ):
@@ -2140,8 +2078,7 @@ def batch_errors(
                     errors.append(f"「{name}」の式{place}: {error}{advice}")
                     continue
                 if not torch.isfinite(value):
-                    # 求める式は探すまで決まらないので, 測る式が計算できるか
-                    # も未定
+                    # 求める式は探すまで決まらないので, 測る式も未定
                     if name in formulas or (
                         composition.law not in composition.uses(formula)
                     ):
@@ -2168,9 +2105,7 @@ def measuring(composition: Composition, joint: Joint) -> Iterator[None]:
     """
     中にいる間だけ, 測る式を検証とテストで計算するときと同じ状態にする関数
 
-    測る式は学習で小さくしないので, 微分を書いた式が無ければ勾配を求めない. 勾配
-    のために途中の値を全て残すと, 画像の全ての画素を計算する式などで, 学習の前に
-    メモリが足りなくなる
+    測る式は学習で小さくしないので, 微分が無ければ勾配を求めない
 
     Parameters
     ----------
@@ -2364,9 +2299,7 @@ def flat_errors(
     """
     値は変わるのに, 勾配がどこでも 0 の式を伝える関数
 
-    個数や四捨五入の式がこれに当たる. 勾配で学習しても動かないので, 試しながら
-    探す書き方を案内する. 満たす式の左右の差には, 無作為な重みを掛けてから
-    合計する (平均を引いた差のように, 足すと必ず 0 になる式があるため)
+    個数や四捨五入の式は, 勾配で学習しても動かないので, 探す書き方を案内する
 
     Parameters
     ----------
@@ -2411,8 +2344,7 @@ def flat_errors(
             return []
         found.add(float(value.detach()))
 
-    # どこでも同じ値の式はほかの式と合わせて後で確認. 差が小さいときは, 足した
-    # 値が丸めの分だけ違うこともあるので, 倍精度で確かめる
+    # どこでも同じ値の式は後で確認. 差が小さいときは倍精度で確かめる
     spread = max(found) - min(found)
     room = FLAT_ROOM * largest({**composition.fixed, **batch})
     if spread == 0 or spread <= room and not any(

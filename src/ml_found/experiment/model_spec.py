@@ -17,8 +17,7 @@ MODEL_SPEC_KEY = "model.spec"
 # 実験に写したモデルの定義のファイルの名前
 MODEL_SPEC_FILE = "model_spec.yaml"
 
-# コピーする定義の大きさの上限 (モデルの定義の YAML には十分な大きさ.
-# 重みのファイルなどを誤って指した場合に丸ごと読まないため)
+# コピーする定義の大きさの上限 (重みのファイルを指した場合に丸ごと読まないため)
 MAX_SPEC_BYTES = 16 * 1024 * 1024
 
 # 読み込みの 1 回の大きさ
@@ -27,10 +26,8 @@ CHUNK_BYTES = 1 << 20
 # ディレクトリを表す場所の終わり (m.yaml/ と m.yaml/.)
 TRAILING_SEPARATORS = ("/", "/.", os.sep, os.sep + ".")
 
-# 写さなかった理由ごとの, train.log に書く説明. 画面も, source.yaml の
-# model_spec の status をこの文で出す (名前を写さずに ml_found.experiment
-# から読む). 画面にそのまま出すので, いつ何が起きたかまで分かる 1 文にし,
-# 設定のキーの名前 (config, model.spec) は書かない
+# 写さなかった理由ごとの, train.log に書く説明. 画面も source.yaml の
+# model_spec の status をこの文で出すので, 設定のキーの名前は書かない
 SKIP_REASONS = {
     "missing": "学習を始めたときに定義のファイルが無かったので、"
     "コピーしていません。",
@@ -50,9 +47,8 @@ SKIP_REASONS = {
     "コピーしていません。"
 }
 
-# 同じ status でも書いた文字で理由が分かる場合の, train.log に書く説明
-# (末尾が区切りの not_file と, .. の直前が無いかディレクトリでない missing).
-# 記録の場所は正規化して末尾の区切りと .. が消えるので, 書いた文字を添える
+# 同じ status でも書いた文字で理由が分かる場合の, train.log に書く説明.
+# 記録の場所は正規化で末尾の区切りと .. が消えるので, 書いた文字を添える
 TRAILING_TEXT = (
     "書いたパス {value!r} は末尾が区切り文字で、ディレクトリを指しています。"
 )
@@ -64,27 +60,23 @@ CLIMB_TEXT = (
 
 @dataclass
 class ModelSpecRead:
-    # source.yaml の model_spec (path, status, sha256). model.spec が無い,
-    # 空, 文字でない場合は None
+    # source.yaml の model_spec (path, status, sha256)
     record: Optional[dict]
 
     # 写す中身 (読めた場合だけ)
     content: Optional[bytes]
 
-    # model.spec が文字でないか参照を解決できない場合の, train.log に書く
-    # 通知
+    # model.spec を読めない場合に train.log に書く通知
     notice: Optional[str]
 
-    # 写さなかった理由の, status の説明の代わりに train.log に書く説明
-    # (書いた文字で理由が分かる場合だけ)
+    # 書いた文字で理由が分かる場合に, status の説明の代わりに書く説明
     detail: Optional[str] = None
-    # 読んだ元の定義のファイル (プロジェクトの中の正規化した絶対パス.
-    # 読めた場合だけ)
+    # 読んだ元の定義のファイル (読めた場合だけ)
     source: Optional[Path] = None
 
 
-# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ.
-# 進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す
+# ML-Dashboard の core/dataset_digest.py も同じ規則を持つ (PyTorch を読まずに
+# 進捗を返すため). 変えるときは両方を直す
 def is_link(path: Path) -> bool:
     """
     場所がシンボリックリンクか Windows のジャンクションかを判定する関数
@@ -97,8 +89,7 @@ def is_link(path: Path) -> bool:
     Returns
     ----------
     linked: bool
-        リンクかジャンクションなら True. 無い場合と, 権限などで確かめられない
-        場合は False (開くときに無いか読めないものとして扱う)
+        リンクかジャンクションなら True. 確かめられない場合は False
     """
     # 辿らずに調べ, Windows ではジャンクションの目印も確認
     try:
@@ -113,8 +104,8 @@ def is_link(path: Path) -> bool:
     return linked
 
 
-# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ.
-# 進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す
+# ML-Dashboard の core/dataset_digest.py も同じ規則を持つ (PyTorch を読まずに
+# 進捗を返すため). 変えるときは両方を直す
 def check_climbs(path: Path) -> Optional[str]:
     """
     正規化する前の場所の .. が, OS の辿り方と同じ場所に上がるかを確かめる
@@ -128,9 +119,8 @@ def check_climbs(path: Path) -> Optional[str]:
     Returns
     ----------
     reason: Optional[str]
-        .. の直前がリンクなら link (POSIX では, 正規化で .. を消すと OS が
-        開く場所と違う場所を記録するため), 無いかディレクトリでなければ
-        missing (OS では開けないため). 問題が無ければ None
+        .. の直前がリンクなら link, 無いかディレクトリでなければ missing.
+        問題が無ければ None
     """
     # 先頭から 1 つずつ辿り, .. の直前の場所を確認
     current = Path(path.anchor)
@@ -178,8 +168,8 @@ def has_link(path: Path, project_dir: Path) -> bool:
     return linked
 
 
-# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ.
-# 進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す
+# ML-Dashboard の core/dataset_digest.py も同じ規則を持つ (PyTorch を読まずに
+# 進捗を返すため). 変えるときは両方を直す
 def rebase_on_project(path: Path, root: Path) -> Path:
     """
     プロジェクトの別の書き方から辿った絶対パスを, 解決したプロジェクトの
@@ -195,9 +185,7 @@ def rebase_on_project(path: Path, root: Path) -> Path:
     Returns
     ----------
     rebased: Path
-        プロジェクトの中なら root からのパス. macOS の /tmp と /private/tmp
-        のように, 途中までがプロジェクトそのものを指す場合も中とする.
-        それ以外は元のパス
+        プロジェクトの中なら root からのパス, それ以外は元のパス
     """
     # 既に root の中ならそのまま, 違えば先頭の側から root と同じ場所を探索
     if path.is_relative_to(root):
@@ -229,8 +217,7 @@ def open_spec(path: Path) -> tuple[Optional[int], Optional[str]]:
         開けなかった理由 (missing, invalid, link, not_file, unreadable),
         開けた場合は None
     """
-    # 確かめた後に入れ替えられても辿らないように O_NOFOLLOW で開き,
-    # FIFO で止まらないように O_NONBLOCK で開く
+    # 入れ替えられても辿らない O_NOFOLLOW と, FIFO で止まらない O_NONBLOCK
     flags = (
         os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
         | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
@@ -277,8 +264,7 @@ def read_open_spec(
     reason: Optional[str]
         読まなかった理由 (not_file, link, too_large), 読めた場合は None
     """
-    # 確かめた後に途中のディレクトリをリンクに入れ替えられた場合に備え,
-    # 開いたものがプロジェクトの中の同じ普通のファイルかを確認
+    # 途中をリンクに入れ替えられた場合に備え, 開いたものを改めて確認
     content: Optional[bytes] = None
     opened = os.fstat(fd)
     if not stat.S_ISREG(opened.st_mode):
@@ -345,8 +331,8 @@ def read_spec_bytes(
     return content, reason
 
 
-# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ.
-# 進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す
+# ML-Dashboard の core/dataset_digest.py も同じ規則を持つ (PyTorch を読まずに
+# 進捗を返すため). 変えるときは両方を直す
 def locate_spec(value: str, root: Path) -> tuple[Path, Path, str]:
     """
     config に書いた場所を, 確認に使う絶対パスと記録する文字にする関数
@@ -367,8 +353,7 @@ def locate_spec(value: str, root: Path) -> tuple[Path, Path, str]:
     written: str
         記録する場所 (プロジェクトの中なら相対パス, 外なら絶対パス)
     """
-    # 相対パスはプロジェクトから辿り (~ はホームに展開), 誤った書き方
-    # (存在しないユーザーの ~, ヌル文字など) は呼んだ側で扱う
+    # 相対パスはプロジェクトから辿る (~ はホームに展開)
     raw = Path(value).expanduser()
     if not raw.is_absolute():
         raw = root / raw
@@ -396,8 +381,7 @@ def check_spec_path(path: Path, raw: Path, root: Path) -> Optional[str]:
     reason: Optional[str]
         コピーしない理由 (outside, link, missing), 写してよい場合は None
     """
-    # プロジェクトの外, リンクの後の .. か辿れない .., 途中か場所自体の
-    # リンクはコピーしない
+    # プロジェクトの外, 辿れない .., 途中のリンクはコピーしない
     reason: Optional[str] = None
     if not path.is_relative_to(root):
         reason = "outside"
@@ -413,8 +397,7 @@ def read_model_spec(cfg: DictConfig, project_dir: Path) -> ModelSpecRead:
     """
     config の model.spec のモデルの定義を, 写すために読む関数
 
-    出力先を作る前に呼び, 学習を始めるときの定義の中身を持つ.
-    写せない場合も例外を出さずに理由を記録に入れる
+    出力先を作る前に呼ぶ. 写せない場合も例外を出さずに理由を記録に入れる
 
     Parameters
     ----------
@@ -428,8 +411,7 @@ def read_model_spec(cfg: DictConfig, project_dir: Path) -> ModelSpecRead:
     spec: ModelSpecRead
         source.yaml の model_spec の記録と, 写す中身
     """
-    # model はプロジェクトの項目なので, 解決できない参照と文字でない値は
-    # 写さずに知らせるだけ (場所が無いので記録は null)
+    # 解決できない参照と文字でない値は, 写さずに知らせるだけ
     try:
         value = OmegaConf.select(
             cfg, MODEL_SPEC_KEY, throw_on_resolution_failure=True
@@ -463,9 +445,8 @@ def read_model_spec(cfg: DictConfig, project_dir: Path) -> ModelSpecRead:
         spec = ModelSpecRead(record=record, content=None, notice=None)
         return spec
 
-    # リンクの後の .. で link にした場所は別のファイルを指して見えない
-    # ように書いた文字のまま記録. 末尾の区切り (m.yaml/ と m.yaml/.) は
-    # ディレクトリの書き方. 場所の確認の missing は .. の直前のエラー
+    # link にした場所は, 別のファイルを指して見えないよう書いた文字のまま
+    # 記録. 末尾が区切りならディレクトリの書き方
     detail: Optional[str] = None
     if reason == "link" and check_climbs(raw) == "link":
         record["path"] = value
@@ -505,8 +486,7 @@ def write_spec_copy(run_dir: Path, content: bytes) -> None:
     ----------
     None
     """
-    # umask に従う権限の一時ファイルに書いてから置き換え (元のファイルの
-    # 権限はコピーしないので, 学習のスクリプトが後から同じ名前で上書きできる)
+    # 一時ファイルに書いてから置き換え (元のファイルの権限は写さない)
     path = run_dir / MODEL_SPEC_FILE
     temp = new_temp(path)
     try:
@@ -531,8 +511,7 @@ def copy_model_spec(spec: ModelSpecRead, run_dir: Path) -> Optional[dict]:
     ----------
     record: Optional[dict]
         source.yaml の model_spec (path, status, sha256).
-        config に model.spec が無い, 空, 文字でない, 参照を解決できない場合は
-        None
+        model.spec を読めない場合は None
     """
     # 読めた中身だけをコピーし, 書けなければ理由を残して学習は続行
     record: Optional[dict] = None
@@ -567,8 +546,7 @@ def copied_spec_path(
     Returns
     ----------
     path: Optional[Path]
-        写した場合 (status が copied) は run_dir の model_spec.yaml,
-        写さなかった場合と model.spec が無い場合は None
+        写した場合 (status が copied) は run_dir の model_spec.yaml
     """
     # 中身が source.yaml の sha256 と一致するコピーだけを指す
     path: Optional[Path] = None
@@ -594,8 +572,7 @@ def copied_spec_source(
     Returns
     ----------
     path: Optional[Path]
-        写した場合 (status が copied) はプロジェクトの中の元の定義の
-        ファイル (定義の中の相対の参照を辿る起点), それ以外は None
+        写した場合 (status が copied) は元の定義のファイル, それ以外は None
     """
     # コピーと同じく, 写した場合だけ指す
     path: Optional[Path] = None
@@ -621,8 +598,7 @@ def describe_model_spec(
     Returns
     ----------
     message: Optional[str]
-        写した場合は写した先と sha256, 写さなかった場合は理由.
-        model.spec が無いか空の場合は None
+        写した場合は写した先と sha256, 写さなかった場合は理由
     """
     # 書き方のエラーの通知と, 改行で偽の行を作れないように repr の場所
     if spec.notice is not None:
@@ -637,8 +613,7 @@ def describe_model_spec(
             f"コピーしました (sha256: {record['sha256']})"
         )
         return message
-    # 書いた文字で分かる理由は「コピーしませんでした」に添え, status の
-    # 理由はそれだけで 1 文なのでそのまま書く
+    # 書いた文字で分かる理由は添え, status の理由はそのまま書く
     if spec.detail is not None:
         message = (
             f"モデルの定義 ({record['path']!r}) をコピーしませんでした: "

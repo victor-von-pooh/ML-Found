@@ -1,6 +1,5 @@
-# 学習の前に, 学習済みのモデルを加工する部分. 少しの重みだけを足す LoRA を付け,
-# 途中の計算の結果を捨ててメモリを減らし, 加工する前のモデルとしても呼べるよう
-# にする. 学習の後には, 足した重みを元の重みに足し込んだモデルを作る
+# 学習の前に学習済みのモデルに LoRA を付けてメモリを減らし, 学習の後に重みを足
+# し込んだモデルを作る部分
 import contextlib
 import copy
 import inspect
@@ -23,8 +22,7 @@ RECOMPUTES = ("activation_checkpointing", "gradient_checkpointing")
 
 
 class WithoutLora:
-    # 同じモデルを, LoRA を切って (調整の前のモデルとして) 呼ぶもの. 重みは
-    # 1 つしか持たない
+    # 同じモデルを LoRA を切って呼ぶもの (重みは 1 つしか持たない)
     def __init__(self, network: nn.Module):
         # LoRA を付けたモデルを保存
         self.network = network
@@ -51,8 +49,7 @@ class WithoutLora:
         """
         LoRA を切って計算する関数
 
-        勾配は計算しない. 途中の結果を捨てて計算し直す設定では, 計算し直すのが
-        LoRA を戻した後になり, 違う値の勾配になるため
+        勾配は計算しない (計算し直す設定では違う値の勾配になるため)
 
         Parameters
         ----------
@@ -279,8 +276,7 @@ def add_lora(
                 "名前か、その末尾と合っているかを確認してください。"
             ) from error
 
-    # 半精度のモデルに付けた LoRA は半精度で作られるので, 足した重みだけを
-    # float32 に直す
+    # 半精度のモデルの LoRA は半精度なので, 足した重みだけを float32 に直す
     for layer in lora_layers(network):
         for param in layer.parameters():
             if param.requires_grad and param.dtype in HALVES:
@@ -291,8 +287,7 @@ def linear_layers(network: nn.Module) -> tuple[str, bool]:
     """
     LoRA を付ける全結合の層を選ぶ関数
 
-    語彙ごとの点を出す最後の層は除く. 語彙の数だけ重みがあって大きく, 入力の
-    埋め込みと同じ重みを使うモデルでは, 埋め込みまで変わってしまうため
+    語彙ごとの点を出す最後の層は除く (入力の埋め込みまで変わってしまうため)
 
     Parameters
     ----------
@@ -378,8 +373,7 @@ def merged_lora(name: str, network: nn.Module) -> nn.Module:
     """
     足した重みを元の層の重みに足し込んだ, LoRA の無いモデルを作る関数
 
-    学習したモデルは書き換えない. 計算の順が変わるので, 出力には丸めの分の差が
-    出る (float32 の 24 層のモデルで, 出力の大きさの 100 万分の 3 ほど)
+    学習したモデルは書き換えない. 出力には丸めの分の差が出る
 
     Parameters
     ----------
@@ -396,8 +390,7 @@ def merged_lora(name: str, network: nn.Module) -> nn.Module:
     Raises
     ----------
     FormulaError
-        足し込めない種類の層があるか, 元の重みが半分の精度の場合 (足し込むと, 足
-        した分が丸めで変わる)
+        足し込めない種類の層があるか, 元の重みが半分の精度の場合
     """
     if any(param.dtype in HALVES for layer in lora_layers(network)
            for param in layer.get_base_layer().parameters()):
@@ -438,8 +431,7 @@ def restored(
     Returns
     ----------
     context: Iterator[None]
-        中で付けた LoRA を, 出るときに外す範囲 (入る前から付いていたものは
-        残す)
+        中で付けた LoRA を, 出るときに外す範囲
     """
     chosen = [networks[name] for name, item in models.items() if lora_of(item)]
     plain = [network for network in chosen if not lora_layers(network)]
@@ -504,13 +496,12 @@ def length_limit(network: nn.Module) -> Optional[int]:
     Parameters
     ----------
     network: nn.Module
-        モデル (transformers のモデル 1 つだけを中に持つものでもよい)
+        モデル
 
     Returns
     ----------
     limit: Optional[int]
-        位置の数の上限. 書いていないモデルと, 相対の位置を使うので上限の無い
-        モデル (T5 など) では None
+        位置の数の上限 (上限の無いモデルでは None)
     """
     # ほかの部品も持つモデルでは, どの部品に渡る列かが分からないので調べない
     while getattr(network, "config", None) is None:
@@ -545,8 +536,7 @@ def misplaced_mask(network: nn.Module) -> Optional[str]:
     Returns
     ----------
     second: Optional[str]
-        印の代わりに 2 つ目に受け取る引数の名前 (GPT-2 の past_key_values な
-        ど). 印を 2 つ目に受け取るモデルと, 印を受け取らないモデルでは None
+        印の代わりに 2 つ目に受け取る引数の名前 (ほかのモデルでは None)
     """
     names = list(inspect.signature(network.forward).parameters)
     second = names[1] if "attention_mask" in names[2:] else None
@@ -566,7 +556,7 @@ def tuning_errors(models: Mapping[str, Optional[Mapping]]) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     errors = []
     for name, item in models.items():
@@ -633,7 +623,7 @@ def lora_errors(name: str, given: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     if given is None or turned_off(given):
         return []

@@ -14,8 +14,7 @@ HEARTBEAT_FILE = "heartbeat.json"
 # 心拍を書き直す間隔 (秒)
 HEARTBEAT_INTERVAL = 10.0
 
-# 止めるときに, 書き直しのスレッドの終わりと書き込みの鍵を待つ秒数の上限
-# (ディスクが止まっても, プロセスの終わりを止めないため)
+# 止めるときに, スレッドの終わりと書き込みの鍵を待つ秒数の上限
 JOIN_TIMEOUT = 5.0
 
 
@@ -135,8 +134,7 @@ class PostHeartbeat:
         stopped: bool
             このプロセスの心拍で, まだ終えていなかったかどうか
         """
-        # fork で作った子のプロセス (DataLoader の worker など) では, 親の
-        # ファイルに触れずに終了
+        # fork で作った子のプロセスでは, 親のファイルに触れずに終了
         ACTIVE.discard(self)
         if os.getpid() != self.pid:
             return False
@@ -191,8 +189,7 @@ class PostHeartbeat:
         ----------
         None
         """
-        # 学習中は progress.json が様子を表すので, 心拍のファイルの削除
-        # (fork で作った子のプロセスでは, 親のファイルを消さずに終了)
+        # 学習中は progress.json が様子を表すので削除 (子のプロセスは除く)
         if os.getpid() != self.pid:
             ACTIVE.discard(self)
             return
@@ -203,8 +200,7 @@ class PostHeartbeat:
             pass
 
 
-# このプロセスで書き直している心拍 (次の実験を始めたときと, プロセスの
-# 終わりに終えるため)
+# このプロセスで書き直している心拍
 ACTIVE: set[PostHeartbeat] = set()
 
 

@@ -19,8 +19,7 @@ TRIAL_STEPS = 300
 SLOW_EPISODES = 2
 SLOW_STEPS = 50
 
-# 1 歩目で必ず終わるかを確かめるときの, 試す行動の数 (番号で選ぶ行動は通りの
-# 数が多ければ上限まで増やす)
+# 1 歩目で必ず終わるかを確かめるときの, 試す行動の数
 FIRST_ACTIONS = 17
 MAX_FIRST_ACTIONS = 256
 
@@ -39,7 +38,7 @@ def environment_errors(
     definition: Mapping
         config の environment
     given: Optional[Mapping[str, Any]] = None
-        一緒に渡すデータ (名前から表)
+        一緒に渡すデータ
 
     Returns
     ----------
@@ -72,20 +71,18 @@ def environment_sizes(
     definition: Mapping
         config の environment
     given: Optional[Mapping[str, Any]] = None
-        一緒に渡すデータ (名前から表)
+        一緒に渡すデータ
 
     Returns
     ----------
     sizes: dict
-        observation (観測の数), kind (番号で選ぶなら discrete, 範囲のある値なら
-        box), action (discrete なら通りの数, box なら値の数), names (行動の
-        名前の並び), shapes (box なら, 行動の名前から形), action_range (box
-        なら, 値ごとの下限 low と上限 high の並び. discrete なら None)
+        observation (観測の数), kind (discrete か box), action (行動の数),
+        names (行動の名前), shapes (名前から形), action_range (low と high)
 
     Raises
     ----------
     FormulaError
-        直す所がある場合 (先に environment_errors で確かめる)
+        直す所がある場合
     """
     dynamics = Dynamics(definition, given)
     ranged = None if dynamics.kind == "discrete" else {
@@ -176,8 +173,7 @@ def ending_errors(dynamics: Dynamics) -> list[str]:
     """
     行動をどう選んでも 1 歩目で終わる環境を伝える関数
 
-    始めから成り立つ条件をうまくいった終わりに書くと, 何も学ばないまま成功の
-    割合が 100% に見えるため
+    始めから成り立つ条件では, 何も学ばないまま成功に見えるため
 
     Parameters
     ----------
@@ -193,8 +189,7 @@ def ending_errors(dynamics: Dynamics) -> list[str]:
     if dynamics.steps == 1:
         return []
 
-    # 番号は順に全て, 範囲のある値は下限から上限までを試す. 範囲が広いと, 真ん
-    # 中に近い小さな行動だけが続けられることもあるので, 真ん中に寄せて並べる
+    # 番号は順に全て, 範囲のある値は真ん中に寄せて下限から上限まで試す
     count = FIRST_ACTIONS
     if dynamics.kind == "discrete":
         count = min(max(count, dynamics.choices), MAX_FIRST_ACTIONS)

@@ -58,13 +58,10 @@ class Experiment:
     # 学習に使うデバイス
     device: torch.device
 
-    # 実験に写したモデルの定義 (run_dir の model_spec.yaml). 写さなかった
-    # 場合と config に model.spec が無い場合は None
+    # 実験に写したモデルの定義 (run_dir の model_spec.yaml)
     model_spec_path: Optional[Path] = None
 
-    # 写したモデルの定義の元のファイル (プロジェクトの中. 定義の中の相対の
-    # 参照を辿る起点). 写さなかった場合と config に model.spec が無い場合は
-    # None
+    # 写したモデルの定義の元のファイル (定義の中の相対の参照を辿る起点)
     model_spec_source: Optional[Path] = None
 
 
@@ -154,8 +151,7 @@ def check_trainer_config(cfg: DictConfig) -> None:
             f"{valid_every}"
         )
 
-    # last.pt にベストモデルの重みを入れず best.pt も残さないと, 再開した
-    # 学習でベストモデルに戻せないので警告
+    # last.pt にベストの重みを入れず best.pt も残さないと戻せないので警告
     checkpoint_cfg = trainer_cfg.checkpoint
     if (
         not checkpoint_cfg.last_with_best and not checkpoint_cfg.save_best
@@ -250,8 +246,7 @@ def check_accumulation(cfg: DictConfig, optimizer_cls: type) -> None:
     if count == 1:
         return
 
-    # 貯めた勾配で 1 回更新する手順は, ML-Found が逆伝播して 1 つの
-    # Optimizer で更新する場合だけ
+    # 貯めた勾配で 1 回更新できるのは, Optimizer が 1 つの場合だけ
     if cfg.trainer.manual_optimization:
         reason = "manual_optimization では使えません (step の中で更新するため)"
     elif cfg.get("optimizers"):
@@ -373,9 +368,8 @@ def check_resume_path(cfg: DictConfig, project_dir: Path) -> None:
             "(相対パスはプロジェクトのディレクトリを基準にします)。"
         )
 
-    # 重みだけのチェックポイント (best_weights_only の best.pt) は再開に使えない
-    # 大きなファイルでも速いように, テンソルは読み込まずに参照
-    # (PyTorch 2.2 の mmap は Path を受け付けないので, 文字にして指定)
+    # 重みだけのチェックポイントは再開に使えない. 大きくても速いように
+    # テンソルは読まずに参照 (mmap は Path を受け付けないので文字で指定)
     state = torch.load(
         str(resolved), map_location="cpu", weights_only=True, mmap=True
     )
@@ -410,8 +404,7 @@ def config_task(cfg: DictConfig, project_dir: Path) -> Optional[dict]:
     task: Optional[dict]
         task.yaml の中身, config に task の辞書が無ければ None
     """
-    # 辞書でない task と, task.yaml の項目を 1 つも持たない task
-    # (プロジェクトが別の意味で使う項目) は警告して対象外
+    # 辞書でない task と, task.yaml の項目を持たない task は警告して対象外
     section = cfg.get("task")
     if section is None or not isinstance(section, DictConfig):
         return None
@@ -441,7 +434,7 @@ def make_run_dir(
     project_dir: Path
         ML-Found を使っているプロジェクトのディレクトリ
     output_dir: str
-        出力先のディレクトリ, 相対パスの場合はプロジェクトのディレクトリから辿る
+        出力先のディレクトリ (相対パスはプロジェクトから辿る)
     name: str
         実験の名前
     now: datetime
@@ -459,8 +452,7 @@ def make_run_dir(
     date_dir = project_dir / output_dir / name / now.strftime("%Y-%m-%d")
     date_dir.mkdir(parents=True, exist_ok=True)
 
-    # 同じ秒に複数の実験を始めた場合は連番を付けて上書きの防止
-    # 並列に実行しても衝突しないように, 作れなかった場合に次の番号の試行
+    # 同じ秒に始めた実験の上書きを防ぐため, 作れなければ次の番号で試行
     time_str = now.strftime("%H-%M-%S")
     count = 0
     while True:
@@ -487,7 +479,7 @@ def read_requires(cfg: DictConfig) -> list[str]:
     Returns
     ----------
     names: list[str]
-        機能の名前 (書いた順), 書いていない場合と null の場合は空
+        機能の名前 (書いた順)
     """
     # 値の参照 (${...}) も解決して読み, 書いていなければ何も要らない扱い
     try:
@@ -549,15 +541,11 @@ def start_experiment(
     実験を開始する関数
 
     config に data.dataset があれば, データセットの場所と中身の sha256 を
-    source.yaml に記録する. sha256 はディレクトリなら中の dataset.yaml
-    から, ファイルならそのファイルから求める. model.spec があれば, 定義の
-    場所を記録する. 定義がプロジェクトの中の通常のファイルなら, 実験の
-    ディレクトリに model_spec.yaml としてコピーし, sha256 も記録する.
-    プロジェクトの外のファイルとリンクはコピーせず, 外の場所を絶対パスで
-    記録する (sha256 は null). モデルはコピーした定義
-    (experiment.model_spec_path) から組み立てると, 記録した sha256 と学習に
-    使った定義がそろう. 定義の中の相対パスは元の定義の場所から辿るので,
-    組み立てるときは experiment.model_spec_source.parent を起点として渡す
+    source.yaml に記録する. model.spec があれば定義の場所を記録し,
+    プロジェクトの中の通常のファイルなら model_spec.yaml として写す.
+
+    - モデルは experiment.model_spec_path から組み立てる
+    - 定義の中の相対パスは experiment.model_spec_source.parent が起点
 
     Parameters
     ----------
@@ -566,13 +554,12 @@ def start_experiment(
     diff: dict
         default から変わった項目
     project_dir: Optional[str] = None
-        ML-Found を使っているプロジェクトのディレクトリ, None の場合は実行した場所
+        ML-Found を使っているプロジェクトのディレクトリ
 
     Returns
     ----------
     experiment: Experiment
-        config, プロジェクトのディレクトリ, 保存先, ロガー, デバイス,
-        モデルの定義のコピーと元のファイルの場所をまとめたもの
+        config, 保存先, ロガー, デバイス, モデルの定義をまとめたもの
     """
     # プロジェクトのディレクトリの決定
     if project_dir is None:
@@ -580,11 +567,7 @@ def start_experiment(
     else:
         project_root = Path(project_dir).resolve()
 
-    # 空の出力先が残らないように, ディレクトリを作る前に config 全体の
-    # 参照 (${...}), requires に書いた機能の要るもの, デバイス,
-    # Optimizer と Scheduler (クラス, 引数, 仮のパラメータで作れるか) と
-    # 学習の設定, 計算の精度, 再開元, 始める前に読む重み, config の task の
-    # 確認
+    # 空の出力先が残らないように, ディレクトリを作る前にまとめて確認
     check_references(cfg)
     check_requires(cfg)
     device = get_device(cfg.experiment.device)
@@ -597,10 +580,7 @@ def start_experiment(
     check_init_weights(cfg, project_root)
     task = config_task(cfg, project_root)
 
-    # 学習を始めるときのモデルの定義 (config に model.spec があれば) を,
-    # 出力先を作る前に読み込み (写せない場合は理由を記録に残して続行).
-    # 学習に使うデータセットの目印 (config に data.dataset があれば) も
-    # 同じ時点で取得
+    # モデルの定義とデータセットの目印は, 出力先を作る前の時点で取得
     model_spec = read_model_spec(cfg, project_root)
     dataset_mark = read_dataset_mark(cfg, project_root)
 
@@ -617,12 +597,8 @@ def start_experiment(
         datetime.now()
     )
 
-    # 学習に使った config と差分, モデルの定義のコピー (config に model.spec
-    # があれば), 起動のしかた (スクリプト, config のパス, 上書き, 定義の
-    # コピーの記録, 実験を作ったジョブの識別子), config に task があれば
-    # 何の実験か (task.yaml) を保存. ジョブの識別子はプロセスで最初の実験
-    # だけに書き, 書けた後に環境変数から消す (source.yaml を書く前の確認で
-    # start_experiment が止まったときは, 環境変数の値を残すため)
+    # config と差分, モデルの定義のコピー, 起動のしかた, task.yaml を保存.
+    # ジョブの識別子はプロセスで最初の実験だけに書き, 書けた後に消す
     save_config(cfg, diff, str(run_dir))
     spec_record = copy_model_spec(model_spec, run_dir)
     save_source(
@@ -668,8 +644,7 @@ def start_experiment(
         model_spec_source=copied_spec_source(model_spec, spec_record)
     )
 
-    # fit の外 (データの用意など) で処理されなかったエラーも, ダッシュボード
-    # から分かるように train.log と run.json に記録
+    # fit の外で処理されなかったエラーも train.log と run.json に記録
     watch_uncaught_errors(experiment)
 
     return experiment

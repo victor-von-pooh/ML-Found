@@ -18,8 +18,8 @@ DATASET_KEY = "data.dataset"
 DATASET_FILE = "dataset.yaml"
 
 
-# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ.
-# 進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す
+# ML-Dashboard の core/dataset_digest.py も同じ規則を持つ (PyTorch を読まずに
+# 進捗を返すため). 変えるときは両方を直す
 def hash_file(path: Path) -> tuple[Optional[str], Optional[str]]:
     """
     普通のファイルの中身の sha256 を, 全体を持たずに求める関数
@@ -37,8 +37,7 @@ def hash_file(path: Path) -> tuple[Optional[str], Optional[str]]:
         求められなかった理由 (missing, invalid, not_file, unreadable),
         求めた場合は None
     """
-    # FIFO で止まらない O_NONBLOCK で開き, 開いたものが普通の
-    # ファイルかを確認 (確かめた後の入れ替えに備え, 確認は開いた後)
+    # FIFO で止まらない O_NONBLOCK で開き, 開いた後に普通のファイルかを確認
     flags = (
         os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
         | getattr(os, "O_BINARY", 0)
@@ -67,14 +66,13 @@ def hash_file(path: Path) -> tuple[Optional[str], Optional[str]]:
     return digest.hexdigest(), None
 
 
-# 学習・評価の段階 (ML-Dashboard) の core/dataset_digest.py も同じ規則を持つ.
-# 進捗を返すときに PyTorch を読み込まないため. 変えるときは両方を直す
+# ML-Dashboard の core/dataset_digest.py も同じ規則を持つ (PyTorch を読まずに
+# 進捗を返すため). 変えるときは両方を直す
 def read_dataset_mark(cfg: DictConfig, project_dir: Path) -> Optional[dict]:
     """
     config の data.dataset のデータセットの目印を求める関数
 
-    出力先を作る前に呼ぶ. 求められない場合も例外を出さずに理由を記録に
-    入れる. ML-Found は中身の形を確かめず, sha256 だけを残す
+    出力先を作る前に呼ぶ. 求められない場合も理由を記録に入れる
 
     Parameters
     ----------
@@ -86,8 +84,8 @@ def read_dataset_mark(cfg: DictConfig, project_dir: Path) -> Optional[dict]:
     Returns
     ----------
     record: Optional[dict]
-        source.yaml の dataset (path, status, sha256). data.dataset が無い,
-        空, 文字でない, 参照を解決できない場合は None
+        source.yaml の dataset (path, status, sha256).
+        data.dataset を読めない場合は None
     """
     # data はプロジェクトの項目なので, 場所として読めない値は null
     try:
@@ -99,8 +97,7 @@ def read_dataset_mark(cfg: DictConfig, project_dir: Path) -> Optional[dict]:
     if not isinstance(value, str) or not value.strip():
         return None
 
-    # 場所の書き方の確認 (読めない書き方は invalid). プロジェクトの場所を
-    # 解決できない (循環したリンクなど) 場合も invalid
+    # 場所の書き方の確認 (読めない書き方は invalid)
     record: dict[str, Any] = {"path": value, "status": None, "sha256": None}
     try:
         root = project_dir.resolve()
@@ -111,8 +108,7 @@ def read_dataset_mark(cfg: DictConfig, project_dir: Path) -> Optional[dict]:
         record["status"] = "invalid"
         return record
 
-    # リンクの後の .. は正規化すると別の場所になるので, 求めずに書いた
-    # 文字のまま記録. .. の直前が無いかディレクトリでない場合は missing
+    # リンクの後の .. は正規化すると別の場所になるので, 書いた文字のまま記録
     if climb == "link":
         record.update(path=value, status="invalid")
         return record
@@ -120,16 +116,14 @@ def read_dataset_mark(cfg: DictConfig, project_dir: Path) -> Optional[dict]:
         record["status"] = "missing"
         return record
 
-    # 末尾が区切りの書き方 (table.csv/) はディレクトリの書き方なので,
-    # ファイルがあっても普通のファイルとは見なさず not_file
+    # 末尾が区切りの書き方はディレクトリの書き方なので not_file
     if not is_dir and value.endswith(TRAILING_SEPARATORS):
         record["status"] = (
             "not_file" if os.path.exists(path) else "missing"
         )
         return record
 
-    # ディレクトリは中の dataset.yaml, ファイル 1 つのデータセットは
-    # そのファイルの中身
+    # ディレクトリは中の dataset.yaml, ファイルはそのファイルの中身
     target = path / DATASET_FILE if is_dir else path
     sha256, reason = hash_file(target)
     record["sha256"] = sha256

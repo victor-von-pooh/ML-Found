@@ -17,11 +17,11 @@ def to_uplift_vectors(
     Parameters
     ----------
     scores: Any
-        行ごとの効果の見積もり (大きいほど処置する価値がある) の 1 次元の並び
+        行ごとの効果の見積もり (大きいほど処置する価値がある)
     treatment: Any
-        行ごとの処置 (処置の群なら 1 か True, 対照の群なら 0 か False)
+        行ごとの処置 (処置の群は 1, 対照の群は 0)
     outcome: Any
-        行ごとの結果 (0 と 1 か, 額) の 1 次元の並び
+        行ごとの結果 (0 と 1 か, 額)
 
     Returns
     ----------
@@ -227,20 +227,18 @@ def qini_curve(
     Parameters
     ----------
     scores: Any
-        行ごとの効果の見積もり (大きいほど処置する価値がある) の 1 次元の並び
+        行ごとの効果の見積もり (大きいほど処置する価値がある)
     treatment: Any
-        行ごとの処置 (処置の群なら 1 か True, 対照の群なら 0 か False)
+        行ごとの処置 (処置の群は 1, 対照の群は 0)
     outcome: Any
-        行ごとの結果 (0 と 1 か, 額) の 1 次元の並び
+        行ごとの結果 (0 と 1 か, 額)
     points: Optional[int] = None
         残す点の数の目安, None の場合は全ての点
 
     Returns
     ----------
     curve: dict[str, list]
-        上位の行の数 rows, 行の割合 fraction, Qini の値 qini,
-        無作為に処置した場合の直線の値 random の列. 先頭は 0 行で,
-        同点のまとまりの終わりごとに 1 点
+        rows (上位の行の数), fraction (行の割合), qini, random の列
     """
     # 入力の確認と曲線の点
     scores, treatment, outcome = to_uplift_vectors(scores, treatment, outcome)
@@ -272,17 +270,16 @@ def qini_coefficient(scores: Any, treatment: Any, outcome: Any) -> float:
     Parameters
     ----------
     scores: Any
-        行ごとの効果の見積もり (大きいほど処置する価値がある) の 1 次元の並び
+        行ごとの効果の見積もり (大きいほど処置する価値がある)
     treatment: Any
-        行ごとの処置 (処置の群なら 1 か True, 対照の群なら 0 か False)
+        行ごとの処置 (処置の群は 1, 対照の群は 0)
     outcome: Any
-        行ごとの結果 (0 と 1 か, 額) の 1 次元の並び
+        行ごとの結果 (0 と 1 か, 額)
 
     Returns
     ----------
     value: float
-        Qini の曲線と無作為の直線の間の面積を, 理想の並びの曲線と無作為の
-        直線の間の面積で割った値. 割る面積が 0 の場合は 0
+        Qini の曲線の面積を理想の並びの面積で割った値 (割る面積が 0 なら 0)
     """
     # 入力の確認と, 見積もりの並びと理想の並びの曲線
     scores, treatment, outcome = to_uplift_vectors(scores, treatment, outcome)
@@ -343,19 +340,18 @@ def uplift_at_k(
     Parameters
     ----------
     scores: Any
-        行ごとの効果の見積もり (大きいほど処置する価値がある) の 1 次元の並び
+        行ごとの効果の見積もり (大きいほど処置する価値がある)
     treatment: Any
-        行ごとの処置 (処置の群なら 1 か True, 対照の群なら 0 か False)
+        行ごとの処置 (処置の群は 1, 対照の群は 0)
     outcome: Any
-        行ごとの結果 (0 と 1 か, 額) の 1 次元の並び
+        行ごとの結果 (0 と 1 か, 額)
     k: float
         上位から数える行の割合 (0 より大きく 1 以下. 0.3 で上位 3 割)
 
     Returns
     ----------
     value: float
-        上位 K 割の行の処置の群と対照の群の結果の平均の差. 境の同点の行は
-        残りの枠の数の割合の重みで数える. 上位に片方の群が無い場合は nan
+        上位 K 割の処置の群と対照の群の結果の平均の差, 片方が無ければ nan
     """
     # 入力の確認と同点のまとまり
     scores, treatment, outcome = to_uplift_vectors(scores, treatment, outcome)

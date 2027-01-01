@@ -51,8 +51,7 @@ def ema_state_dict(
     Returns
     ----------
     state: Optional[dict]
-        減衰率, use_buffers, 重みと更新回数 (state). EMA を使わない場合は
-        None
+        decay, use_buffers, state の辞書, 使わない場合は None
     """
     # EMA を使わない場合は状態なし
     if ema_model is None:

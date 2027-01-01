@@ -1,5 +1,4 @@
-# データの件と 1 つずつ対応する値 (銘柄ごとの割合, 画像 1 枚ごとの潜在変数など) を
-# 見つける部分. 件を並べ替えたり小分けにしたりすると, 値とデータの行がずれるため
+# データの件と 1 つずつ対応する値を見つける部分 (並べ替えると行がずれるため)
 from contextlib import contextmanager
 import re
 from typing import (
@@ -18,8 +17,7 @@ if TYPE_CHECKING:
     from ml_found.compose.definition import Composition
     from ml_found.compose.parts import Joint
 
-# 1 エポックの更新がこの回数までなら, 全ての件を一度に渡す. 計算は増えるが, 1 件
-# ごとの値が毎回動くので正確に学べる
+# 1 エポックの更新がこの回数までなら, 全ての件を一度に渡す
 FULL_TURNS = 4
 
 # メモリが足りないときの, PyTorch と式の計算のエラーの文
@@ -32,8 +30,7 @@ def paired_names(
     """
     学習用の件と 1 つずつ対応する値の名前を返す関数
 
-    件数を変えて式を計算し, 変えたときだけ計算できなくなる値を選ぶ. 件数と同じ長
-    さでも, たまたま同じだけの値 (層の幅など) は, 件数を変えても計算できる
+    件数を変えて式を計算し, 変えたときだけ計算できなくなる値を選ぶ
 
     Parameters
     ----------
@@ -76,8 +73,7 @@ def is_row(
     """
     値の行が件と 1 つずつ対応することを, 何件かだけで見つけられるかを返す関数
 
-    件数の多い課題で, 全ての行をモデルに渡して調べると, 学習よりも多くのメモリを使
-    う. 渡した件と同じ数の行では計算できて, 1 行多いと計算できなければ, 対応する
+    渡した件と同じ数の行で計算できて, 1 行多いと計算できなければ, 対応する
 
     Parameters
     ----------
@@ -149,8 +145,7 @@ def is_paired(
     def works(index: torch.Tensor) -> bool:
         return is_computed(composition, joint, batches, formulas, index)
 
-    # 件の番号を並べた値 (辺の両端など) は, 最後に指す件を外すと計算できない. 種
-    # 類の番号などのこともあるので, 1 回に渡す件数より多くは試さない
+    # 件の番号を並べた値があるので, 1 回に渡す件数より多くは試さない
     if is_numbers(value) and 0 < int(value.max()) < count:
         last = int(value.max())
         if not works(order[:min(last, size)]) and (
@@ -160,8 +155,7 @@ def is_paired(
     if count < 2 or count not in value.shape:
         return False
 
-    # 1 回では渡し切れない件数なら, 小分けにしたときに計算できるか. 渡し切れる
-    # なら, 1 件減らしたときと, 同じ件を 2 回ずつ渡したとき
+    # 小分けにしたときか, 1 件減らしたときに計算できるか
     if count > size:
         paired = not works(order[:size])
     else:
@@ -257,7 +251,7 @@ def is_same(first: Mapping[str, Any], second: Mapping[str, Any]) -> bool:
     Returns
     ----------
     same: bool
-        同じなら True (tensor でない入れ物は, 同じ物を渡したときだけ)
+        同じなら True
     """
     same = first.keys() == second.keys() and all(
         value is second[name] or (

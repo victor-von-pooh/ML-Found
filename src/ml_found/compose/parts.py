@@ -1,5 +1,4 @@
-# 学習で動くもの (モデルと求める値) と, 1 歩ごとに用意する値 (範囲から引いた
-# 点と, データの件)
+# 学習で動くもの (モデルと求める値) と, 1 歩ごとに用意する値
 import math
 from typing import (
     TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Optional, Sequence, Union
@@ -17,48 +16,35 @@ from ml_found.utils.batch import move_to_device
 if TYPE_CHECKING:
     from ml_found.compose.holding import Holds
 
-# 満たす式の強さを, 始めの強さの何倍まで上げるか (守れない条件で, 強さが数の
-# 範囲を超えるのを防ぐ)
+# 満たす式の強さを, 始めの強さの何倍まで上げるか
 STRENGTH_LIMIT = 1e6
 
-# 条件を破ったまま止まり, 始めの値からやり直すときに, 始めの強さを最初の何倍ま
-# で上げるか. 範囲の広い掛け算の条件では, 上の上限より強くしないと, 小さくする
-# 式に負けて同じ所で止まる
+# やり直すときに, 始めの強さを最初の何倍まで上げるか
 RESTART_LIMIT = 1e10
 
-# 満たす式の始めの強さを, 散らばりから見積もった強さの何倍にするか. 足りなけれ
-# ば後から上がるが, 強過ぎると下がらず, 残りの式が小さくなる前に近くの値で止ま
-# る. 範囲の端で値が極端に大きい式では, 見積もりが何百倍も大きくなる
+# 満たす式の始めの強さを, 散らばりから見積もった強さの何倍にするか
 GENTLE = 0.01
 
-# 強さを 1 回直すときに何倍にするか. 弱過ぎる間は大きく上げないと, 届く前に短い
-# 学習が終わり, 条件を破ったまま残る. その後も大きく上げると強くなり過ぎ, 残り
-# の式が小さくなるのが遅くなる
+# 強さを 1 回直すときに何倍にするか
 RAISES = (3.0, 1.5)
 
-# 入れ物の値が, 1 回に渡した中での位置を指す番号かを調べるときに読む件数.
-# 画像のように, 選ぶたびにファイルを読む入れ物もあるので, 全件は読まない
+# 入れ物の値が, 1 回に渡した中での位置を指す番号かを調べるときに読む件数
 INSPECTED = 64
 
-# 学習の前に全ての件を調べるときに, 少なくとも何件ずつまとめて計算するか. 1 回
-# に渡す件数が少ないと, 件数の多いデータで時間がかかり過ぎる
+# 学習の前に全ての件を調べるときに, 少なくとも何件ずつまとめて計算するか
 CHUNK = 1024
 
-# 満たす式の乗数と強さを直してから, 次に直すまでに待つ更新の回数. 待たずに
-# 直すと, 求める値が追いつく前に強さだけが上がり, 条件を破ったまま止まる
+# 満たす式の乗数と強さを直してから, 次に直すまでに待つ更新の回数
 SETTLE_STEPS = 20
 
-# 破った量がこれより小さければ満たしたとみなし, 強さを上げない. 比べる大きさ
-# (Multiplier.size) に対する割合
+# 破った量がこれより小さければ満たしたとみなす (比べる大きさに対する割合)
 MET = 1e-3
 
-# 一番大きく破った量が散らばりの何倍を超えたら, 散らばりが小さく出過ぎたとみな
-# すか. 3 倍や 5 倍では, 散らばりで足りている課題の強さまで変わる
+# 一番大きく破った量が散らばりの何倍を超えたら, 小さく出過ぎたとみなすか
 APART = 10
 
-# 乗数を 1 回直したときの変化が, 今の乗数の MOVING 倍より大きい間は, 強さを上げ
-# ない. 強くしなくても条件に近づくため. ただし, 比べる大きさの分だけ破ったとき
-# に押し戻す力が乗数の FIRM 倍に届くまでは, 弱過ぎるとみなして上げる
+# 乗数を 1 回直したときの変化が, 今の乗数の MOVING 倍より大きい間は上げない. た
+# だし押し戻す力が乗数の FIRM 倍に届くまでは, 弱過ぎるとみなして上げる
 MOVING = 0.3
 FIRM = 10
 
@@ -74,16 +60,14 @@ class Unknowns(nn.Module):
         # 求める値ごとの形, 範囲, 複素数かどうかを保存
         self.settings = {name: dict(item) for name, item in settings.items()}
 
-        # 範囲の片側か両側が無い値の大きさ (1 として動かす量) と, 始めの値を
-        # 書いた名前を定義. 大きさは学習の前に fit_sizes が決め直す. 1 のまま
-        # の課題では, 保存する重みの項目を増やさない (_save_to_state_dict)
+        # 範囲の片側か両側が無い値の大きさ (1 として動かす量) と, 始めの値を書
+        # いた名前を定義 (大きさは学習の前に fit_sizes が決め直す)
         self.register_buffer("sizes", torch.ones(len(self.settings)),
                              persistent=False)
         self.begun = frozenset(starts or ())
 
-        # 始めの値 (書いていなければ, 範囲の中から引いた値) で始める変数を
-        # 定義. 範囲を -1 から 1 に直した値で持つので, 範囲の大きさが違って
-        # も同じ学習率で動かせる
+        # 始めの値で始める変数を定義. 範囲を -1 から 1 に直した値で持ち, どの範
+        # 囲も同じ学習率で動かせるようにする
         generator = generator_of("unknown", seed)
         begin = {**self.draw(generator), **{
             name: self.inward(name, value)
@@ -105,8 +89,7 @@ class Unknowns(nn.Module):
         Returns
         ----------
         scaled: dict
-            名前から, 範囲を -1 から 1 に直した値 (範囲の片側か両側が無ければ
-            標準正規分布の値. 元の単位では, その大きさ倍になる)
+            名前から, 範囲を -1 から 1 に直した値 (範囲が無ければ正規分布の値)
         """
         scaled = {}
         for name, item in self.settings.items():
@@ -252,8 +235,7 @@ class Unknowns(nn.Module):
         Returns
         ----------
         limits: tuple[Limit, Limit]
-            下限と上限. 全ての要素で同じなら 1 つの数, 要素ごとに違えばその
-            並び (書いていない側は None)
+            下限と上限 (全ての要素で同じなら 1 つの数. 無い側は None)
         """
         limits = tuple(
             limit.to(self.sizes.device if device is None else device)
@@ -276,8 +258,7 @@ class Unknowns(nn.Module):
         Returns
         ----------
         edge: Union[complex, torch.Tensor]
-            大きさで割った下限か上限 (どちらも無ければ 0). 複素数の値では,
-            実部と虚部が同じ
+            大きさで割った下限か上限 (どちらも無ければ 0)
         """
         edge = next((end for end in self.ends(name) if end is not None), 0.0)
         if self.settings[name].get("complex"):
@@ -307,8 +288,7 @@ class Unknowns(nn.Module):
         """
         範囲の片側か両側が無い値の大きさを決め直す関数
 
-        引いて決めた始めの値は, 新しい大きさで引いた値にする. 書いた始めの値は
-        変えない
+        引いて決めた始めの値は, 新しい大きさで引いた値にする
 
         Parameters
         ----------
@@ -364,8 +344,7 @@ class Unknowns(nn.Module):
         Returns
         ----------
         span: tuple
-            中央と幅の半分. log: true なら対数の範囲. 範囲の片側か両側が
-            無ければ, 0 と, 1 として動かす大きさ
+            中央と幅の半分 (範囲が無ければ, 0 と 1 として動かす大きさ)
         """
         if name in self.loose():
             return 0.0, self.size_of(name)
@@ -426,8 +405,7 @@ class Unknowns(nn.Module):
         Parameters
         ----------
         away: Mapping[str, float]
-            求める値の名前から, 端から離す幅 (範囲を -1 から 1 に直した幅. 範
-            囲の片側だけを書いた値では, 1 として動かす大きさが 1)
+            求める値の名前から, 端から離す幅
 
         Returns
         ----------
@@ -460,8 +438,7 @@ class Unknowns(nn.Module):
         Returns
         ----------
         bounds: tuple[torch.Tensor, dict]
-            実数の並び (複素数なら, 実部と虚部を最後の軸に並べたもの. 書き換え
-            ると元の値も変わる) と, clamp に渡す端 (範囲が無ければ空)
+            実数の並びと, clamp に渡す端 (範囲が無ければ空)
         """
         ends = self.ends(name) if name in self.loose() else (-1.0, 1.0)
         double = value.is_complex()
@@ -475,9 +452,7 @@ class Unknowns(nn.Module):
 
 
 class Team(Unknowns):
-    # 始めの値だけが違う組を, 1 つ目の軸に並べて持つ求める値. 値を聞かれた
-    # ときは一番良い組の値を返すので, 測る所と書き出す所は 1 組のときと同じに
-    # 書ける
+    # 始めの値だけが違う組を, 1 つ目の軸に並べて持つ求める値 (値は一番良い組のもの)
     def __init__(self, members: Sequence[Unknowns]):
         # 親クラスのコンストラクタを呼び出す
         super(Team, self).__init__({})
@@ -537,10 +512,8 @@ class Team(Unknowns):
 
 
 class Multiplier(nn.Module):
-    # 満たす式を, 条件ごとの乗数を使って小さくする値にする部分 (拡張
-    # ラグランジュ法). 破った量の 2 乗だけでは, 重みが小さいと条件を破った
-    # まま止まり, 大きいと残りの式が小さくならない. 乗数を足すと, 重みを
-    # 大きくしなくても条件を満たす解に近づく
+    # 満たす式を, 条件ごとの乗数を使って小さくする値にする部分 (拡張ラグランジュ
+    # 法). 乗数を足すと, 重みを上げずに満たせる
     def __init__(
         self, gap: torch.Tensor, relation: str, weight: float,
         groups: Optional[int] = None, spread: float = 1.0, rest: float = 1.0,
@@ -552,15 +525,11 @@ class Multiplier(nn.Module):
         # 比べる記号を保存
         self.relation = relation
 
-        # 始めの強さを計算. 条件の値の散らばり (spread) の分だけ破ったときに,
-        # 残りの式の散らばり (rest) の重み倍の GENTLE 倍になるようにそろえる.
-        # 式や単位に何倍を掛けても, 同じように学習が進む
+        # 始めの強さを計算. 散らばりの分だけ破ったときに, 残りの式の GENTLE 倍
         strength = 2.0 * GENTLE * weight * rest / spread ** 2
 
-        # 条件ごとの乗数 (0 から始める), 強さ, 始めの強さ, 前に直したときの破
-        # った量の最大, 学習を通した破った量の最大, 直してからの更新の回数, 測
-        # った散らばり, 強さの上限を定義 (再開できるように一緒に保存する). 始め
-        # の値の違う組を同時に解くときは, 組ごとに 1 つ目の軸に並べる
+        # 条件ごとの乗数 (0 から始める), 強さ, 始めの強さ, 破った量の最大, 直し
+        # てからの更新の回数, 測った散らばり, 強さの上限を定義 (一緒に保存する)
         rows = [] if groups is None else [groups]
         sizes = rows + [1] * gap.ndim if rows else []
         self.register_buffer("value", gap.new_zeros([*rows, *gap.shape]))
@@ -572,9 +541,8 @@ class Multiplier(nn.Module):
         self.register_buffer("spread", torch.tensor(float(spread)))
         self.register_buffer("limit", torch.tensor(strength * STRENGTH_LIMIT))
 
-        # 条件に書いた量 (無い所は無限大) と, 前に乗数を直したときに条件を破っ
-        # ていたかを定義. 書いた量は config で決まり, 破っていたかは更新のたび
-        # に決め直すので, 保存しない
+        # 条件に書いた量 (無い所は無限大) と, 前に乗数を直したときに条件を破って
+        # いたかを定義 (どちらも保存しない)
         written = torch.as_tensor(written, device=gap.device)
         self.register_buffer("written", written, persistent=False)
         self.missed = torch.ones(groups or 1, dtype=torch.bool)
@@ -640,13 +608,11 @@ class Multiplier(nn.Module):
         ----------
         None
         """
-        # 計算できない差は使わない (組を並べたとき, その組の乗数まで計算できなく
-        # なり, 元に戻れないため)
+        # 計算できない差は使わない (その組の乗数まで計算できなくなるため)
         raised = torch.where(gap.isfinite(), self.value + self.strength * gap,
                              self.value)
 
-        # <= では, 余裕があるのに残っている乗数も, 破った量と同じに扱う. 大きく
-        # 破っている間に増え過ぎた乗数が減らず, 範囲の端に張り付くのを防ぐ
+        # <= では, 余裕があるのに残っている乗数も, 破った量と同じに扱う
         broken = gap.abs() if self.relation == "==" else torch.maximum(
             gap, -self.value / self.strength
         ).abs()
@@ -654,10 +620,7 @@ class Multiplier(nn.Module):
             torch.relu(raised)
         ))
 
-        # 破った量の最大があまり減らず, 乗数も少ししか動いていない組は強くす
-        # る. 満たした後の破った量は丸め誤差で増減するだけなので, 比べない. 強
-        # くし過ぎると, 条件を破ったり満たしたりを繰り返し, 残りの式が小さくな
-        # らない
+        # 破った量の最大があまり減らず, 乗数も少ししか動いていない組は強くする
         worst, held = (
             part.abs().reshape(self.last.numel(), -1).amax(1).reshape(
                 self.last.shape
@@ -705,10 +668,7 @@ class Multiplier(nn.Module):
         """
         破った量が小さいか大きいかを決めるときに, 比べる大きさを返す関数
 
-        ふだんは学習を通して一番大きく破った量と, 値の散らばりの小さい方. 無
-        作為に引いた値が打ち消し合う式 (たくさんの力を足した位置など) では, 散
-        らばりが, 実際に縮める差よりずっと小さく出る. その散らばりで比べると,
-        満たした後の揺れでも強さが上がり続けるので, 一番大きく破った量を使う
+        ふだんは学習を通して一番大きく破った量と, 値の散らばりの小さい方
 
         Parameters
         ----------
@@ -728,9 +688,7 @@ class Multiplier(nn.Module):
         """
         前に乗数を直したときに, 条件を破っていたかを返す関数
 
-        値の散らばりだけでなく, 条件に書いた量とも比べる. 範囲の広い課題では,
-        散らばりの MET 倍が, 書いた量より大きくなる. 半径と高さが 0 から 200 で
-        体積を 500 にする条件では, 体積が 0 でも守ったことになってしまう
+        値の散らばりだけでなく, 条件に書いた量とも比べる
 
         Parameters
         ----------
@@ -739,8 +697,7 @@ class Multiplier(nn.Module):
         Returns
         ----------
         broken: torch.Tensor
-            組の順に並べた真偽 (1 組だけなら長さ 1). まだ 1 度も直していなけ
-            れば True
+            組の順に並べた真偽 (まだ 1 度も直していなければ True)
         """
         return self.missed
 
@@ -815,8 +772,7 @@ class Joint(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(Joint, self).__init__()
 
-        # モデルごとの設定 (固定するか, どのモデルを追いかけるか, どのモデル
-        # を調整の前の状態で呼ぶか) を保存
+        # モデルごとの設定 (固定するか, どのモデルを追いかけるかなど) を保存
         self.views = {name: item["of"] for name, item in (
             settings or {}
         ).items() if (item or {}).get("of")}
@@ -837,8 +793,7 @@ class Joint(nn.Module):
         })
         self.unknowns = unknowns
 
-        # 満たす式の名前と, その乗数の入れ物を用意 (再開できるように一緒に
-        # 保存する. 名前には . も使えるように, 乗数は番号で持つ)
+        # 満たす式の名前と, その乗数の入れ物を用意 (乗数は番号で持つ)
         self.conditions: list[str] = []
         self.multipliers = nn.ModuleList()
 
@@ -948,8 +903,7 @@ class Points:
         self.count = count
         self.batches = batches
 
-        # 毎回同じ点にする場合の分割の名前と乱数の番号を保存 (名前が None なら学
-        # 習の乱数で引く)
+        # 毎回同じ点にする場合の分割の名前と乱数の番号を保存 (None なら学習の乱数)
         self.split = split
         self.draw = draw
 
@@ -1074,9 +1028,8 @@ class Points:
 
 
 class Batch(dict):
-    # 名前から 1 回分の値を引く辞書. 1 枚のグラフを 1 件とするデータでは, 頂点
-    # や辺の数が値の長さになり, 長さから件数が分からないので, 選んだ件の番号も
-    # 持つ
+    # 名前から 1 回分の値を引く辞書. 長さから件数が分からないので, 選んだ件の番
+    # 号も持つ
     def __init__(
         self, values: Mapping[str, Any], index: torch.Tensor,
         numbered: Optional[Mapping[str, Any]] = None
@@ -1156,8 +1109,7 @@ def points_inside(value: Any) -> bool:
     """
     1 回に渡した中での位置を指す番号の入れ物かを返す関数
 
-    つなげたグラフの辺の両端は選んだグラフをつなげた後の頂点の位置を指す.
-    何回かに分けて選ぶと, 1 度に選んだときと違う番号になるので見分けられる
+    何回かに分けて選ぶと違う番号になるので見分けられる
 
     Parameters
     ----------
@@ -1183,22 +1135,19 @@ def points_inside(value: Any) -> bool:
 
 
 class Batches:
-    # データを 1 回分ずつ渡すもの. 値は件ごとに並べた tensor か, len() で
-    # 件数を返し, 番号の tensor で選んだ件をつなげて返す入れ物. 大きさの違う
-    # グラフは頂点と辺の表をつなげたまま入れ物で渡す
+    # データを 1 回分ずつ渡すもの. 値は件ごとに並べた tensor か, 番号の tensor
+    # で選んだ件をつなげて返す入れ物
     def __init__(
         self, tensors: Mapping[str, Any], size: int, shuffle: bool,
         turns: int = 1
     ):
-        # 件ごとの値, 1 回に渡す件数, 並べ替えるか, 1 エポックに全ての件を渡す
-        # 回数を保存
+        # 件ごとの値, 1 回に渡す件数, 並べ替えるか, 1 エポックの回数を保存
         self.tensors = dict(tensors)
         self.size = size
         self.shuffle = shuffle
         self.turns = turns
 
-        # 件数と, 学習で最後に 1 件だけ余るかを保存. 1 件ではモデルの
-        # BatchNorm が計算できないので, 余った件はその回だけ使わない
+        # 件数と, 学習で最後に 1 件だけ余るかを保存 (余った件はその回だけ使わない)
         self.count = len(next(iter(self.tensors.values())))
         self.numbered = {name: value for name, value in self.tensors.items()
                          if points_inside(value)}
@@ -1277,8 +1226,7 @@ class Batches:
         Returns
         ----------
         samples: list[dict]
-            始めの回と, 件数が少なければ最後の回. 長さの違う列があれば,
-            列ごとに一番短い 1 件 (長さも件数も違う回の代わり) を最後に足す
+            始めの回と最後の回 (長さの違う列があれば一番短い 1 件も足す)
         """
         rest = 0 if self.lone else self.count % self.size
         order = torch.arange(self.count)
@@ -1298,8 +1246,7 @@ class Batches:
         """
         式の値を学習の前に調べるときに使う, 1 回分の値を返す関数
 
-        始めの回だけを見ると, 時刻や値の順に並んだデータでは, 始めの方の件だけ
-        で全体を決めつけてしまう
+        並んだデータでは, 始めの回だけを見ると全体を決めつけてしまう
 
         Parameters
         ----------
@@ -1328,8 +1275,7 @@ class Batches:
         Returns
         ----------
         batches: Iterator[Batch]
-            全体から同じ間隔で選んだ件を, 1 回に渡す件数までに分けた値. 件と 1 つ
-            ずつ対応する値を選べるように, 小分けに渡さない課題では全ての件
+            全体から同じ間隔で選んだ件を分けた値 (分けない課題では全ての件)
         """
         if self.size >= self.count:
             yield self.even()
@@ -1350,8 +1296,7 @@ class Batches:
         Returns
         ----------
         batches: Iterator[Batch]
-            全ての件を分けた値 (even が全ての件なら空). 最後の回だけ件数が少な
-            いと計算できない式があるので, どの回も同じ件数にする
+            全ての件を分けた値 (even が全ての件なら空)
         """
         if self.count > self.size:
             yield from self.spans(max(self.size, CHUNK))

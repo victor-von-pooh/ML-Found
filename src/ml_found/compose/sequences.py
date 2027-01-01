@@ -1,6 +1,5 @@
-# 長さの違う列 (文の番号の列, 動きの記録など) を, 1 回に渡す中で一番長いもの
-# にそろえて渡す部分. 見なくてよい位置の印と, 答えの所だけを数える正解の番号
-# も一緒に作る
+# 長さの違う列 (文の番号の列, 動きの記録など) を, 1 回に渡す中で一番長いものに
+# そろえて渡す部分
 from typing import Any, Iterable, Mapping, Optional, Union
 
 import torch
@@ -12,16 +11,13 @@ IGNORED = -100
 # 行の名前の後ろに付けて, 式で使えるようにする名前
 MASK, LABELS = "_mask", "_labels"
 
-# 行に書く, データの列の名前の項目. scored は答えの番号ごとに, 正解にするな
-# ら 1, しないなら 0 を並べた列 (何往復もある会話で, assistant の発言だけを正
-# 解にするときなど)
+# 行に書く, データの列の名前の項目 (scored は正解にする番号が 1 の列)
 COLUMNS = ("column", "prompt", "answer", "scored")
 
 
 class Padded:
     def __init__(self, rows: Iterable[torch.Tensor], fill: float = 0):
-        # 件ごとの値 (先頭の軸の長さは件ごとに違ってよい) と, 足りない所に
-        # 入れる値を保存
+        # 件ごとの値と, 足りない所に入れる値を保存
         self.rows = list(rows)
         self.fill = fill
 
@@ -95,7 +91,7 @@ def sequence_names(sequences: Mapping[str, Mapping]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        行の名前と, その印と, 正解の番号の名前 (答えの列がある行だけ)
+        行の名前と, その印と, 正解の番号の名前
     """
     names = [name + ending for name, item in sequences.items()
              for ending in ("", MASK, *(
@@ -121,7 +117,7 @@ def columns_of(
     Returns
     ----------
     columns: dict
-        名前から, 件の番号で選べる値 (tensor と, グラフなどの入れ物はそのまま)
+        名前から, 件の番号で選べる値
     """
     columns = {name: value for name, value in values.items()
                if not isinstance(value, (list, tuple))}
@@ -172,17 +168,16 @@ def answers_of(
     """
     問いと答えをつなぎ, 次の番号を当てる形にする関数
 
-    モデルの出力の i 番目が, i 番目の正解と比べられるように, 正解を 1 つ前に
-    ずらす. 最後の番号の次は無いので, モデルには渡さない
+    モデルの出力の i 番目が i 番目の正解と比べられるように, 正解を 1 つ前にずらす
 
     Parameters
     ----------
     answers: Iterable[Any]
         件ごとの答えの番号の列 (終わりの印も含める)
     prompts: Optional[Iterable[Any]] = None
-        件ごとの問いの番号の列 (無ければ, 答えの 2 つ目からを数える)
+        件ごとの問いの番号の列 (無ければ答えの 2 つ目から)
     scored: Optional[Iterable[Any]] = None
-        件ごとの, 答えの番号を正解にするかの印の列 (無ければ, 全て正解にする)
+        件ごとの, 正解にするかの印の列 (無ければ全て正解にする)
 
     Returns
     ----------
@@ -226,7 +221,7 @@ def sequence_errors(
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     errors = []
     for name, item in sequences.items():
@@ -264,7 +259,7 @@ def loose_errors(
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空). どの分割にもある列は 1 回だけ
+        直す所の文
     """
     used = {item.get(key) for item in sequences.values() for key in COLUMNS}
     loose = dict.fromkeys(
@@ -298,7 +293,7 @@ def kind_errors(
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     errors = []
     for key in COLUMNS:
@@ -344,7 +339,7 @@ def mark_errors(
     Parameters
     ----------
     item: Mapping
-        行の中身 (答えの列は, 番号の並びと確かめたもの)
+        行の中身
     split: str
         分割の名前
     values: Mapping[str, Any]
@@ -353,7 +348,7 @@ def mark_errors(
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     errors = []
     for index, (marks, answer) in enumerate(zip(
@@ -391,8 +386,7 @@ def row_lengths(item: Mapping, values: Mapping[str, Any]) -> list[int]:
     Returns
     ----------
     lengths: list[int]
-        長さ. 問いと答えをつなぐ行では, 次の無い最後の 1 つを除く. トークン
-        の列でない行 (動きの記録など) では空
+        長さ (トークンの列でない行では空)
     """
     if item.get("column") is not None:
         rows = [row_of(row) for row in values[item["column"]]]
@@ -425,7 +419,7 @@ def length_errors(
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     if item.get("column") is not None:
         empty = [index for index, row in enumerate(values[item["column"]])
@@ -468,7 +462,7 @@ def shape_errors(sequences: Mapping[str, Mapping]) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     errors = []
     for name, item in sequences.items():

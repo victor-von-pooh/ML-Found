@@ -5,9 +5,8 @@ from torch import nn, optim
 from ml_found.training.optim import load_scheduler_state, step_scheduler
 
 
-# config の optimizers に名前付きで書いた複数の Optimizer を, 1 つの Optimizer
-# のように扱う入れ物 (param_groups, zero_grad, step, state_dict,
-# load_state_dict が使え, 名前ごとの Optimizer は [名前] で取り出し)
+# config の optimizers に書いた複数の Optimizer を, 1 つのように扱う入れ物
+# (名前ごとの Optimizer は [名前] で取り出し)
 class NamedOptimizers:
     def __init__(self, optimizers: dict[str, optim.Optimizer]):
         # 名前と Optimizer を書いた順に保存
@@ -182,9 +181,8 @@ class NamedOptimizers:
         return text
 
 
-# 名前付きの Optimizer ごとの Scheduler を, 1 つの Scheduler のように扱う
-# 入れ物 (Scheduler を付けない名前は None. 学習率を更新する間隔は全ての
-# Scheduler で同じことを config の確認で保証)
+# 名前ごとの Scheduler を, 1 つの Scheduler のように扱う入れ物
+# (Scheduler を付けない名前は None)
 class NamedSchedulers:
     def __init__(
         self,
@@ -204,8 +202,8 @@ class NamedSchedulers:
         metric: Optional[float] = None
             ReduceLROnPlateau が改善を判定するための指標の値
         judged: bool = True
-            指標で判定するエポックか. False の場合 (検証しないエポック) は
-            ReduceLROnPlateau だけ更新せず, 他の Scheduler は更新
+            指標で判定するエポックか. False では ReduceLROnPlateau だけ更新
+            しない
 
         Returns
         ----------
@@ -339,18 +337,15 @@ def split_parameters(
     """
     モデルの学習するパラメータを, 名前付きの Optimizer ごとに分ける関数
 
-    パラメータは 2 つ以上の Optimizer に入れない. 学習するパラメータ
-    (requires_grad) は, どれかの Optimizer に入れる (凍結したものは
-    どれにも入らなくてよい). 担当する部分の凍結したパラメータも担当する
-    ので, 学習の途中で凍結を解くと更新される
+    パラメータは 2 つ以上の Optimizer に入れない. 学習するパラメータは
+    どれかの Optimizer に入れる
 
     Parameters
     ----------
     model: nn.Module
         学習するモデル
     modules: dict[str, list[str]]
-        Optimizer の名前と, 担当する部分 (model の属性の名前, . で区切って
-        入れ子も可) のリスト
+        Optimizer の名前と, 担当する部分の名前のリスト
 
     Returns
     ----------

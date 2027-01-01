@@ -269,12 +269,10 @@ class History:
         Returns
         ----------
         state: dict
-            列の名前 (columns), 列ごとの値 (values, float64) と値があるか
-            (mask), 列の値が全て整数か (integer)
+            columns, values, mask, integer の辞書
         """
-        # 記録が長くなっても保存が軽いように, 列ごとの数の配列にして受け渡し
-        # (辞書のリストのままだと, 毎回の保存で全ての記録を pickle するため)
-        # 記録の無い値は mask で区別し, 列の順は最初に現れた順
+        # 保存が軽いように, 列ごとの数の配列にして受け渡し
+        # (記録の無い値は mask で区別し, 列の順は最初に現れた順)
         self.update_table()
         state = {
             "columns": list(self.table_columns),
@@ -326,10 +324,8 @@ class History:
 
 class LrSteps:
     def __init__(self, columns: Sequence[str] = ("lr",)):
-        # 更新ごとの通しの番号, エポック, 学習率を, 長い学習でも軽くなるように
-        # 数の配列で保存
-        # 学習率の列は名前付きの Optimizer を使う場合は Optimizer ごと
-        # (lr_<名前>)
+        # 更新ごとの番号, エポック, 学習率を数の配列で保存
+        # (学習率の列は名前付きの Optimizer では Optimizer ごと)
         self.columns = list(columns)
         self.steps = array("q")
         self.epochs = array("q")
@@ -465,8 +461,7 @@ class LrSteps:
         Returns
         ----------
         state: dict
-            番号, エポック, 学習率の列ごとのテンソル (保存と読み込みを速く
-            する形)
+            番号, エポック, 学習率の列ごとのテンソル
         """
         # 後から書き換わらないように複製してテンソルに変換
         state = {

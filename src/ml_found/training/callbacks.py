@@ -80,21 +80,20 @@ def is_improved_with_tiebreak(
     min_delta: float
         これより小さい変化は改善とみなさない
     tiebreak: Optional[float]
-        今回の同じ値の場合に比べる指標の値, 使わない場合は None
+        今回の比べる指標の値, 使わない場合は None
     best_tiebreak: Optional[float]
-        最良値のときの同じ値の場合に比べる指標の値
+        最良値のときの比べる指標の値
     tiebreak_mode: str
-        同じ値の場合に比べる指標の良し悪しの向き
+        比べる指標の良し悪しの向き
 
     Returns
     ----------
     improved: bool
-        監視する指標が改善したか, 同じ値で比べる指標が改善したかどうか
+        監視する指標か, 同じ値なら比べる指標が改善したかどうか
     """
     use_tiebreak = tiebreak is not None and best_tiebreak is not None
 
-    # 同じ値の場合は比べる指標だけで判定
-    # バッチごとの平均の丸め誤差で同じ値がずれることがあるので, 差が小さい値も同じ値に設定
+    # 同じ値の場合は比べる指標だけで判定 (丸め誤差の差は同じ値とみなす)
     if use_tiebreak and best is not None and math.isclose(
         value, best, rel_tol=1e-6, abs_tol=1e-12
     ):
@@ -134,8 +133,7 @@ def copy_state_dict(state_dict: dict) -> dict:
     copied: dict
         CPU 上に複製した重み
     """
-    # state_dict().copy() は辞書だけの複製で中身のテンソルは学習で書き換わるので,
-    # テンソルごと CPU 上に複製
+    # 中身のテンソルは学習で書き換わるので, テンソルごと CPU 上に複製
     copied = {}
     for key, value in state_dict.items():
         if isinstance(value, torch.Tensor):
@@ -216,12 +214,10 @@ def load_checkpoint(path: str, device: torch.device) -> dict:
     Returns
     ----------
     state: dict
-        保存されていた内容, テンソルはデバイスの上 (デバイスが扱えない型の
-        テンソルは cpu の上)
+        保存されていた内容, テンソルはデバイスの上
     """
-    # 任意のコードが実行されないようにテンソルと基本的な型だけを cpu に読み込み
-    # mps は float64 を扱えないので, 直接デバイスに読み込むと失敗する
-    # (更新ごとの学習率の記録など), 移せるものだけを移動
+    # テンソルと基本的な型だけを cpu に読み込み, 移せるものだけ移動
+    # (mps は float64 を扱えないので, 直接読み込むと失敗する)
     state = torch.load(path, map_location="cpu", weights_only=True)
     state = move_tensors(state, device)
 
@@ -304,9 +300,8 @@ class EarlyStopping:
         """
         指標は 0 のままだが, 学習は進んでいる途中かどうかを判定する関数
 
-        小さな領域の塗り分けの IoU や, 件数の少ないクラスの F1 は学び始めに 0
-        が続いてから上がることがある. その間も loss は下がるので, 改善しなかっ
-        た回数に数えると, 指標が上がる前に止まる
+        IoU や F1 は学び始めに 0 が続くことがある. その間も loss は下がるので,
+        改善しなかった回数に数えると指標が上がる前に止まる
 
         Parameters
         ----------
@@ -369,7 +364,7 @@ class EarlyStopping:
         self.stopped = state["stopped"]
         self.best_tiebreak = state.get("best_tiebreak")
 
-        # 前の版のチェックポイントには無いので, 無ければ次の値から記録
+        # 古いチェックポイントには無いので, 無ければ次の値から記録
         self.lowest_loss = state.get("lowest_loss")
 
 
@@ -415,12 +410,10 @@ class Checkpoint:
         self.best_weights_only = best_weights_only
         self.last_with_best = last_with_best
 
-        # ベストモデルの重みを, 保存する今のモデルと別のモデル (EMA など)
-        # から取るかどうか, Trainer が eval_model に合わせて設定
+        # ベストモデルの重みを別のモデルから取るかどうか (Trainer が設定)
         self.separate_best_model = False
 
-        # ベストモデルの重みを学習で書き換わらないように持つ関数, Trainer が
-        # 学習しない重みを複製しないものに設定
+        # ベストモデルの重みが書き換わらないように持つ関数 (Trainer が設定)
         self.hold_weights: Callable[[dict], dict] = copy_state_dict
 
         # これまでの最良値, そのエポック, その時の重みを保存
@@ -511,9 +504,7 @@ class Checkpoint:
         None
         """
         # ベストモデルが更新された場合は保存
-        # 今のモデルがベストモデルなので, 同じ重みを 2 つ持たないように省略
-        # (再開時は今のモデルの重みからの復元)
-        # ベストモデルの重みを別のモデルから取る場合は, その重みを残す
+        # (同じ重みを 2 つ持たないように, 別のモデルから取る場合だけ残す)
         if improved and self.save_best:
             if self.best_weights_only:
                 # 学習しないパラメータを省いた内容では, 省いた重みを使用
@@ -573,8 +564,7 @@ class Checkpoint:
         state: dict
             最良値, そのエポック, ベストモデルの重み
         """
-        # best.pt を残さない設定や, 再開元の best.pt が無い場合でも
-        # ベストモデルに戻せるように重みも格納
+        # best.pt が無い場合でもベストモデルに戻せるように重みも格納
         state = {
             "best_value": self.best_value, "best_epoch": self.best_epoch,
             "best_model": self.best_model_state,

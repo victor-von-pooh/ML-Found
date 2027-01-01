@@ -1,13 +1,6 @@
 # 学習で求めた値を, 新しい測定や条件から求め直すのに要るものを, 実験に残す部分.
-# 壁の温度から求めた係数や, 部品ごとの形を表す値は測る物が替わると答えも替わ
-# る. 使う値の定義 (portable.py) は求めた値を固定して計算するので, 新しい物の答
-# えは出せない. 同じ式で学習し直せば求まるので, 何を固定して何を求め直すかを決
-# め, 設定と重みを 1 か所にまとめる
-#
-# モデルのある課題では, モデルの重みを固定し, 測る物ごとの値だけを求め直す. た
-# だし, 温度の分布をモデルで学びながら係数を求める課題では, モデルを固定すると,
-# どの壁を測っても元の係数が返る. 測定との差の式が求め直す値を使わないことで見
-# 分けて, 求め直せない理由を残す
+# 何を固定して何を求め直すかを決め, 設定と重みを 1 か所にまとめる. 求め直せない
+# 課題では, その理由を残す
 import ast
 from contextlib import contextmanager
 from itertools import chain
@@ -51,8 +44,7 @@ CLOSE = 1e-4
 # 渡し直せる決まった値の, 数の個数の上限. 長い並びは画面で書き直すものではない
 MOST_NUMBERS = 100
 
-# 解くときに使う設定の部分. ほかの部分は学習のスクリプトがデータを読むときな
-# どに使うもの
+# 解くときに使う設定の部分
 PARTS = ("experiment", "optimizer", "optimizers", "scheduler", "trainer")
 
 # 求め直せない理由 (画面に出る文)
@@ -95,8 +87,8 @@ class Unsolvable(FormulaError):
 
 
 class Source(NamedTuple):
-    # 学習に渡したままの, 並べた行 (件ごとの値の形に件数を足したもの), モデル,
-    # 分割ごとのデータ, 毎回渡すデータ, 値を作り替える関数
+    # 学習に渡したままの, 並べた行, モデル, 分割ごとのデータ, 毎回渡すデータ,
+    # 値を作り替える関数
     definition: Mapping[str, Any]
     networks: Optional[Mapping[str, nn.Module]]
     tensors: Optional[Mapping[str, Mapping]]
@@ -114,10 +106,12 @@ class Rule(NamedTuple):
     """
     求め直すときの決まり
 
-    solved は求め直す値, held は固定する値, inputs は渡す測定, numbers は渡し直
-    せる決まった値の名前. codes は番号のデータの名前から Code, grows はデータの
-    1 件ごとに求める値. terms, measures, uses は使う式の名前, used はその式に関
-    わる全ての名前
+    - solved, held: 求め直す値と固定する値の名前
+    - inputs, numbers: 渡す測定と, 渡し直せる決まった値の名前
+    - codes: 番号のデータの名前から Code
+    - grows: データの 1 件ごとに求める値の名前
+    - terms, measures, uses: 使う式の名前
+    - used: その式に関わる全ての名前
     """
 
     solved: tuple[str, ...]
@@ -139,7 +133,7 @@ def save_again(composer: "Composer", source: Source) -> None:
     Parameters
     ----------
     composer: Composer
-        学習を終えた Composer (式の値を実験に書いた後)
+        学習を終えた Composer
     source: Source
         学習に渡したもの
 
@@ -164,8 +158,7 @@ def save_again(composer: "Composer", source: Source) -> None:
             "format_version": AGAIN_FORMAT_VERSION, "reason": None, **index
         })
     except Exception as error:
-        # ディスクの空きが足りないときなども, 終わった学習の結果は残す. 途中ま
-        # で書いたものは読む側が間違えないように消す
+        # 途中まで書いたものは, 読む側が間違えないように消す
         shutil.rmtree(place, ignore_errors=True)
         composer.logger.warning(
             "値を新しい測定で求め直せる形に残せませんでした: "
@@ -263,8 +256,7 @@ def write_again(composer: "Composer", source: Source, place: Path) -> dict:
         for key, value in state.items()
     }}, place / WEIGHTS)
 
-    # 測定を小分けに渡して学んだ課題でも, 測定を使う式を残さなければ, 渡すものが
-    # 無い
+    # 測定を使う式を残さなければ, 渡すものが無い
     whole = not batch or not rule.inputs
     settings = settings_of(composer, rule)
     (place / SETTINGS).write_text(yaml.safe_dump(
@@ -280,8 +272,7 @@ def write_again(composer: "Composer", source: Source, place: Path) -> dict:
         },
         "numbers": {name: composition.settings["constants"][name]
                     for name in rule.numbers},
-        # 1 件ごとに求める値がある課題と, 試しながら探す課題では, 測定の一部を
-        # 除けておけない
+        # 測定の一部を除けておけるか
         "whole": whole, "parted": not whole and not (
             composition.searched or composition.paired
         ),
@@ -304,8 +295,7 @@ def updates_of(composer: "Composer") -> int:
     Returns
     ----------
     updates: int
-        回数. 学習が早めに終わっていても, 予定の回数 (新しい測定では, 終わる時点
-        が違うため). 試しながら探す課題では 0
+        回数 (試しながら探す課題では 0)
     """
     updates = 0 if composer.composition.searched else (
         composer.per_epoch * int(composer.experiment.cfg.trainer.epochs)
@@ -333,14 +323,12 @@ def first_rows(
     Returns
     ----------
     batch: Mapping[str, Any]
-        名前から値 (データが無いか, 一度に渡す課題では空). 学習でも全ての件を一
-        度に渡した課題では, 全ての件
+        名前から値 (データが無いか, 一度に渡す課題では空)
     """
     if not tensors:
         return {}
     batches = Batches(normal_keys(tensors["train"]), size, False)
-    # 小分けに学んだ課題で全ての件を渡すと, 学習より多くのメモリを使う. ここで落
-    # ちると, 推論パッケージを書き出す前に学習のスクリプトが止まる
+    # 小分けに学んだ課題で全ての件を渡すと, 学習より多くのメモリを使う
     if composition.searched or (
         composition.paired and not composition.followed
     ):
@@ -362,15 +350,14 @@ def data_of(
     composition: Composition
         並べた行
     batch: Mapping[str, Any]
-        学習用の 1 回分の値 (データを一度に渡す課題では空)
+        学習用の 1 回分の値 (一度に渡す課題では空)
     sources: Mapping[str, Any]
         式の名前から, データセットの中の名前
 
     Returns
     ----------
     data: dict[str, torch.Tensor]
-        名前から値. 一度に渡す課題では, 件に依らず毎回渡す値のうち, データセッ
-        トから読んだもの (どれがそうか分からなければ全て)
+        名前から値
     """
     if batch:
         data = {name: value for name, value in batch.items()
@@ -418,9 +405,7 @@ def rule_of(
     lined = {*composition.each_names, *composition.paired}
     unknowns = [*settings["unknowns"]]
     if settings["models"]:
-        # モデルと一緒に働く値 (記号の表など) は, 固定するモデルに合わせて決ま
-        # ったものなので, 測る物ごとの値, 学んだモデルに渡して選ぶ値, 使うと書
-        # いた値だけを求め直す
+        # モデルと一緒に働く値は固定するモデルに合わせた値なので, 求め直さない
         designed = designed_values(composition, data)
         wanted = lined | designed | told_values(composition, data) | {
             name for code in codes.values() for name in code.axes
@@ -437,7 +422,7 @@ def rule_of(
         unknowns = chosen
     solved = frozenset(unknowns)
 
-    # 求め直す値を使う式だけを残す. 固定するモデルだけを動かす式は使わない
+    # 求め直す値を使う式だけを残す
     reached = {name: composition.uses(term.formula)
                for name, term in composition.terms.items()}
     terms = [name for name, term in composition.terms.items()
@@ -446,8 +431,7 @@ def rule_of(
     used = frozenset().union(*(reached[name] for name in terms))
     used |= written_in(composition, starts_of(settings["unknowns"], solved))
 
-    # 測る式と使う値は渡す測定だけで計算できるものを残す. 正解の形と比べる式
-    # などのために, 新しい物では分からないものを渡させない
+    # 測る式と使う値は, 渡す測定だけで計算できるものを残す
     inputs = [name for name in data if name in used]
     missing = {*data} - {*inputs}
     measures = {name: composition.uses(formula)
@@ -481,10 +465,7 @@ def designed_values(
     """
     測定で学んだモデルに渡して, 条件に合うように選ぶ値を返す関数
 
-    測った表で寸法からたわみを当てるモデルを学び, たわみが上限を超えない寸法を選
-    ぶ課題など. モデルは寸法とたわみの関係そのものなので, 固定したまま上限だけを
-    変えて選び直せる. 方程式だけから学ぶモデルは選んだ値の近くでしか合ってい
-    ないことがあるので, 測定で学んだモデルと, 学習でも固定したモデルに限る
+    モデルは関係そのものなので, 固定したまま条件だけを変えて選び直せる
 
     Parameters
     ----------
@@ -568,10 +549,7 @@ def codes_of(
     """
     求める値の行を選ぶだけに使う番号のデータを見つける関数
 
-    部品の番号などは新しい物では学習に無い番号になる. 値の行を選ぶだけの番号
-    なら, 付け直しても答えは変わらない. 番号を逆の順に付け替え, 値の行も逆に並
-    べて, 式の値が変わらないかで確かめる (決まった重さの表なども同じ番号で選ぶ
-    なら変わる)
+    番号を逆の順に付け替え, 式の値が変わらないかで確かめる
 
     Parameters
     ----------
@@ -587,8 +565,7 @@ def codes_of(
     Returns
     ----------
     codes: dict[str, Code]
-        番号のデータの名前から Code. モデルの無い課題では, 値の行を選ぶだけでな
-        い番号は入れない (学習にあった番号の物だけを測り直せる)
+        番号のデータの名前から Code
 
     Raises
     ----------
@@ -691,7 +668,7 @@ def scaled_of(unknowns: Any) -> dict[str, torch.Tensor]:
     Parameters
     ----------
     unknowns: Any
-        求めた値 (組を並べた Team でもよい)
+        求めた値
 
     Returns
     ----------
@@ -773,7 +750,7 @@ def told_values(
     """
     学習の後に使う値に, そのまま書いた求める値を返す関数
 
-    モデルやデータと一緒に使う値は, 新しいデータで計算する式の一部なので除く
+    モデルやデータと一緒に使う値は除く
 
     Parameters
     ----------
@@ -888,7 +865,7 @@ def plain_numbers(constants: Mapping[str, Any]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        画面で書き直せる値の名前 (式で書いた値は, 元の数の方を書き直す)
+        画面で書き直せる値の名前
     """
     names = [name for name, item in constants.items()
              if 0 < count_numbers(item) <= MOST_NUMBERS]
@@ -908,7 +885,7 @@ def count_numbers(item: Any) -> int:
     Returns
     ----------
     count: int
-        個数. 数でないものが入っていれば, 決めた上限より大きい数
+        個数. 数でないものが入っていれば MOST_NUMBERS より大きい数
     """
     if isinstance(item, (list, tuple)):
         count = sum(count_numbers(part) for part in item)
@@ -977,8 +954,7 @@ def solved_of(
     Returns
     ----------
     item: dict
-        name, shape (渡す測定で長さが決まる軸は null), codes (その軸の番号から,
-        番号のデータの名前と始めの番号), each (データの 1 件ごとに求めるか)
+        name, shape, codes, each を持つ辞書
     """
     shape: list[Optional[int]] = [*value.shape]
     codes = {}
@@ -1008,13 +984,12 @@ def levels_of(
     rule: Rule
         決まり
     run_dir: Union[str, Path]
-        実験のディレクトリ (評価の表 terms に, 式の値が書いてある)
+        実験のディレクトリ
 
     Returns
     ----------
     levels: list[dict]
-        式ごとの name, value, measured (測定を使って小さくする式か), worst (最
-        も大きく破った量), worst_share (その割合)
+        式ごとの name, value, measured, worst, worst_share
     """
     found = {row["name"]: row for row in next(
         item for item in load_evaluations(run_dir) if item["name"] == "terms"
@@ -1045,7 +1020,7 @@ def settings_of(composer: "Composer", rule: Rule) -> dict:
     Returns
     ----------
     settings: dict
-        学習の設定と, モデルを固定し, 求め直す値と使う式だけを残した compose
+        学習の設定と, 求め直す値と使う式だけを残した compose
     """
     cfg = composer.experiment.cfg
     written = plain(cfg["compose"])

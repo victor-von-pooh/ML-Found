@@ -1,6 +1,5 @@
-# 勾配で少しずつ動かさずに, 試しながら探す求める値. 順番, 番号, するかしない
-# か, 整数と, search と書いた課題の連続の値がこれに当たる. ここでは書き方の
-# 確認と, 見つけた値を持つ部分を受け持つ. 探す手順は searcher.py
+# 勾配で少しずつ動かさずに, 試しながら探す求める値 (順番, 番号, するかしないか,
+# 整数, search と書いた連続の値). 探す手順は searcher.py
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Iterator, Mapping, Optional
 
@@ -35,8 +34,7 @@ def double_numbers(needed: bool = True) -> Iterator[None]:
     """
     作る数の型を, 使う間だけ倍精度 (float64) にする関数
 
-    試しながら探す課題では, 条件を守ったかをぴったり判定する. 単精度の丸めを
-    許すと, 大きい数の条件で, 1 や 2 の違いを見逃す
+    試しながら探す課題では, 条件を守ったかをぴったり判定する
 
     Parameters
     ----------
@@ -82,8 +80,7 @@ def is_rounded(value: Any) -> bool:
     """
     単精度に丸めた跡のある値かを返す関数
 
-    丸めた値で条件を判定するときは, 守れたとみなす幅を広げる. 個数や金額の
-    ように, 単精度でもずれずに表せる整数だけの値は当てはまらない
+    丸めた値で条件を判定するときは, 守れたとみなす幅を広げる
 
     Parameters
     ----------
@@ -214,8 +211,7 @@ def search_settings(unknowns: Mapping[str, Mapping]) -> dict:
     """
     求める値の設定を, 探す部品 (Search) の書き方に直す関数
 
-    連続の値は勾配で学習する場合と同じく, 範囲を -1 から 1 に直した値を
-    探す. 複素数は実部と虚部の 2 つの値にする
+    連続の値は範囲を -1 から 1 に直して探し, 複素数は実部と虚部に分ける
 
     Parameters
     ----------
@@ -249,8 +245,7 @@ def search_settings(unknowns: Mapping[str, Mapping]) -> dict:
 
 
 class Plan(Unknowns):
-    # 試しながら探した値を持つ部分. 勾配で動かす変数は無く, チェックポイント
-    # に残るように, これまでで最も良い値をバッファで持つ
+    # 試しながら探した値を持つ部分. これまでで最も良い値をバッファで持つ
     def __init__(self, settings: Mapping[str, Mapping], seed: int = 0):
         # 親クラスのコンストラクタを呼び出す (勾配で動かす変数は無し)
         super(Plan, self).__init__({}, seed)
@@ -277,7 +272,7 @@ class Plan(Unknowns):
         Returns
         ----------
         samples: list[dict]
-            組ごとの, 名前から値 (探す部品が渡す値と同じ形)
+            組ごとの, 名前から値
         """
         variables = check_variables(self.searched)
         values = to_values(variables, random_batch(
@@ -390,7 +385,7 @@ def search_errors(definition: Mapping) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     unknowns = definition.get("unknowns") or {}
     searching = wants_search(definition)
@@ -452,7 +447,7 @@ def kind_errors(name: str, item: Mapping, searching: bool) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     kinds = [kind for kind in KINDS if is_written(item.get(kind))]
     if len(kinds) > 1:
@@ -505,7 +500,7 @@ def option_errors(definition: Mapping, continuous: bool) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     given = definition.get("search")
     if is_written(given) and given is not True and (
@@ -541,8 +536,7 @@ def sample_errors(
     """
     無作為に選んだ組で全ての式を計算し, 直す所を返す関数
 
-    計算できない値になる組が混ざるのは, 探すときに避けるので構わない. どの組
-    でも計算できない式だけを伝える
+    どの組でも計算できない式だけを伝える (混ざるのは探すときに避ける)
 
     Parameters
     ----------
@@ -558,7 +552,7 @@ def sample_errors(
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     place, advice = count_texts(batch, split, bool(composition.places))
     unknowns = list(composition.settings["unknowns"])
@@ -570,8 +564,7 @@ def sample_errors(
         if not composition.names_in(formula) & set(unknowns)
     ]
 
-    # 有限の値になった式から順に除き, 残った式を伝える. 途中の量は使う行の数
-    # だけエラーになるので, 起きた行ごとに 1 回だけ伝える
+    # 有限の値になった式から順に除き, 残った式を行ごとに 1 回だけ伝える
     waiting, rows = {**formulas, **composition.measures}, set()
     for values in joint.unknowns.samples(0, TRIALS):
         if not waiting:

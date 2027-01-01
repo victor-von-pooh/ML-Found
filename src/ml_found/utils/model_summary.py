@@ -14,8 +14,7 @@ def summarize_model(model: nn.Module) -> list[dict]:
     """
     モデルのパラメータとバッファを 1 つずつ表にする関数
 
-    print(model) では中身が分からない層 (外部ライブラリの層など) も,
-    nn.Module のパラメータやバッファとして持つものは名前と形が残る
+    print(model) で中身が分からない層も, 名前と形が残る
 
     Parameters
     ----------
@@ -51,9 +50,8 @@ def summarize_model(model: nn.Module) -> list[dict]:
 
         return module
 
-    # パラメータ, バッファの順に 1 行ずつ作成
-    # 重みの共有 (同じ層を 2 回使う, 入力と出力の埋め込みを共有するなど) も
-    # 分かるように, 同じテンソルの 2 つ目以降の名前も最初の名前付きで出力
+    # パラメータ, バッファの順に 1 行ずつ作成.
+    # 重みの共有が分かるよう, 2 つ目以降の名前も最初の名前付きで出力
     rows = []
     first_names: dict[int, str] = {}
     entries = [

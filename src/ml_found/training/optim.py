@@ -202,9 +202,7 @@ def requires_closure(optimizer: optim.Optimizer) -> bool:
     """
     Optimizer の step が loss を計算し直す closure を必要とするかを判定する関数
 
-    次の順に決める. クラスの属性 requires_closure (自作のクラスが宣言する),
-    torch の Optimizer の仕様 (LBFGS), step のシグネチャ (closure が既定値の
-    無い引数かどうか)
+    クラスの属性 requires_closure, torch の仕様, step のシグネチャの順に決める
 
     Parameters
     ----------
@@ -226,9 +224,8 @@ def class_uses_gradients(optimizer_cls: type) -> bool:
     """
     Optimizer のクラスが勾配を使うかを判定する関数
 
-    Nelder-Mead 法のような勾配を使わない Optimizer は, クラスの属性
-    uses_gradients = False で宣言する. その場合 ML-Found は逆伝播をせず,
-    loss だけを求める closure を step に渡す
+    勾配を使わない Optimizer は, クラスの属性 uses_gradients = False で
+    宣言する. ML-Found は逆伝播をせず, loss だけの closure を step に渡す
 
     Parameters
     ----------
@@ -311,8 +308,7 @@ def named_views(cfg: DictConfig) -> list[tuple[str, DictConfig]]:
     optimizers の名前ごとに, optimizer と scheduler の 1 組を持つ config を
     作る関数
 
-    1 つの Optimizer の場合の確認 (check_optim_config など) を, 名前ごとに
-    そのまま使うために使う
+    1 つの Optimizer の場合の確認を, 名前ごとにそのまま使うために作る
 
     Parameters
     ----------
@@ -325,7 +321,7 @@ def named_views(cfg: DictConfig) -> list[tuple[str, DictConfig]]:
         名前と, optimizer, scheduler, trainer を持つ config の組 (書いた順)
     """
     # 名前ごとに optimizer と scheduler を差し替えた config を作成
-    # 新しい config には他の項目が無いので, 値の参照 (${...}) は元の config で解決
+    # (他の項目が無いので, 値の参照は元の config で解決)
     views = []
     for name, entry in cfg.optimizers.items():
         view = OmegaConf.create({
@@ -356,8 +352,7 @@ def check_named_optimizers(cfg: DictConfig) -> None:
     ----------
     None
     """
-    # Scheduler は一番上の scheduler ではなく, Optimizer ごとの scheduler に記述
-    # (既定値から変えた項目があればエラー)
+    # Scheduler は Optimizer ごとの scheduler に書く (一番上は既定値のまま)
     top = OmegaConf.to_container(cfg.scheduler)
     if top != {
         "name": None, "params": {}, "interval": "epoch",
@@ -381,8 +376,8 @@ def check_named_optimizers(cfg: DictConfig) -> None:
                 f"属性の名前) を 1 つ以上書いてください: {modules}"
             )
 
-        # loss ごとに勾配を求めて更新するので, closure が必要なものと
-        # 勾配を使わないものは不可
+        # loss ごとに勾配を求めるので, closure が必要なものと勾配を使わない
+        # ものは不可
         with named_errors(str(name)):
             optimizer_cls = resolve_optimizer_class(entry.name)
         if class_requires_closure(optimizer_cls) or not class_uses_gradients(
@@ -427,7 +422,6 @@ def check_optim_config(cfg: DictConfig) -> None:
         return
 
     # Optimizer のクラスが見つかり, Optimizer であることの確認
-    # 自分で作った Optimizer を Trainer に渡す場合も config の名前を確認
     resolve_optimizer_class(cfg.optimizer.name)
 
     # 学習率を更新する間隔と warmup の確認
@@ -439,16 +433,14 @@ def check_optim_config(cfg: DictConfig) -> None:
     if cfg.scheduler.name is None:
         return
 
-    # Scheduler のクラスを取得し, ReduceLROnPlateau は間隔と向きの組み合わせを確認
-    # mode を省略した場合は build_scheduler と同じく trainer.mode を使用
+    # ReduceLROnPlateau は間隔と向きを確認 (mode の既定は trainer.mode)
     scheduler_cls = resolve_scheduler_class(cfg.scheduler.name)
     if issubclass(scheduler_cls, optim.lr_scheduler.ReduceLROnPlateau):
         plateau_mode = cfg.scheduler.params.get("mode", cfg.trainer.mode)
         check_plateau(interval, plateau_mode, cfg.trainer.mode)
 
 
-# warmup と組み合わせられない Scheduler (指標で変えるものと, 自分で上げ下げ
-# するもの)
+# warmup と組み合わせられない Scheduler
 NO_WARMUP_SCHEDULERS = (
     optim.lr_scheduler.ReduceLROnPlateau, optim.lr_scheduler.OneCycleLR,
     optim.lr_scheduler.CyclicLR
@@ -530,8 +522,7 @@ def check_scheduler(
         check_plateau(interval, scheduler.mode, mode)
 
 
-# 値に auto と書くと, 学習全体のステップ数 (interval が epoch ならエポック数,
-# step ならエポック数 × バッチ数) で補う Scheduler の引数
+# 値に auto と書くと, 学習全体のステップ数で補う Scheduler の引数
 AUTO_TOTAL_PARAMS = {
     optim.lr_scheduler.CosineAnnealingLR: ("T_max",),
     optim.lr_scheduler.LinearLR: ("total_iters",),
@@ -617,9 +608,7 @@ def missing_data_size_params(cfg: DictConfig) -> list[str]:
     """
     データの量で決まる Scheduler の引数のうち, config に無いものを返す関数
 
-    OneCycleLR の epochs と steps_per_epoch (total_steps が無い場合) と,
-    auto と書いた引数 (CosineAnnealingLR の T_max など) が対象. Trainer が
-    学習を始めるときに, 学習用データのバッチ数から補う
+    OneCycleLR の epochs と steps_per_epoch, auto と書いた引数が対象
 
     Parameters
     ----------
@@ -718,8 +707,7 @@ def step_scheduler(
     metric: Optional[float] = None
         ReduceLROnPlateau が改善を判定するための指標の値
     judged: bool = True
-        指標で判定するエポックか. False の場合 (検証しないエポック) は
-        ReduceLROnPlateau だけ更新せず, 他の Scheduler は更新
+        指標で判定するエポックか. False では ReduceLROnPlateau だけ更新しない
 
     Returns
     ----------
@@ -736,8 +724,7 @@ def step_scheduler(
         scheduler.step(metric, judged)
         return
 
-    # ReduceLROnPlateau は指標の値を見て学習率を下げるので値の受け渡し
-    # 判定しないエポックは指標が無いので更新なし
+    # ReduceLROnPlateau は指標の値を渡す (判定しないエポックは更新なし)
     if isinstance(scheduler, optim.lr_scheduler.ReduceLROnPlateau):
         if not judged:
             return
@@ -752,9 +739,7 @@ def try_build_optim(cfg: DictConfig, device: torch.device) -> None:
     """
     config の Optimizer と Scheduler を, 仮のパラメータで作れるかを確かめる関数
 
-    範囲を持たない引数や組み合わせのエラー (PyTorch が作るときに出すエラー) を,
-    出力先を作る前に見つけるために使う. データの量で決まる Scheduler の引数は
-    仮の値で補う
+    PyTorch が作るときに出すエラーを, 出力先を作る前に見つけるために使う
 
     Parameters
     ----------
@@ -775,7 +760,6 @@ def try_build_optim(cfg: DictConfig, device: torch.device) -> None:
         return
 
     # 値の決まっていない引数 (???) がある場合は, 範囲の確認と同じく対象外
-    # (解決できない補間は, その前の確認でエラー)
     sections = [cfg.optimizer]
     if cfg.scheduler.name is not None:
         sections.append(cfg.scheduler)
@@ -787,8 +771,7 @@ def try_build_optim(cfg: DictConfig, device: torch.device) -> None:
         except Exception:
             return
 
-    # 学習と同じデバイスの仮のパラメータで Optimizer を作成
-    # 作るときの警告は学習の本番でも出るので, ここでは非表示
+    # 仮のパラメータで Optimizer を作成 (警告は本番でも出るので非表示)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
@@ -827,10 +810,7 @@ def portable_state(value: Any) -> Any:
     Scheduler の状態を, 任意のコードを動かさない読み方 (weights_only) で
     開ける値だけに直す関数
 
-    PyTorch 2.2 の OneCycleLR は補間の関数 (anneal_func) を, MultiStepLR は
-    Counter (milestones) を状態に入れ, どちらも入ったままでは開けない. 関数は
-    除き (読み込むと config から作った Scheduler の関数が残る), Counter は普通の
-    辞書にする (load_scheduler_state で戻す)
+    関数は除き, Counter は普通の辞書にする (load_scheduler_state で戻す)
 
     Parameters
     ----------

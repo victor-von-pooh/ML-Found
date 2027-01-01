@@ -1,8 +1,6 @@
-# 値が良くなる途中で学習が終わったかを調べる部分. 学習の計算は変えない. 値を直
-# 接求める課題では, 学習の途中の求める値を 1 回だけ写しておき, 学習の後の値と比
-# べる. モデルを学習する課題では, 確認に使う値の記録を見る. モデルやデータと一緒
-# に求める 1 つの数は答えに届いた後も揺れるので, エポックごとに写しておき, 同
-# じ向きに動き続けていたかを見る
+# 値が良くなる途中で学習が終わったかを調べる部分. 値を直接求める課題では学習の途
+# 中の値を 1 回写して後の値と比べ, モデルを学習する課題では確認に使う値の記録を見
+# る. モデルと一緒に求める数は, エポックごとに写して動きの向きを見る
 import ast
 import math
 import statistics
@@ -20,35 +18,30 @@ if TYPE_CHECKING:
     from ml_found.compose.definition import Composition, Term
     from ml_found.compose.parts import Unknowns
 
-# 学習がこの割合だけ進んだときの値を写す. 半分だと, その後で答えに届いた課題も
-# 途中とみなし, 0.7 からだと, 学習率が小さくて動かないだけの課題を見逃した
+# 学習がこの割合だけ進んだときの値を写す
 SINCE = 0.6
 
-# 写した後に求める値が動いた量 (範囲を -1 から 1 に直した値の, 二乗平均の平方根)
-# と, 読む値の変わった割合. 両方がこれより大きければ, 動いている途中とみなす.
-# 届いている課題では, 動いた量が 0.004 以下か, 変わった割合が 0.5% 以下だった
+# 写した後に求める値が動いた量と, 読む値の変わった割合. 両方がこれより大きけれ
+# ば, 動いている途中とみなす
 MOVED = 0.01
 CHANGED = 0.01
 
-# 0 に近づく値 (残ったずれなど) は割合では比べられないので, 最初のエポックの値の
-# この割合より小さい変わり方は, 変わっていないとみなす
+# 0 に近づく値は割合では比べられないので, 最初のエポックの値のこの割合より小さい
+# 変わり方は, 変わっていないとみなす
 SMALL = 1e-3
 
-# 写した後に答えに届いて止まった課題を除くために, 残りの後ろ半分でも, 上の 2 つに
-# この割合を掛けた量より大きく変わっているかを見る
+# 写した後に止まった課題を除くために, 残りの後ろ半分でも上の 2 つにこの割合を掛
+# けた量より大きく変わっているかを見る
 LATE = 0.1
 
-# モデルを学習する課題で, 値を見始める所 (学習の長さの割合). 学習率をだんだん下
-# げる課題では, 終わりの方だけを見ると, 学習が足りなくても値が動かない
+# モデルを学習する課題で, 値を見始める所 (学習の長さの割合)
 GROWTH_SINCE = 0.4
 
-# その後に値が良くなった量が, 値の大きさのこの割合以上なら, 良くなり続けている
-# 途中とみなす. 1 に近い割合や, 大きな定数を足した値は大きく良くなっても値の
-# 大きさとの比が小さいので, 最初の記録から良くなった量のこの割合以上でもよい
+# その後に値が良くなった量が, 値の大きさのこの割合以上なら, 良くなり続けている途
+# 中とみなす
 GROWN = 0.03
 
-# 0 に近い値は小さな揺れでも値の大きさとの比が大きくなるので, 最初の記録から
-# 良くなった量の, この割合より小さい良くなり方は数えない
+# 最初の記録から良くなった量の, この割合より小さい良くなり方は数えない
 TRIVIAL = 0.002
 
 # 良くなった量が, 揺れ (直線を当てはめた残りの標準偏差) のこの倍に届かなければ,
@@ -64,12 +57,11 @@ SMOOTHED_SHARE = 0.05
 DRIFT_MARKS = (0.4, 0.55, 0.7, 0.85, 1)
 
 # 区間で動いた量が, その間の学習率の合計のこの割合以上なら, 押され続けているとみ
-# なす. 勾配の大きさで割る Optimizer が 1 回に動かす量はほぼ学習率までなので, 答
-# えが遠い値では 1 に近く, 答えのまわりで揺れる値では 0 に近い
+# なす
 PUSHED = 0.4
 
-# 揺れているだけの値でも, 更新が少ないと, たまたま一方向に進む. 進む割合の散らば
-# りは 1 / sqrt(更新の回数) なので, そのこの倍より小さい動きは数えない
+# 揺れているだけの値でも更新が少ないと一方向に進むので, 散らばり
+# (1 / sqrt(更新の回数)) のこの倍より小さい動きは数えない
 WANDERED = 3
 
 
@@ -77,7 +69,8 @@ class Midway(NamedTuple):
     """
     学習の途中で写した求める値
 
-    epoch は写したエポック, values は名前から, 範囲を直した値
+    - epoch: 写したエポック
+    - values: 名前から, 範囲を直した値
     """
 
     epoch: int
@@ -88,7 +81,8 @@ class Ending(NamedTuple):
     """
     値が動いているか, 良くなり続けている途中で学習が終わったかの読み方
 
-    note は結果の読み方の文, rows はその値の行. 途中でなければどちらも空
+    - note: 結果の読み方の文
+    - rows: その値の行
     """
 
     note: str = ""
@@ -99,8 +93,9 @@ class Mark(NamedTuple):
     """
     エポックの終わりに写した, モデルやデータと一緒に求める数
 
-    epoch はエポック, steps は更新の回数, rates は名前から, それまでの学習率の合
-    計, values は名前から, 範囲を直した値 (複素数は実部と虚部に分ける)
+    - epoch, steps: エポックと更新の回数
+    - rates: 名前から, それまでの学習率の合計
+    - values: 名前から, 範囲を直した値
     """
 
     epoch: int
@@ -210,7 +205,7 @@ def is_shaken(composition: "Composition", data: Iterable[str]) -> bool:
     Returns
     ----------
     shaken: bool
-        小さくする式と満たす式のどれかが, モデル, 点, データ, 乱数を使えば True
+        揺れる課題なら True
     """
     moving = composition.moving(data)
     shaken = any(composition.uses(term.formula) & moving
@@ -223,7 +218,7 @@ def moves_model(composition: "Composition", term: "Term") -> bool:
     """
     式の値を小さくするときに, 学習するモデルも動くかを返す関数
 
-    stop で囲んだ部分は値だけを使うので, その中のモデルは動かない
+    stop で囲んだ部分のモデルは動かない
 
     Parameters
     ----------
@@ -266,9 +261,7 @@ def telling_names(
     """
     使う人が答えの大きさを見当付けられる, 1 つの数の名前を集める関数
 
-    モデルと一緒に動く式の中の値 (誤差の重み, 縮めた数の並びの向きなど) は学習
-    の中で意味が決まる. 始めの値や範囲を書けないので除く. 方程式の係数はモデル
-    と一緒に動いても意味が決まっている
+    モデルと一緒に動く式の中の値は, 始めの値や範囲を書けないので除く
 
     Parameters
     ----------
@@ -306,8 +299,7 @@ def is_steady(composer: "Composer", data: Iterable[str]) -> bool:
     Returns
     ----------
     steady: bool
-        モデル, 点, データ, 乱数を使う課題は答えに届いても値が揺れるので
-        False. 条件だけの課題も, 守れていればその値が答えなので False
+        調べられるなら True
     """
     composition, joint = composer.composition, composer.model
     if is_shaken(composition, data):
@@ -324,8 +316,6 @@ def is_steady(composer: "Composer", data: Iterable[str]) -> bool:
 def gave_up(composer: "Composer") -> bool:
     """
     強さを上げてやり直しても守れない条件が残ったかを返す関数
-
-    エポックを増やしても守れないので, 条件の文だけを伝える
 
     Parameters
     ----------
@@ -366,7 +356,7 @@ def has_moved(composer: "Composer", midway: Midway) -> bool:
     unknowns, moved = composer.model.unknowns, False
     for name, value in unknowns.scaled.items():
         gap = value.detach() - midway.values[name].to(value.device)
-        # 始めの値の違う組を同時に解いたときは, 答えに使う組だけを見る
+        # 組を同時に解いたときは, 答えに使う組だけを見る
         if composer.starts is not None:
             gap = gap[int(unknowns.leader)]
         moved = moved or float(gap.abs().square().mean().sqrt()) > MOVED
@@ -377,8 +367,6 @@ def has_moved(composer: "Composer", midway: Midway) -> bool:
 def nearest(points: list[tuple[int, float]], epoch: float) -> float:
     """
     エポックに一番近い記録の値を返す関数
-
-    検証を何エポックかごとにする課題では, 写したエポックの記録が無い
 
     Parameters
     ----------
@@ -432,7 +420,7 @@ def changed_reading(
     """
     学習の終わりに一番大きい割合で変わった, 読む値を返す関数
 
-    確認に使う値を先に見て, 変わったものが無ければ, 小さくする式の値を見る
+    確認に使う値を先に見て, 無ければ小さくする式の値を見る
 
     Parameters
     ----------
@@ -444,8 +432,7 @@ def changed_reading(
     Returns
     ----------
     reading: Optional[dict[str, Any]]
-        名前, 値の種類, 写したエポックと最後のエポック, それぞれの値 (無けれ
-        ば None)
+        名前, 値の種類, 写したエポックと最後のエポック, それぞれの値
     """
     composition, records = composer.composition, composer.history.records
     end = records[-1]["epoch"]
@@ -494,7 +481,7 @@ def moving_ending(composer: "Composer", data: Iterable[str]) -> Ending:
         読み方 (途中でなければ空)
     """
     midway = composer.midway
-    # 写す前の時点を答えに選んだ課題では, 後の動きは答えと関係が無い
+    # 写す前の時点を答えに選んだなら, 後の動きは答えと関係が無い
     best = composer.checkpoint.best_epoch
     if midway is None or 0 < best <= midway.epoch \
             or not is_steady(composer, data) or gave_up(composer) \
@@ -527,7 +514,7 @@ def drifting_ending(composer: "Composer") -> Ending:
     Returns
     ----------
     ending: Ending
-        読み方 (途中でないか, 調べる数が無ければ空)
+        読み方 (途中でなければ空)
     """
     trail = composer.trail
     if trail is None or not trail.marks or gave_up(composer) or (
@@ -538,8 +525,7 @@ def drifting_ending(composer: "Composer") -> Ending:
     marks = [min(trail.marks, key=lambda mark: abs(mark.epoch - part * until))
              for part in DRIFT_MARKS]
 
-    # 終わりの 2 つの区間より前の時点を答えに選んだ課題では, 後の動きは答えと関
-    # 係が無い
+    # 終わりの区間より前の時点を答えに選んだなら, 後の動きは関係が無い
     if 0 < composer.checkpoint.best_epoch <= marks[-3].epoch:
         return Ending()
     names = [name for name in trail.scaled if is_drifting(marks, name)]
@@ -571,7 +557,7 @@ def is_drifting(marks: Sequence[Mark], name: str) -> bool:
     Returns
     ----------
     drifting: bool
-        押され続けていて, 値の大きさに比べて小さくない量だけ動いていれば True
+        押され続けていれば True
     """
     pushes = []
     for before, after in zip(marks, marks[1:]):
@@ -599,15 +585,14 @@ def goodness_of(
     Parameters
     ----------
     side: Optional[str]
-        良い向き (lower か higher. 書いていなければ None)
+        良い向き (lower か higher. 無ければ None)
     known: Optional[float]
-        既に分かっている最良の値 (書いていなければ None)
+        既に分かっている最良の値 (無ければ None)
 
     Returns
     ----------
     goodness: Optional[Callable[[float], float]]
-        値を直す関数. 向きが無ければ, 分かっている値に近いほど良いとみなす. ど
-        ちらも無い値は良くなったかが分からないので None
+        値を直す関数 (向きも分かっている値も無ければ None)
     """
     if side is not None:
         sign = 1 if side == "higher" else -1
@@ -625,8 +610,7 @@ def growth_of(
     """
     値が, 学習の終わりまで良くなり続けていたかを調べる関数
 
-    前と後の値は前後のエポックの記録でならす. たまたま良かったエポックを, 良
-    くなったとみなさないため
+    たまたま良かったエポックを数えないように, 前後の記録でならす
 
     Parameters
     ----------
@@ -638,8 +622,8 @@ def growth_of(
     Returns
     ----------
     growth: Optional[dict[str, float]]
-        前と後のエポック (since, until), 前と後の値 (before, after), 値の大きさ
-        に対する良くなった割合 (share). 良くなり続けていなければ None
+        since, until, before, after, share を持つ辞書. 良くなり続けていな
+        ければ None
     """
     count, values = len(points), [value for _, value in points]
     if count < FEWEST or not all(map(math.isfinite, values)):
@@ -654,7 +638,7 @@ def growth_of(
     gain = goodness(after) - goodness(before)
     total = goodness(after) - goodness(values[0])
 
-    # 見始めてからの揺れ. 直線を当てはめた残りから測る
+    # 見始めてからの揺れを, 直線を当てはめた残りから測る
     epochs = [epoch for epoch, _ in points[middle - 1:]]
     tail = values[middle - 1:]
     slope, start = statistics.linear_regression(epochs, tail)
@@ -662,7 +646,7 @@ def growth_of(
         value - slope * epoch - start for epoch, value in zip(epochs, tail)
     )
 
-    # 途中で止まった値を除くために, 残りの後ろ半分でも良くなっているかを見る
+    # 途中で止まった値を除くために, 後ろ半分でも良くなっているかを見る
     least = min(max(GROWN * size, TRIVIAL * total), GROWN * total)
     late = goodness(after) - goodness(half)
     if not (0 < gain <= total and gain >= max(least, SHAKEN * shake)
@@ -679,7 +663,7 @@ def growing_ending(composer: "Composer") -> Ending:
     モデルを学習する課題で, 確認に使う値が良くなり続けている途中で学習が終わっ
     たかの読み方を返す関数
 
-    結果が悪いとは限らず, 長くしても良くならないこともあるので, 警告にはしない
+    結果が悪いとは限らないので, 警告にはしない
 
     Parameters
     ----------
@@ -689,7 +673,7 @@ def growing_ending(composer: "Composer") -> Ending:
     Returns
     ----------
     ending: Ending
-        読み方 (途中でないか, モデルを学習しない課題なら空)
+        読み方 (途中でなければ空)
     """
     composition, found = composer.composition, []
     settings, known = composition.settings, composition.known()
@@ -705,7 +689,7 @@ def growing_ending(composer: "Composer") -> Ending:
         if growth is not None:
             found.append({"name": name, "kind": "確認に使う値", **growth})
 
-    # 値を見始める前の時点を答えに選んだ課題では, 後の値は答えと関係が無い
+    # 見始める前の時点を答えに選んだなら, 後の値は関係が無い
     best = composer.checkpoint.best_epoch
     found = [row for row in found if not 0 < best <= row["since"]]
     if not found:

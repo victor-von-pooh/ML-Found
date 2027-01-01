@@ -1,23 +1,14 @@
 # 自動で組むモデルが受け取る値と, 答えの大きさを, 学習の前に測ってそろえる部分.
-# 300 前後の温度や 0.01 ほどの波形をそのまま渡すか答えさせると, 学ぶのがとても遅い
-# か, いつも平均を答える所で止まる
-#
-# 測るのは学習用のデータだけ. 決めた平均と幅はモデルの入口と出口の部品
-# (op.Standardize) に入れる. 重みと一緒に保存されるので, 推論でも, 途中からの再開
-# でも, 良かった時点の重みに戻しても, 学習のときと同じ値で計算できる
+# 測るのは学習用のデータだけで, 決めた平均と幅はモデルの入口と出口の部品
+# (op.Standardize) に入れる
 #
 # 大きさが 1 ほどの列には何もしない. ほかに, 次の値にも何もしない
-# - 学習するモデルや求める値から計算する値 (ほかのモデルが作った特徴など). 学習の
-#   間に大きさが変わるので, 学習の前に測った大きさは合わない. 本物と作り物の両方を
-#   受け取るモデルでは, 本物だけで測る. 作り物は学習が進むと本物の大きさに近づく
-#   ため. 繰り返しで自分の答えをまた受け取るモデルでは測らない
+# - 学習するモデルや求める値から計算する値
 # - 範囲の点 (座標). 範囲を書けば, モデルが -1 から 1 に直す
 # - 整数の番号
 # - 前に学習した重みと一緒に, 平均と幅も読んだモデル
 #
-# 答えはモデルの値がそのまま正解と比べられている所だけでそろえる (mse(f(x), y) な
-# ど). 正解はデータか乱数から計算する値に限る. 受け取った値に足してから比べる形,
-# 方程式の残差, 確率や種類を答える形では, モデルの値の大きさを正解から決められない
+# 答えは, モデルの値がそのまま正解と比べられている所だけでそろえる
 import ast
 from functools import partial
 import math
@@ -45,40 +36,26 @@ if TYPE_CHECKING:
     from ml_found.compose.parts import Joint
 
 # 大きさが 1 ほどとみなす幅の範囲と, 平均が 0 から離れてもよい量 (幅の何倍か).
-# 外れている列だけをそろえる. 0 と 1 の印の幅は 1/2 以下なので, 1 の割合に関わら
-# ず, いつもそろえる
+# 外れている列だけをそろえる
 NARROW, WIDE, APART = 1 / 2, 2.0, 3.0
 
-# 答えの列は幅が EVEN になるようにそろえる. モデルが 1 回の更新で動かす量は答え
-# の大きさに依らないので, 幅が大きいほど学ぶのが遅い. 小さすぎると, 答えが先に正解
-# へ近づき, 一緒に求める値が決まる前に止まる. 4 つの課題で答えの幅を 0.0003 から 20
-# まで変えると, 誤差の一番小さい幅は 0.01 から 2 まで, 課題ごとに違った. 1/2 なら,
-# 一番悪い課題でも, その課題の一番小さい誤差の 3 倍以内に収まる. 1 では 4 倍になる
-#
-# 幅が SMALL から WIDE までの列は触らない. 大きさが 1 ほどの課題の結果を変えないた
-# め. そのままの誤差は 1/2 にそろえたときの 3.3 倍までだった
+# 触らない幅の下限と, 答えの列をそろえる幅. 幅が SMALL から WIDE までの列は, 大き
+# さが 1 ほどの課題の結果を変えないように触らない
 SMALL, EVEN = 1 / 4, 1 / 2
 
-# 正解との差を小さくする式の, 学習を始める前の値が, そろえるとこの倍より大きくなる
-# なら, そろえない. 層に切片の無いモデル (複素数のモデルなど) に小さい値を渡すと,
-# 出す値も小さく, 正解も小さければ始めから近い. そろえると 1 ほどの値から始まり,
-# 小さい値まで下げることに更新を使い切る. そろえて良くなる課題では 1.34 倍までし
-# か増えず, 悪くなる課題では 5,000 倍になった
+# 正解との差を小さくする式の, 学習を始める前の値が, そろえるとこの倍より大きくな
+# るなら, そろえない
 LOOSE = 4.0
 
-# ほとんどが同じ値で, たまに違う列 (めったに 1 にならない印, 盤面の 1 か所だけの印
-# など) の, そろえた後の違う値の大きさ. 幅がとても小さいので, 幅で割ると 1 が 10
-# や 100 になり, 件の少ない違う値の側を学べなくなる. 印では, 1 の割合が 7 % より
-# 少ないと, 幅の代わりにこちらで割る
+# ほとんどが同じ値で, たまに違う列の, そろえた後の違う値の大きさ. 幅で割ると, 件
+# の少ない違う値の側を学べなくなるため
 RARE = 4.0
 
 # 測る件の数. 全体から同じ間隔で選ぶ
 ITEMS = 512
 
 # 幅が, 平均のこの割合より小さい列と, 一番広い列のこの割合より小さい列はいつも同
-# じ値とみなす. 割ると, 計算の誤差や, 学習の後に来る少し違う値がとても大きくなるの
-# で, 割らない. 値が 0 から離れていれば平均だけを引く. いつも 300 の列を渡すと, ほ
-# かの列からも学べなくなるため
+# じ値とみなす. 割ると計算の誤差がとても大きくなるので, 平均だけを引く
 FLAT, THIN = 1e-5, 1e-7
 
 
@@ -89,8 +66,8 @@ class Site(NamedTuple):
 
 
 class Decided(NamedTuple):
-    # 大きさが 1 から離れていた値について決めたこと. モデルと部品 (ノード) の名前, 渡
-    # す式か答えの式, 測った平均と幅, そろえない理由 (そろえたら空)
+    # 大きさが 1 から離れていた値について決めたこと. モデルと部品の名前, 渡す式か
+    # 答えの式, 測った平均と幅, そろえない理由 (そろえたら空)
     model: str
     node: str
     value: str
@@ -111,7 +88,7 @@ class Sizes:
         # 値をそろえる部品を保存
         self.unit = unit
 
-        # 数えた値の数, 合計, 2 乗の合計の入れ物と, 複素数かを用意
+        # 数えた値の数, 合計, 2 乗の合計と, 複素数かを用意
         self.count = self.total = self.square = torch.zeros(
             (), dtype=torch.float64
         )
@@ -125,8 +102,7 @@ class Sizes:
         """
         1 回分の値を, 列かチャンネルごとに足す関数
 
-        数でない値 (値の無い件の NaN など) は数えない. 整数の番号と, 列の数が部品
-        と違う値は足さない (違うことは, モデルが計算するときに伝える)
+        数でない値, 整数の番号, 列の数が部品と違う値は足さない
 
         Parameters
         ----------
@@ -159,9 +135,7 @@ class Sizes:
         if not self.complex:
             self.total = self.total + rows.sum(dim=0)
 
-        # いつもの値は始めの 1 回分の中央値 (複素数は 0). 半分より多くが同じ値の
-        # 列では, その値になる. ほかの列では, 中央値からの離れ方は幅の √2 倍までな
-        # ので, RARE で割ると幅より小さく, 割る数は変わらない
+        # いつもの値は始めの 1 回分の中央値 (複素数は 0)
         if self.usual is None:
             self.usual = rows.new_zeros(size) if self.complex else torch.where(
                 known, rows, torch.nan
@@ -174,8 +148,7 @@ class Sizes:
         """
         引く平均と割る幅を返す関数
 
-        答えの列は幅が SMALL から WIDE までなら幅で割らず, 平均が 0 から離れてい
-        るときに平均だけをそろえる
+        答えの列は, 幅が SMALL から WIDE までなら平均だけをそろえる
 
         Parameters
         ----------
@@ -184,8 +157,7 @@ class Sizes:
         Returns
         ----------
         found: Optional[tuple[torch.Tensor, torch.Tensor]]
-            列かチャンネルごとの, 引く平均と割る数. 大きさが 1 ほどの列は 0 と 1.
-            全ての列がそうか, 1 度も足していないときは None
+            列かチャンネルごとの, 引く平均と割る数. そろえる列が無ければ None
         """
         if not self.count.dim():
             return None
@@ -220,8 +192,7 @@ def standards_in(network: nn.Module) -> dict[str, Standardize]:
     Returns
     ----------
     units: dict[str, Standardize]
-        ノードの名前から部品. 入口のものから並べる. ML-ModelControl の定義から作っ
-        たモデルでなければ空
+        ノードの名前から部品 (入口のものから並べる)
     """
     if not isinstance(network, GraphModel):
         return {}
@@ -265,7 +236,7 @@ def exit_of(network: nn.Module) -> Optional[str]:
     Returns
     ----------
     name: Optional[str]
-        ノードの名前. 値を 2 つ以上出すモデルと, 部品の無いモデルでは None
+        ノードの名前 (無ければ None)
     """
     units = standards_in(network)
     if not units or len(network.spec["outputs"]) != 1:
@@ -290,8 +261,6 @@ class Sites:
     def visit(self, tree: ast.AST, loop: Optional[Loop]) -> None:
         """
         式の中で, モデルを呼ぶ所を探す関数
-
-        途中の量と繰り返しの式も, 1 回ずつたどる
 
         Parameters
         ----------
@@ -370,8 +339,7 @@ def measurable(
     Returns
     ----------
     measurable: bool
-        学習するモデルと求める値を使わず, 範囲の点だけから計算する値でもないなら
-        True
+        使えるなら True
     """
     places = {*composition.places}
     used = composition.reached(tree)
@@ -402,7 +370,7 @@ def scopes_of(
     Returns
     ----------
     scopes: list[Scope]
-        繰り返しの中で変わる値なら, 始めと中ほどと終わりの回の Scope
+        繰り返しの中で変わる値なら, 始めと中ほどと終わりの回の分
     """
     loop, used = site.loop, composition.reached(tree)
     states = [] if loop is None else [
@@ -430,7 +398,7 @@ def written(places: list[tuple[Site, ast.expr]]) -> str:
     Returns
     ----------
     text: str
-        式 (いくつかの所で違う値を渡すなら並べる)
+        式
     """
     text = "、".join(dict.fromkeys(ast.unparse(tree) for _, tree in places))
 
@@ -478,8 +446,7 @@ def without_padding(
     Returns
     ----------
     value: Optional[torch.Tensor]
-        長さの違う列 (sequences の行) を使う式なら, 足した位置を除き, 残りを 1 列
-        に並べた値. 足した位置が, 値のどこにあるか分からなければ None
+        0 を除いた値. 足した位置が分からなければ None
     """
     used = composition.reached(tree)
     masks = [scope[name + MASK] for name in composition.settings["sequences"]
@@ -499,8 +466,6 @@ def gaps(
 ) -> dict[str, float]:
     """
     正解との差を小さくする式の, 今の重みでの値を計算する関数
-
-    いつも同じ 1 回分と同じ乱数で計算し, モデルの状態は変えない
 
     Parameters
     ----------
@@ -551,8 +516,7 @@ def worse_text(before: dict[str, float], after: dict[str, float]) -> str:
     Returns
     ----------
     text: str
-        理由. 増える式が無ければ空の文字. 0 以下の値と有限でない値からは, 何倍に
-        なったかが分からないので, そろえる前がそうなら比べない
+        理由 (増える式が無ければ空の文字)
     """
     for name, old in before.items():
         new = after.get(name, math.nan)
@@ -573,17 +537,14 @@ def standardize(
     受け取る値と正解の平均と幅を学習用のデータで測り, モデルの入口と出口に入れる
     関数
 
-    そろえる値が無ければ, モデルは 1 つも変わらない. 測るときに引く乱数で, 学習で
-    引く乱数が変わることもない
-
     Parameters
     ----------
     composition: Composition
         並べた行
     joint: Joint
-        学習を始める前のモデルと求める値 (入口と出口の部品に平均と幅を入れる)
+        学習を始める前のモデルと求める値
     loader: Any
-        学習用の値を順に返すもの (loaders_of が返す train)
+        学習用の値を順に返すもの
     data: Iterable[str]
         渡したデータの名前
     seed: int
@@ -592,7 +553,7 @@ def standardize(
     Returns
     ----------
     decided: list[Decided]
-        大きさが 1 から離れていた値と, 測れなかった値ごとの, 決めたこと
+        値ごとの, 決めたこと
     """
     data = [*data]
     asked = {**asked_answers(composition, joint, data),
@@ -612,7 +573,7 @@ def standardize(
                     for each in values(scope):
                         sizes.add(each)
                 except FormulaError as error:
-                    # 測れなくても, 今までと同じように学習はできる
+                    # 測れなくても学習はできる
                     decided.append(Decided(
                         *key, value, reason=f"大きさを測れないため: {error}"
                     ))
@@ -639,25 +600,21 @@ def settle(
     """
     平均と幅を入れ, 始めの誤差が大きく増えるものは元に戻す関数
 
-    始めは全てを一緒に入れて比べ, 増えるときだけ, モデルごと, 部品ごとに分けて比べ
-    る. 大きい値を受け取って大きい答えを出すモデルに出口だけを入れるか, 温度を答え
-    るモデルにだけ入れて, その温度を受け取るモデルには入れないと, 全てを入れれば増
-    えない誤差が大きく増えるため
+    始めは全てを一緒に入れ, 増えるときだけモデルごと, 部品ごとに分けて比べる
 
     Parameters
     ----------
     joint: Joint
         学習を始める前のモデルと求める値
     found: dict[tuple[str, str], tuple[torch.Tensor, torch.Tensor]]
-        モデルと部品のノードの名前から, 平均と幅. 部品ごとに分けたときは, この順
-        に入れる
+        モデルと部品のノードの名前から, 平均と幅
     measure: Callable[[], dict[str, float]]
         正解との差を小さくする式の, 今の値を返す関数
 
     Returns
     ----------
     reasons: dict[tuple[str, str], str]
-        モデルと部品のノードの名前から, 元に戻した理由. 戻していなければ空の文字
+        モデルと部品のノードの名前から, 元に戻した理由 (戻していなければ空)
     """
     groups, reasons = [[*found]] if found else [], {}
     while groups:
@@ -697,10 +654,7 @@ def asked_inputs(
     Returns
     ----------
     asked: dict[tuple[str, str], Asked]
-        モデルと, 入口の部品の名前から, 測る値. 前に学習した重みと一緒に平均と幅を
-        読んだモデルと, 追いかけるモデルは入れない. 値を今のモデルで作り替える課題
-        (remake) では, どの値がモデルの出した値かを式から見分けられないので, 何も
-        選ばない
+        モデルと, 入口の部品の名前から, 測る値
     """
     if composition.remake is not None:
         return {}
@@ -776,8 +730,7 @@ def asked_answers(
     Returns
     ----------
     asked: dict[tuple[str, str], Asked]
-        モデルと, 出口の部品の名前から, 測る値. 前に学習した重みと一緒に平均と幅を
-        読んだモデルと, 値を今のモデルで作り替える課題のモデルは入れない
+        モデルと, 出口の部品の名前から, 測る値
     """
     if composition.remake is not None:
         return {}
@@ -861,8 +814,7 @@ def standard_rows(
     """
     入口と出口でそろえる値の一覧を, run.json に残す形で返す関数
 
-    学習を始めるときに呼ぶ. 再開元か, 始めに読んだ重みの平均と幅で, 学習の前に測っ
-    た値が置き換わっていれば, 置き換わった後の値を返す
+    読んだ重みの平均と幅で置き換わっていれば, 置き換わった後の値を返す
 
     Parameters
     ----------
@@ -874,10 +826,14 @@ def standard_rows(
     Returns
     ----------
     rows: list[dict[str, Any]]
-        値ごとの, model (モデルの名前), place (渡す値は input, 答えは output),
-        value (渡す値か答えの式), used (そろえたか), mean と scale (列ごとの平均と
-        幅の, 一番小さい数と大きい数. 測れなければ None), reason (そろえない理由.
-        そろえたら None)
+        次のキーを持つ辞書
+
+        - model: モデルの名前
+        - place: 渡す値は input, 答えは output
+        - value: 渡す値か答えの式
+        - used: そろえたか
+        - mean, scale: 平均と幅の, 小さい数と大きい数 (無ければ None)
+        - reason: そろえない理由 (そろえたら None)
     """
     rows, told = [], {(item.model, item.node): item for item in decided}
     for name, network in joint.networks.items():

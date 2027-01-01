@@ -21,13 +21,11 @@ MAX_TASK_BYTES = 1024 * 1024
 # task.yaml の形式のバージョン (項目の意味を変えるか消す場合に上げる. docs/FORMAT.md)
 TASK_FORMAT_VERSION = 1
 
-# 読める ML-EDA の dataset.yaml のバージョン (正解の出どころを持つバージョン. バージョン 3 は
-# バージョン 2 に項目の中身の手順を足したもので, 役割と正解は同じ形)
+# 読める ML-EDA の dataset.yaml のバージョン (正解の出どころを持つもの)
 DATASET_FORMAT_VERSIONS = (2, 3)
 
-# 役割, 出力の形, 作り方の値 (ML-Quest の問題の設定の値を写したもの.
-# action は強化学習の方策の出力の形として足した値)
-# 値を足すのはバージョンを変えない変更 (読む側は知らない値を分からないものとして読む)
+# 役割, 出力の形, 作り方の値 (ML-Quest の問題の設定の値を写したもの).
+# 値を足すのはバージョンを変えない変更
 ROLES = ("predict", "generate", "rank", "group", "effect")
 OUTPUTS = (
     "class", "value", "distribution", "position", "region", "boxes", "shape",
@@ -39,10 +37,8 @@ METHODS = ("rule", "pretrained", "head", "partial", "finetune", "scratch")
 # 元にした重みか実験があるはずの作り方
 BASED_METHODS = ("head", "partial", "finetune")
 
-# 正解の出どころの種類 (ML-EDA の dataset.yaml のバージョン 2 の値を写したもの.
-# environment は環境の報酬で測る方策用, self は学んだデータそのものが正解の
-# 生成用, none は正解を使わずに学ぶクラスタリングなど用で, どれも ML-EDA の
-# バージョン 2 には無い値)
+# 正解の出どころの種類 (ML-EDA の dataset.yaml のバージョン 2 の値に,
+# environment, self, none を足したもの)
 ORIGIN_TYPES = (
     "process", "annotation", "measurement", "synthetic", "environment",
     "self", "none", "unknown"
@@ -252,9 +248,7 @@ def check_dataset_version(info: dict, file: Path) -> None:
     ----------
     None
     """
-    # 整数のバージョンだけ (task.yaml の dataset.format_version に写すため). バージョン 1
-    # は列の正解のデータセットで, 正解の出どころが無いので停止. 知らないバージョン
-    # も読み違えないように停止
+    # 整数のバージョンだけ. バージョン 1 と知らないバージョンは停止
     version = info.get("format_version")
     if type(version) is int and version in DATASET_FORMAT_VERSIONS:
         return
@@ -289,8 +283,7 @@ def task_from_dataset(
     Returns
     ----------
     task: dict
-        role, target (kind, origin), dataset (path, name, format_version).
-        write_task にそのまま渡せ, 他の項目を足してもよい
+        role, target (kind, origin), dataset (path, name, format_version)
     """
     # ml_eda に頼らない YAML の直接の読み込みと, バージョンの確認
     base_dir = Path.cwd() if project_dir is None else Path(project_dir)
@@ -299,8 +292,7 @@ def task_from_dataset(
     file = resolved / "dataset.yaml" if resolved.is_dir() else resolved
     check_dataset_version(info, file)
 
-    # 役割, 正解の種類, 正解の出どころのコピー (出どころが無ければ unknown)
-    # ML-EDA がバージョンを変えずに足した欄は無視
+    # 役割, 正解の種類, 正解の出どころのコピー (無ければ unknown)
     target = info.get("target") or {}
     if not isinstance(target, dict):
         raise ValueError(f"{file} の target が辞書ではありません。")
@@ -417,8 +409,7 @@ def build_dataset(dataset: Any, project_dir: Path) -> dict:
     Parameters
     ----------
     dataset: Any
-        task_from_dataset が返した辞書か, 直接書いた辞書 (path, name,
-        format_version) か None
+        path, name, format_version の辞書か None
     project_dir: Path
         プロジェクトのディレクトリ
 
@@ -432,8 +423,7 @@ def build_dataset(dataset: Any, project_dir: Path) -> dict:
     if path is not None:
         resolved = resolve_from(path, project_dir)
         path = relative_to_project(resolved, project_dir)
-    # 書くだけのバージョンは dataset.yaml を読まないので, 1 以上の整数ならバージョンを
-    # 問わず通過 (バージョン 1 の列の正解のデータセットのため)
+    # 書くだけのバージョンは dataset.yaml を読まないので, 1 以上なら通過
     version = data.get("format_version")
     if version is not None and (
         not isinstance(version, int) or isinstance(version, bool)
@@ -474,8 +464,7 @@ def merge_dataset(task: dict, project_dir: Path) -> dict:
         merged = task
         return merged
 
-    # 書いた項目を優先 (正解の出どころは欄ごとではなく丸ごと置き換え)
-    # null は書かなかったものとして扱い, 埋めた値を保持
+    # 書いた項目を優先 (null は書かなかったものとして扱う)
     merged = task_from_dataset(dataset, str(project_dir))
     for key, value in task.items():
         if key == "dataset" or value is None:
@@ -556,7 +545,6 @@ def save_task(run_dir: Path, task: dict) -> None:
     None
     """
     # 読み手が書きかけを読まないように, 一時ファイルから置き換え
-    # 失敗した場合は一時ファイルの削除
     path = Path(run_dir) / TASK_FILE
     temp = new_temp(path)
     try:
@@ -578,12 +566,12 @@ def describe_origin(
     origin: Any
         task.yaml の target.origin (type, name, settings)
     format_version: Optional[int] = None
-        その task.yaml のバージョン. 知っているバージョンより新しい場合は言い切らない
+        その task.yaml のバージョン
 
     Returns
     ----------
     note: str
-        人が読む説明. 出どころが分からない場合もその旨を返す
+        人が読む説明
     """
     # 新しいバージョンは欄の意味が変わったかもしれないので, 言い切らない通知
     if isinstance(format_version, int) and (
@@ -615,11 +603,9 @@ def write_task(
     experiment: Experiment
         start_experiment が返した実験
     task: Optional[dict] = None
-        役割, 出力の意味, 正解, 作り方などの辞書 (docs/FORMAT.md の
-        「task.yaml」の項目)
+        役割, 出力の意味, 正解, 作り方などの辞書 (docs/FORMAT.md)
     dataset: Optional[Union[str, os.PathLike]] = None
-        ML-EDA の dataset.yaml (バージョン 2) かそのディレクトリ. 渡すと役割,
-        正解の種類と出どころを埋める (task に書いた項目が優先)
+        ML-EDA の dataset.yaml かそのディレクトリ (task の項目が優先)
 
     Returns
     ----------
@@ -653,14 +639,11 @@ def load_task(run_dir: Union[str, os.PathLike]) -> Optional[dict]:
     Returns
     ----------
     task: Optional[dict]
-        task.yaml の中身, 無いか読めない場合は None
-        (task.yaml を書かなかった実験など. リンク, 普通でないファイル,
-        MAX_TASK_BYTES を超えるファイルも読めないもの).
-        新しいバージョンでは target.origin を unknown に置き換え, newer_version を
-        True にする
+        task.yaml の中身, 無いか読めない場合は None.
+        新しいバージョンでは target.origin を unknown にし,
+        newer_version を True にする
     """
-    # 無い場合, 読まないファイルの場合, 壊れた場合は分からないものとして
-    # None (実験の外を読まず, FIFO で止まらないため)
+    # 無い, 読まない, 壊れたファイルは分からないものとして None
     path = Path(run_dir) / TASK_FILE
     content = read_plain_file(path.parent, TASK_FILE, MAX_TASK_BYTES)
     if content is None:
@@ -683,8 +666,7 @@ def load_task(run_dir: Union[str, os.PathLike]) -> Optional[dict]:
             f"{version!r}"
         )
 
-    # 新しいバージョンは意味が変わったかもしれないので, 正解の出どころ (「処理を
-    # 超えられない」などの言い切りの元) を分からないものに置き換え
+    # 新しいバージョンは意味が変わったかもしれないので, 出どころを置き換え
     if version > TASK_FORMAT_VERSION:
         warnings.warn(
             f"{path} は新しいバージョン ({version}) の ML-Found が書いたものです。"

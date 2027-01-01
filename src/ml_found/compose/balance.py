@@ -1,6 +1,5 @@
-# 範囲から点を引いてモデルを学習する課題で, 満たす式ごとの重みを学習の前に決め
-# る部分. 微分の回数や単位が違う条件は小さくなる速さが何万倍も違う. 重みが全
-# て 1 だと, 速く小さくなる条件だけが合い, 端や始めの値が合わないまま止まる
+# 範囲から点を引いてモデルを学習する課題で, 満たす式ごとの重みを学習の前に決める
+# 部分 (条件ごとに小さくなる速さが違うため)
 import math
 from typing import Any, Iterable, Mapping
 
@@ -14,13 +13,10 @@ from ml_found.compose.streams import generator_of
 # 縮む速さを見積もるときに, 1 つの式で勾配を求める差の数
 SAMPLES = 16
 
-# 測るときに使う点の数の上限. 学習は GPU でも, 測るのは CPU なので, 点が多いと
-# 学習より長くかかることがある. 差を 16 個選んで平均するので, 点を増やしても変
-# わらない
+# 測るときに使う点の数の上限 (測るのは CPU なので点が多いと長くかかる)
 MAX_POINTS = 512
 
-# 一番大きい重みの上限. メートルや秒のまま書いた課題では, 縮む速さの比が 1e28
-# にもなる. そのまま重みにすると, 勾配の 2 乗が 32 bit の数の範囲を超える
+# 一番大きい重みの上限 (大きすぎると勾配の 2 乗が 32 bit の数の範囲を超える)
 WEIGHT_LIMIT = 1e6
 
 
@@ -38,10 +34,7 @@ def balanced_terms(composition: Composition, joint: Joint) -> list[str]:
     Returns
     ----------
     names: list[str]
-        範囲から点を引き, 1 つの合計でモデルを学習する課題の, 等しくする式の名
-        前. ほかの課題と, 等しくする式が 1 つだけの課題と, どれかの式に重みを
-        書いた (1 と書いたものも含む) 課題と, 条件を守らせる強さを別に決める
-        課題では空
+        等しくする式の名前 (無ければ空)
     """
     names = [name for name, term in composition.terms.items()
              if term.formula.relation == "=="]
@@ -49,8 +42,7 @@ def balanced_terms(composition: Composition, joint: Joint) -> list[str]:
         param.requires_grad for param in joint.networks.parameters()
     )
 
-    # 競わせるモデルや文章の課題は重みの意味が違い, 乗数を使う課題は強さを別に
-    # 決める
+    # 競わせるモデルや文章の課題は重みの意味が違い, 乗数を使う課題は別に決める
     special = (
         composition.searched or composition.grouped
         or len(joint.multipliers) > 0 or joint.holds is not None
@@ -74,9 +66,8 @@ def shrink_speeds(
     """
     満たす式ごとに, 破った量が 1 回の更新で縮む速さを見積もる関数
 
-    差のパラメータに対する勾配のノルムの 2 乗を, 差ごとに求めて平均した値. 同じ
-    学習率なら, 差の 2 乗の平均はこの値に比例する速さで小さくなる. 全ての差で求
-    めると時間がかかるので, 無作為に選んだ差だけで平均する
+    差のパラメータに対する勾配のノルムの 2 乗を, 差ごとに求めて平均した値. 時間
+    がかかるので, 無作為に選んだ差だけで平均する
 
     Parameters
     ----------
@@ -134,10 +125,7 @@ def balance_weights(speeds: Mapping[str, float]) -> dict[str, float]:
     Returns
     ----------
     weights: dict[str, float]
-        式の名前から重み. 一番速く縮む式を 1 とし, 上から 3 桁に丸める (ログの
-        数を config に書けば, 同じ学習になる). 一番大きい重みが上限を超えると
-        きは比を保って全てを小さくする. 速さが 0 か数にならない式は一番速
-        く縮む式と同じ重み
+        式の名前から重み (一番速く縮む式を 1 とする)
     """
     known = [speed for speed in speeds.values()
              if math.isfinite(speed) and speed > 0] or [1.0]
@@ -165,9 +153,7 @@ def fewer_points(composition: Composition, batch: dict) -> dict:
     Returns
     ----------
     batch: dict
-        点だけを減らした値. 点と同じ長さのデータや決まった値があるときは, 点と
-        組にして計算する式があるかもしれないので減らさない. 範囲の無い課題では
-        そのまま返す
+        点だけを減らした値
     """
     places = [name for name in composition.places if name in batch]
     count = len(batch[places[0]]) if places else 0

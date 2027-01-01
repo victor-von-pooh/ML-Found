@@ -1,15 +1,7 @@
-# 小さくする式と一緒に書いた守る条件のうち, モデル, 範囲の点, データを使うものの強
-# さを決める部分. 破った量の 2 乗をそのまま足すだけでは, 小さくする式に負け, 大き
-# く破ったまま止まる. 必要な強さは課題ごとに何万倍も違い, 強過ぎると小さくする式の
-# 方が進まない. 弱い強さから始め, 学習しながら破った量を見て, 足りない条件だけを強
-# くする
-#
-# 強さとは別に, 条件ごとの乗数も足す. 乗数が小さくする式の引く力と釣り合うので, そ
-# こまで強くしなくても守れる. 値の数がいつも同じ条件 (全体の平均など) は要素ごと
-# に, 範囲の点ごとの条件は座標の滑らかな関数として持つ
-#
-# 始めの値の違う組を同時に解く課題では, 組によって破り方が違うので, 強さと乗数を
-# 組ごとに持つ. 組は 1 つ目の軸に並べる
+# 小さくする式と一緒に書いた守る条件の強さを決める部分. 必要な強さは課題ごとに何
+# 万倍も違うので, 弱い強さから始め, 学習しながら足りない条件だけを強くする. 強さ
+# とは別に条件ごとの乗数も足し, 値の数がいつも同じ条件は要素ごとに, 範囲の点ごと
+# の条件は座標の滑らかな関数として持つ. 組を同時に解く課題では組ごとに持つ
 import ast
 from functools import partial
 from itertools import chain, combinations_with_replacement, islice
@@ -34,25 +26,17 @@ from ml_modelcontrol.formula.syntax import DRAWS, FUNCTIONS
 ROUNDS = 50
 LEAST_STEPS = 20
 
-# 学習を通した更新の回数がこれより少なければ, 見直す回数が足りず, 弱い始めの強さの
-# まま終わるので, 重み 1 のまま学習する
+# 更新の回数がこれより少なければ, 見直す回数が足りないので重み 1 のまま学習する
 LEAST_TOTAL = 200
 
-# 始めの強さ. 左と右の値と同じ大きさだけ破ったときの力が, 小さくする式の力のこの
-# 割合になるようにする. 強いと, 始めから破れが小さく, どこまで守ればよいかの
-# 目安 (一番大きく破った量) が小さくなり過ぎる
+# 始めの強さ. 破ったときの力が, 小さくする式の力のこの割合になるようにする
 START = 0.01
 
-# 重み 1 の罰と同じ強さ (破った量の 2 乗をそのまま足す). 測れないときの始めの強さ
-# にも使う
+# 重み 1 の罰と同じ強さ (破った量の 2 乗をそのまま足す)
 PLAIN = 2.0
 
 # 小さくする式の全てに LIGHT 以下の係数を書いた課題は, 弱い正則化を足した課題とみ
-# なす. 左と右の値と同じ大きさだけ破ったときの重み 1 の罰の力が, どの条件でも小さく
-# する式の力の ENOUGH 倍より大きければ, 値の大きさの 1/1000 も破らずに釣り合うの
-# で, 強さを変えない. 弱い強さから始めると, 答えを決めている条件が後回しになり, か
-# えって守れないまま終わる. 係数を書いていない課題では, 条件の値の単位が大きいだけ
-# かもしれないので, 力だけでは決めない
+# なす. 重み 1 の罰の力が小さくする式の力の ENOUGH 倍より大きければ強さを変えない
 LIGHT = 0.01
 ENOUGH = 1000.0
 
@@ -62,37 +46,26 @@ SCALED = {
     "std": 1, "var": 2, "sqrt": 0.5, "d": 1
 }
 
-# 守れたとみなす, 一番大きく破った量に対する割合. 足される値が小さくする式の FAR
-# 倍より大きければ, まだ守れていないとみなす (始めだけ大きく破った課題では, 一番
-# 大きく破った量が目安にならない)
+# 守れたとみなす, 一番大きく破った量に対する割合 (FAR 倍を超えれば守れていない)
 MET = 0.02
 FAR = 0.1
 
 # 強くする倍率. 一番大きく破ったときの半分までも減っていない間は, 速く上げる
 RAISES = (3.0, 2.0)
 
-# 破ったことで足される値が, 小さくする式の動いた幅のこの割合より小さければ, それ
-# 以上強くしない. 強くするほど, 小さくする式は進みにくくなる
+# 足される値が小さくする式の動いた幅のこの割合より小さければ, 強くしない
 SHARE = 0.02
 
-# 破った量が, 条件に書いた決まった値 (上限, 目標, 件ごとの必要な量など) の大きさの
-# この割合より大きければ, 上の目安に届いていなくても, まだ守れていないとみなして強
-# くする. 強さが弱過ぎると, 大きく破っていても足される値は小さい. 決まった値が 0 の
-# 条件と, 両方が学習で変わる条件では, 何と比べればよいかが決まらないので使わない
+# 破った量が, 条件に書いた決まった値の大きさのこの割合より大きければ強くする
 LARGE = 0.01
 
-# 小さくする式の値が, 一番小さかったときより, 動いた幅のこの割合を超えて大きけれ
-# ば, 条件と競い合っているとみなす. 競い合わない課題 (測った値に合わせながら, 物理
-# の式も守るなど) では, 両方が同じ速さで縮む強さまでしか上げない. 強くし過ぎると,
-# 測った値に合わせる方が進まない
+# 小さくする式の値が動いた幅のこの割合を超えて大きければ, 競い合うとみなす
 PRICE = 0.02
 
 # 前の見直しからこの割合より減っていれば, 今の強さのまま待つ
 FALLING = 0.5
 
-# 条件が引く力 (強さと破った量の積) が, 前に強くしたときのこの倍より大きければ,
-# 強くした効き目がまだ出ていないので待つ. 待っても破った量がこの割合より減らなけ
-# れば強くする
+# 条件が引く力が, 前に強くしたときのこの倍より大きければ待ち, 減らなければ強くする
 SETTLED = 1.3
 STILL = 0.9
 
@@ -102,19 +75,16 @@ UNTIL = 0.6
 # 強さの上限 (始めの強さの何倍か)
 LIMIT = 1e6
 
-# 始めの値の違う組ごとに, 始めの強さを測る組の数の上限. 残りの組は測った組の中
-# 央値から始める
+# 始めの強さを測る組の数の上限 (残りは測った組の中央値から始める)
 MEASURED_GROUPS = 16
 
-# 座標の滑らかな関数を作るために足し合わせる余弦の数と, 係数が大きくなり過ぎない
-# ようにする割合
+# 足し合わせる余弦の数と, 係数が大きくなり過ぎないようにする割合
 WAVES = 32
 RIDGE = 1e-3
 
 
 class Waves(nn.Module):
-    # 範囲の点から, 余弦の積の値を計算する部分. 係数を掛けて足すと, 座標の滑らか
-    # な関数になる
+    # 範囲の点から, 余弦の積の値を計算する部分
     def __init__(self, places: Mapping[str, Mapping]):
         # 親クラスのコンストラクタを呼び出す
         super(Waves, self).__init__()
@@ -176,11 +146,8 @@ class Hold(nn.Module):
         self.single = single
         self.waves = waves
 
-        # 強さ, 強さの上限, 小さくする式の動いた幅で割ると同じ速さで縮む強さにな
-        # る値, 条件に書いた決まった値の大きさ, 学習を通して一番大きく破った量,
-        # 前の見直しで破った量, 前に強くしたときの力, 前の見直しで強くしたかを
-        # 定義 (再開できるように一緒に保存する). 始めの値の違う組を同時に解くと
-        # きは強さを組ごとに渡し, どれも組ごとに持つ
+        # 強さ, 強さの上限, 同じ速さで縮む強さになる値, 書いた値の大きさ, 破った
+        # 量, 前に強くしたときの力, 前の見直しで強くしたかを定義 (一緒に保存する)
         begin = torch.tensor(strength, dtype=torch.float64)
         rows = self.rows = list(begin.shape)
         self.register_buffer("strength", begin.float())
@@ -260,8 +227,7 @@ class Hold(nn.Module):
         Returns
         ----------
         value: torch.Tensor
-            要素ごとの値か, 余弦の係数 (乗数を持たない条件では 0). 組を並べたと
-            きは 1 つ目の軸が組
+            要素ごとの値か, 余弦の係数 (乗数を持たない条件では 0)
         """
         held = self.single or self.waves is not None
         value = self.value if held else torch.zeros_like(self.strength)
@@ -441,8 +407,7 @@ class Hold(nn.Module):
         late: bool
             強くするのをやめる時点を過ぎたか
         rival: torch.Tensor
-            条件と小さくする式が競い合っているか (真偽 1 つ. 組を並べたときは,
-            どれも組ごと)
+            条件と小さくする式が競い合っているか (真偽 1 つ)
 
         Returns
         ----------
@@ -459,8 +424,7 @@ class Hold(nn.Module):
         broken = (worst > MET * self.most) | (added > FAR * goal) | large
         needed = (added > SHARE * goal) | large
 
-        # 競い合わない課題でも, 破った量が全く減っていなければ, 同じ速さで縮む強
-        # さを超えて上げる
+        # 競い合わない課題でも, 破った量が減っていなければ, その強さを超えて上げる
         limit = torch.where(rival | (worst > STILL * self.most), self.limit,
                             torch.fmin(self.limit, self.pace / span))
         self.raised.copy_(
@@ -519,8 +483,7 @@ class Hold(nn.Module):
         """
         乗数を新しい値に替え, 見直すまでの合計を 0 に戻す関数
 
-        計算できない値になった組は, 前の乗数のままにする (乗数まで計算できなくな
-        り, 元に戻れないため)
+        計算できない値になった組は, 前の乗数のままにする
 
         Parameters
         ----------
@@ -545,8 +508,7 @@ class Hold(nn.Module):
         Returns
         ----------
         value: torch.Tensor
-            (余弦の数, 1 つの点での値の数) の係数 (組を並べたときは, 1 つ目の軸
-            が組)
+            (余弦の数, 1 つの点での値の数) の係数
         """
         # Mac の GPU は倍精度の計算と連立方程式を解く計算に対応しない
         kind = torch.complex128 if self.total.is_complex() else torch.float64
@@ -559,14 +521,12 @@ class Hold(nn.Module):
 
 
 class Holds(nn.Module):
-    # 強さを見直しながら守らせる条件をまとめ, 小さくする式の値の動きを, 同じもの
-    # を動かす組ごとに記録する部分
+    # 強さを見直しながら守らせる条件をまとめ, 小さくする式の動きを記録する部分
     def __init__(self, sides: list[tuple[Mapping[str, Hold], Iterable[str]]]):
         # 親クラスのコンストラクタを呼び出す
         super(Holds, self).__init__()
 
-        # 組ごとの, 強さを決める条件と, 小さくする式の合計に入れない式の名前. 式
-        # の名前には . も使えるので, 条件は番号で持つ
+        # 組ごとの, 強さを決める条件と, 合計に入れない式の名前 (条件は番号で持つ)
         self.names = [name for holds, _ in sides for name in holds]
         self.parts = nn.ModuleList(
             hold for holds, _ in sides for hold in holds.values()
@@ -575,9 +535,7 @@ class Holds(nn.Module):
                       for _ in holds]
         self.apart = [frozenset(apart) for _, apart in sides]
 
-        # 見直すまでの, 小さくする式の値の合計と回数, 見直しごとの平均の最小と最
-        # 大を定義 (再開できるように一緒に保存する). 始めの値の違う組を同時に解く
-        # ときは, 2 つ目の軸に並べる
+        # 見直すまでの, 小さくする式の値の合計と回数, 平均の最小と最大を定義
         rows = [len(sides), *self.parts[0].rows]
         self.register_buffer("total", torch.zeros(rows))
         self.register_buffer("count", torch.tensor(0.0))
@@ -629,8 +587,7 @@ class Holds(nn.Module):
         Parameters
         ----------
         goal: torch.Tensor
-            同じものを動かす組ごとの, 強さを決める条件を除いた式の, 重みを掛けた
-            合計
+            同じものを動かす組ごとの, 重みを掛けた合計
 
         Returns
         ----------
@@ -704,8 +661,7 @@ def gentle_waves(width: int) -> list[list[int]]:
 
 
 class Side(NamedTuple):
-    # 同じものを動かす式の組. 動かすものの名前 (None なら全て), 式の名前, そのう
-    # ち学習しながら強さを決める条件の名前
+    # 同じものを動かす式の組. 動かすものの名前 (None なら全て), 式と条件の名前
     moves: Optional[list[str]]
     terms: list[str]
     names: list[str]
@@ -720,18 +676,16 @@ def held_sides(composition: Composition, joint: Joint) -> list[Side]:
     composition: Composition
         並べた行
     joint: Joint
-        学習するモデルと求める値 (条件ごとの乗数を用意した後のもの)
+        学習するモデルと求める値
 
     Returns
     ----------
     sides: list[Side]
-        小さくする式と, 重みを書いていない条件の両方がある組. 1 と書いた重みも,
-        書いたとおりに使うので除く
+        小さくする式と, 重みを書いていない条件の両方がある組
     """
     terms, written = composition.terms, composition.settings["terms"]
 
-    # 競わせるモデルや stop を使う課題では, 式の合計が良さを表さない. 文章の課題
-    # と値を作り替える課題では, 1 回ごとに式の意味が変わる
+    # 競わせるモデルや stop を使う課題では, 式の合計が良さを表さない
     if (
         composition.searched or composition.remake is not None
         or bool(composition.settings["sequences"])
@@ -760,10 +714,7 @@ def lone_sides(composition: Composition) -> list[tuple[list[str], list[str]]]:
     """
     式ごとに動かすものを分けた課題で, ほかと競い合わない組を返す関数
 
-    モデルにまねさせ, そのモデルを使って設計を探す課題では, 設計の側がモデルを
-    見るだけなので, どちらの側でも, 式の合計が良さを表す. 敵対的な学習のよう
-    に, 互いに相手の動かすものを使う組では, 相手が動くと合計の意味が変わるので
-    除く
+    互いに相手の動かすものを使う組は, 相手が動くと合計の意味が変わるので除く
 
     Parameters
     ----------
@@ -802,8 +753,7 @@ def lone_sides(composition: Composition) -> list[tuple[list[str], list[str]]]:
 
     lone = []
     for moves, names in sides:
-        # 組の動かすものを使うのに動かさない式があると, 更新の向きが合計の勾配と
-        # 違う
+        # 動かすものを使うのに動かさない式があると, 向きが合計の勾配と違う
         if any(used[name] & moves - moved[name] for name in names):
             continue
 
@@ -839,7 +789,7 @@ def hold_terms(
     joint: Joint
         学習する前のモデルと求める値. 用意したものを holds に入れる
     loader: Any
-        学習用の値を順に返すもの (loaders_of が返す train)
+        学習用の値を順に返すもの
     data: Iterable[str]
         渡したデータの名前
     seed: int
@@ -874,8 +824,7 @@ def hold_terms(
         single = {name: is_single(composition, joint, name, batch, data, seed)
                   for name in names}
         for side in sides:
-            # 件ごとにデータと等しくする式は, 測った値に合わせる式. 強くすると,
-            # 測ったときの誤差にまで合わせてしまうので, 小さくする式と同じに扱う
+            # 件ごとにデータと等しくする式は, 小さくする式と同じに扱う
             equal = [name for name in side.names if not single[name]
                      and composition.terms[name].formula.relation == "=="
                      and composition.uses(composition.terms[name].formula)
@@ -952,8 +901,7 @@ def measured_groups(
     Returns
     ----------
     groups: list[Optional[dict]]
-        始めの値の違う組を同時に解く課題では, 組ごとの, 名前から範囲を -1 から 1
-        に直した値 (MEASURED_GROUPS 組まで). ほかの課題では None が 1 つ
+        組ごとの, 名前から範囲を直した値 (ほかの課題では None が 1 つ)
     """
     if not composition.several:
         return [None]
@@ -982,8 +930,7 @@ def by_group(
     Returns
     ----------
     values: Union[float, list[float]]
-        組の順に並べた数. 測っていない組は測った組の中央値にする. 組を並べない
-        課題では 1 つの数
+        組の順に並べた数 (組を並べない課題では 1 つの数)
     """
     if not composition.several:
         return values[0]
@@ -993,8 +940,8 @@ def by_group(
 
 
 class Measured(NamedTuple):
-    # 学習の前に測った条件 1 つ. 左と右の差, 始めの強さ, 小さくする式と同じ速さで
-    # 縮む強さに動いた幅を掛けた値, 重み 1 で十分に強いか, 書いた値の大きさ
+    # 学習の前に測った条件 1 つ. 左と右の差, 始めの強さ, 同じ速さで縮む強さに動い
+    # た幅を掛けた値, 重み 1 で十分か, 書いた値の大きさ
     gap: torch.Tensor
     strength: float
     pace: float
@@ -1003,8 +950,7 @@ class Measured(NamedTuple):
 
 
 class Begin:
-    # 学習の前の値で, 式が引く力を測る部分. 始めの値の違う組を同時に解くときは, 組
-    # ごとに用意する. 乱数はどの組も同じ値を引く
+    # 学習の前の値で, 式が引く力を測る部分 (組ごとに用意し, 乱数は同じ値)
     def __init__(
         self, composition: Composition, scope: Any, choice: torch.Generator
     ):
@@ -1095,8 +1041,7 @@ def coefficient_of(
     """
     式の値の全体に掛かる, 決まった数の大きさを返す関数
 
-    同じ計算の式なら, 係数に名前を付けても, 途中の量に分けても, 平均や合計の中
-    に書いても, 同じ大きさになる
+    同じ計算の式なら, 書き方を変えても同じ大きさになる
 
     Parameters
     ----------
@@ -1110,9 +1055,7 @@ def coefficient_of(
     Returns
     ----------
     size: float
-        例: 1e-6 * mean(u^2) / 2 は 5e-7, mean((0.1 * u)^2) は 0.01, mean(u^2)
-        は 1. いくつかの式の和では, 一番大きいもの (足しただけの決まった数は,
-        学習で変わらないので数えない)
+        例: 1e-6 * mean(u^2) / 2 は 5e-7, mean(u^2) は 1. 和では一番大きいもの
     """
     value = fixed_value(node, composition, scope)
     if value is not None:
@@ -1169,8 +1112,7 @@ def fixed_value(
     Returns
     ----------
     value: Optional[torch.Tensor]
-        実数の値. 学習で変わる値, 点やデータで変わる値, 乱数, 複素数, 空の値を
-        使う式なら None
+        実数の値 (学習や点で変わる値, 乱数, 複素数を使う式なら None)
     """
     names = composition.reached(node)
     if names & {*DRAWS} or (
@@ -1203,9 +1145,7 @@ def fixed_size(
     Returns
     ----------
     size: float
-        2 乗の平均の平方根. 左も右も学習で変わるか 0 なら, 足し引きした変わらな
-        い値のうち一番大きいもの (下限 - 幅 <= 0 は, 幅 >= 下限 と同じ). それも
-        無ければ無限大
+        2 乗の平均の平方根 (変わらない値が無ければ無限大)
     """
     sides = [formula.tree.left, formula.tree.comparators[0]]
     size, whole = 0.0, True
@@ -1241,8 +1181,7 @@ def added_parts(node: ast.AST, composition: Composition) -> list[ast.AST]:
     Returns
     ----------
     parts: list[ast.AST]
-        足した値の構文木 (符号は付けない). 途中の量は元の式に替える. 足し引き
-        でなければ空
+        足した値の構文木 (足し引きでなければ空)
     """
     rows, parts = composition.book.rows, []
     if isinstance(node, ast.Name) and node.id in rows:
@@ -1315,10 +1254,7 @@ def even_pace(force: float, pull: float) -> float:
     """
     条件が小さくする式と同じ速さで縮む強さに, 式の動く幅を掛けた値を返す関数
 
-    ずれの 2 乗の平均は勾配のノルムの 2 乗を値で割った速さで縮む. 条件の, 強さ
-    の半分を掛けた差の 2 乗の平均も, 同じ割り算で比べられる. 小さくする式の値
-    は決まった数を足した式や負になる式では縮む量を表さないので, 学習しながら
-    測った動いた幅を使う
+    小さくする式の値は縮む量を表さないので, 学習しながら測った動いた幅を使う
 
     Parameters
     ----------
@@ -1330,8 +1266,7 @@ def even_pace(force: float, pull: float) -> float:
     Returns
     ----------
     pace: float
-        動いた幅で割ると, 同じ速さになる強さ. どちらかの勾配が 0 なら, 比べられ
-        ないので無限大
+        動いた幅で割ると, 同じ速さになる強さ (勾配が 0 なら無限大)
     """
     pace = force ** 2 / (2 * pull ** 2) if pull > 0 else math.inf
     pace = pace if pace > 0 else math.inf
@@ -1453,8 +1388,7 @@ def waves_of(
     Returns
     ----------
     waves: Optional[Waves]
-        用意したもの. 差が点と座標だけで決まらない条件では None (乗数を持たず,
-        強さだけで守らせる)
+        用意したもの (差が点と座標だけで決まらない条件では None)
     """
     used = set(used)
     names = [name for name in composition.places if name in used]

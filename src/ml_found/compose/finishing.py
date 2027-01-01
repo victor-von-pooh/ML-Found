@@ -1,7 +1,6 @@
-# 値を直接求める課題で, 学習の後の値を LBFGS で仕上げる部分. 値ごとの効き方が大きく
-# 違う課題では, Adam は一番良い値の手前で止まり, エポックや学習率を増やしても届か
-# ないことがある. LBFGS は前に動いたときの勾配の変わり方から, 効き方の違いを見積
-# もって動く. 条件を前より破らずに良くなったときだけ, 仕上げた値を答えにする
+# 値を直接求める課題で, 学習の後の値を LBFGS で仕上げる部分. 前の勾配の変わり方
+# から効き方の違いを見積もって動く. 条件を前より破らずに良くなったときだけ, 仕上
+# げた値を答えにする
 from collections import deque
 from functools import partial
 import math
@@ -18,9 +17,8 @@ from ml_found.compose.parts import Unknowns
 if TYPE_CHECKING:
     from ml_found.compose.composer import Composer
 
-# 仕上げで式を計算する回数の上限の, 学習の更新の回数に対する割合. 1 回の計算の重さは
-# 更新 1 回と同じなので, 時間も学習の 3 割ほどまでになる. 時間で区切ると, PC の速さ
-# で答えが変わってしまう
+# 仕上げで式を計算する回数の上限の, 学習の更新の回数に対する割合. 時間で区切る
+# と, PC の速さで答えが変わってしまう
 SHARE = 0.3
 
 # 覚えておく, 動いた量と勾配の変わり方の組の数
@@ -29,11 +27,11 @@ MEMORY = 20
 # 乗数を直すまでの, 続けて動く回数の上限
 MOVES = 100
 
-# 初めに動く幅の上限 (範囲を -1 から 1 に直した値). 効き方がまだ分からないため
+# 初めに動く幅の上限. 効き方がまだ分からないため
 FIRST = 0.01
 
-# 1 回の動きで, 幅を変えて試す回数の上限と, 小さくなったとみなす, 傾きから見込んだ
-# 量に対する割合と, 幅が短過ぎるとみなす傾きの残り
+# 1 回の動きで幅を変えて試す回数の上限, 小さくなったとみなす割合, 幅が短過ぎると
+# みなす傾きの残り
 TRIES = 12
 ENOUGH = 1e-4
 STEEP = 0.9
@@ -44,24 +42,22 @@ SMALL = 1e-6
 # 合計も勾配も小さくならない動きがこの回数続いたら, 届いたとみなす
 QUIET = 5
 
-# 条件をまだ守れていない間は, 勾配が始めのこの割合になったら乗数を直す. 乗数を直す
-# と答えが動くので, 細かく合わせても無駄になる
+# 条件をまだ守れていない間は, 勾配が始めのこの割合になったら乗数を直す
 ROUGH = 0.01
 
 # 破った量が, 前に乗数を直したときのこの割合より減らなければ, 強さをこの倍にする
 SLOW = 0.25
 RAISE = 10.0
 
-# 破った量の, 比べる大きさに対する割合. ROUNDING までは計算の丸め誤差の分, FAR を
-# 超えたら守れていないとみなす
+# 破った量の, 比べる大きさに対する割合. ROUNDING までは丸め誤差の分, FAR を超え
+# たら守れていないとみなす
 ROUNDING = 1e-6
 FAR = 1e-3
 
 # 良さがこの割合より大きく変わったときだけ, 仕上げた値を答えにする
 GAIN = 1e-4
 
-# 確認に使う値が悪くなったことを伝える境. 変わったとみなす境 (is_changed) の何倍か
-# で決め, 値の 1 割ほどになる
+# 確認に使う値が悪くなったことを伝える境. is_changed の境の何倍か
 WORSE = 10
 
 
@@ -69,8 +65,9 @@ class Worth(NamedTuple):
     """
     値の良さ
 
-    goal は小さくする式の合計 (無ければ None), broken は条件の名前から破った量,
-    sizes は条件の名前から, 破った量と比べる大きさ
+    - goal: 小さくする式の合計 (無ければ None)
+    - broken: 条件の名前から破った量
+    - sizes: 条件の名前から, 破った量と比べる大きさ
     """
 
     goal: Optional[float]
@@ -82,8 +79,9 @@ class Finish(NamedTuple):
     """
     仕上げの結果
 
-    kept は仕上げた値を答えにしたか, settled はその値がもう動かなくなって終わった
-    か, note は結果の読み方の文. 答えにしていなければ, settled は False で note は空
+    - kept: 仕上げた値を答えにしたか
+    - settled: その値がもう動かなくなって終わったか
+    - note: 結果の読み方の文
     """
 
     kept: bool = False
@@ -92,8 +90,8 @@ class Finish(NamedTuple):
 
 
 class Line(NamedTuple):
-    # 名前ごとの値を 1 本の実数の並びにしたもの. shapes は名前から, 元の形 (複
-    # 素数は実部と虚部を並べた軸を最後に足した形) と, 複素数か
+    # 名前ごとの値を 1 本の実数の並びにしたもの. shapes は名前から, 元の形と,
+    # 複素数か
     shapes: dict
     flat: torch.Tensor
     low: torch.Tensor
@@ -206,7 +204,7 @@ class Finisher:
         Returns
         ----------
         slope: tuple[float, torch.Tensor]
-            合計と勾配. 計算できなければ, 合計は無限大
+            合計と勾配 (計算できなければ, 合計は無限大)
 
         Raises
         ----------
@@ -281,8 +279,7 @@ class Finisher:
         flat: torch.Tensor
             全ての値を並べたもの
         still: bool
-            今の乗数では, もう小さくならない値か. 小さくなる途中の値では, 強さを
-            変えない
+            今の乗数では, もう小さくならない値か
         sizes: Mapping[str, float]
             条件の名前から, 破った量と比べる大きさ
 
@@ -301,7 +298,7 @@ class Finisher:
                 raised = value + strength * formula.gap(scope).detach()
                 if formula.relation != "==":
                     raised = torch.relu(raised)
-                # <= で余裕があるのに残っている乗数も, 破った量と同じに扱う
+                # 余裕があるのに残っている乗数も, 破った量と同じに扱う
                 worst = float(((raised - value) / strength).abs().max())
                 met = worst <= ROUNDING * sizes[name]
                 if still and not met and worst > SLOW * self.last[name]:
@@ -360,7 +357,7 @@ def allowed(now: Worth, before: Worth) -> bool:
     Returns
     ----------
     kept: bool
-        破った量の最大が, 前の量か丸め誤差の分より小さければ True
+        破っていなければ True
     """
     kept = all(
         float(broken.max()) <= max(float(before.broken[name].max()),
@@ -380,7 +377,7 @@ def missed(worth: Worth, part: float) -> float:
     worth: Worth
         値の良さ
     part: float
-        条件ごとに差し引く割合 (これより小さければ 0)
+        条件ごとに差し引く割合
 
     Returns
     ----------
@@ -399,8 +396,7 @@ def is_better(now: Worth, best: Worth, states: Mapping) -> bool:
     """
     仕上げた値が, 前の値より良いかを返す関数
 
-    条件を破ると, 残りの式は小さくできる. 破った量に乗数の 2 倍を掛けて足し, 破っ
-    て得をした分を差し引いて比べる
+    破った量に乗数の 2 倍を掛けて足し, 破って得をした分を差し引いて比べる
 
     Parameters
     ----------
@@ -519,7 +515,7 @@ def descend(
     moves: int
         動く回数の上限
     rough: float = 0.0
-        勾配が始めのこの割合になったら止まる (0 なら小さくならなくなるまで続ける)
+        勾配が始めのこの割合になったら止まる
 
     Returns
     ----------
@@ -550,7 +546,7 @@ def descend(
         except Lost:
             return flat, False
         if found is None:
-            # 見込みの減り方も丸め誤差の分なら, 向きを選び直しても動けない
+            # 見込みの減り方も丸め誤差の分なら, 選び直しても動けない
             if not pairs or hoped <= SMALL * abs(value):
                 return flat, True
             pairs.clear()
@@ -587,7 +583,7 @@ def turned(
     Returns
     ----------
     way: torch.Tensor
-        直した勾配. 逆向きに 1 の幅で動くと, 一番小さい所の近くに着く
+        直した勾配
     """
     way, used, scale = steep.clone(), [], 1.0
     for moved, bent in reversed(pairs):
@@ -647,8 +643,7 @@ def stepped(
         if not hoped < 0:
             break
         less, bent = slope(after)
-        # 一番小さい所の近くでは, 合計の差が丸め誤差に隠れるので, 傾きが小さくな
-        # ったかで決める
+        # 一番小さい所の近くでは, 傾きが小さくなったかで決める
         near = less <= value + SMALL * abs(value) and (
             abs(float(bent @ (after - flat))) <= STEEP * abs(hoped)
         )
@@ -660,7 +655,7 @@ def stepped(
             if found is not None and less >= found[1]:
                 break
             found = (after, less, bent)
-            # まだ急に下がっている所で止まると, 効き方の違いを測れない
+            # 急に下がっている所で止まると, 効き方の違いを測れない
             if float(bent @ way) >= STEEP * start or 2 * width >= failed:
                 break
             width *= 2
@@ -668,7 +663,7 @@ def stepped(
             break
         else:
             failed = width
-            # 山の形を 2 次式とみなした幅 (計算できなければ 10 分の 1)
+            # 山の形を 2 次式とみなした幅
             gone = less - value - hoped
             fit = -hoped / (2 * gone) if 0 < gone < math.inf else 0.1
             width *= min(max(fit, 0.1), 0.5)
@@ -688,7 +683,7 @@ def watched(composer: "Composer") -> str:
     Returns
     ----------
     name: str
-        測る式か, 小さくする式の名前 (合計で選ぶ課題では空)
+        測る式か, 小さくする式の名前
     """
     composition = composer.composition
     name = composition.settings["best"] or (
@@ -745,7 +740,7 @@ def is_kept(finisher: Finisher, flat: torch.Tensor) -> bool:
     Returns
     ----------
     kept: bool
-        悪くなっていなければ True. 合計で選ぶ課題でも True
+        悪くなっていなければ True
     """
     composer = finisher.composer
     settings, name = composer.composition.settings, watched(composer)
@@ -766,8 +761,7 @@ def worse_text(
     """
     仕上げで悪くなった確認に使う値を伝える, 結果の読み方の文を返す関数
 
-    小さくする式が良くなっても, 確認に使う値が良くなるとは限らない (測った値の誤
-    差に合わせ込んだときなど)
+    小さくする式が良くなっても, 確認に使う値が良くなるとは限らない
 
     Parameters
     ----------
@@ -781,7 +775,7 @@ def worse_text(
     Returns
     ----------
     text: str
-        文 (良し悪しの向きを書いた値に, 大きく悪くなったものが無ければ空)
+        文 (悪くなった値が無ければ空)
     """
     composer = finisher.composer
     composition, parts = composer.composition, []
@@ -821,8 +815,7 @@ def can_finish(composer: "Composer", data: Iterable[str]) -> bool:
     Returns
     ----------
     able: bool
-        モデル, 点, 小分けに渡すデータ, 乱数, 学習の進み具合を使う課題, 式ごとに
-        別のものを動かす課題, 勾配を使わない学習, 途中で止めた学習では False
+        仕上げられるなら True
     """
     composition, joint = composer.composition, composer.model
     if composition.settings["models"] or composition.grouped \

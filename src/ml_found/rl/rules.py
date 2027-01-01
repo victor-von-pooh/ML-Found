@@ -1,5 +1,4 @@
-# config の environment に並べた式 (状態, 行動, 観測, 報酬, 終わり) の読み取りと,
-# 計算をしなくても分かる書き間違いの確認. 計算は dynamics.py
+# config の environment に並べた式の読み取りと, 書き間違いの確認
 import ast
 import math
 from typing import Any, Iterable, Mapping
@@ -15,7 +14,7 @@ from ml_modelcontrol.formula.syntax import (
     parse_formula
 )
 
-# environment に書かなかった項目の値. observation は書かなければ状態の全て
+# environment に書かなかった項目の値
 DEFAULTS = {
     "constants": {}, "state": {}, "action": {}, "values": {}, "loops": {},
     "observation": None, "reward": None, "success": None, "failure": None,
@@ -62,8 +61,7 @@ class Rules:
                          if settings[key] is not None}
         self.observed = [read(text) for text in settings["observation"] or []]
 
-        # 途中の量と繰り返しを保存. 始まりでは, 状態の始めの値も途中の量と同じ
-        # に扱う (ほかの状態の始めの値や, 同じ乱数を使えるように)
+        # 途中の量と繰り返しを保存. 始まりでは状態の始めの値も同じに扱う
         self.book = Book(rows=settings["values"], loops=settings["loops"],
                          trees=[*self.nexts.values(), *self.observed,
                                 *self.outcomes.values()],
@@ -83,10 +81,7 @@ class Rules:
             ))
         ])
 
-        # 報酬と終わりの式が使う名前のうち, 進む前の値を指すもの (元の名前へ
-        # の対応) と, 1 歩の間に 1 つに決まる量を保存. 行動か乱数を使う途中の
-        # 量は進んだ後の状態から計算し直すと, その歩で起きたこととは別の値に
-        # なるので, 次の状態を決めたときの値をそのまま使う
+        # 報酬と終わりの式が使う名前のうち, 進む前の値と 1 歩で決まる量を保存
         names = dict.fromkeys(name for tree in self.outcomes.values()
                               for name in formula_names(tree))
         self.previous = {name: name[len(PREVIOUS):] for name in names
@@ -101,8 +96,7 @@ class Rules:
 
     def lists(self, tree: ast.expr) -> list[str]:
         """
-        番号で選ばずに使っている, 繰り返しの状態の名前を返す関数 (途中の量の
-        先もたどる)
+        番号で選ばずに使っている, 繰り返しの状態の名前を返す関数
 
         Parameters
         ----------
@@ -112,7 +106,7 @@ class Rules:
         Returns
         ----------
         names: list[str]
-            名前 (1 回ごとの値を並べたまま使うもの)
+            名前
 
         Raises
         ----------
@@ -165,7 +159,7 @@ def read(text: Any) -> ast.expr:
     Returns
     ----------
     tree: ast.expr
-        構文木 (条件は 0 か 1 の値として計算に混ぜられる)
+        構文木
     """
     tree = parse_formula(str(text), mixed=True)
 
@@ -199,7 +193,7 @@ def plain(definition: Any) -> dict:
     Parameters
     ----------
     definition: Any
-        config の environment (OmegaConf のままでもよい)
+        config の environment
 
     Returns
     ----------
@@ -226,7 +220,7 @@ def normal_environment(definition: Mapping) -> dict:
     Returns
     ----------
     settings: dict
-        全ての項目を持つ定義 (観測は式の並び)
+        全ての項目を持つ定義
     """
     definition = plain(definition)
     settings = {name: definition.get(name) if default is None
@@ -276,7 +270,7 @@ def rule_errors(
     if errors:
         return errors
 
-    # 名前のたどり方と, 使える所 (読むときにも, 報酬の式から名前をたどる)
+    # 名前のたどり方と, 使える所
     try:
         rules = Rules(definition)
         for name in (*rules.book.rows, *rules.book.owners):
@@ -596,7 +590,7 @@ def names_reached(rules: Rules, trees: Iterable[ast.expr]) -> frozenset:
     Returns
     ----------
     names: frozenset
-        名前 (進む前の値は元の名前にする)
+        名前
     """
     previous = rules.previous
     names = frozenset().union(*(

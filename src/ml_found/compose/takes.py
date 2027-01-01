@@ -1,7 +1,5 @@
-# 学習の後に使う値で, 式の途中の名前に測った値を渡す部分 (uses の takes). 向きか
-# ら受ける電波を式で作って学習し, 使うときは本当に受けた電波を渡す, など. 途中の
-# 名前の値をデータとみなした計算を作り, ふつうのデータと同じ確かめと書き出しを使
-# う. 渡した値が学習で見た範囲の外かを使う側が伝えられるように, 範囲も測る
+# 学習の後に使う値で, 式の途中の名前に測った値を渡す部分 (uses の takes). 値を
+# データとみなした計算を作り, 学習で見た値の範囲も測る
 import copy
 from typing import Any, Iterator, Mapping, NamedTuple, Optional
 
@@ -17,8 +15,7 @@ from ml_modelcontrol.formula.book import Book
 from ml_modelcontrol.formula.compute import Formula
 from ml_modelcontrol.formula.syntax import DRAWS, FormulaError, normal_name
 
-# 範囲を測る件の数 (座標と乱数から作る値) と, 学習用のデータから作る値での上限,
-# 座標から作る値を 1 回に計算する件の数
+# 範囲を測る件の数と, データから作る値での上限と, 1 回に計算する件の数
 MADE, LEARNED, CHUNK = 1024, 4096, 64
 
 # 確かめに使い, 見本としても残す件の数
@@ -35,8 +32,7 @@ SOUND, IMAGE = 2, 3
 
 
 class Handed(NamedTuple):
-    # 渡す名前の値をデータとみなした計算と, 名前ごとの学習で見た値の範囲と, 見本
-    # (データから作った値なら, 元のデータが分かるので残さず None)
+    # 渡す名前の値をデータとみなした計算と, 学習で見た値の範囲と, 見本
     viewer: Viewer
     seen: dict
     samples: Optional[dict]
@@ -125,7 +121,7 @@ def needed_data(viewer: Viewer, name: str) -> list[str]:
     Returns
     ----------
     names: list[str]
-        名前 (要らなければ空)
+        名前
     """
     use, composition = viewer.uses[name], copy.copy(viewer.composition)
     taken = frozenset(use.takes)
@@ -155,10 +151,9 @@ def rows_of(
     Returns
     ----------
     rows: Optional[dict]
-        座標の名前から値 (データの件なら None, どちらも使わなければ空)
+        座標の名前から値 (データの件なら None)
     index: torch.Tensor
-        件か点の番号. データの件は値の順に並んでいても全体を見られるように,
-        同じ間隔で選ぶ
+        件か点の番号 (データの件は同じ間隔で選ぶ)
     """
     if kind == DATA:
         count = min(count, viewer.count)
@@ -346,8 +341,7 @@ def check_takes(viewer: Viewer, name: str) -> None:
     Raises
     ----------
     FormulaError
-        渡せない名前の場合, ほかの値も要る場合, 件ごとに値が決まらない場合,
-        ファイルで渡せない形の場合
+        渡せない名前や形の場合と, ほかの値も必要な場合
     """
     use, composition = viewer.uses[name], viewer.composition
     book, given = composition.book, viewer.given()
@@ -370,8 +364,7 @@ def check_takes(viewer: Viewer, name: str) -> None:
             f"takes の {'、'.join(unused)} はこの式の計算に使いません。takes か"
             "ら外してください。"
         )
-    # 同じ繰り返しの値や, 同じモデルのほかの出力は片方だけを渡しても計算し直せ
-    # ない
+    # 同じ繰り返しの値や同じモデルのほかの出力は, 片方だけでは計算し直せない
     tied = [
         (key, other) for key in use.takes for part in (book.owners,
                                                        book.outputs)
@@ -437,8 +430,7 @@ def check_takes(viewer: Viewer, name: str) -> None:
     made, values = handed_values(viewer, name)
     for key, source in files.items():
         check_file(viewer, key, values[key], source)
-    # 渡した値だけでも件ごとに値が決まるか (件が先頭に並ばない値は, 残すときに先
-    # 頭に移す)
+    # 渡した値だけでも件ごとに値が決まるか
     made.item_axis(Part(name, use.formula, made.kind(use.formula)), None,
                    made.count, True)
 
@@ -449,9 +441,7 @@ def check_file(
     """
     途中の名前の値を, 元のデータと同じ読み方のファイルで渡せるかを確かめる関数
 
-    チャンネルの数は元のデータと同じか, 1 つにまとめた数にそろえられる. 画像の
-    縦と横もそろえられる. 音の長さが違うと, 前だけを切ったのか間引いたのかが形か
-    らは分からず, 違う読み方をしても気付けない
+    チャンネルの数は元のデータと同じか 1 つにまとめた数, 音は同じ長さにそろえる
 
     Parameters
     ----------

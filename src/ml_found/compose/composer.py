@@ -1,7 +1,5 @@
-# config の compose に並べた式を小さくする学習. 1 歩の値で全ての式を計算し,
-# 合計を小さくする. 比べる相手を測り, 結果を実験に残すところまでを受け持つ.
-# モデルの組み立てはプロジェクトの train.py が受け持ち, ここでは名前を付けた
-# nn.Module を受け取る
+# config の compose に並べた式を小さくする学習. モデルの組み立ては受け持たず,
+# 名前を付けた nn.Module を受け取る
 import math
 import statistics
 import warnings
@@ -80,8 +78,7 @@ class Composer(Trainer):
         balanced: Iterable[str] = (),
         settled: Optional[Mapping[str, Any]] = None
     ):
-        # 固定したモデルは重みが変わらないので, EMA のモデルに複製しない
-        # ように外しておく
+        # 重みが変わらない固定したモデルは, EMA に複製しないよう外しておく
         fixed, joint.fixed = joint.fixed, {}
 
         # 求める値と, 件と一緒に小分けに渡す値の学習率を分けた Optimizer を用意
@@ -109,8 +106,7 @@ class Composer(Trainer):
         # 重みを学習の前に自動で決めた式の名前 (途中の状態と一緒に保存する)
         self.balanced = list(balanced)
 
-        # フェーズごとの, データを分けて渡す回数 (分からなければ, 分けて渡すと
-        # みなす)
+        # フェーズごとの, データを分けて渡す回数 (分からなければ分けるとみなす)
         self.rounds: dict = {}
 
         # 勾配を割る大きさ. 記録する loss は変えない (limit_gradients が決める)
@@ -134,22 +130,18 @@ class Composer(Trainer):
         # 1 エポックの更新の回数 (学習を始めるときに数える)
         self.per_epoch = 0
 
-        # 求める値の始めの値を保存 (守る条件が直らない所で止まったときに戻す).
-        # 種と測った大きさで決まり, 再開のときも同じ値になる
+        # 求める値の始めの値を保存 (守る条件が直らない所で止まったときに戻す)
         self.begin = {name: value.detach().clone() for name, value
                       in joint.unknowns.scaled.items()} if joint.conditions \
             else {}
 
-        # 学習の途中で 1 回だけ写す求める値. 動いている途中で終わったかを, 学習
-        # の後に調べる
+        # 学習の途中で 1 回だけ写す求める値 (動いている途中で終わったかを調べる)
         self.midway: Optional[Midway] = None
 
-        # モデルやデータと一緒に求める数の動き. 同じことを調べる (調べる数が無け
-        # れば None)
+        # モデルやデータと一緒に求める数の動き (調べる数が無ければ None)
         self.trail: Optional[Trail] = None
 
-        # 受け取る値と答えの大きさをそろえるかを, 学習の前に決めたもの (始めのエポ
-        # ックで run.json に残す)
+        # 大きさをそろえるかを学習の前に決めたもの
         self.decided: Optional[list[Decided]] = None
 
         # 値が落ち着いていれば, 最後の時点を答えにするか (prefers_last が決める)
@@ -224,8 +216,7 @@ class Composer(Trainer):
         Raises
         ----------
         ValueError
-            条件を守らせる強さの記録が, 前の ML-Found の形の場合と, 強さの決め
-            方が再開元と違う場合
+            条件を守らせる強さの記録が前の形の場合と, 決め方が再開元と違う場合
         """
         # 乗数はあるのに, 始めの強さの記録が無ければ, 前の形で保存したもの
         if any(key.startswith("multipliers.") and key.endswith(".value")
@@ -359,9 +350,7 @@ class Composer(Trainer):
         Returns
         ----------
         settled: bool
-            学習率を終わりまで下げていて, 最後の時点の検証の loss と重みが全て有
-            限なら True. 途中で止めた学習と, 学習率を下げない設定では, 最後の時
-            点の値が揺れているので False
+            学習率を終わりまで下げ, 最後の時点の loss と重みが全て有限なら True
         """
         if self.stopped_by_request or self.partial_weights:
             return False
@@ -382,8 +371,7 @@ class Composer(Trainer):
         """
         検証の乱数を毎回同じ値から始め, 測る式を計算する準備をする関数
 
-        求める値の大きさと, 受け取る値と答えの大きさをそろえたかは, ここで run.json
-        に残す. 途中からの再開で重みを読み直した後なので, 学習で使う値になっている
+        求める値と, 受け取る値と答えの大きさをそろえたかを run.json に残す
 
         Parameters
         ----------
@@ -427,8 +415,7 @@ class Composer(Trainer):
         Returns
         ----------
         outputs: dict
-            loss, 式ごとの値, 検証では測る式の値 (データを分けて計算する
-            ときは, on_epoch_end で全件の値を返す)
+            loss, 式ごとの値, 検証では測る式の値
         """
         # 式の中に微分があれば, 検証でも勾配を計算できるようにする
         joint = self.model if phase == "train" else self.eval_model()
@@ -682,8 +669,7 @@ def grouped_loss(
     """
     式ごとに決めたものだけを動かす勾配になる loss を作る関数
 
-    動かすものごとに勾配を先に求め, 逆伝播するとその勾配になる 1 次式を返す.
-    全ての勾配は更新の前の値で求めるので, 書いた順では変わらない
+    動かすものごとに勾配を先に求め, 逆伝播するとその勾配になる 1 次式を返す
 
     Parameters
     ----------
@@ -722,8 +708,7 @@ def totals_of(
     """
     1 つの分割で, 式の値と, 破った量の最大を計算する関数
 
-    小さくする式と満たす式の値は学習と同じ件数ずつ計算した値の平均. 測る式
-    は全件で計算
+    小さくする式と満たす式の値は学習と同じ件数ずつの平均, 測る式は全件の値
 
     Parameters
     ----------
@@ -741,9 +726,11 @@ def totals_of(
     Returns
     ----------
     totals: dict
-        values (式と測る式の名前から値), breaches (満たす式の名前から破った
-        量の最大), breach_shares (満たす式の名前から, 破った量の, 比べる値の大
-        きさに対する割合の最大. 決められなければ None)
+        次のキーへの辞書
+
+        - values: 式と測る式の名前から値
+        - breaches: 満たす式の名前から, 破った量の最大
+        - breach_shares: 破った量が比べる値に占める割合 (決められなければ None)
     """
     sums, count, breaches, breach_shares = {}, 0, {}, {}
     generator = composition.generator(split)
@@ -791,8 +778,7 @@ def best_trial(
     """
     範囲の中から無作為に引いた解のうち, 最も良いものを返す関数
 
-    満たす式を破った量の合計が小さいものを選び, 同じなら, 小さくする式の
-    合計が小さいものを選ぶ
+    破った量の合計が小さいものを選び, 同じなら小さくする式の合計で選ぶ
 
     Parameters
     ----------
@@ -809,19 +795,16 @@ def best_trial(
     device: torch.device
         計算する機器
     trained: Optional[Unknowns] = None
-        学習する求める値. 範囲の無い値を, 学習と同じ大きさで引く (None なら
-        1 の大きさ)
+        学習する求める値 (None なら 1)
     seconds: Optional[float] = None
-        かける秒数の目安. 超える見込みなら, 引く回数を減らす (None なら減らさ
-        ない)
+        かける秒数の目安 (None なら減らさない)
 
     Returns
     ----------
     totals: dict
         選んだ解の値 (totals_of と同じ形)
     chosen: dict
-        求める値の名前から, 選んだ解の, 範囲を -1 から 1 に直した値. どの解も
-        値を計算できなければ空
+        求める値の名前から, 選んだ解の値 (計算できなければ空)
     count: int
         引いた回数
     """
@@ -870,9 +853,7 @@ def trial_count(spans: list[float], count: int, seconds: float) -> int:
     """
     始めの何回かにかかった時間から, 全部で何回試すかを決める関数
 
-    1 回の計算が重い課題では, 決まった回数を試すだけで, 学習より長くかかること
-    がある. PC の速さで比べる相手が変わらないように, 時間を超える見込みのときだ
-    け減らす
+    PC の速さで比べる相手が変わらないように, 時間を超える見込みだけ減らす
 
     Parameters
     ----------
@@ -907,8 +888,7 @@ def begin_from(
     """
     無作為に試した中で最も良い解を, 学習の始めの値にする関数
 
-    谷の多い課題では, 1 組だけ引いた値から始めると, 近くの谷で止まり, 試しただ
-    けの解に負けることがある
+    1 組だけ引いた値から始めると, 近くの谷で止まることがある
 
     Parameters
     ----------
@@ -922,11 +902,11 @@ def begin_from(
     Returns
     ----------
     begun: bool
-        始めの値を替えたか. 始めの値を書いた課題では, 書いた所から始める. 動か
-        すものを式ごとに分けた課題と stop を使う課題では, 式の合計で選んだ解が
-        良いとは限らないので替えない. 条件ごとの乗数を使う課題と, 条件の強さを
-        学習しながら決める課題でも替えない. 選んだ解は条件を余裕を持って守る
-        所に偏り, 条件の境目にある答えと別の谷に入りやすい
+        始めの値を替えたか. 次の課題では替えない.
+
+        - 始めの値を書いた課題
+        - 動かすものを式ごとに分けた課題と stop を使う課題
+        - 条件ごとの乗数を使う課題と, 条件の強さを学習しながら決める課題
     """
     unknowns = joint.unknowns
     begun = bool(chosen) and joint.holds is None and not (
@@ -975,9 +955,7 @@ def is_worse(
     """
     学習した後の値が, 学習を始めた解の値より悪いかを返す関数
 
-    1 回の更新で動く幅が谷の幅より大きい課題では, 始めの解から離れ, 学習のど
-    の時点も始めの解より悪くなることがある. 最良の時点を選ぶときと同じ値で比べ
-    る
+    1 回の更新で動く幅が谷より大きいと, どの時点も始めの解より悪くなる
 
     Parameters
     ----------
@@ -993,9 +971,7 @@ def is_worse(
     Returns
     ----------
     worse: bool
-        悪ければ True. 最良の時点を答えに使わない課題では, 最後の時点を使うと決
-        めているので比べない. 乱数を使う課題でも, たまたま良く見えただけの解を
-        答えにしないように比べない
+        悪ければ True (比べない課題では False)
     """
     trainer = composer.trainer_cfg
     name = (trainer.monitor or "valid/loss").removeprefix("valid/")
@@ -1020,9 +996,7 @@ def train_composition(
     """
     config の compose に並べた式で学習し, 結果を実験に残す関数
 
-    順番や整数を求める課題と, search を書いた課題では, 勾配の学習の代わりに
-    値を試しながら探す. models の行に formula を書いた課題では, 式そのものを形
-    ごと探す. どちらも, 実験に残すものの形は同じ
+    順番や整数を求める課題などでは, 勾配の学習の代わりに値や式を試して探す
 
     Parameters
     ----------
@@ -1033,24 +1007,15 @@ def train_composition(
     networks: Optional[Mapping[str, nn.Module]] = None
         名前ごとのモデル (求める値だけの課題では無し)
     tensors: Optional[Mapping[str, Mapping]] = None
-        分割の名前から, 名前を付けたデータ (tensor か, Batches に書いた入れ
-        物. sequences の行で使う列は長さの違う並びのリストでよい)
+        分割の名前から, 名前を付けたデータ
     given: Optional[Mapping] = None
-        件に依らず毎回渡すデータ (距離の表, 観測した点など)
+        件に依らず毎回渡すデータ
     remake: Optional[Remake] = None
-        1 歩分の値を, 式の計算の前に作り替える関数 (今のモデルに答えを書か
-        せて点を付けるなど). 値, 名前ごとのモデル, 乱数生成器を受け取り,
-        式に渡す値を返す
+        1 歩分の値を式の計算の前に作り替える関数
     row_names: Optional[Mapping[str, Mapping]] = None
-        使う値の表に並べる, 行の名前. uses の rows に書く種類 (頂点, 辺など)
-        から, 列の見出しと, 上の行から順の名前の並び. tensors を渡す課題では,
-        その外側に分割の名前を付ける. 例: {"test": {"頂点": {"交差点の名前":
-        ["駅前", "市役所前"]}}}. 1 件が何行かになるデータの名前は件の順につ
-        なげた 1 つの並びで渡す
+        使う値の表に並べる行の名前. uses の rows の種類から名前の並び
     sample_rates: Optional[Mapping[str, int]] = None
-        音のデータの名前から, サンプリング周波数. 渡すと, 使う値のうち, サンプル数が音
-        のデータと同じものを, WAV でも残す. 渡さなくても, uses の sound に数を書
-        いた値は残す
+        音のデータの名前から, サンプリング周波数
 
     Returns
     ----------
@@ -1083,8 +1048,7 @@ def train_composition(
         )
         return composer
 
-    # 固定したモデルの値を先に計算すると, 式とデータが書き換わるので, 求め直すと
-    # きの決まりは渡されたままのものから決める
+    # 式とデータが書き換わるので, 求め直す決まりは渡されたままのものから決める
     source = Source(definition, networks, tensors, given, remake)
 
     # 0 として進める微分は学習の記録と結果の説明に残す
@@ -1093,8 +1057,7 @@ def train_composition(
         experiment.logger.warning(note)
         warnings.warn(note, stacklevel=2)
 
-    # 式を求める課題, 順番や整数を求める課題, search を書いた課題は勾配を使わ
-    # ずに探す
+    # 式, 順番, 整数を求める課題と search を書いた課題は勾配を使わずに探す
     if composition.law is not None:
         from ml_found.compose.finder import find_composition
 
@@ -1121,13 +1084,7 @@ def train_composition(
             notes = [*notes, note]
             experiment.logger.warning(note)
             warnings.warn(note, stacklevel=2)
-    # 受け取る値と答えの大きさをそろえる. 移動平均などの写しにも同じ値が入るように, 写し
-    # を作る前に行う. 再開元か始めに読む重みに, 前に測った平均と幅が入っていれば,
-    # 後で読むときに置き換わる
-    #
-    # 条件を守らせる強さはモデルの値が入る残りの式の散らばりから決めるので, そろえ
-    # た後のモデルで測る (even_scales). 求める値を動かす大きさはモデルを使わない条
-    # 件だけから決めるので, 順番を替えても同じになる
+    # 受け取る値と答えの大きさをそろえる. 写しを作る前, even_scales より先に行う
     decided = standardize(composition, joint, loaders["train"],
                           data_names(tensors), seed)
     if composition.several:
@@ -1159,9 +1116,7 @@ def train_composition(
             "い。"
         )
 
-    # 求める値だけの課題は更新と同じ回数だけ無作為に試す. 最も良い解は比べる
-    # 相手にする. 始めの値を替えてよい課題 (begin_from) では, 学習もそこから始
-    # める. 途中からの再開と, 保存した重みから始める課題では, その重みを使う
+    # 求める値だけの課題は無作為に試し, 最も良い解を比べる相手にする
     split = "test" if "test" in loaders else "valid"
     tried, begun = None, False
     loaded = cfg.trainer.resume_from or cfg.trainer.init_weights.path
@@ -1239,8 +1194,7 @@ def train_composition(
         if composer.starts is not None:
             composer.choose_start(composer.model)
 
-    # 値を直接求める課題は LBFGS で仕上げ, 良くなったときだけ答えにする. 学習で得
-    # た値から変えたら, 組を選び直し, 重みを保存し直して, 式の値も測り直す
+    # 値を直接求める課題は LBFGS で仕上げ, 良くなったときだけ答えにする
     finish = finish_values(composer, names)
     if returned or finish.kept:
         if composer.starts is not None:
@@ -1259,8 +1213,7 @@ def train_composition(
         experiment.logger.info(note)
     else:
         note = ""
-    # 1 つに決まらない値は長く学習しても決まらない. 動き続けていても, 途中で終
-    # わったことは伝えない
+    # 1 つに決まらない値は, 途中で終わったことを伝えない
     another = None if returned else another_answer(composer, names, began)
     if another is not None:
         note += another.note
@@ -1360,8 +1313,7 @@ def answer_epoch(composer: Composer) -> Optional[int]:
     Returns
     ----------
     epoch: Optional[int]
-        学習を始めた解なら 0, 学習の後に仕上げた値なら最後のエポック, ほかは
-        None (最良の時点)
+        始めた解なら 0, 仕上げた値なら最後のエポック, ほかは None
     """
     epoch = None
     if composer.final_weights == "begin":
@@ -1378,11 +1330,10 @@ def choose_best(
     """
     最良の時点の選び方を, 書いた行に合わせて決める関数
 
-    動かすものを式ごとに分けた課題では, 式の合計は良さを表さない (競い合う式
-    は打ち消し合う) ので, 選ぶ測る式が無ければ最後の時点を使う. 求める値だけの
-    課題を stop で分けて書いたときも同じ. 条件ごとの乗数を使う課題では, 途中に
-    値が良くても条件を破った時点があるので, 必ず最後の時点を使う. 条件の強さを学
-    習しながら上げる課題でも同じ
+    式の合計が良さを表さない次の課題では, 最後の時点を使う.
+
+    - 動かすものを式ごとに分けた課題と, stop で分けて書いた課題
+    - 条件ごとの乗数を使う課題と, 条件の強さを学習しながら上げる課題
 
     Parameters
     ----------
@@ -1391,13 +1342,12 @@ def choose_best(
     joint: Joint
         学習するモデルと求める値
     trainer: Any
-        使う人が書いた trainer の設定 (変えない). 条件ごとの乗数を使わない課題
-        では, 書いた monitor をそのまま使う
+        使う人が書いた trainer の設定 (変えない)
 
     Returns
     ----------
     settled: dict[str, Any]
-        自動で決めた trainer の値 (Trainer にだけ渡し, config には書かない)
+        自動で決めた trainer の値
     """
     best, written = composition.settings["best"], trainer.monitor is not None
     settled: dict[str, Any] = {}
@@ -1413,8 +1363,7 @@ def choose_best(
         composition.grouped or not composition.settings["models"]
         and composition.stopped(composition.terms)
     ):
-        # モデルを学習する課題では, stop を使う式の合計でも過学習に気付けるので,
-        # 今までどおり最良の時点を選ぶ
+        # モデルを学習する課題では, 今までどおり最良の時点を選ぶ
         settled = {"select_best": False}
 
     return settled
@@ -1426,10 +1375,7 @@ def prefers_last(
     """
     値が落ち着いていれば, 最後の時点を答えにする課題かを返す関数
 
-    検証の乱数はいつも同じなので, 更新のたびに乱数を引き直す課題では, その乱数に
-    たまたま合った途中の時点が最良に見える. 小さくする式が「報酬 x 選んだ手の確率
-    の log」なら, 値は良さを表さず, 学び始めの時点が最良に見える. 検証用に分けたデ
-    ータがある課題では, 最良の時点を選ぶと過学習を防げるので, 今までどおり選ぶ
+    乱数を引き直す課題では, 乱数にたまたま合った途中の時点が最良に見える
 
     Parameters
     ----------
@@ -1443,8 +1389,7 @@ def prefers_last(
     Returns
     ----------
     prefers: bool
-        「=」の行の乱数を使う式があり, 検証用のデータも, 使う人が書いた選び方も無
-        ければ True
+        乱数を使う式があり, 検証用のデータも選び方も無ければ True
     """
     written = composition.settings["best"] is not None \
         or trainer.monitor is not None or trainer.early_stopping.use \
@@ -1468,9 +1413,9 @@ def even_scales(
     composition: Composition
         並べた行
     joint: Joint
-        学習するモデルと求める値. 求める値の大きさと, 条件ごとの乗数を決める
+        学習するモデルと求める値
     loader: Any
-        学習用の値を順に返すもの (loaders_of が返す train)
+        学習用の値を順に返すもの
     data: Iterable[str]
         渡したデータの名前
     experiment: Experiment
@@ -1479,8 +1424,7 @@ def even_scales(
     Returns
     ----------
     scales: Optional[Scales]
-        測った大きさ. 条件が無くモデルを使う課題 (式の値がモデルの重みで決ま
-        る) と, 値を作り替える関数のある課題では測らないので None
+        測った大きさ (測らない課題では None)
     """
     names = composition.steady_terms(data)
     seed = int(experiment.cfg.experiment.seed)
@@ -1521,8 +1465,7 @@ def units_of(unknowns: Unknowns) -> dict[str, float]:
     Returns
     ----------
     units: dict[str, float]
-        求める値の名前から, 1 として動かす大きさ (整数や順番を試しながら探す課題
-        の値は大きさを持たないので空)
+        求める値の名前から, 1 として動かす大きさ (持たない値では空)
     """
     units = {name: float(f"{size:.6g}") for name, size
              in zip(unknowns.settings, unknowns.sizes.tolist()) if size != 1}
@@ -1591,8 +1534,7 @@ def weights_text(weights: Mapping[str, float]) -> str:
     Returns
     ----------
     text: str
-        並べた文. 数はそのまま config の weight に写せるように, 3 桁ごとに区
-        切らない (12000 や 1.3e-22)
+        並べた文. 数は 3 桁ごとに区切らない
     """
     text = "、".join(f"{name} {weight:.10g}"
                     for name, weight in weights.items())
@@ -1643,17 +1585,13 @@ def limit_gradients(composer: Composer, scales: Optional[Scales]) -> None:
     """
     条件ごとの乗数を使う課題で, 勾配の大きさをそろえ, 上限を付ける関数
 
-    条件を大きく破っている間の勾配は, 残りの式の勾配の何千倍にもなることがあ
-    る. Adam は勾配の大きさを長く覚えていて, その分だけ歩幅を小さくする. 上限
-    が無いと, 条件を満たした後に残りの式が小さくならないまま止まる. 上限は残
-    りの式だけの勾配のノルムの中央値にする. 範囲の中で無作為に選んだ値で測る
-    (始めの値で測ると, たまたま一番小さい所から始めたときに 0 になる)
+    条件を大きく破っている間の勾配は, 残りの式の何千倍にもなる. 上限は, 無作為
+    に選んだ値で測った残りの式だけの勾配のノルムの中央値にする
 
     Parameters
     ----------
     composer: Composer
-        学習を始める前の Composer. trainer.grad_clip_norm を書いた課題では,
-        書いた上限を使い, 勾配の大きさも変えない
+        学習を始める前の Composer
     scales: Optional[Scales]
         測った大きさ
 
@@ -1684,15 +1622,14 @@ def heavy_note(composition: Composition, joint: Joint) -> str:
     """
     守る条件に大きな重みを書いた課題で, 重みが要らないことを伝える文を返す関数
 
-    書いた重みは学習の前にそろえた強さにさらに掛かる. 条件だけが強くなり過ぎ
-    ると, 残りの式が小さくならない
+    書いた重みは, 学習の前にそろえた強さにさらに掛かる
 
     Parameters
     ----------
     composition: Composition
         並べた行
     joint: Joint
-        学習するモデルと求める値 (乗数を用意した後のもの)
+        学習するモデルと求める値
 
     Returns
     ----------
@@ -1717,15 +1654,14 @@ def stopped_note(composition: Composition, joint: Joint) -> str:
     """
     stop を使う課題で, 範囲を書くとよいことを伝える文を返す関数
 
-    範囲の無い値の大きさは式の合計が小さくなるものを選ぶ. stop を使う式の合
-    計は良し悪しを表さないので, 条件の破れで決まらなければ選べない
+    stop を使う式の合計は良し悪しを表さないので, 範囲の無い値を選べない
 
     Parameters
     ----------
     composition: Composition
         並べた行
     joint: Joint
-        学習するモデルと求める値 (大きさと乗数を決めた後のもの)
+        学習するモデルと求める値
 
     Returns
     ----------
@@ -1752,8 +1688,7 @@ def rival_note(composition: Composition, joint: Joint) -> str:
     """
     無作為に試した解と比べても, 良し悪しが分からないことを伝える文を返す関数
 
-    比べる相手は小さくする式の合計で選ぶ. stop を使う式の合計は良し悪しを表さ
-    ない
+    比べる相手は小さくする式の合計で選ぶ
 
     Parameters
     ----------

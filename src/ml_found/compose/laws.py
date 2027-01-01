@@ -1,6 +1,5 @@
-# 求める式 (models の行に formula と書いた, 形ごと探す式) の部分. 書き方の確認,
-# 式が受け取る値と取るべき値の表, 見つけた式を持つ部分を受け持つ. 探す手順は
-# finder.py
+# 求める式 (models の行に formula と書いた, 形ごと探す式) の部分. 書き方の確認と
+# 見つけた式を持つ. 探す手順は finder.py
 import ast
 import math
 import operator
@@ -22,8 +21,7 @@ if TYPE_CHECKING:
     from ml_found.compose.definition import Composition
     from ml_found.compose.parts import Joint
 
-# models の行の formula に書ける項目 (四則のほかに使う関数, 式の長さの上限, 試
-# す式の数) と, 同じ行に書ける項目
+# models の行の formula に書ける項目と, 同じ行に書ける項目
 LAW_KEYS = ("functions", "size", "budget")
 ROW_KEYS = ("formula", "inputs")
 
@@ -46,8 +44,7 @@ class Table(NamedTuple):
 
 
 class Law(nn.Module):
-    # 求める式の今の形. 学習で動かす重みは無く, 式の文をチェックポイントに残す.
-    # 決まるまでは, いつも 1 を答える式にする
+    # 求める式の今の形. 決まるまでは, いつも 1 を答える式にする
     def __init__(self, names: Iterable[str], text: str = "1"):
         # 親クラスのコンストラクタを呼び出す
         super(Law, self).__init__()
@@ -131,8 +128,7 @@ class Law(nn.Module):
 
 
 class Recorder(nn.Module):
-    # 求める式の代わりに置き, 渡された値を残す部分. 値の代わりに行の番号を返す
-    # ので, 番号を右辺と並べれば, 右辺のどの値がどの行に対応するかが分かる
+    # 求める式の代わりに置き, 値でなく行の番号を返して渡された値を残す部分
     def __init__(self, names: Iterable[str]):
         # 親クラスのコンストラクタを呼び出す
         super(Recorder, self).__init__()
@@ -201,7 +197,7 @@ def law_errors(definition: Mapping) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     models = {name: item or {} for name, item
               in (definition.get("models") or {}).items()}
@@ -266,7 +262,7 @@ def law_option_errors(name: str, settings: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     if settings is True:
         return []
@@ -366,7 +362,7 @@ def form_errors(composition: "Composition") -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     if law_side(composition) is not None:
         return []
@@ -408,7 +404,7 @@ def table_of(
     Raises
     ----------
     FormulaError
-        表を作れない場合 (複素数の値, 右辺より数の多い値)
+        表を作れない場合
     """
     side, term = law_side(composition), next(iter(composition.terms))
     formula = composition.terms[term].formula
@@ -507,14 +503,12 @@ def table_error(text: str, table: Table, spread: float) -> Optional[float]:
     table: Table
         求める式が受け取る値と, 取るべき値
     spread: float
-        ずれを割る値. 分割ごとの誤差を比べられて, 1 行だけの分割でも測れるよ
-        うに, いつも学習用の取るべき値の標準偏差を渡す
+        ずれを割る値 (いつも学習用の取るべき値の標準偏差)
 
     Returns
     ----------
     error: Optional[float]
-        ずれの 2 乗の平均の平方根を spread で割った値. 計算できない行があれば
-        None
+        ずれの 2 乗の平均の平方根を spread で割った値 (計算できなければ None)
     """
     columns = {name: value.double() for name, value in table.columns.items()}
     target = table.target.double()

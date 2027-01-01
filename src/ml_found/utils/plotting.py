@@ -3,8 +3,7 @@ from pathlib import Path
 from matplotlib import font_manager
 import matplotlib.pyplot as plt
 
-# 日本語の指標の名前を書ける字体 (前から順に探し, 入っているものだけを使う).
-# 初めの字体に無い文字だけが, 後の字体で書かれる
+# 日本語の指標の名前を書ける字体 (前から順に探し, 入っているものを使う)
 FONTS = ("DejaVu Sans", "Hiragino Sans", "Yu Gothic", "Meiryo",
          "Noto Sans CJK JP", "IPAexGothic", "IPAGothic", "TakaoGothic")
 
@@ -20,8 +19,7 @@ def usable_fonts() -> list[str]:
     Returns
     ----------
     fonts: list[str]
-        FONTS のうち入っているもの (日本語の字体が無ければ, 日本語は四角に
-        なるが, 記録と画面の値には影響しない)
+        FONTS のうち入っているもの
     """
     installed = set(font_manager.get_font_names())
     fonts = [name for name in FONTS if name in installed]
@@ -104,8 +102,7 @@ def plot_metric(records: list[dict], name: str, output_path: str) -> None:
     ax.set_xlabel("Epoch")
     ax.set_ylabel(name)
 
-    # train, train_eval, valid, または接頭辞の無い指標を, 記録があるエポック
-    # だけ描画
+    # 接頭辞ごとの指標を, 記録があるエポックだけ描画
     keys = get_keys(records)
     for key in (f"train/{name}", f"train_eval/{name}", f"valid/{name}", name):
         if key not in keys:
@@ -161,8 +158,7 @@ def plot_lr_steps(records: list[dict], output_path: str) -> None:
     Parameters
     ----------
     records: list[dict]
-        更新ごとの step (通しの更新回数), epoch と, 学習率の列 (lr か
-        lr_<名前>)
+        更新ごとの step, epoch と, 学習率の列 (lr か lr_<名前>)
     output_path: str
         画像の保存先のパス
 

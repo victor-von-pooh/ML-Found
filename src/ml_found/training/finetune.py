@@ -16,13 +16,11 @@ PRECISIONS = ("fp32", "bf16")
 # エラーメッセージと train.log に並べるキーの数の上限
 MAX_LISTED_KEYS = 10
 
-# 学習の後に, 元のモデルから変わった重みだけを保存するファイルの名前と,
-# その形のバージョン (形は docs/FORMAT.md の「trained_weights.pt」)
+# 元のモデルから変わった重みだけを保存するファイルの名前とバージョン
 TRAINED_WEIGHTS_FILE = "trained_weights.pt"
 TRAINED_WEIGHTS_VERSION = 1
 
-# 連続の行動の方策が, 平均を行動の範囲に広げる幅 (範囲の半分. 標準偏差にも
-# 掛ける) と範囲の真ん中を持つバッファと, 対数の標準偏差の名前
+# 行動を広げる幅, 範囲の真ん中, 対数の標準偏差のバッファの名前
 ACTION_SCALE = "action_scale"
 ACTION_CENTER = "action_center"
 LOG_STD = "log_std"
@@ -82,8 +80,7 @@ def check_autocast(precision: str, device: torch.device) -> None:
     if precision != "bf16":
         return
 
-    # 使えない場合に torch.autocast は警告だけで混合精度を外すことがあるので,
-    # 小さな行列の積の結果の型で確認
+    # torch.autocast は警告だけで外すことがあるので, 積の結果の型で確認
     reason = None
     if device.type == "cuda" and not torch.cuda.is_bf16_supported():
         reason = "この GPU は bfloat16 に対応していません"
@@ -133,8 +130,7 @@ def read_init_weights(path: str, project_dir: Path) -> tuple[dict, dict]:
     """
     学習を始める前に読む重みのファイルから, 重みの辞書を取り出す関数
 
-    state_dict を保存したファイル (final_model.pt など) と, model を持つ
-    ML-Found のファイル (last.pt, best.pt, trained_weights.pt) を読める
+    state_dict のファイルと, model を持つ ML-Found のファイルを読める
 
     Parameters
     ----------
@@ -146,10 +142,9 @@ def read_init_weights(path: str, project_dir: Path) -> tuple[dict, dict]:
     Returns
     ----------
     weights: dict
-        キーごとのテンソル (cpu の上. 大きなファイルでも読み込まずに参照)
+        キーごとのテンソル (cpu の上)
     omitted: dict
-        trained_weights.pt が省いた重みの記録 (weight_record), 他のファイル
-        では空
+        trained_weights.pt が省いた重みの記録, 他のファイルでは空
     """
     # ファイルがあることの確認
     resolved = resolve_weights_path(path, project_dir)
@@ -159,9 +154,7 @@ def read_init_weights(path: str, project_dir: Path) -> tuple[dict, dict]:
             "(相対パスはプロジェクトのディレクトリを基準にします)。"
         )
 
-    # 任意のコードが動かないようにテンソルと基本的な型だけを読み込み
-    # 大きなファイルでもメモリに読み込まないように参照 (古い形は参照なし)
-    # weights_only が拒む型 (読むとコードを動かせる値) を含むファイルはエラー
+    # 任意のコードが動かないように, テンソルと基本的な型だけを読み込み
     not_weights = ValueError(
         "trainer.init_weights.path は state_dict か ML-Found のチェックポイント"
         f"ではありません: {path!r}"
@@ -228,8 +221,7 @@ def last_name(key: str) -> str:
     Parameters
     ----------
     key: str
-        state_dict の名前 (方策の頭が中のモデルにあると, actor.action_scale
-        のように前に名前が付く)
+        state_dict の名前
 
     Returns
     ----------
@@ -253,15 +245,13 @@ def action_range_keys(model: nn.Module) -> Optional[tuple[str, str]]:
     Returns
     ----------
     keys: Optional[tuple[str, str]]
-        action_scale と, 同じ所にある action_center の名前. モデルから
-        action_scale を読めないか, 名前の付いたバッファでなければ None
+        action_scale と action_center の名前, 読めなければ None
     """
     scale = getattr(model, ACTION_SCALE, None)
     if scale is None:
         return None
 
-    # model.action_scale そのもののバッファを先に探す (ほかの出力を広げる幅も
-    # 同じ名前を持つことがあるため)
+    # 同じ名前のバッファが他にもあるので, model.action_scale を先に探す
     found = {key: value for key, value in model.named_buffers()
              if last_name(key) == ACTION_SCALE}
     exact = [key for key, value in found.items() if value is scale]
@@ -277,10 +267,8 @@ def range_difference(model: nn.Module, weights: dict) -> Optional[str]:
     """
     連続の行動の方策の重みを読むときに, 行動を広げる範囲の違いを調べる関数
 
-    範囲は学習する重みでないので, 範囲の違うモデルの重みも名前と形がそろって
-    読めるが, 同じ観測で選ぶ行動が変わる. 重みに action_scale も log_std も
-    無いときは, 行動を広げずに学習した方策か, 方策でないモデルの一部かを見分け
-    られないので調べない
+    範囲が違うと名前と形がそろっていても選ぶ行動が変わる. action_scale も
+    log_std も無い重みは見分けられないので調べない
 
     Parameters
     ----------
@@ -292,8 +280,7 @@ def range_difference(model: nn.Module, weights: dict) -> Optional[str]:
     Returns
     ----------
     difference: Optional[str]
-        重みを学習したときと今の幅と真ん中を並べた文. 同じか, 調べられなけれ
-        ば None
+        学習したときと今の幅と真ん中を並べた文, 同じなら None
     """
     # 連続の行動の方策は対数の標準偏差を持つ
     state = model.state_dict()
@@ -311,8 +298,7 @@ def range_difference(model: nn.Module, weights: dict) -> Optional[str]:
     ):
         return None
 
-    # 学習したときと今の幅と真ん中. 数の細かさ (float32 か float64) の違いは
-    # 比べない
+    # 学習したときと今の幅と真ん中 (数の細かさの違いは比べない)
     then, now = (
         [part[key].detach().cpu().float().reshape(-1)
          for key in keys if key in part] for part in (weights, state)
@@ -353,8 +339,7 @@ def load_init_weights(
     Returns
     ----------
     report: dict
-        読んだキー (loaded), 読まなかったモデルのキー (missing), 使わなかった
-        ファイルのキー (unused)
+        loaded, missing, unused のキーの並び
     """
     # ファイルの重みのうち前置きで始まるものを, 前置きを付け替えて選択
     weights, omitted = read_init_weights(init_cfg.path, project_dir)
@@ -398,8 +383,7 @@ def load_init_weights(
             f"モデルに無いファイルの重み: {listed(unused) or '無し'})。"
         )
 
-    # ファイルが省いた重みは元のモデルが違ってもエラーにならずに結果だけが
-    # 変わるので確認 (一部だけを別のモデルに移す使い方もあるので警告だけ)
+    # 省いた重みはエラーにならず結果だけが変わるので確認 (警告だけ)
     records = {
         target_prefix + key[len(source_prefix):]: record
         for key, record in omitted.items() if key.startswith(source_prefix)
@@ -419,8 +403,7 @@ def load_init_weights(
         if logger is not None:
             logger.warning(message)
 
-    # 連続の行動の方策は行動を広げる範囲が違うと, 元の方策と違う行動から始ま
-    # るので警告. 範囲は今のモデルのものを使用
+    # 行動を広げる範囲が違うと元の方策と違う行動から始まるので警告
     difference = range_difference(model, selected)
     if difference is not None:
         message = (
@@ -520,11 +503,11 @@ def complete_weights(
     Parameters
     ----------
     partial: dict
-        チェックポイントの重み (学習しないパラメータを除いたもの)
+        チェックポイントの重み (学習するパラメータだけ)
     reference: dict
-        今のモデルの state_dict (学習しないパラメータの値に使う)
+        今のモデルの state_dict
     frozen: dict
-        チェックポイントに残した, 除いたパラメータの名前と形
+        除いたパラメータの名前と形
     prefix: str = ""
         重みの辞書のキーの前置き (EMA の module. など)
     label: str = "model"
@@ -589,8 +572,7 @@ def unmatched_weights(model: nn.Module, weights: dict) -> str:
     Returns
     ----------
     text: str
-        再開元に無い重み, 今のモデルに無い重み, 形の違う重みの順に並べた文
-        (名前も形もそろっていれば空)
+        再開元に無い重み, 今のモデルに無い重み, 形の違う重みを並べた文
     """
     state = model.state_dict()
     reshaped = [
@@ -665,8 +647,7 @@ def compact_weight(value: torch.Tensor) -> torch.Tensor:
     """
     ファイルに保存する重みを, cpu の上の重みの分だけのテンソルにする関数
 
-    大きなテンソルの一部を指す重みをそのまま保存すると, 指していない部分まで
-    ファイルに入る
+    一部を指す重みをそのまま保存すると, 指していない部分まで入る
 
     Parameters
     ----------
@@ -676,7 +657,7 @@ def compact_weight(value: torch.Tensor) -> torch.Tensor:
     Returns
     ----------
     compact: torch.Tensor
-        cpu の上の同じ値 (元から重みの分だけなら, 複製せずに共有)
+        cpu の上の同じ値
     """
     compact = value.detach().cpu()
     if compact.untyped_storage().nbytes() > compact.nbytes:
@@ -689,9 +670,7 @@ def trained_weights(state: dict, records: dict[str, dict]) -> dict:
     """
     元のモデルから変わった重みだけの, trained_weights.pt の中身を作る関数
 
-    今凍結しているかではなく, 値が元のままかで省く. 学習の途中で凍結し直した
-    重み, trainer.init_weights や再開元から読んだ重みは, 元のモデルに無い値
-    なので残す
+    今凍結しているかではなく, 値が元のままかで省く
 
     Parameters
     ----------
@@ -703,8 +682,7 @@ def trained_weights(state: dict, records: dict[str, dict]) -> dict:
     Returns
     ----------
     content: dict
-        形のバージョン (format_version), 残した重み (model), 省いた重みの
-        記録 (omitted)
+        format_version, model (残した重み), omitted (省いた記録)
     """
     # 記録と形, 型, 中身が全て同じ重みだけを省略
     omitted = {
@@ -738,11 +716,9 @@ def read_trained_weights(path: Union[str, Path]) -> dict:
     Returns
     ----------
     content: dict
-        trained_weights で作った中身 (テンソルは cpu の上. 大きなファイル
-        でもメモリに読み込まずに参照)
+        trained_weights で作った中身 (テンソルは cpu の上)
     """
-    # 任意のコードが動かないように, テンソルと基本的な型だけを読み込み
-    # (PyTorch 2.2 の mmap は Path を受け付けないので, 文字にして指定)
+    # テンソルと基本的な型だけを読み込み (mmap は Path を受け付けない)
     try:
         content = torch.load(
             str(path), map_location="cpu", weights_only=True, mmap=True
@@ -775,8 +751,7 @@ def load_trained_weights(
     """
     trained_weights.pt の重みを, 元のモデルに重ねて読む関数
 
-    省いた重みはファイルに無いので, model は学習したときと同じ作り方で, 同じ
-    元のモデルから組み立てておく (LoRA なら, 同じ設定の LoRA も入れておく)
+    省いた重みはファイルに無いので, 学習したときと同じモデルに重ねる
 
     Parameters
     ----------
@@ -785,13 +760,12 @@ def load_trained_weights(
     path: Union[str, Path]
         trained_weights.pt の場所
     check_base: bool = True
-        省いた重みが学習したときの値と同じかも確かめるか. 元のモデルを別の型
-        (float32 と bfloat16 など) で読み込んだ場合だけ False にする
+        省いた重みが学習したときと同じ値かも確かめるか
 
     Returns
     ----------
     report: dict
-        ファイルから読んだキー (loaded), 元のモデルのまま使うキー (omitted)
+        loaded (読んだキー), omitted (元のままのキー)
     """
     # キーと形がモデルと合うことの確認 (足りない重みを黙って飛ばさない)
     content = read_trained_weights(path)

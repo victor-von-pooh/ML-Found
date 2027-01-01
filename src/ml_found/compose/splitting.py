@@ -1,6 +1,4 @@
-# 件と 1 つずつ対応する値 (画像 1 枚ごとの潜在変数など) を, 件と一緒に小分けに渡せ
-# るかを決める部分. 渡した件の行だけを選んで計算した値の平均が, 全ての件での値と
-# 同じになる課題だけで小分けにする
+# 件と 1 つずつ対応する値を, 件と一緒に小分けに渡せるかを決める部分
 import ast
 import math
 from itertools import combinations
@@ -36,17 +34,14 @@ PAIRS = 4
 # 同じとみなす, 単精度で計算した値の差の割合
 NEAR = 1e-4
 
-# 全ての件での計算で, 勾配のために覚えておく値がこのバイト数までなら, 小分けにせず
-# 全ての件を一度に渡す. 1 回の更新が 0.1 秒ほどで終わり, 小分けより正確に学べる課
-# 題もある
+# 勾配のために覚えておく値がこのバイト数までなら, 小分けにせず一度に渡す. 小分け
+# より正確に学べる課題があるため
 LIGHT = 16 * 2 ** 20
 
 # 勾配の大きさで割って動かす Optimizer. 小分けに渡す値の学習率を上げる
 DIVIDING = ("Adam", "AdamW", "NAdam", "RAdam", "Adamax", "RMSprop")
 
-# 小分けに渡す値の学習率を, 1 エポックの更新の回数の何倍にするかと, 大きくした学
-# 習率の上限. 300 件から 20,000 件の画像の潜在変数で, 全ての件を一度に渡すのと同じ
-# か, それより良くなった値
+# 小分けに渡す値の学習率を 1 エポックの更新の回数の何倍にするかと, その上限
 GAIN, ROW_RATE = 4, 0.3
 
 
@@ -54,9 +49,7 @@ def is_splittable(composition: "Composition", cfg: Any) -> bool:
     """
     件と対応する値を, 小分けに渡して学べる課題かを返す関数
 
-    1 件ごとの値の勾配はその件を渡した回にしか計算しないので, 小分けにすると学び
-    が遅れる. 学習率を上げて補える設定だけで使う. モデルの無い課題は全ての件を一
-    度に渡してもデータと同じほどのメモリしか使わず, その方が正確に解ける
+    小分けにすると学びが遅れるので, 学習率を上げて補える設定だけで使う
 
     Parameters
     ----------
@@ -90,19 +83,13 @@ def row_optimizer(
     """
     求める値と, 小分けに渡す値の学習率を, モデルと分けた Optimizer を作る関数
 
-    求める値は範囲の真ん中が 0, 端が 1 と -1 になる数で持つ. モデルの重みに合う
-    学習率では, 学習の間に範囲の端まで動けないことがあるので, compose に
-    unknown_lr を書いた課題では, 求める値だけをその学習率で動かす.
-
-    1 エポックに 20 回更新する課題では, 1 件ごとの値の勾配はそのうちの 1 回しか計算
-    しない. 学習率が同じだと, 値が動ききらないまま学習が終わる. 勾配を計算しない回
-    も, Adam などは前の勢いの分だけ値を動かす (埋め込みの表を学ぶときと同じ). 止め
-    ると, 件数が多い課題で誤差が 2 倍から 3 倍になったので, そのまま動かす
+    compose に unknown_lr を書いた課題では, 求める値だけをその学習率で動かす.
+    小分けに渡す値は 1 エポックに 1 回しか勾配を計算しないので学習率を上げる
 
     Parameters
     ----------
     composition: Composition
-        並べた行 (followed を決めたもの)
+        並べた行
     joint: Joint
         学習するモデルと求める値
     cfg: Any
@@ -113,9 +100,7 @@ def row_optimizer(
     Returns
     ----------
     result: tuple[Optional[optim.Optimizer], dict]
-        Optimizer (学習率を変えない課題では None) と, 途中の状態に残す決め方. SGD
-        は 1 回に渡す件数が少ないほど 1 件の勾配が大きいので, 学習率を変えなくても
-        同じだけ動く
+        Optimizer (学習率を変えない課題では None) と, 途中の状態に残す決め方
     """
     scaled = joint.unknowns.scaled
     names = [name for name in composition.followed if name in scaled]
@@ -126,8 +111,7 @@ def row_optimizer(
     if not raises and written is None:
         return None, plan
 
-    # モデル, 求める値, 小分けに渡す値に分ける. 小分けに渡す値は 1 エポックの更新
-    # の回数から決めた学習率で動かす
+    # モデル, 求める値, 小分けに渡す値に分ける
     rows = [scaled[name] for name in names] if raises else []
     chosen = {id(row) for row in rows}
     free = [] if written is None else [
@@ -159,7 +143,7 @@ def way_note(
     Parameters
     ----------
     composition: Composition
-        並べた行 (paired と followed を決めたもの)
+        並べた行
     plan: Mapping[str, Any]
         row_optimizer が返した決め方
     count: int
@@ -237,13 +221,12 @@ def check_resumed(
     """
     途中の状態を保存した学習と, 値の渡し方が同じかを確かめる関数
 
-    渡し方が違うと, 値の学習率も違う. 途中の状態には学習率も入っているので, その
-    まま戻すと, 今回の渡し方に合わない学習率で続けてしまう
+    渡し方が違うと値の学習率も違うので, 途中の状態の学習率がそのまま使えない
 
     Parameters
     ----------
     saved: Optional[Mapping[str, Any]]
-        途中の状態に残っていた決め方 (小分けに渡せなかった頃の状態では None)
+        途中の状態に残っていた決め方 (無ければ None)
     plan: Mapping[str, Any]
         今回の決め方
 
@@ -297,9 +280,9 @@ def check_unknown_rate(
     Parameters
     ----------
     given: Optional[float]
-        再開元の unknown_lr (書かずに学習していれば None)
+        再開元の unknown_lr (無ければ None)
     wanted: Optional[float]
-        今回の unknown_lr (書いていなければ None)
+        今回の unknown_lr (無ければ None)
 
     Returns
     ----------
@@ -341,11 +324,11 @@ def choose_rows(
     Parameters
     ----------
     composition: Composition
-        並べた行 (paired を決めたもの. followed, apart, divisible を決める)
+        並べた行 (followed, apart, divisible を決める)
     joint: Joint
         学習するモデルと求める値
     batches: Batches
-        学習用の件を, 学習と同じ件数ずつ返すもの
+        学習用の件を返すもの
 
     Returns
     ----------
@@ -363,8 +346,8 @@ def choose_rows(
     if batches.count < 2 or len(names) > PAIRS:
         return
 
-    # 行と列の数が同じ表の分解のように, 件と対応するように見えて, いつも全てを使
-    # う値もある. 多くの値の行を選ぶ形から順に試す
+    # 件と対応するように見えて, いつも全てを使う値もある. 多くの値の行を選ぶ形
+    # から順に試す
     trial = Trial(composition, joint, batches)
     for size in range(len(names), 0, -1):
         for chosen in combinations(names, size):
@@ -387,21 +370,19 @@ class Trial:
         self.joint = joint
         self.batches = batches
 
-        # 範囲から引く点は件の選び方で変わらないように 1 回だけ引く
+        # 範囲から引く点は, 件の選び方で変わらないように 1 回だけ引く
         self.points = Points(
             composition.places, int(composition.settings["points"]), 1
         ).samples()[0] if composition.places else {}
 
-        # 試す件. 番号の順に選ぶと, 件の番号を並べたデータの間違いに気付けない
-        # ので, 無作為に選ぶ. 2 つに分ける件数も変える
+        # 試す件. 番号の順に選ぶとデータの間違いに気付けないので, 無作為に選ぶ
         count = max(2, min(batches.size, TRIED))
         self.order = torch.randperm(
             batches.count, generator=generator_of("split")
         )[:count]
         self.pieces = self.order.tensor_split([max(count // 3, 1)])
 
-        # 始めの値がどの行も同じ課題では, 件どうしを混ぜるモデルに気付けないの
-        # で, 求める値を引き直す
+        # 始めの値がどの行も同じ課題で気付けるように, 求める値を引き直す
         generator = generator_of("split guess")
         self.guesses = [joint.unknowns.draw(generator)
                         for _ in range(GUESSES)]
@@ -418,7 +399,7 @@ class Trial:
         Returns
         ----------
         splits: bool
-            変わらないなら True (並べた行に, 選び方を保存したままにする)
+            変わらないなら True
         """
         composition = self.composition
         composition.follow(names)
@@ -436,7 +417,7 @@ class Trial:
             return False
         composition.follow(names, apart)
 
-        # 測る式は小分けにした値から全ての件の値を計算する
+        # 測る式は小分けにした値から全ての件の値を計算
         errors = gauge_errors(
             composition, self.joint, [self.batch(item.index) for item
                                       in self.batches.samples()],
@@ -480,7 +461,7 @@ class Trial:
         size: int
             バイト数
         """
-        # 同じ値を何度も覚えることがあるので, 置き場所ごとに 1 回だけ数える
+        # 同じ値を何度も覚えるので, 置き場所ごとに 1 回だけ数える
         held = {}
 
         def pack(value: torch.Tensor) -> torch.Tensor:
@@ -531,7 +512,7 @@ class Trial:
         Returns
         ----------
         found: tuple[dict, Scope]
-            作り替えた件の値と, Scope
+            件の値と Scope
         """
         composition, generator = self.composition, generator_of("trial")
         made = composition.prepared(self.joint, self.batch(index), generator)
@@ -550,8 +531,8 @@ class Trial:
         Returns
         ----------
         found: Optional[tuple[list, frozenset]]
-            平均の式の並びと, 求める値の全てで計算する式の名前. 小分けにする
-            と意味の変わる式があれば None
+            平均の式の並びと, 求める値の全てで計算する式の名前. 小分けに
+            できなければ None
         """
         composition = self.composition
         made, scope = self.scope(self.order)
@@ -580,8 +561,7 @@ class Trial:
         """
         小分けにして計算した平均が, 一度に計算した平均と同じかを返す関数
 
-        渡した件どうしを混ぜて計算するモデル (注意機構など) は, 式の形からは
-        分からないので, 値で確かめる
+        件どうしを混ぜるモデルは式の形から分からないので, 値で確かめる
 
         Parameters
         ----------
@@ -600,7 +580,7 @@ class Trial:
         with Draws() as many:
             whole = [folded(tree, scope)[0] for tree in folds]
 
-        # 式が引く乱数は一度に計算したときのその件の値を使う
+        # 式が引く乱数は一度に計算したときの値を使う
         parts, count, start = [], len(self.order), 0
         for piece in self.pieces:
             stop = start + len(piece)
@@ -635,13 +615,12 @@ def average_parts(
     Returns
     ----------
     parts: Optional[list[ast.Call]]
-        平均の式の並び (件に依らない式なら空). 平均でなければ None
+        平均の式の並び. 平均でなければ None
     """
     if formula.relation is None:
         return averages_in(formula.tree, reader)
 
-    # 満たす式は破った量の 2 乗の平均. 破っていない所は 0 になって違いが分から
-    # ないので, 左と右の差のままで比べる
+    # 満たす式は, 破っていない所で違いが出るように左と右の差のままで比べる
     tree = ast.BinOp(formula.tree.left, ast.Sub(), formula.tree.comparators[0])
     side = reader.side(tree)
     if side in (WHOLE, PLACE):
@@ -669,7 +648,7 @@ def averages_in(
     Returns
     ----------
     parts: Optional[list[ast.Call]]
-        平均の式の並び. ほかの計算 (合計, 平均どうしの割り算など) があれば None
+        平均の式の並び. ほかの計算があれば None
     """
     side = reader.side(tree)
     if side == FIXED:

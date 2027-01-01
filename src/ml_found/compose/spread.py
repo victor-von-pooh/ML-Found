@@ -1,7 +1,5 @@
-# 1 件の値が範囲全体の図になる使う値の, 図の軸の部分. 始めの温度の並びから棒全体の
-# 温度を求める式などは範囲を分けた点を 1 件ごとに並べる長い式に書き換えて渡され
-# る. 書き換える前の式 (written) と, どの軸で何の座標が動くか (axes) を読み, 見本の
-# 説明と図の横軸に出す
+# 1 件の値が範囲全体の図になる使う値の, 図の軸の部分. 書き換える前の式 (written)
+# と, どの軸で何の座標が動くか (axes) を読み, 見本の説明と図の横軸に出す
 from typing import Any, Mapping, NamedTuple, Optional, Sequence
 
 import numpy as np
@@ -32,7 +30,7 @@ def axes_of(item: Mapping) -> list[Axis]:
     Returns
     ----------
     axes: list[Axis]
-        1 件の値の後ろの軸から順に対応する軸 (書いていなければ空)
+        1 件の値の後ろの軸から順に対応する軸 (無ければ空)
 
     Raises
     ----------
@@ -115,7 +113,7 @@ def moves_text(axes: Sequence[Axis], ways: Sequence[str]) -> str:
     axes: Sequence[Axis]
         図の軸 (無ければ空)
     ways: Sequence[str]
-        図の後ろの軸から順に対応する, 向きの言葉 (上から下へ など)
+        図の後ろの軸から順に対応する, 向きの言葉
 
     Returns
     ----------
@@ -174,7 +172,7 @@ def spots_of(axes: Sequence[Axis], count: int) -> Optional[list[float]]:
     Returns
     ----------
     spots: Optional[list[float]]
-        座標の値 (図の軸が 1 つでないか, 点の数が違えば None)
+        座標の値 (決まらなければ None)
     """
     if len(axes) != 1 or axes[0].count != count:
         return None

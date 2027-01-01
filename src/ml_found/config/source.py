@@ -13,15 +13,12 @@ SOURCE_FILE = "source.yaml"
 # source.yaml の形式のバージョン (項目の意味を変えるか消す場合に上げる)
 SOURCE_FORMAT_VERSION = 1
 
-# 学習・評価の段階 (ML-Dashboard) がジョブの識別子を渡す環境変数と,
-# 識別子の形 (学習・評価の段階がジョブに付ける識別子と同じ, 12 桁の
-# 16 進数)
+# ML-Dashboard がジョブの識別子を渡す環境変数と, 識別子の形 (12 桁の 16 進数)
 JOB_ENV = "ML_FOUND_JOB_ID"
 JOB_PATTERN = re.compile(r"[0-9a-f]{12}")
 
-# 読み込んだ config ごとの, default と experiment の絶対パスと上書き
-# (config の id をキーにし, config が消えたら一緒に削除.
-# DictConfig のハッシュは中身から求めるので, 中身を変えても引けるように id を使用)
+# 読み込んだ config ごとの, default と experiment の絶対パスと上書き.
+# DictConfig のハッシュは中身から求めるので, キーには id を使う
 SOURCES: dict[int, dict] = {}
 
 
@@ -83,9 +80,8 @@ def forget_job_id() -> None:
     ----------
     None
     """
-    # 同じプロセスの 2 つ目以降の実験と, この後に起動するプロセスには
-    # 渡さないように, 形に関わらず消す (1 つのジョブが実験を 2 つ以上
-    # 作るとき, 別の実験に同じ識別子を書かないため)
+    # 1 つのジョブが作る 2 つ目以降の実験に同じ識別子を書かないよう,
+    # 形に関わらず消す
     os.environ.pop(JOB_ENV, None)
 
 
@@ -126,13 +122,10 @@ def script_path(project_dir: Path) -> Optional[str]:
     Returns
     ----------
     script: Optional[str]
-        スクリプトのパス (プロジェクトの中なら相対パス). ノートブックの中と,
-        python -c のようにファイルが無い場合は None
+        スクリプトのパス (プロジェクトの中なら相対パス), 無ければ None
     """
-    # ノートブックの sys.argv[0] はカーネルのものなので対象外
-    # 引数の残り (sys.argv[1:]) は秘密の値を含み得るので不使用
-    # 実行したファイルが sys.argv[0] と同じ名前の __main__ なら, 途中で
-    # 作業のディレクトリを変えても正しい __main__ の絶対パスを使用
+    # ノートブックの sys.argv[0] はカーネルのもの, 引数の残りは秘密の値を
+    # 含み得るので, どちらも不使用. 同じ名前の __main__ があればその絶対パス
     if "ipykernel" in sys.modules or not sys.argv:
         return None
     path = Path(sys.argv[0])
@@ -160,21 +153,17 @@ def build_source(
     project_dir: Path
         プロジェクトのディレクトリ
     model_spec: Optional[dict] = None
-        モデルの定義のコピーの記録 (path, status, sha256),
-        config に model.spec が無い場合は None
+        モデルの定義のコピーの記録 (path, status, sha256)
     dataset: Optional[dict] = None
-        データセットの目印の記録 (path, status, sha256),
-        config に data.dataset が無い場合は None
+        データセットの目印の記録 (path, status, sha256)
     job: Optional[str] = None
-        実験を作ったジョブの識別子 (read_job_id), 無い場合は None
+        実験を作ったジョブの識別子 (read_job_id)
 
     Returns
     ----------
     source: dict
         format_version, script, default, experiment, overrides, model_spec,
-        dataset, job.
-        load_config などを使わずに作った config では, default, experiment,
-        overrides は None
+        dataset, job
     """
     # 読み込み関数が記録した情報を, プロジェクトからの相対パスに変換
     remembered = SOURCES.get(id(cfg))
@@ -217,13 +206,11 @@ def save_source(
     project_dir: Path
         プロジェクトのディレクトリ
     model_spec: Optional[dict] = None
-        モデルの定義のコピーの記録 (path, status, sha256),
-        config に model.spec が無い場合は None
+        モデルの定義のコピーの記録 (path, status, sha256)
     dataset: Optional[dict] = None
-        データセットの目印の記録 (path, status, sha256),
-        config に data.dataset が無い場合は None
+        データセットの目印の記録 (path, status, sha256)
     job: Optional[str] = None
-        実験を作ったジョブの識別子 (read_job_id), 無い場合は None
+        実験を作ったジョブの識別子 (read_job_id)
 
     Returns
     ----------

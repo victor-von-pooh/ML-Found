@@ -1,6 +1,5 @@
 # 求める値の範囲 (low と high) を読む部分. 全ての要素に使う 1 つの数でも, 要素
-# ごとに違う数の並びでも書ける. 並びは式の計算と同じように後ろの軸から合わせ
-# るので, 24 時間 × 3 つの発電所の値に, 発電所ごとの 3 つの数だけを書ける
+# ごとに違う数の並びでも書ける
 from typing import Any, Iterable, Mapping, Optional, Sequence, Union
 
 import torch
@@ -67,8 +66,7 @@ def shape_of(item: Mapping) -> list[int]:
     Returns
     ----------
     shape: list[int]
-        書いた形. [] は 1 つの数で, 書いていなければ 1 個の並び (前に書き出した
-        config と, 途中の保存の形を変えないため)
+        書いた形 ([] は 1 つの数, 書いていなければ 1 個の並び)
     """
     shape = item.get("shape")
     shape = [1] if shape is None else [int(size) for size in shape]
@@ -90,7 +88,7 @@ def place_text(name: str, place: Iterable[int]) -> str:
     Returns
     ----------
     text: str
-        式で書くときの場所 (並びの軸が 1 つなら, 何番目かも)
+        式で書くときの場所
     """
     place = [int(index) for index in place]
     text = f"{name}[{', '.join(map(str, place))}]"
@@ -109,7 +107,7 @@ def places_text(places: Sequence[str], count: Optional[int] = None) -> str:
     places: Sequence[str]
         直す所
     count: Optional[int] = None
-        直す所の数 (書かなければ, places の数). 初めの何か所かだけを渡すときに書く
+        直す所の数 (書かなければ places の数)
 
     Returns
     ----------
@@ -155,7 +153,7 @@ def range_errors(unknowns: Mapping) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     errors = []
     for name, item in unknowns.items():
@@ -201,7 +199,7 @@ def order_errors(
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     errors = []
     if None not in (item.get("low"), item.get("high")):

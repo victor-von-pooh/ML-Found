@@ -25,16 +25,16 @@ def pick(
     output: torch.Tensor
         (エピソードの数, 行動の数) の, 行動ごとのスコアか行動の平均
     exploration: Exploration
-        探索の設定 (greedy の場合は使わない)
+        探索の設定
     greedy: bool
         最もスコアの高い行動か, 平均の行動を選ぶ場合は True
     std: Optional[torch.Tensor] = None
-        範囲のある行動の標準偏差 (番号で選ぶ行動なら None)
+        範囲のある行動の標準偏差
 
     Returns
     ----------
     actions: torch.Tensor
-        選んだ行動 (範囲のある行動は, 範囲に収める前の値)
+        選んだ行動 (範囲に収める前の値)
     """
     if std is None:
         actions = output.argmax(dim=1) if greedy else torch.multinomial(
@@ -66,12 +66,12 @@ def log_probs_of(
     greedy: bool
         最もスコアの高い行動か, 平均の行動を選んだ場合は True
     std: Optional[torch.Tensor] = None
-        範囲のある行動の標準偏差 (番号で選ぶ行動なら None)
+        範囲のある行動の標準偏差
 
     Returns
     ----------
     log_probs: torch.Tensor
-        1 歩ごとの対数 (greedy の場合は 0)
+        1 歩ごとの対数
     """
     if greedy:
         log_probs = torch.zeros(len(output))
@@ -109,7 +109,7 @@ def run_together(
     greedy: bool
         最もスコアの高い行動か, 平均の行動を選ぶ場合は True
     max_steps: Optional[int]
-        歩数の上限 (None なら環境の上限)
+        歩数の上限
     count_violations: bool
         安全の違反を数えるか
     count_success: bool
@@ -117,14 +117,14 @@ def run_together(
     trajectory: Optional[Trajectory]
         1 歩ごとの観測と行動を記録する軌跡
     seeds: list[Optional[int]]
-        エピソードごとの乱数の種 (軌跡に書く)
+        エピソードごとの乱数の種
 
     Returns
     ----------
     stats: list[dict[str, Any]]
         エピソードごとの報酬の和, 歩数, 安全の違反の数, 成功
     """
-    # モデルは推論モードにして, 勾配を記録せずに計算 (1 つずつ進めるときと同じ)
+    # モデルは推論モードにして, 勾配を記録せずに計算
     training = model.training
     model.eval()
     std = None
@@ -186,19 +186,17 @@ def collect(
     greedy: bool
         最もスコアの高い行動か, 平均の行動を選ぶ場合は True
     max_steps: Optional[int]
-        歩数の上限 (None なら環境の上限)
+        歩数の上限
     std: Optional[torch.Tensor] = None
-        範囲のある行動の標準偏差 (番号で選ぶ行動なら None)
+        範囲のある行動の標準偏差
 
     Returns
     ----------
     steps: dict
-        owner (エピソードの番号), observations, outputs (モデルの出力),
-        actions, applied (環境に渡した行動), rewards, violations の, 歩ごとの
-        値の並び
+        歩ごとの owner, observations, outputs, actions, applied, rewards,
+        violations の並び
     ends: dict
-        エピソードの番号から, 終わったか (歩数の上限なら False), うまくいった
-        か (success の式が無ければ None), 最後の観測
+        エピソードの番号から, 終わったか, うまくいったか, 最後の観測
     """
     dynamics, device = group.dynamics, model_device(model)
     size = dynamics.choices or len(dynamics.low)
@@ -264,7 +262,7 @@ def record(
     seed: Optional[int]
         乱数の種
     ended: bool
-        終わったか (歩数の上限で切ったなら False)
+        終わったか
 
     Returns
     ----------

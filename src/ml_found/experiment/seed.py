@@ -114,9 +114,8 @@ def register_rng(
     外部ライブラリの乱数を, 固定とチェックポイントへの保存の対象に加える関数
 
     start_experiment (シードの固定) の前に呼ぶ. get_state が返す状態は,
-    テンソル, 数値, 文字列, None, NumPy の配列と, それらのリスト, タプル,
-    辞書だけで作る (登録の時点で一度呼んで確かめる). 状態は今の値のコピーを
-    返す (検証の前後で取り出して戻すため)
+    テンソル, 数値, 文字列, None, NumPy の配列とその入れ物だけで作り,
+    今の値のコピーを返す
 
     Parameters
     ----------
@@ -295,8 +294,7 @@ def set_rng_state(state: dict) -> list[str]:
     if state["mps"] is not None and torch.backends.mps.is_available():
         torch.mps.set_rng_state(state["mps"].cpu())
 
-    # 登録された外部ライブラリの状態の復元
-    # 片方にしか無い乱数は戻せないので, 呼び出し側で知らせる内容を返却
+    # 登録された外部ライブラリの状態の復元 (片方にしか無い乱数は戻せない)
     extra = state.get("extra") or {}
     missing = sorted(set(EXTRA_RNGS) - set(extra))
     unknown = sorted(set(extra) - set(EXTRA_RNGS))

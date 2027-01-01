@@ -1,6 +1,5 @@
-# 立体の格子の値や, 繰り返しの回ごとの画像のように, 1 件の軸が 3 つか 4 つの値を,
-# 縦と横の前の軸に沿って選んだ断面に分ける部分. 配列のファイルだけでは, コードを
-# 書かずに中を見られないので, 断面を並べた絵も残す
+# 1 件の軸が 3 つか 4 つの値を, 縦と横の前の軸に沿って選んだ断面に分ける部分 (配
+# 列のファイルだけでは中を見られないため)
 from typing import TYPE_CHECKING
 
 import torch
@@ -27,8 +26,7 @@ def is_layered(shape: tuple[int, ...]) -> bool:
     Returns
     ----------
     layered: bool
-        (奥行き, 縦, 横) か, 先頭にチャンネルの軸のある形なら True. 縦か横の短
-        い値 (回, 点, 座標 と並ぶ動きの記録など) は絵にしても読めない
+        (奥行き, 縦, 横) か, 先頭にチャンネルの軸のある形なら True
     """
     layered = len(shape) in (3, 4) and min(shape[-2:]) >= SHEET_SIDE and (
         len(shape) == 3 or shape[0] <= CHANNELS
@@ -101,8 +99,7 @@ def sheet_rows(
     Returns
     ----------
     rows: dict[str, torch.Tensor]
-        段の名前から, (断面, 1, 縦, 横) の値. 比べやすいように, 同じ件の値を
-        続けて並べる
+        段の名前から, (断面, 1, 縦, 横) の値
     count: int
         並べた件の数
     """

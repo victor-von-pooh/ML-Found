@@ -1,7 +1,5 @@
-# 測る式の値を, 分割の全件で計算する部分. 何件かずつに分けて計算した値から,
-# 1 件ごとに決まる部分だけをつなげ, 全件が必要な計算 (相関や中央の値など) に
-# 渡す. 平均, 合計, 最大, 最小は分けて計算した値から求められるのでつなげない
-# (言語モデルの出力のような大きな値を, 全件分は持てないため)
+# 測る式の値を, 分割の全件で計算する部分. 何件かずつに分けて計算した値から, 1 件
+# ごとに決まる部分だけをつなげ, 全件が必要な計算に渡す
 import ast
 import copy
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
@@ -27,8 +25,7 @@ if TYPE_CHECKING:
 # つなげる値の合計の上限 (バイト). 計算機のメモリを使い切る前に断る
 SIZE_LIMIT = 4 * 10 ** 9
 
-# 全ての値を 1 つの数にまとめる関数のうち, 分けて計算した値から全件の値を
-# 求められるものと, その求め方
+# 分けて計算した値から全件の値を求められる関数と, その求め方
 FOLDS = {
     "mean": "average", "mse": "average", "mae": "average", "huber": "average",
     "ce": "average", "bce": "average", "kl": "average", "gauss_kl": "average",
@@ -41,17 +38,14 @@ IGNORED = -100
 
 
 class Division:
-    # 1 つの測る式を, 分けて計算する部分と, 全件が揃ってから計算する部分に
-    # 分けたもの
+    # 1 つの測る式を, 分けて計算する部分と, 全件が揃ってから計算する部分に分けたもの
     def __init__(self, formula: Formula, reader: Reader):
-        # 分けて計算する部分 (名前から, 式と, つなげる軸かまとめ方) と, 全件
-        # が揃ってから計算する途中の量を用意
+        # 分けて計算する部分と, 全件が揃ってから計算する途中の量を用意
         self.parts: dict = {}
         self.middles: dict = {}
         self.reader = reader
 
-        # 全件が揃ってから計算する式 (元の式の, 1 件ごとに決まる部分を, その
-        # 値の名前に替えたもの) を保存
+        # 1 件ごとに決まる部分を値の名前に替えた, 全件の式を保存
         self.formula = copy.copy(formula)
         try:
             self.formula.tree = (
@@ -107,8 +101,7 @@ class Division:
 
     def product(self, tree: ast.BinOp) -> ast.Name:
         """
-        全件が必要な行列の積を, 両側とは別の途中の量にする関数 (積の大きさを,
-        計算する前に確かめるため)
+        全件が必要な行列の積を, 両側とは別の途中の量にする関数
 
         Parameters
         ----------
@@ -139,7 +132,7 @@ class Division:
         tree: ast.expr
             式の一部
         way: Any
-            つなげる軸の番号か, まとめ方 (FOLDS の値) か, PLACE
+            つなげる軸の番号か, まとめ方か, PLACE
 
         Returns
         ----------
@@ -181,21 +174,19 @@ class Gauge:
         self, composition: "Composition", joint: "Joint",
         generator: torch.Generator, names: Iterable[str], rounds: int
     ):
-        # 並べた行, 測るモデルと求める値, 乱数生成器, 測る式, データを分けて
-        # 計算する回数を保存
+        # 並べた行, 測るモデルと求める値, 乱数生成器, 測る式, 分ける回数を保存
         self.composition = composition
         self.joint = joint
         self.generator = generator
         self.formulas = {name: composition.measures[name] for name in names}
         self.rounds = rounds
 
-        # 件に依らない値を持つ Scope と, 分けて計算した値, 全件をつなげたとき
-        # の大きさの入れ物を用意
+        # 件に依らない値の Scope, 分けて計算した値, つなげた大きさを用意
         self.base: Optional[Scope] = None
         self.kept: dict = {}
         self.sizes: dict = {}
 
-        # 今の回で選んだ件の番号と, 1 回に渡した中での位置を指す番号の入れ物
+        # 今の回で選んだ件の番号と, 1 回に渡した中での位置を指す番号
         self.index: Optional[torch.Tensor] = None
         self.numbered: Mapping[str, Any] = {}
 
@@ -203,17 +194,14 @@ class Gauge:
         """
         1 回分の値から, 分けて計算できる部分を計算して残す関数
 
-        件に依らない値は 1 回だけ計算し, 分けた回の間で同じものを使う. 途中
-        の量に書いた乱数が, 回によって違う値にならない. 範囲から引いた点も,
-        始めの回の点を使い続ける. 点の数が, データを分けた回数で変わらない
+        件に依らない値は 1 回だけ計算し, 分けた回の間で同じものを使う
 
         Parameters
         ----------
         batch: Mapping[str, Any]
             名前から, 1 回分のデータと点の値
         scope: Scope
-            小さくする式を計算した Scope. 点も乱数も無い課題では値が同じなの
-            で, 計算したモデルの出力を使い回す
+            小さくする式を計算した Scope
 
         Returns
         ----------
@@ -278,17 +266,16 @@ class Gauge:
             計算できないか, つなげる値が大きすぎる場合
         """
         if way == PLACE:
-            # 値をつなげずに, 全件が揃ってから, 選んだ順の番号で取り直す
+            # 全件が揃ってから, 選んだ順の番号で取り直す
             found = self.index
         elif isinstance(way, str):
             found = folded(tree, scope)
         else:
             value = compute(tree, scope)
             check_single(text, value)
-            # GPU のメモリに溜めないように CPU に移す. 番号に使えるように, 整数
-            # は整数のまま残す
+            # GPU のメモリに溜めないように CPU に移す
             found = plain_tensor(value).detach().cpu()
-            # 半精度で計算したモデルの出力も, まとめる計算は普通の精度で行う
+            # まとめる計算は普通の精度で行う
             if found.dtype in (torch.float16, torch.bfloat16):
                 found = found.float()
             self.sizes[text] = (
@@ -307,8 +294,7 @@ class Gauge:
 
     def fill(self) -> None:
         """
-        始めの回の値を繰り返して, 全件と同じ件数にする関数 (学習の前に, 全件
-        での計算を短い時間で試すため)
+        始めの回の値を繰り返して, 全件と同じ件数にする関数
 
         Parameters
         ----------
@@ -434,7 +420,7 @@ def gauge_of(
     Returns
     ----------
     gauge: Optional[Gauge]
-        全件で計算するもの. 1 回で全件を渡すなら None
+        全件で計算するもの (1 回で全件を渡すなら None)
     """
     if rounds < 2:
         return None
@@ -460,7 +446,7 @@ def reader_of(
     rows: Iterable[str]
         件ごとに値が変わる名前
     numbered: Iterable[str] = ()
-        そのうちの, 1 回に渡した中での位置を指す番号の名前
+        そのうちの, 位置を指す番号の名前
 
     Returns
     ----------
@@ -490,8 +476,7 @@ def is_foldable(tree: ast.expr, reader: Reader) -> bool:
     Returns
     ----------
     foldable: bool
-        1 件ごとに決まる値の, 全ての平均, 合計, 最大, 最小なら True. 点の集ま
-        りどうしの距離は件ごとの点の集まりを比べるときだけ
+        1 件ごとに決まる値の, 全ての平均, 合計, 最大, 最小なら True
     """
     foldable = (
         isinstance(tree, ast.Call) and tree.func.id in FOLDS
@@ -538,10 +523,9 @@ def folded(tree: ast.Call, scope: Scope) -> tuple:
     Returns
     ----------
     found: tuple
-        値と, 数えた値の数 (ce は正解の番号のある位置, 条件を渡した kl は
-        成り立つ位置だけを, 点の集まりどうしの距離は件を数える)
+        値と, 数えた値の数
     """
-    # 引数を先に計算して使い回す (モデルを 2 回計算しないように)
+    # モデルを 2 回計算しないように, 引数を先に計算して使い回す
     given = {ast.unparse(part): compute(part, scope) for part in tree.args}
     made = replaced(tree, named)
     value = tensor_of(compute(made, scope.child(given))).detach()
@@ -549,8 +533,7 @@ def folded(tree: ast.Call, scope: Scope) -> tuple:
     if tree.func.id == "ce":
         count = int((inputs[1] != IGNORED).sum())
     elif tree.func.id in CLOUDS:
-        # 値の数で数えると, 件に依らない大きな点の集まりと比べたときに, 件の少な
-        # い最後の回も同じ重みになる
+        # 値の数で数えると, 件の少ない最後の回も同じ重みになる
         count = torch.broadcast_shapes(
             *(item.shape[:-2] for item in inputs)
         ).numel()
@@ -641,9 +624,7 @@ def whole_errors(
     """
     測る式を, 分割の全件で計算できるかを確かめる関数
 
-    始めと最後の回だけを計算し, 始めの回の値を繰り返して全件と同じ件数にする.
-    同じ件を繰り返すと計算できない式 (逆行列など) もあるので, 計算できない
-    ときは, 実際の全件で確かめ直す
+    始めと最後の回だけで試し, 計算できないときは実際の全件で確かめ直す
 
     Parameters
     ----------
@@ -659,7 +640,7 @@ def whole_errors(
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     samples = loader.samples()
     errors = gauge_errors(composition, joint, [samples[0], samples[-1]],
@@ -686,14 +667,14 @@ def gauge_errors(
     batches: Iterable[Mapping]
         引いた点とデータを, 分けて渡すもの
     rounds: int
-        分割を分けて計算する回数 (渡した回が少なければ, 始めの回を繰り返す)
+        分割を分けて計算する回数
     split: str
         分割の名前
 
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     place = f"{place_name(split)}の全件"
     gauge = gauge_of(composition, joint, generator_of("trial"), rounds,

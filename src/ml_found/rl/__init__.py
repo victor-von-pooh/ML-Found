@@ -20,8 +20,7 @@ from ml_found.rl.trajectory import (
 if TYPE_CHECKING:
     from ml_found.rl.environment import environment_errors, environment_sizes
 
-# 式で書いた環境の確認だけは, 初めて使うときに読む (式の計算に使う
-# ML-ModelControl が無くても, ほかの強化学習を動かせるように)
+# 式の計算に使う ML-ModelControl が無くても動くよう, 使うときに読む
 SOURCES = {
     "environment_errors": "ml_found.rl.environment",
     "environment_sizes": "ml_found.rl.environment"

@@ -1,6 +1,5 @@
-# 学習の後に使う値のうち, 道とみなすと書いた点の並び (通った道, 手先の軌跡など) を,
-# 1 列目を横, 2 列目を縦にした図にして実験に残す部分. 番号を横にした線の図では,
-# 道の形が見えない
+# 学習の後に使う値のうち, 道とみなすと書いた点の並びを, 1 列目を横, 2 列目を縦に
+# した図にして実験に残す部分
 from itertools import combinations
 import math
 from typing import TYPE_CHECKING, Any, NamedTuple, Sequence
@@ -21,8 +20,7 @@ if TYPE_CHECKING:
 # 図 1 つの 1 辺の画素の数と, 点を 1 つずつ描く点の数の上限
 PIXELS, DOTTED = 600, 100
 
-# 順番の無い点の集まりの, 点の数の上限ごとの点の大きさ (多いほど小さくして, 重なっ
-# て塗りつぶされないようにする)
+# 順番の無い点の集まりの, 点の数の上限ごとの点の大きさ (多いほど小さくする)
 SIZES = {100: 8, 1_000: 4, math.inf: 2}
 
 # 線の色と, 説明に書く色の名前. 始めの色を使う値に使う
@@ -32,8 +30,7 @@ COLORS = {"tab:blue": "青", "tab:orange": "橙", "tab:green": "緑",
 
 
 class Route(NamedTuple):
-    # 図に描く点の並び 1 つ. 見出し, (点の数, 列の数) の値, 線でつなぐか. 使う値を
-    # 線でつながない図は順番の無い点の集まり (clouds.py)
+    # 図に描く点の並び 1 つ. 見出し, (点の数, 列の数) の値, 線でつなぐか
     title: str
     points: np.ndarray
     lined: bool
@@ -97,8 +94,7 @@ def routes_at(
     Returns
     ----------
     routes: list[Route]
-        使う値と, 列の数が同じ並べる値. 点の数が使う値と違う値 (障害物の位置な
-        ど) は道とは限らないので線でつながない
+        使う値と, 列の数が同じ並べる値
     """
     routes = [Route(found.name, numbers_of(piece), True)]
     for item in found.shown[:-1]:
@@ -296,7 +292,7 @@ def figure_of(
     names: Sequence[str]
         列の名前 (3 つなら, 2 つずつの組を横に並べる)
     known: bool = True
-        日本語の字体があるか (無ければ, 英数字だけの名前を書く)
+        日本語の字体があるか
 
     Returns
     ----------

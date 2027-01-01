@@ -1,24 +1,6 @@
-# 満たす式を破った量を, 比べる値の大きさに対する割合にする部分. 破った量だけで
-# は需要 850 に 0.00006 足りないのと, 幅 0.0001 を 0.00006 破ったのを見分けら
-# れないため
-#
-# 割合は要素ごとに計算して, 最も大きいものを取る. 1 つの条件に大きさの違う上限
-# が並ぶ ([50, 1000000000] など) ことがあるため
-#
-# 割る大きさの決め方. 「決まった値」とは, 求める値, モデル, 乱数のどれにも依ら
-# ない側の値 (上限, 間隔, データの需要など)
-#
-# - 片側が決まった値なら, 左と右の値の大きい方で割る. 座標が 1000 の 2 点の間隔
-#   を 1 にする条件は 1000 でなく 1 と比べる
-#   - ただし決まった値が 0 の要素は, 打ち消し合う前の値の大きさで割る.
-#     sum(w) = 0 では, 合計 (解けていればほぼ 0) でなく |w| の合計で割る. 要素ご
-#     との大きさのうち, その条件の中で最も大きいものを使う. 連立方程式の誤差を
-#     |A||x| + |b| で割るのと同じ考え
-# - どちらも動く値なら, 打ち消し合う前の値の大きさで, 要素ごとに割る
-# - 座標の点ごとに計算する式では, 割る大きさを, 全ての点の中で最も大きい大きさ
-#   より小さくしない. 値が 0 を横切る点で, 割合だけが大きくなるため
-#
-# 打ち消し合う前の値の大きさは Sizer が求める
+# 満たす式を破った量を, 比べる値の大きさに対する割合にする部分. 割る大きさは,
+# 片側が決まった値 (求める値, モデル, 乱数に依らない値) ならその左右の大きい方,
+# どちらも動く値なら打ち消し合う前の大きさ (Sizer が求める) にする
 import ast
 import math
 import operator
@@ -36,13 +18,10 @@ from ml_modelcontrol.formula.syntax import DRAWS, option_value
 if TYPE_CHECKING:
     from ml_modelcontrol.formula.scope import Scope
 
-# これ以下の値を 0 とみなす. 等式の決まった値では, 並んだ値の最大 (1 より小さ
-# ければ 1) に NEAR_ZERO を掛けた値以下を 0 とみなす (sin(pi) などが, 丸めで 0
-# にならないため). どの値も 0 とみなす所は比べる大きさが無いので割合を決めない
+# これ以下の値を 0 とみなす (sin(pi) などが丸めで 0 にならないため)
 NEAR_ZERO = 1e-6
 
-# 2 つの大きさをまとめる計算. 累乗は入れない (離れた 2 点の距離の 2 乗を, 座標の
-# 2 乗と比べてしまうため)
+# 2 つの大きさをまとめる計算 (累乗は大きさが釣り合わないので入れない)
 COMBINED = {
     ast.Add: operator.add, ast.Sub: operator.add, ast.Mult: operator.mul,
     ast.Div: operator.truediv, ast.MatMult: matrix_product
@@ -52,8 +31,7 @@ COMBINED = {
 ACTIONS = {ast.Add: operator.add, ast.Sub: operator.sub,
            ast.Mult: operator.mul, ast.Div: operator.truediv}
 
-# 値を足し合わせるか並べ替えるだけの関数と, 大きさに替えて渡す引数の数. 中身の
-# 大きさを渡すと, 打ち消し合う前の大きさになる
+# 値を足し合わせるか並べ替えるだけの関数と, 大きさに替えて渡す引数の数
 SUMS = {"sum": 1, "mean": 1, "sum_at": 1, "cumsum": 1, "trace": 1,
         "transpose": 1, "conv": 2, "einsum": None}
 
@@ -77,16 +55,15 @@ def breach_share(
     rows: Mapping[str, ast.AST]
         途中の量の名前から構文木
     pooled: bool
-        座標の点ごとに計算する式か (割る大きさを, 全ての点の中で最も大きい大
-        きさより小さくしない)
+        座標の点ごとに計算する式か
     fixed: tuple[bool, bool]
         左と右がそれぞれ, 学習で動かない決まった値か
 
     Returns
     ----------
     share: Optional[float]
-        要素ごとの割合の最大 (守っていれば 0, 計算できない値があれば nan).
-        破った所の比べる値がどれもほぼ 0 なら None
+        要素ごとの割合の最大 (守っていれば 0, 計算できない値があれば nan,
+        比べる値がどれもほぼ 0 なら None)
     """
     broken = formula.broken(scope).detach().abs()
     values, sizer = formula.sizes(scope), Sizer(scope, rows)
@@ -125,31 +102,27 @@ class Sizer:
         # 名前から値を引くものと, 途中の量の構文木を保存
         self.scope, self.rows = scope, rows
 
-        # 一度求めた途中の量の大きさを残す入れ物を用意 (同じ量を何度も使う式
-        # で, 計算が増え続けないように)
+        # 一度求めた途中の量の大きさを残す入れ物を用意 (計算が増えないように)
         self.kept: dict = {}
 
     def size(self, tree: ast.AST, wide: bool) -> torch.Tensor:
         """
         打ち消し合う前の値の大きさを, 式の中へ入って求める関数
 
-        足し算と引き算は大きさの和, 掛け算と行列の積は大きさどうしの積, 割り算
-        は分子の大きさを分母の絶対値で割ったもの. 合計などは中身の大きさを渡
-        して計算する. ほかの関数は値の絶対値
+        - 足し算と引き算は和, 掛け算と行列の積は積, ほかの関数は値の絶対値
+        - 割り算は分子の大きさを分母の絶対値で割り, 合計などは中身を渡す
 
         Parameters
         ----------
         tree: ast.AST
             構文木
         wide: bool
-            番号で選ぶ所と diff を, 並び全体の最大にするか (u[0] = 0 の大きさ
-            を, u の全体から決めるため). しなければ, 選んだ要素の大きさと,
-            diff の結果の絶対値にする
+            番号で選ぶ所と diff を, 並び全体の最大にするか
 
         Returns
         ----------
         size: torch.Tensor
-            大きさ (式の値と同じ形か, 広げれば同じになる形)
+            大きさ
         """
         if isinstance(tree, ast.Name) and tree.id in self.rows and not draws(
             self.rows[tree.id]
@@ -283,8 +256,7 @@ def written_amount(
     Returns
     ----------
     amount: torch.Tensor
-        左と右の差に足した, 動かない値の絶対値 (差と同じ形). 書いていないか,
-        ほぼ 0 の所は無限大
+        左と右の差に足した, 動かない値の絶対値 (ほぼ 0 の所は無限大)
     """
     left, right = (
         fixed_part(side, scope, rows, fixed)
@@ -333,8 +305,7 @@ def fixed_part(
     elif isinstance(tree, ast.UnaryOp) and isinstance(tree.op, ast.USub):
         part = -inner(tree.operand)
     elif isinstance(tree, ast.BinOp):
-        # 差の全体に数を掛けた式 (2 * (x * y - 500) など) では, 足した値にも
-        # 同じ数が掛かる
+        # 差の全体に数を掛けた式では, 足した値にも同じ数が掛かる
         sides = {
             ast.Add: (True, True), ast.Sub: (True, True),
             ast.Mult: (fixed(tree.right), fixed(tree.left)),

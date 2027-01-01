@@ -1,6 +1,5 @@
-# 式の形を探すときに使う, 式の木. 節を入れ子にした組 (tuple) で表す. 列は
-# ("x", 番号), 数は ("c", 値), 四則は ("+", 左, 右), 関数は ("sin", 中).
-# 累乗 ("^", 中, 整数) は見つけた式を書くときだけに使用
+# 式の木. 列は ("x", 番号), 数は ("c", 値), 四則は ("+", 左, 右),
+# 関数は ("sin", 中), 累乗は ("^", 中, 整数)
 import math
 import random
 from collections.abc import Iterator, Sequence
@@ -12,14 +11,13 @@ import numpy as np
 Node = tuple[Any, ...]
 
 # 四則と, 使える関数. 平方根と対数は探す間だけ中の絶対値で計算する
-# (中が負になる定数で計算が止まると, そこから先の良い式に届かないため)
 OPERATORS = ("+", "-", "*", "/")
 FUNCTIONS = ("sqrt", "sin", "cos", "exp", "log")
 
 # 中の符号で計算できるかが決まる関数
 SIGNED = ("sqrt", "log")
 
-# 新しく作る節の割合. 列か数で終える割合, その中で列にする割合, 関数にする割合
+# 新しく作る節の割合
 LEAF_RATE = 0.3
 COLUMN_RATE = 0.75
 FUNCTION_RATE = 0.25
@@ -59,7 +57,7 @@ def children_of(node: Node) -> tuple[Node, ...]:
     Returns
     ----------
     children: tuple[Node, ...]
-        下の節 (列と数では空. 累乗の整数は節に数えない)
+        下の節
     """
     if is_leaf(node):
         return ()
@@ -75,14 +73,14 @@ def with_children(node: Node, children: Sequence[Node]) -> Node:
     Parameters
     ----------
     node: Node
-        列と数以外の節
+        節
     children: Sequence[Node]
         新しい下の節
 
     Returns
     ----------
     changed: Node
-        入れ替えた節 (累乗の整数は元のまま)
+        入れ替えた節
     """
     changed = (node[0], *children)
     if node[0] == "^":
@@ -103,7 +101,7 @@ def size_of(node: Node) -> int:
     Returns
     ----------
     size: int
-        列, 数, 四則, 累乗, 関数の数の合計 (2.1 * x^2 / z なら 7)
+        列, 数, 四則, 累乗, 関数の数の合計
     """
     size = 1 + (node[0] == "^") + sum(map(size_of, children_of(node)))
 
@@ -122,7 +120,7 @@ def shape_of(node: Node) -> str:
     Returns
     ----------
     shape: str
-        形が同じなら同じになる文字 (足す順と掛ける順の違いは区別しない)
+        形が同じなら同じになる文字
     """
     if node[0] == "x":
         shape = f"x{node[1]}"
@@ -225,7 +223,7 @@ def spots_of(
     Returns
     ----------
     spots: Iterator[tuple[tuple[int, ...], Node]]
-        場所 (上から何番目の節に下りるかの並び) と節
+        場所と節
     """
     yield path, node
     for index, child in enumerate(children_of(node), 1):
@@ -265,8 +263,7 @@ def is_nested(node: Node, inside: bool = False) -> bool:
     """
     関数の中に別の関数がある式かを返す関数
 
-    sin(exp(x)) のような式は, 値が近いだけの式になりやすく, 物の決まりを表す
-    式にはほとんど出てこないので, 探す範囲から外す
+    sin(exp(x)) のような式は値が近いだけになりやすいので, 範囲から外す
 
     Parameters
     ----------
@@ -305,9 +302,9 @@ def grown(
     functions: Sequence[str]
         使う関数
     depth: int
-        下に重ねる段の数の上限 (0 なら列か数だけ)
+        下に重ねる段の数の上限
     sizes: Sequence[float]
-        列ごとの値の大きさ (新しい数を, 値と近い大きさにするため)
+        列ごとの値の大きさ
 
     Returns
     ----------
@@ -361,7 +358,7 @@ def changed_at_random(
     path, spot = rng.choice(list(spots_of(node)))
     kind = rng.random()
 
-    # 作り直す, 節を消す, 節を足す, 種類を替えるのどれか
+    # 作り直すか, 節を消すか足すか, 種類を替える
     if kind < 0.25:
         new = grown(rng, count, functions, 2, sizes)
     elif kind < 0.45 and not is_leaf(spot):
@@ -395,7 +392,7 @@ def size_near(value: Any) -> float:
     Returns
     ----------
     size: float
-        2 乗の平均の平方根 (0 か, 計算できない値があれば 1)
+        2 乗の平均の平方根
     """
     size = float(np.sqrt(np.mean(np.square(value))))
     size = size if size > 0 and math.isfinite(size) else 1.0
@@ -409,8 +406,7 @@ def neighbors_of(
     """
     1 か所だけ変えた式を全て作る関数
 
-    無作為に変えるだけでは, 良い式のすぐ隣にある正しい式を引き当てるまでに
-    何万回もかかることがあるので, 良い式の隣は順に全て試す
+    無作為では隣の正しい式を引き当てにくいので, 隣は順に全て試す
 
     Parameters
     ----------
@@ -428,12 +424,11 @@ def neighbors_of(
     """
     names = [("x", index) for index in range(len(columns))]
     for path, spot in spots_of(node):
-        # 足し引きする数は横の値と同じ大きさから始める (列の単位が違っても,
-        # 数を合わせられるように)
+        # 列の単位が違っても合わせられるよう, 横の値と同じ大きさから始める
         near = ("c", size_near(values_of(spot, columns)[0]))
         leaves = [*names, ("c", 1.0)]
 
-        # 関数か四則で包むか, 2 乗にした節
+        # 関数か四則で包むか, 2 乗にする
         news = [(name, spot) for name in functions]
         for name in OPERATORS:
             others = [*names, near] if name in ("+", "-") else leaves
@@ -442,7 +437,7 @@ def neighbors_of(
                 news += [(name, leaf, spot) for leaf in others]
         news.append(("*", spot, spot))
 
-        # 列, 四則, 関数を替えるか, 節を消した節
+        # 列, 四則, 関数を替えるか, 節を消す
         if is_leaf(spot):
             news += [leaf for leaf in leaves if leaf != spot]
         else:
@@ -459,8 +454,6 @@ def values_of(
     """
     式の値と, 式の中の数を動かしたときの値の傾きを計算する関数
 
-    計算できない所はエラーにせず nan か inf になる. 警告は呼ぶ側で止める
-
     Parameters
     ----------
     node: Node
@@ -468,12 +461,12 @@ def values_of(
     columns: Sequence[np.ndarray]
         列ごとの値
     total: int = 0
-        式の中の数の個数 (0 なら傾きを計算しない)
+        式の中の数の個数
 
     Returns
     ----------
     result: tuple[Any, Optional[np.ndarray]]
-        値と, (数の個数, 行の数) に広げられる傾き (動かす数が無ければ None)
+        値と, (数の個数, 行の数) に広げられる傾き
     """
     order = iter(range(total))
 
@@ -592,15 +585,14 @@ def upright(node: Node, columns: Sequence[np.ndarray]) -> Optional[Node]:
     Parameters
     ----------
     node: Node
-        探すときの式の木 (平方根と対数の中は絶対値で計算)
+        式の木
     columns: Sequence[np.ndarray]
         列ごとの値
 
     Returns
     ----------
     fixed: Optional[Node]
-        値を変えずに, 絶対値を取らなくても計算できるようにした式の木. 行に
-        よって符号が違えば, 1 つの式で書けないので None
+        絶対値を取らなくても計算できる式の木, 書けなければ None
     """
     if is_leaf(node):
         return node
@@ -624,8 +616,7 @@ def is_wave(node: Node) -> bool:
     """
     sin か cos の中に数がある式かを返す関数
 
-    振動の速さは始めの値によって違う所に落ち着くので, 同じ形の式を何度か
-    試す
+    振動の速さは始めの値で違う所に落ち着くので, 同じ形を何度か試す
 
     Parameters
     ----------

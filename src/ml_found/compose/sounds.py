@@ -1,6 +1,5 @@
-# 学習の後に使う値のうち, 音になるものを WAV にして実験に残す部分. 波の図だけでは
-# 音の良し悪しが分からないので, もとの音, 求めた音, 比べる音を同じ件で聞けるよう
-# にする
+# 学習の後に使う値のうち, 音になるものを WAV にして実験に残す部分 (もとの音と求
+# めた音を同じ件で聞けるように)
 from typing import (
     TYPE_CHECKING, Iterator, Mapping, NamedTuple, Optional, Sequence
 )
@@ -18,8 +17,7 @@ if TYPE_CHECKING:
 # 音にする件の数 (波の図と同じ) と, 1 つの値から分ける音の数の上限
 HEARD, TRACKS = 4, 4
 
-# 1 つの音に残す長さ (秒) とファイルの大きさ (バイト) の上限. 大きさは 48 kHz の
-# 2 チャンネルの音の 30 秒が収まる数
+# 1 つの音に残す長さ (秒) とファイルの大きさ (バイト) の上限
 SECONDS, MOST_BYTES = 30, 6_000_000
 
 # WAV の 1 つのサンプルのバイト数
@@ -37,8 +35,8 @@ ROLES = (GIVEN, MADE, OTHER)
 
 
 class Track(NamedTuple):
-    # 聞く音 1 つ. role は何の音か, title は見出し, source は分ける前の値の見出し,
-    # wave は (チャンネル, サンプル) の値, rate はサンプリング周波数
+    # 聞く音 1 つ. role は何の音か, title と source は見出し, wave は (チャンネル,
+    # サンプル) の値, rate はサンプリング周波数
     role: str
     title: str
     source: str
@@ -57,8 +55,7 @@ def save_sounds(album: "Album", name: str, label: str) -> None:
     """
     使う値と並べる値のうち, 音になるものを件ごとに WAV にして残す関数
 
-    音とみなすのはサンプリング周波数が分かる値だけ. 使う値の設定の sound に書いた
-    数か, サンプル数が同じ音のデータの数を使う
+    音とみなすのはサンプリング周波数が分かる値だけ
 
     Parameters
     ----------
@@ -202,8 +199,7 @@ def pieces_of(
     pieces: Iterator[tuple[Optional[int], list[Shown]]]
         0 から数えた件の番号 (件の無い値なら None) と, その件の値
     """
-    # 件の無い値のうち, 件ごとに求める音は件に分ける. 1 件が 1 つのサンプルの音 (値の
-    # 数がデータの件の数と同じ音) は, 全体で 1 つの音
+    # 件の無い値のうち, 件ごとに求める音は件に分ける (1 件 1 サンプルの音は除く)
     main = found.shown[-1].value
     listed = found.kind != FIXED or main.ndim > 0 and (
         found.total == len(main) and wave_of(main[0]) is not None
@@ -306,7 +302,7 @@ def shared_rate(same: set[Known]) -> Optional[int]:
     Returns
     ----------
     rate: Optional[int]
-        サンプリング周波数 (データが無いか, 2 通りあって決められなければ None)
+        サンプリング周波数 (決められなければ None)
     """
     rates = {data.rate for data in same}
     rate = next(iter(rates)) if len(rates) == 1 else None
@@ -328,7 +324,7 @@ def is_apart(wave: torch.Tensor, same: set[Known]) -> bool:
     Returns
     ----------
     apart: bool
-        チャンネルの数が音のデータと違う値 (分けた 2 つの音など) なら True
+        チャンネルの数が音のデータと違う値なら True
     """
     apart = len(wave) > 1 and len(wave) not in {
         data.channels for data in same
@@ -359,9 +355,8 @@ def sound_form(
     Returns
     ----------
     form: Optional[dict]
-        rate (サンプリング周波数), axis (1 件の形のうち, サンプルの並ぶ軸),
-        apart (チャンネルを別々の音とみなすか). 音にしない値と, 1 行が 1 つの
-        サンプルになる, 座標から決まる値は None
+        rate (サンプリング周波数), axis (サンプルの並ぶ軸), apart (チャンネル
+        を別々の音とみなすか). 音にしない値では None
     """
     use = viewer.uses[name]
     if use.shape or viewer.kind(use.formula) == PLACES or (
@@ -425,8 +420,7 @@ def save_tracks(
             "音の値に nan か無限大があるので、聞ける音にできませんでした。"
         )
 
-    # WAV は -1 から 1 を超えると音が割れる. 別々に小さくすると, 求めた音だけが小
-    # さいといった違いが聞こえなくなるので, 全て同じ倍率にする
+    # WAV は -1 から 1 を超えると音が割れる. 違いが聞こえるよう全て同じ倍率にする
     scale = 1 / max(1.0, peak)
     shrunk = "" if scale == 1 else (
         f"大きい値で音が割れないように、この件の音を全て {scale:.3g} 倍にしてい"
@@ -480,12 +474,12 @@ def timed(viewer: Viewer, name: str) -> Found:
     viewer: Viewer
         使う値を計算するもの
     name: str
-        使う値の名前 (設定にサンプリング周波数があるもの)
+        使う値の名前
 
     Returns
     ----------
     found: Found
-        計算した結果 (座標の 1 は 1 秒とみなす. 長ければ, 残す長さの分だけ)
+        計算した結果 (座標の 1 は 1 秒とみなす)
     """
     use = viewer.uses[name]
     moving = viewer.moving(use.formula)

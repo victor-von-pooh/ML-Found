@@ -41,12 +41,11 @@ def to_items(value: Any, name: str, ordered: bool) -> list:
     Parameters
     ----------
     value: Any
-        リスト, タプル, 1 次元の NumPy の配列かテンソル (順の要らない
-        場合は集合も)
+        リスト, タプル, 1 次元の NumPy の配列かテンソル
     name: str
         エラーメッセージに出す名前
     ordered: bool
-        順位の順の並びが要る場合は True (集合はエラー)
+        順位の順の並びが必要な場合は True
 
     Returns
     ----------
@@ -91,8 +90,7 @@ def user_pairs(top: Any, relevant: Any) -> list[tuple[Any, Any]]:
     Returns
     ----------
     pairs: list[tuple[Any, Any]]
-        数える候補のユーザーごとの (並べた品物, 正解) の組. 辞書の場合は
-        並べた品物の辞書のユーザーだけで, 正解の無いユーザーは空の正解
+        ユーザーごとの (並べた品物, 正解) の組
     """
     # 辞書どうしの, 並べた品物の辞書のユーザーでの組
     top_map = isinstance(top, Mapping)
@@ -222,19 +220,16 @@ def recall_at_k(top: Any, relevant: Any, k: int) -> float:
     Parameters
     ----------
     top: Any
-        ユーザーごとの並べた品物 (順位の順) の並びか, ユーザーから並べた品物
-        への辞書
+        ユーザーごとの並べた品物 (順位の順) の並びか辞書
     relevant: Any
-        ユーザーごとの正解の品物の並びか, ユーザーから正解の品物への辞書
-        (top と同じ形)
+        ユーザーごとの正解の品物の並びか辞書 (top と同じ形)
     k: int
         上位から数える品物の数
 
     Returns
     ----------
     value: float
-        上位 K 件に入った正解の数を正解の全数で割った値の, 正解のある
-        ユーザーの平均. 数えるユーザーがいない場合は 0
+        正解のあるユーザーごとの recall の平均, いない場合は 0
     """
     # ユーザーごとの値の平均
     hits = user_hits(top, relevant, k)
@@ -253,20 +248,16 @@ def ndcg_at_k(top: Any, relevant: Any, k: int) -> float:
     Parameters
     ----------
     top: Any
-        ユーザーごとの並べた品物 (順位の順) の並びか, ユーザーから並べた品物
-        への辞書
+        ユーザーごとの並べた品物 (順位の順) の並びか辞書
     relevant: Any
-        ユーザーごとの正解の品物の並びか, ユーザーから正解の品物への辞書
-        (top と同じ形)
+        ユーザーごとの正解の品物の並びか辞書 (top と同じ形)
     k: int
         上位から数える品物の数
 
     Returns
     ----------
     value: float
-        上位 K 件の正解の順位 r ごとの 1 / log2(r + 1) の和を, 正解を
-        上から min(K, 正解の数) 件並べたときの和で割った値の, 正解の
-        あるユーザーの平均. 数えるユーザーがいない場合は 0
+        正解のあるユーザーごとの DCG と理想の DCG の比の平均, いない場合は 0
     """
     # ユーザーごとの DCG と理想の DCG の比の平均
     k = check_k(k)

@@ -100,7 +100,6 @@ def has_loader_state(loader: Any) -> bool:
     ----------
     stateful: bool
         checkpoint_state と load_checkpoint_state を持つ場合は True
-        (RolloutLoader など)
     """
     # 2 つのメソッドを両方持つものだけを対象
     stateful = callable(getattr(loader, "checkpoint_state", None)) and (
@@ -150,18 +149,15 @@ PROGRESS_KEYS = {
 }
 
 # Scheduler の状態のうち, 内部の名前でも引数から決まる値
-# (OneCycleLR の pct_start, three_phase, anneal_strategy)
 ARGUMENT_PRIVATE_KEYS = {"_schedule_phases", "_anneal_func_type"}
 
-# Scheduler の状態のうち, 他の引数から決まる値 (ReduceLROnPlateau の mode
-# から決まる値と, min_lr から決まる値)
+# Scheduler の状態のうち, 他の引数から決まる値
 DERIVED_KEYS = {"mode_worse", "default_min_lr"}
 
 # Scheduler が Optimizer のパラメータグループに書き込む引数の値
 SCHEDULER_GROUP_KEYS = ("max_lr", "min_lr", "base_momentum", "max_momentum")
 
-# loss が nan か無限大になったときの, よくある原因と確かめること (エラーの
-# 文は学習の画面に出る)
+# loss が nan か無限大になったときの原因 (学習の画面に出る文)
 NONFINITE_LOSS_HINT = (
     "よくある原因はデータセットに欠損 (nan) か無限大が残っていることと、"
     "学習率が大きすぎることです。"
@@ -211,8 +207,7 @@ def scheduler_label(
     Returns
     ----------
     label: Optional[str]
-        クラス名, warmup を付けた場合は中のクラス名も付けた名前
-        (例: SequentialLR(LinearLR, CosineAnnealingLR)), 無い場合は None
+        クラス名 (warmup を付けた場合は中のクラス名も付ける), 無い場合は None
     """
     names = scheduler_classes(scheduler)
     if not names:
@@ -236,9 +231,7 @@ def json_value(value: Any) -> Any:
     Returns
     ----------
     converted: Any
-        数, 文字, 真偽値, null と, それらのリストと辞書. 無限大と非数は
-        文字, 回数の辞書 (MultiStepLR の milestones) は小さい順の並び,
-        それ以外の書けない値は文字の表し
+        数, 文字, 真偽値, null と, それらのリストと辞書. 書けない値は文字
     """
     # 配列と NumPy の数は Python の値に直してから変換
     if hasattr(value, "tolist") and not isinstance(value, (list, tuple)):
@@ -272,8 +265,7 @@ def describe_callable(function: Callable) -> Union[str, dict]:
     ----------
     described: Union[str, dict]
         関数の名前 (無名の関数は <lambda>), オブジェクトはクラスの名前.
-        functools.partial は, 元の関数 (function) と固定した引数 (args,
-        keywords) の辞書
+        functools.partial は function, args, keywords の辞書
     """
     # partial は元の関数と固定した引数 (transformers の warmup など)
     if isinstance(function, functools.partial):
@@ -298,9 +290,7 @@ def scheduler_params(
     """
     run.json に書く Scheduler の主な引数を返す関数
 
-    Scheduler の状態から, 学習の進み具合で変わる値と内部の値を除き,
-    状態の名前のまま並べる. 引数は名前を変えて持つものがある (OneCycleLR の
-    epochs は total_steps など) ので, クラスの引数ではなく状態から取る
+    引数は名前を変えて持つものがあるので, クラスの引数ではなく状態から取る
 
     Parameters
     ----------
@@ -310,9 +300,8 @@ def scheduler_params(
     Returns
     ----------
     params: Optional[dict]
-        引数の名前と値. 中に Scheduler を持つもの (SequentialLR,
-        ChainedScheduler) は, 中の Scheduler ごとのクラスの名前と引数を
-        schedulers に並べた辞書. 使わない場合は None
+        引数の名前と値. 中に Scheduler を持つものは, 中のクラスの名前と
+        引数を schedulers に並べた辞書. 使わない場合は None
     """
     if scheduler is None:
         return None
@@ -378,8 +367,7 @@ def saved_scheduler_classes(state: dict) -> Optional[list[str]]:
     Returns
     ----------
     names: Optional[list[str]]
-        クラス名の並び. 組み立てを記録する前のチェックポイントでは,
-        SequentialLR なら ["SequentialLR"], そうでなければ None (不明)
+        クラス名の並び, 分からない場合は None
     """
     # 記録がある場合はそのまま, 無い場合は状態の形から推定
     names = state.get("scheduler_classes")
@@ -430,7 +418,6 @@ def sequential_arguments(state: dict) -> dict:
     ----------
     arguments: dict
         区切りの回数 (milestones) と, 中の Scheduler ごとの引数の値
-        (名前は scheduler<番号>.<引数>)
     """
     # 区切りと, 中の Scheduler の進み具合と内部の値以外を収集
     arguments = {"milestones": state.get("_milestones")}
@@ -491,8 +478,7 @@ def check_extra(extra: Any) -> None:
             "step の extra は「名前: 値」の辞書で返してください。"
         )
     for key, value in extra.items():
-        # 名前は空でない文字列で, 学習曲線のファイル名と train.log の
-        # 「名前=値, 」の形を壊す文字と, 記録の他の列の名前は禁止
+        # 名前は空でない文字列で, 記録の形を壊す文字と他の列の名前は禁止
         bad_name = (
             not isinstance(key, str) or not key or key in RESERVED_EXTRA
             or any(char in key for char in "/,=")
@@ -521,8 +507,7 @@ def record_init_error(
     """
     Trainer の作成で起きたエラーを, train.log と run.json に記録する関数
 
-    出力先は作られた後なので, 何が起きたかを後から分かるように残す.
-    記録に失敗しても元のエラーを隠さないように, 記録の失敗は警告だけにする
+    元のエラーを隠さないように, 記録の失敗は警告だけにする
 
     Parameters
     ----------
@@ -560,8 +545,7 @@ def settled_config(
     """
     学習に使う trainer の設定を返す関数
 
-    課題を見て自動で決めた値を実験の config に書くと, 使う人が書いた値と見分け
-    られず, 設定を引き継いだ別の課題でも使われるので, 写しにだけ書く
+    自動で決めた値は, 使う人が書いた値と混ざらないように写しにだけ書く
 
     Parameters
     ----------
@@ -592,8 +576,7 @@ class Trainer:
         settled: Optional[Mapping[str, Any]] = None
     ):
         # 作成で失敗した場合も, 出力先に記録を残してから投げ直し
-        # (継承したクラスの setup などと重ならないように, 部品の用意は
-        # _build_parts で実行)
+        # (継承したクラスの setup と重ならないように _build_parts で用意)
         try:
             self._build_parts(model, experiment, step_fn, optimizer,
                               scheduler, settled)
@@ -636,8 +619,7 @@ class Trainer:
         self.logger = experiment.logger
         self.device = experiment.device
 
-        # start_experiment の後に登録した外部ライブラリの乱数は固定されて
-        # いないので警告
+        # start_experiment の後に登録した外部の乱数は固定されないので警告
         late = sorted(set(EXTRA_RNGS) - FIXED_RNGS)
         if late:
             message = (
@@ -651,17 +633,14 @@ class Trainer:
         # モデルをデバイスに移して保存
         self.model = model.to(self.device)
 
-        # 学習で変わった重みだけを残す設定では, 学習の後に比べる元の値を記録
-        # (trainer.init_weights と再開元の重みは元のモデルに無いので, その前)
+        # 学習で変わった重みだけを残す設定では, 重みを読む前に元の値を記録
         self.base_records: Optional[dict[str, dict]] = None
         self.final_file = "final_model.pt"
         if self.trainer_cfg.checkpoint.final_trainable_only:
             self.base_records = frozen_records(self.model)
             self.final_file = TRAINED_WEIGHTS_FILE
 
-        # config に学習を始める前に読む重みがあれば, EMA のコピーを作る前に
-        # 読み込み
-        # (再開する場合も, 再開元に無い学習しないパラメータの値に使用)
+        # config の init_weights があれば, EMA のコピーを作る前に読み込み
         self.init_weights_report: Optional[dict] = None
         init_cfg = self.trainer_cfg.init_weights
         if init_cfg.path is not None:
@@ -670,7 +649,6 @@ class Trainer:
             )
 
         # config で EMA を使う場合は, 重みの指数移動平均を持つモデルを作成
-        # (学習するモデルのコピーを同じデバイスに用意)
         self.ema_model: Optional[optim.swa_utils.AveragedModel] = None
         ema_cfg = self.trainer_cfg.ema
         if ema_cfg.decay is not None:
@@ -681,12 +659,10 @@ class Trainer:
         # 1 ステップの計算を行う関数を保存
         self.step_fn = step_fn
 
-        # パラメータを持たないモデル (バッファだけのモデル) かどうかを保存
-        # (勾配で学習しないので, Optimizer と Scheduler を作らない)
+        # パラメータを持たないモデルかどうかを保存 (Optimizer を作らない)
         self.no_params = next(iter(self.model.parameters()), None) is None
 
-        # 学習のフェーズを飛ばすかどうかを保存 (パラメータが無くても, 継承した
-        # クラスが自分でモデルを変える場合は飛ばさない)
+        # 学習のフェーズを飛ばすかどうかを保存
         self.skips_training = self.no_params and not self.trains_by_itself()
 
         # Optimizer と Scheduler の作成 (名前付きの複数の Optimizer は別に作成)
@@ -739,8 +715,6 @@ class Trainer:
         )
 
         # エポックごとの記録と, 最初と最後のエポックを保存
-        # (同じ Trainer で fit を呼び直した場合は, 前の fit の続きのエポックから
-        # trainer.epochs の分だけの範囲)
         self.history = History()
         self.start_epoch = 1
         self.end_epoch = self.trainer_cfg.epochs
@@ -748,8 +722,7 @@ class Trainer:
         self.last_monitor: Optional[str] = None
         self.fit_finished = False
 
-        # fit の終わりにベストモデルなどの重みに置き換えた場合の, 置き換える前
-        # (最後のエポック) の重みの入れ物 (fit を呼び直した場合の続きの起点)
+        # fit の終わりに重みを置き換える前の, 最後のエポックの重みの入れ物
         self.continue_weights: Optional[dict] = None
 
         # エポックの終わりに呼ぶ関数 (add_callback で追加)
@@ -762,10 +735,8 @@ class Trainer:
         self.epoch = 0
         self.global_step = 0
 
-        # LBFGS のように loss を計算し直す closure が必要な Optimizer かどうかと,
-        # 勾配を使わない Optimizer かどうかを保存
-        # (名前付きの Optimizer は, どちらでもないことを config の確認で保証)
-        # (パラメータを持たないモデルは更新しないので, どちらも見ない)
+        # closure が必要な Optimizer かどうかと, 勾配を使わない Optimizer か
+        # どうかを保存 (名前付きとパラメータの無いモデルはどちらも見ない)
         self.use_closure = (
             not self.named and not self.no_params
             and requires_closure(self.optimizer)
@@ -774,8 +745,7 @@ class Trainer:
             self.named or self.no_params
             or class_uses_gradients(type(self.optimizer))
         )
-        # 勾配のノルムの上限を保存. 課題を見てから決めるときは, config に書かず
-        # ここだけを変える (使う人が書いていない値を config.yaml に残さない)
+        # 勾配のノルムの上限を保存 (使う人が書いていない値は config に残さない)
         self.max_grad_norm = self.trainer_cfg.grad_clip_norm
         if not self.use_gradients and (
             self.max_grad_norm is not None or self.trainer_cfg.log_grad_norm
@@ -785,8 +755,7 @@ class Trainer:
                 "trainer.grad_clip_norm と log_grad_norm は使えません。"
             )
 
-        # 勾配の蓄積は ML-Found が逆伝播して 1 つの Optimizer で更新する場合
-        # だけ (自分で作って渡した Optimizer も同じ確認)
+        # 勾配の蓄積は 1 つの Optimizer を ML-Found が更新する場合だけ
         self.accumulate_grad_batches = int(
             self.trainer_cfg.accumulate_grad_batches
         )
@@ -810,8 +779,7 @@ class Trainer:
         # 学習のバッチがエポックの最後のものかどうかの目印 (勾配の端数の更新用)
         self.last_batch_of_epoch = False
 
-        # closure の中で step を呼んでいるかどうかの目印を用意
-        # closure は step を何度も呼ぶので, 予測を貯める処理などを飛ばすのに使用
+        # closure の中で step を呼んでいるかの目印 (予測を貯める処理を飛ばす)
         self.in_closure = False
 
         # 外から読める実験の状態と進み具合を書く仕組みの作成
@@ -829,8 +797,7 @@ class Trainer:
         # バッチのサンプル数を推定できなかったことを 1 回だけ警告するための目印
         self.warned_batch_size = False
 
-        # エポックの途中で止めたときに戻す, 学習を始めた時点の重みと,
-        # 戻せずに途中までの重みが残ったかどうかの目印を用意
+        # エポックの途中で止めたときに戻す重みと, 戻せたかどうかの目印
         self.start_state: Optional[dict] = None
         self.epoch_start_step = 0
         self.partial_weights = False
@@ -849,9 +816,9 @@ class Trainer:
         Parameters
         ----------
         optimizer: Optional[optim.Optimizer]
-            使えないので None (自分で作った Optimizer は渡せない)
+            使えないので None
         scheduler: Optional[optim.lr_scheduler.LRScheduler]
-            使えないので None (自分で作った Scheduler は渡せない)
+            使えないので None
 
         Returns
         ----------
@@ -876,8 +843,7 @@ class Trainer:
             "ません (config の optimizer, scheduler, optimizers は使いません)"
         )
 
-        # 学習しない場合は, 毎エポック同じ検証になるので, エポック数が 1 で
-        # なければ警告
+        # 学習しない場合は毎エポック同じ検証になるので, 1 でなければ警告
         epochs = self.trainer_cfg.epochs
         if self.skips_training and epochs != 1:
             message = (
@@ -892,8 +858,7 @@ class Trainer:
         """
         パラメータが無いモデルでも, 学習のフェーズを回すかを返す関数
 
-        勾配を使わずに良い値を探す学習のように, step の中で自分でモデルの
-        バッファを変えるクラスは, True を返すように上書きする
+        step の中で自分でモデルを変えるクラスは, True を返すように上書きする
 
         Parameters
         ----------
@@ -934,8 +899,7 @@ class Trainer:
         self.optimizer = optimizer
 
         # Scheduler が渡されていない場合は config から作成し, どちらかを保存
-        # データの量で決まる引数 (OneCycleLR の steps_per_epoch など) が
-        # 無い場合は, 学習用データが分かる fit の初めまで作成を保留
+        # (データの量で決まる引数があるものは fit の初めまで保留)
         self.scheduler_from_config = scheduler is None
         self.pending_scheduler = scheduler is None and needs_data(
             cfg.scheduler
@@ -964,14 +928,13 @@ class Trainer:
         config の optimizers から, 名前付きの複数の Optimizer と Scheduler を
         用意する関数
 
-        学習するパラメータを modules で Optimizer ごとに分け, それぞれの
-        Optimizer と Scheduler を作って NamedOptimizers と NamedSchedulers に
-        まとめる
+        modules で分けたパラメータごとに作り, NamedOptimizers と
+        NamedSchedulers にまとめる
 
         Parameters
         ----------
         optimizer: Optional[optim.Optimizer]
-            使えないので None (自分で作った Optimizer は渡せない)
+            使えないので None
         scheduler: Optional[optim.lr_scheduler.LRScheduler]
             使えないので None
 
@@ -1001,8 +964,7 @@ class Trainer:
                 )
         self.optimizer = NamedOptimizers(optimizers)
 
-        # Scheduler は Optimizer ごとに作成し, データの量で決まる引数がある
-        # ものは fit の初めまで保留
+        # Scheduler は Optimizer ごとに作成 (データで決まる引数は保留)
         self.scheduler_from_config = True
         schedulers: dict[str, Optional[optim.lr_scheduler.LRScheduler]] = {}
         self.pending_named: set[str] = set()
@@ -1027,8 +989,7 @@ class Trainer:
         self.pending_scheduler = bool(self.pending_named)
         self.scheduler = NamedSchedulers(schedulers)
 
-        # 学習率を更新する間隔 (全ての Scheduler で同じ) と, 更新ごとの学習率の
-        # 記録の列 (lr_<名前>)
+        # 学習率を更新する間隔と, 更新ごとの学習率の記録の列 (lr_<名前>)
         self.scheduler_interval = intervals.pop() if intervals else "epoch"
         self.lr_columns = [f"lr_{name}" for name in optimizers]
 
@@ -1075,16 +1036,13 @@ class Trainer:
         batch: Any
             デバイスに移したバッチ
         phase: str
-            学習時は train, 検証時は valid, 学習用データの評価し直し
-            (trainer.eval_train) では train_eval
+            train (学習), valid (検証), train_eval (学習用データの評価)
 
         Returns
         ----------
         outputs: dict
             loss は必須, その他の指標と batch_size は任意. 平均せずに
-            記録だけする値は extra に辞書で入れる (検証でも返した場合は
-            検証の値, エポックの最後の値を記録. 学習用データの評価し直しで
-            返した値は記録しない)
+            記録だけする値は extra に辞書で入れる
         """
         # 関数が渡されていない場合は継承して上書きが必要
         if self.step_fn is None:
@@ -1120,12 +1078,9 @@ class Trainer:
         """
         エポックの終わりに呼ぶ関数を加える関数
 
-        関数はエポックごとに, epoch (エポック), record (記録のコピー),
-        improved (ベストモデルを更新したか), best_epoch, best_value,
-        early_stopping (Early Stopping で止めるか), judged (検証して判定した
-        エポックか) の辞書を受け取る. 真の値
-        (True など) を返すと, そのエポックで学習を止める (状態は stopped,
-        予定の最後のエポックなら completed)
+        関数は epoch, record, improved, best_epoch, best_value,
+        early_stopping, judged の辞書を受け取る. 真の値を返すと, その
+        エポックで学習を止める
 
         Parameters
         ----------
@@ -1187,11 +1142,8 @@ class Trainer:
         """
         検証, ベストモデルの判定, final_model.pt に使うモデルを返す関数
 
-        自分で持つ平均の重みで検証する場合などに継承して上書きする. 返す
-        モデルは self.model と同じ名前の重み (state_dict のキー) を持つ必要が
-        ある.
-        step を上書きする場合は, 学習以外 (phase が valid か train_eval) で
-        このモデルを使う
+        継承して上書きするときは, self.model と同じ名前の重みを持つモデルを
+        返す
 
         Parameters
         ----------
@@ -1200,8 +1152,7 @@ class Trainer:
         Returns
         ----------
         model: nn.Module
-            評価に使うモデル, 既定は学習するモデル (self.model) そのもの.
-            trainer.ema.decay を使う場合は EMA の重みを持つモデル
+            評価に使うモデル, 既定は self.model (EMA を使う場合は EMA の方)
         """
         # 既定は EMA のモデルか, 学習するモデルをそのまま使用
         if self.ema_model is not None:
@@ -1216,8 +1167,7 @@ class Trainer:
         評価に使うモデルが学習するモデルと同じ名前と形の重みを持つかを
         確かめる関数
 
-        ベストモデルの重みと学習後の重みを self.model に読み込むため, 学習を
-        始める前に確認
+        学習の後に self.model へ重みを読み込むので, 始める前に確認する
 
         Parameters
         ----------
@@ -1261,8 +1211,7 @@ class Trainer:
         Parameters
         ----------
         phase: str
-            学習時は train, 検証時は valid, 学習用データの評価し直しでは
-            train_eval
+            train (学習), valid (検証), train_eval (学習用データの評価)
 
         Returns
         ----------
@@ -1278,8 +1227,7 @@ class Trainer:
         Parameters
         ----------
         phase: str
-            学習時は train, 検証時は valid, 学習用データの評価し直しでは
-            train_eval
+            train (学習), valid (検証), train_eval (学習用データの評価)
 
         Returns
         ----------
@@ -1342,9 +1290,7 @@ class Trainer:
         if not isinstance(outputs, dict) or "loss" not in outputs:
             raise ValueError("step は loss を含む辞書を返してください。")
 
-        # 学習曲線の画像のファイル名に使うので / を含む名前を禁止し,
-        # バッチごとの平均を求めるので指標は 1 つの値に制限
-        # (平均せずに記録だけする値の extra は, 中の値を別に確認)
+        # / を含む名前はファイル名に使えず, 指標は平均するので 1 つの値に制限
         check_extra(outputs.get("extra"))
         for key, value in outputs.items():
             if key == "extra":
@@ -1419,8 +1365,7 @@ class Trainer:
                 for p in group["params"]
             ]
 
-        # 上限が無い場合は勾配を変えずにノルムだけ計算
-        # (torch 2.6 より前にも対応するため, パラメータごとのノルムから計算)
+        # 上限が無い場合はノルムだけ計算 (torch 2.6 より前も同じ値になる方法)
         if max_norm is None:
             norms = [
                 torch.linalg.vector_norm(p.grad.detach())
@@ -1534,8 +1479,7 @@ class Trainer:
         Returns
         ----------
         lrs: dict[str, float]
-            1 つの Optimizer は lr, 名前付きの Optimizer は lr_<名前> ごとの
-            最初のパラメータグループの学習率. Optimizer が無い場合は空
+            lr または lr_<名前> ごとの学習率, Optimizer が無い場合は空
         """
         if self.optimizer is None:
             lrs = {}
@@ -1562,8 +1506,7 @@ class Trainer:
         Returns
         ----------
         outputs: Any
-            loss を合計に置き換え, loss_<名前> を加えた戻り値. 名前付きの
-            Optimizer を使わない場合はそのまま
+            loss を合計に置き換え, loss_<名前> を加えた戻り値
         """
         # 1 つの Optimizer の場合と, 辞書でない戻り値はそのまま (後で確認)
         self.named_losses: Optional[dict[str, torch.Tensor]] = None
@@ -1609,9 +1552,8 @@ class Trainer:
         名前付きの Optimizer で, loss ごとに担当するパラメータの勾配を求めて
         更新する関数
 
-        全ての loss の勾配を, 更新の前の同じパラメータで求めてから, config に
-        書いた順に更新する (同時の更新). 勾配は担当するパラメータだけに求める
-        ので, 例えば生成器の loss の勾配は識別器のパラメータに入らない
+        全ての勾配を更新の前の同じパラメータで求めてから, config の順に更新
+        する. 勾配は担当するパラメータだけに求める
 
         Parameters
         ----------
@@ -1626,8 +1568,7 @@ class Trainer:
         if losses is None:
             raise ValueError("optimizers の loss が取り出されていません。")
 
-        # loss ごとに, 担当するパラメータだけの勾配を計算
-        # 計算グラフは最後の loss の勾配を求めるまで保持
+        # loss ごとに担当するパラメータだけの勾配を計算 (グラフは最後まで保持)
         names = list(self.optimizer)
         grads = {}
         for index, name in enumerate(names):
@@ -1661,9 +1602,8 @@ class Trainer:
         """
         loss から勾配を求めてパラメータを更新する関数
 
-        学習のバッチごとに呼ぶ. 勾配を貯める設定 (accumulate_grad_batches が
-        2 以上) では, 貯める数か, エポックの最後のバッチに達した回だけ更新し,
-        更新した回だけ global_step が増える
+        学習のバッチごとに呼ぶ. 勾配を貯める設定では, 貯める数に達した回と
+        エポックの最後のバッチでだけ更新する
 
         Parameters
         ----------
@@ -1677,13 +1617,11 @@ class Trainer:
         # 途中で学習する設定に変えた重みがあれば, 変わる前に複製
         self.shared_weights.release_trainable()
 
-        # 自分で更新する設定と, パラメータが無いモデルの場合は, 逆伝播と更新を
-        # 行わずに回数のカウントだけ
+        # 自分で更新する設定とパラメータが無いモデルは, 回数のカウントだけ
         if self.trainer_cfg.manual_optimization or self.no_params:
             self.last_grad_norm = None
 
-        # 勾配を使わない Optimizer は, loss だけを求める関数を渡して更新
-        # (パラメータを直接書き換えられるように, 勾配の記録を止めて実行)
+        # 勾配を使わない Optimizer は, 勾配を記録せず loss だけの関数で更新
         elif not self.use_gradients:
             self.last_grad_norm = None
             with torch.no_grad():
@@ -1697,8 +1635,7 @@ class Trainer:
         elif self.use_closure:
             self.optimizer.step(self.make_closure())
 
-        # 勾配を貯める場合は, 決めた数か, エポックの最後のバッチまで貯めて更新
-        # (loss を貯める数で割り, 貯めた勾配が loss の平均の勾配になるように)
+        # 勾配を貯める場合は, loss を貯める数で割ってから平均の勾配として更新
         elif self.accumulate_grad_batches > 1:
             if self.accumulated == 0:
                 self.optimizer.zero_grad()
@@ -1727,8 +1664,7 @@ class Trainer:
         """
         貯めた勾配でパラメータを更新する関数
 
-        貯めたバッチの数が accumulate_grad_batches より少ない (エポックの最後の
-        端数) 場合は, 勾配を貯めた数の平均に直してから更新する
+        エポックの最後の端数では, 勾配を貯めた数の平均に直してから更新する
 
         Parameters
         ----------
@@ -1772,8 +1708,7 @@ class Trainer:
         # パラメータの更新回数のカウント
         self.global_step += 1
 
-        # step ごとに学習率を更新する場合は, この更新に使った学習率を記録して
-        # から更新 (エポックの記録の lr はエポックを始めた時点の値だけ)
+        # step ごとに学習率を更新する場合は, 使った学習率を記録してから更新
         if self.scheduler_interval == "step":
             if self.scheduler is not None:
                 self.lr_steps.append(
@@ -1795,8 +1730,7 @@ class Trainer:
         train: bool
             学習する場合は True, 検証する場合は False
         phase: Optional[str] = None
-            フェーズの名前, None の場合は train か valid. 学習用データの
-            評価し直しでは train_eval
+            フェーズの名前, None の場合は train か valid
 
         Returns
         ----------
@@ -1804,7 +1738,6 @@ class Trainer:
             フェーズの名前 (train/ など) を付けた指標ごとの平均
         """
         # 学習モードと推論モードの切り替えと, 指標の集計の準備
-        # 検証では評価に使うモデルも推論モード
         self.model.train(train)
         if not train:
             self.eval_model().eval()
@@ -1817,8 +1750,7 @@ class Trainer:
         if train:
             self.accumulated = 0
 
-        # 学習時 (勾配を使う Optimizer か, 自分で更新する設定の場合) と,
-        # 検証時にも勾配を使う設定の場合だけ勾配を計算
+        # 勾配を計算するかどうかを, 学習時と検証時で別に決定
         if train:
             grad_enabled = (
                 self.use_gradients or self.trainer_cfg.manual_optimization
@@ -1854,8 +1786,7 @@ class Trainer:
                 with torch.set_grad_enabled(grad_enabled), self.autocast():
                     outputs = self.expand_named_loss(self.step(batch, phase))
 
-                # 戻り値を確かめて, 学習時は closure 用にバッチを保存して更新
-                # 勾配を貯める場合は, エポックの最後のバッチで端数も更新
+                # 戻り値を確かめて, 学習時はバッチを保存してから更新
                 is_last = total_batches is not None and (
                     n_batches >= total_batches
                 )
@@ -1867,8 +1798,7 @@ class Trainer:
 
                 # サンプル数で重み付けして指標の加算
                 metrics = dict(outputs)
-                # 学習用データの評価し直しで返した値は, 学習中の値を残すため
-                # 記録しない
+                # 学習用データの評価し直しで返した値は記録しない
                 extra = metrics.pop("extra", None) or {}
                 if phase != "train_eval":
                     self.epoch_extra.update(
@@ -1887,13 +1817,11 @@ class Trainer:
                     total_batches
                 )
 
-                # エポックの途中で止める要求 (STOP に now) の確認
-                # 最後のバッチの後は, エポックの区切りで止める処理に任せる
+                # エポックの途中で止める要求の確認 (最後は区切りに任せる)
                 if not is_last and self.run_status.stop_now_requested():
                     raise StopWithinEpoch()
 
-        # バッチの数が分からない loader で貯めた勾配の端数を, エポックの
-        # 終わりに更新 (勾配のノルムは最後のバッチの重みで記録)
+        # バッチの数が分からない loader の端数を, エポックの終わりに更新
         if train and self.accumulated > 0:
             self.apply_accumulated()
             if self.trainer_cfg.log_grad_norm:
@@ -1915,8 +1843,7 @@ class Trainer:
         if n_batches == 0:
             raise ValueError(f"{phase} の loader が空です。")
 
-        # エポックの終わりの処理 (継承した場合だけ. FID など高価な評価が
-        # 入りうるので, 間隔に関係なく段階を書き出し, 終えたら戻す)
+        # エポックの終わりの処理 (重い評価が入るので段階を書き出してから)
         overridden = type(self).on_epoch_end is not Trainer.on_epoch_end
         if overridden:
             self.run_status.progress(
@@ -1967,8 +1894,7 @@ class Trainer:
                 "log_grad_norm を使う場合は step で grad_norm を返さないでください。"
             )
 
-        # 勾配を計算しなかった場合 (自分で更新する設定など) は追加なし
-        # 名前付きの Optimizer は Optimizer ごと (grad_norm_<名前>)
+        # 勾配を計算しなかった場合は追加なし, 名前付きは grad_norm_<名前>
         if isinstance(self.last_grad_norm, dict):
             for name, value in self.last_grad_norm.items():
                 key = f"grad_norm_{name}"
@@ -2000,15 +1926,12 @@ class Trainer:
             フェーズの名前 (valid/ など) を付けた指標ごとの平均
         """
         # 乱数を固定せず, 学習の乱数にも影響しない場合はそのまま検証
-        # 学習用データの評価し直しは, 並べ替える DataLoader などが学習の
-        # 乱数を使うので, 固定しない場合も前後で状態を復帰
         seed = self.trainer_cfg.valid_seed
         if seed is None and phase == "valid":
             metrics = self.run_epoch(loader, train=False, phase=phase)
             return metrics
 
-        # 学習の乱数の状態を保存してから固定し, 検証の後に元の状態へ復帰
-        # 学習用データの評価し直しでは, DataLoader 自身の乱数生成器も復帰
+        # 学習の乱数を保存して固定し, 検証の後に復帰 (DataLoader の分も)
         state = get_rng_state()
         generators = (
             loader_generators(loader) if phase == "train_eval" else []
@@ -2121,9 +2044,8 @@ class Trainer:
         """
         検証し, ベストモデルなどを判定するエポックかを返す関数
 
-        エポックの番号が trainer.valid_every_n_epochs で割り切れるエポックと,
-        予定の最後のエポック. 番号は通しなので, 再開や fit の呼び直しでも
-        同じエポックを判定する
+        番号が trainer.valid_every_n_epochs で割り切れるエポックと, 予定の
+        最後のエポック
 
         Parameters
         ----------
@@ -2157,9 +2079,7 @@ class Trainer:
         state: dict
             モデル, Optimizer, Scheduler, 記録, 乱数などの状態
         """
-        # ベストモデルの重みのうち, 複製していないものが変わっていないかの確認
-        # (このエポックがベストモデルなら持ったばかりで, 学習しない重みを除く
-        # 設定ではファイルに入れないので, どちらも不要)
+        # 複製していないベストモデルの重みが変わっていないかの確認
         if not (
             self.checkpoint.best_epoch == epoch
             or self.trainer_cfg.checkpoint.trainable_only
@@ -2216,8 +2136,7 @@ class Trainer:
         """
         チェックポイントの内容から学習しないパラメータの重みを除く関数
 
-        モデル, ベストモデル, EMA の重みから除き, 除いた名前と形を
-        trainable_only に残す (再開では今のモデルの値で補う)
+        除いた名前と形は trainable_only に残し, 再開では今のモデルの値で補う
 
         Parameters
         ----------
@@ -2257,8 +2176,7 @@ class Trainer:
         Parameters
         ----------
         state: dict
-            再開元のチェックポイントの内容, モデル, ベストモデル, EMA の重みを
-            書き換える
+            再開元のチェックポイントの内容 (重みを書き換える)
 
         Returns
         ----------
@@ -2270,8 +2188,7 @@ class Trainer:
             return
         frozen = meta.get("frozen") or {}
 
-        # 再開元では凍結していて今は学習する重みは, 今のモデルの値から始まる
-        # ので通知
+        # 再開元では凍結していて今は学習する重みを通知
         trainable = {
             name for name, parameter in self.model.named_parameters(
                 remove_duplicate=False
@@ -2338,15 +2255,13 @@ class Trainer:
         states: Optional[dict]
             loader_states で集めた状態, 古いチェックポイントでは None
         resuming: bool
-            resume_from での再開の場合は True (戻せない状態を警告として
-            表示. どちらも train.log には残す)
+            resume_from での再開の場合は True (戻せない状態を警告で表示)
 
         Returns
         ----------
         None
         """
         # 状態を持つ loader に, 同じ役割の状態があれば復元
-        # (loader が返した, 戻せなかった状態の警告の文も集める)
         states = states or {}
         messages = []
         for name, loader in self.loaders.items():
@@ -2373,8 +2288,7 @@ class Trainer:
                     "を受け取る loader が無いので戻せません。"
                 )
 
-        # train.log に残し, 再開では警告も表示 (途中で止めたエポックの
-        # 捨てでは同じ fit の状態なので, 表示しない)
+        # train.log に残し, 再開では警告も表示
         for message in messages:
             self.logger.warning(message)
             if resuming:
@@ -2405,14 +2319,12 @@ class Trainer:
         """
         再開元のチェックポイントから EMA の状態を戻す関数
 
-        再開元と設定が違う場合は警告し, 再開元に状態が無ければ再開した重み
-        から EMA を始める
+        設定が違う場合は警告し, 状態が無ければ再開した重みから EMA を始める
 
         Parameters
         ----------
         state: Optional[dict]
-            再開元の ema, EMA を使わなかった実験と古いチェックポイントでは
-            None
+            再開元の ema, 無い場合は None
 
         Returns
         ----------
@@ -2492,7 +2404,7 @@ class Trainer:
         Parameters
         ----------
         path: str
-            チェックポイントのパス, 相対パスの場合はプロジェクトのディレクトリから辿る
+            チェックポイントのパス (相対パスはプロジェクトから辿る)
         monitor: str
             ベストモデルの判定に使う指標の名前
 
@@ -2528,7 +2440,6 @@ class Trainer:
             )
 
         # 同じ値の場合に比べる指標と向きも同じものに制限
-        # この設定を入れる前のチェックポイントには無いので比較しない
         old_tiebreak = (
             state.get("monitor_tiebreak"),
             state.get("monitor_tiebreak_mode", "min")
@@ -2548,7 +2459,6 @@ class Trainer:
             )
 
         # 検証の間隔が変わると, 待つ回数が表すエポック数が変わるので警告
-        # (この設定を入れる前のチェックポイントは毎エポック検証)
         old_every = state.get("valid_every_n_epochs", 1)
         new_every = self.trainer_cfg.valid_every_n_epochs
         if old_every != new_every:
@@ -2560,8 +2470,7 @@ class Trainer:
             warnings.warn(message, stacklevel=2)
             self.logger.warning(message)
 
-        # パラメータを持たないモデルの学習 (Optimizer の状態が無いもの) かは,
-        # 再開元と同じものに制限
+        # パラメータを持たないモデルかどうかは, 再開元と同じものに制限
         saved_no_params = state.get("optimizer") is None
         if saved_no_params != self.no_params:
             raise ValueError(
@@ -2570,8 +2479,7 @@ class Trainer:
                 f"今回: {'持たない' if self.no_params else '持つ'})。"
             )
 
-        # 行動を広げる範囲が違うと, 同じ重みでも行動が変わり, 続きの学習になら
-        # ないので制限
+        # 行動を広げる範囲が違うと続きの学習にならないので制限
         difference = range_difference(self.model, state["model"])
         if difference is not None:
             raise ValueError(
@@ -2581,9 +2489,7 @@ class Trainer:
             )
 
         # モデル, Optimizer, Scheduler, 記録の復元
-        # Scheduler が Optimizer に書き込む値 (OneCycleLR の max_lr など) も
-        # config と比べるため, 読み込む前の値を保持
-        # (パラメータを持たないモデルは Optimizer と Scheduler が無し)
+        # (Scheduler が書き込む値を config と比べるため, 前の値を保持)
         self.resume_model(state["model"])
         self.start_shared()
         if self.named:
@@ -2602,9 +2508,7 @@ class Trainer:
         ):
             self.early_stopping.load_state_dict(state["early_stopping"])
 
-        # チェックポイントに含まれるベストモデルの重みと最良値の復元
-        # 重みを省いた場合は, 今のモデルか再開元の best.pt からの復元
-        # ベストモデルを選ばない設定では, 再開元のベストモデルの状態を捨てる
+        # ベストモデルの重みと最良値の復元 (省いた場合は best.pt から)
         self.checkpoint.load_state_dict(state["checkpoint"])
         self.warn_select_best_change(state)
         if not self.trainer_cfg.select_best:
@@ -2617,7 +2521,6 @@ class Trainer:
         self.load_extra_state_dict(state.get("extra", {}))
 
         # 続きの乱数を使えるように乱数の状態の復元
-        # 戻せない外部ライブラリの乱数は train.log にも記録
         for message in set_rng_state(state["rng"]):
             self.logger.warning(message)
             warnings.warn(message, stacklevel=2)
@@ -2700,8 +2603,7 @@ class Trainer:
         fresh_groups = scheduler_group_values(self.optimizer)
         self.optimizer.load_state_dict(state["optimizer"])
         if self.scheduler is not None and state["scheduler"] is not None:
-            # Scheduler の組み立て (warmup の有無など) が再開元と違う場合は,
-            # 状態を読み込めないので, config の値で作り直すかエラー
+            # 組み立てが再開元と違う場合は, config で作り直すかエラー
             fresh_state = self.scheduler.state_dict()
             old, new = saved_scheduler_classes(state), scheduler_classes(
                 self.scheduler
@@ -2736,9 +2638,8 @@ class Trainer:
         チェックポイントから, 名前付きの Optimizer と Scheduler の状態を戻す
         関数
 
-        Scheduler の組み立て (クラス, warmup の有無) は名前ごとに再開元と
-        同じものに限る. 引数の違いの確認と config の値での作り直し
-        (resume_scheduler: config) には対応しない
+        Scheduler の組み立ては名前ごとに再開元と同じものに限る. config の値で
+        作り直す設定には対応しない
 
         Parameters
         ----------
@@ -2782,8 +2683,7 @@ class Trainer:
         名前付きの Optimizer の Scheduler で, auto や割合で補った値が再開元の
         値と同じかを確かめる関数
 
-        再開元の値のまま学習すると, config.yaml と train.log に残る補った値と
-        実際の値が食い違うのでエラー
+        記録に残る補った値と実際の値が食い違うのでエラーにする
 
         Parameters
         ----------
@@ -2879,8 +2779,6 @@ class Trainer:
             return
 
         # 再開元のエポックがベストモデルなら, そのモデルの重みを使用
-        # 再開元がベストモデルの重みを eval_model から取っていた場合は, 今の
-        # モデルと違うので best.pt から
         separate = self.source_separate(state)
         if state["epoch"] == best_epoch and not separate:
             self.checkpoint.best_model_state = self.checkpoint.hold_weights(
@@ -2888,9 +2786,7 @@ class Trainer:
             )
             return
 
-        # 同じディレクトリの best.pt が同じエポックのものなら, その重みを使用
-        # 大きなモデルでもデバイスのメモリを使わないように, cpu の上で必要な
-        # 部分だけを参照
+        # 同じエポックの best.pt があればその重みを使用 (cpu の上で参照)
         best_path = checkpoint_path.with_name("best.pt")
         reason = f"{best_path.name} がありません"
         if best_path.exists():
@@ -2947,18 +2843,14 @@ class Trainer:
         best: dict
             best.pt の内容
         separate: bool
-            best.pt を書いた学習が, ベストモデルの重みを学習するモデルと別の
-            モデルから取っていたか
+            ベストモデルの重みを別のモデルから取っていたかどうか
 
         Returns
         ----------
         weights: Optional[dict]
-            ベストモデルの重み (学習するパラメータだけのこともある). 別の
-            エポックのものか, ベストモデルの重みを含まない場合は None
+            ベストモデルの重み, 取り出せない場合は None
         """
-        # 重みだけの best.pt はベストモデルの重みそのもの, そうでなければ
-        # 今のモデルの重み (eval_model が別の場合は best_model に保存.
-        # best_model は別の場合だけ入るので, あればそれを使用)
+        # 重みだけの best.pt はそのまま, それ以外は best_model か model から
         weights = None
         if best["epoch"] == self.checkpoint.best_epoch:
             stored = (best.get("checkpoint") or {}).get("best_model")
@@ -2975,9 +2867,8 @@ class Trainer:
         """
         学習しない重みを複製せずに済ませる準備をする関数
 
-        ML-Found が勾配で更新する場合だけ使う. 自分で更新する設定と, 勾配を
-        使わない Optimizer は, 学習しない設定の重みも書き換えることがあるので
-        今まで通り全て複製する
+        ML-Found が勾配で更新する場合だけ使う. それ以外は重みを書き換える
+        ことがあるので全て複製する
 
         Parameters
         ----------
@@ -2999,8 +2890,7 @@ class Trainer:
         複製していないベストモデルの重みが書き換わっていれば, best.pt の値に
         戻す関数
 
-        学習しない設定のまま step などで書き換えた重みが対象. best.pt に無い
-        場合は戻せないので警告する
+        best.pt に無い場合は戻せないので警告する
 
         Parameters
         ----------
@@ -3063,18 +2953,14 @@ class Trainer:
         Returns
         ----------
         separate: bool
-            再開元のチェックポイントの separate_best_model. 無い古い
-            チェックポイントでは, config の EMA を使っていたか, 継承して
-            eval_model を上書きして別のモデルを返す場合 (再開元も同じ上書きと
-            みなす) は True
+            再開元の separate_best_model, 無い場合は今の設定から推定
         """
         # 再開元が記録していればその値を使用
         if "separate_best_model" in state:
             separate = bool(state["separate_best_model"])
             return separate
 
-        # 記録の無いチェックポイントでは, config の EMA は再開元の ema で,
-        # 継承した上書きは今の設定で判定
+        # 記録の無いチェックポイントは, 再開元の ema と今の設定で判定
         overridden = self.eval_model() is not self.model and not (
             self.ema_model is not None
             and self.eval_model() is self.ema_model.module
@@ -3103,8 +2989,7 @@ class Trainer:
             str(source), map_location="cpu", weights_only=True, mmap=True
         )["epoch"]
 
-        # last.pt の保存の間隔を空けた場合などは, best.pt が再開で捨てる履歴の
-        # ベストモデルのことがあるので, 再開する状態のベストのエポックと一致する場合だけコピー
+        # 再開する状態のベストのエポックと一致する場合だけコピー
         if best_epoch != self.checkpoint.best_epoch:
             self.logger.warning(
                 f"再開元の best.pt (エポック {best_epoch}) は再開する状態の"
@@ -3119,8 +3004,7 @@ class Trainer:
                 str(source), map_location="cpu", weights_only=True, mmap=True
             )
             if not best.get("weights_only"):
-                # ベストモデルの重みを別のモデル (EMA など) から取った場合は,
-                # model (学習しているモデル) ではなく best_model の重み
+                # 別のモデルから取った場合は best_model の重み
                 stored = (best.get("checkpoint") or {}).get("best_model")
                 weights = best["model"] if stored is None else stored
                 light = {
@@ -3148,9 +3032,7 @@ class Trainer:
         ----------
         None
         """
-        # モデルの構造とパラメータ数を記録
-        # print(model) で中身が分からない層もあるので, パラメータとバッファの
-        # 一覧を model_summary.csv に保存
+        # モデルの構造とパラメータ数を記録 (一覧は model_summary.csv に保存)
         n_params = sum(p.numel() for p in self.model.parameters())
         self.logger.info(f"モデルの構造:\n\n{self.model}\n")
         self.logger.info(f"パラメータ数: {n_params}")
@@ -3166,7 +3048,6 @@ class Trainer:
         )
 
         # Optimizer, Scheduler, 監視する指標を記録
-        # (パラメータを持たないモデルは, 作らないことを作成時に記録済み)
         if not self.no_params:
             self.logger.info(f"Optimizer:\n\n{self.optimizer}\n")
         if self.named:
@@ -3196,9 +3077,7 @@ class Trainer:
         ----------
         info: list[dict]
             Optimizer ごとの name, optimizer, modules, scheduler,
-            scheduler_params の辞書. 1 つの Optimizer の場合は name と
-            modules が None の 1 つ. 学習を始めるまで作らない Scheduler は,
-            作るまで None. パラメータを持たないモデルの場合は空
+            scheduler_params の辞書. パラメータを持たないモデルでは空
         """
         # パラメータを持たないモデルは Optimizer が無いので空
         if self.no_params:
@@ -3381,10 +3260,8 @@ class Trainer:
         """
         再開元の Scheduler の引数のうち config と違うものを求める関数
 
-        引数は名前を変えて持つものがある (CyclicLR の max_lr は max_lrs,
-        OneCycleLR の epochs は total_steps, max_lr は Optimizer の
-        max_lr など) ので, config の名前ではなく, config から作った直後の
-        状態と再開元の状態を比較
+        引数は名前を変えて持つものがあるので, config の名前ではなく,
+        config から作った直後の状態と再開元の状態を比較する
 
         Parameters
         ----------
@@ -3406,8 +3283,7 @@ class Trainer:
             return diffs
 
         # 学習の進み具合で変わる値と内部の値を除き, Scheduler の状態を比較
-        # CyclicLR の base_lrs は Optimizer の学習率ではなく引数の base_lr
-        # warmup を付けた場合 (SequentialLR) は, 中の Scheduler ごとに比較
+        # (warmup を付けた場合は中の Scheduler ごと, CyclicLR は base_lrs も)
         if isinstance(self.scheduler, optim.lr_scheduler.SequentialLR):
             fresh_state = sequential_arguments(fresh_state)
             loaded_state = sequential_arguments(loaded_state)
@@ -3448,8 +3324,7 @@ class Trainer:
         """
         auto で補った Scheduler の引数が, 再開元の値と同じかを確かめる関数
 
-        再開元の値のまま学習すると, config.yaml と train.log に残る補った
-        値と実際の値が食い違うのでエラー
+        記録に残る補った値と実際の値が食い違うのでエラーにする
 
         Parameters
         ----------
@@ -3460,7 +3335,6 @@ class Trainer:
         None
         """
         # 補った値と, 再開元から戻した Scheduler の値を比較
-        # warmup を付けた場合は後ろの Scheduler の値と, 割合から補った回数
         scheduler = self.scheduler
         if isinstance(scheduler, optim.lr_scheduler.SequentialLR):
             scheduler = scheduler._schedulers[-1]
@@ -3515,9 +3389,7 @@ class Trainer:
         config の引数で Scheduler を作り直し, 再開元と同じステップ数まで
         進める関数
 
-        通しで config の引数で学習した場合と同じ学習率になる. 指標の値で
-        学習率を変える ReduceLROnPlateau は進め直せないので, 再開元の状態を
-        使って警告
+        ReduceLROnPlateau は進め直せないので, 再開元の状態を使って警告する
 
         Parameters
         ----------
@@ -3540,9 +3412,8 @@ class Trainer:
             self.logger.warning(message)
             return
 
-        # 学習率を最初の値に戻してから, config の引数で作り直し
-        # 再開元と同じ回数だけ進める (Optimizer の更新は伴わないので,
-        # 順番についての PyTorch の警告は抑制)
+        # 学習率を戻して config の引数で作り直し, 同じ回数だけ進める
+        # (Optimizer の更新は伴わないので, 順番の警告は抑制)
         steps = int(loaded_state["last_epoch"])
         for group in self.optimizer.param_groups:
             group["lr"] = group["initial_lr"]
@@ -3588,8 +3459,7 @@ class Trainer:
         ----------
         None
         """
-        # persistent_workers の DataLoader はワーカーの乱数の種を最初の 1 回だけ引くので,
-        # 再開すると通しで学習した場合と乱数の流れにずれが発生
+        # ワーカーを使い回すと, 再開したときに乱数の流れがずれる
         for loader in loaders:
             persistent = getattr(loader, "persistent_workers", False)
             if persistent and getattr(loader, "num_workers", 0) > 0:
@@ -3614,9 +3484,7 @@ class Trainer:
         ----------
         None
         """
-        # 設定に応じてベストモデルの重みに戻し,
-        # 推論で使いやすいように重みだけを cpu に移して保存
-        # ベストモデルの重みが無い場合 (再開元から戻せなかった場合) は最後のまま
+        # 設定に応じてベストモデルの重みに戻し, 重みだけを cpu に移して保存
         run_dir = self.experiment.run_dir
         self.final_weights = "partial" if self.partial_weights else "last"
         uses_best = (
@@ -3624,8 +3492,7 @@ class Trainer:
             and self.checkpoint.best_model_state is not None
         )
 
-        # fit を呼び直した場合に続けられるように, 置き換える前の重みを cpu に退避
-        # (学習しない重みは, 置き換えても値が同じなら不要)
+        # fit を呼び直した場合に続けられるように, 前の重みを cpu に退避
         self.continue_weights = None
         if uses_best:
             self.check_shared_best()
@@ -3660,7 +3527,6 @@ class Trainer:
         plot_history(self.history.records, str(run_dir))
 
         # step ごとに学習率を変えた場合は, 更新ごとの学習率も保存
-        # 画像の名前は指標の学習曲線 (<指標>_curve.png) と重ならない形
         if self.scheduler_interval == "step" and len(self.lr_steps) > 0:
             self.lr_steps.save_csv(str(run_dir / "lr_steps.csv"))
             plot_lr_steps(
@@ -3769,15 +3635,13 @@ class Trainer:
         history: History
             エポックごとの記録
         """
-        # 前の fit の終了処理の心拍は, この Trainer のものなら消し, 他の
-        # Trainer のものなら終了
+        # 前の fit の終了処理の心拍を消してから開始
         if self.heartbeat is not None:
             self.heartbeat.cancel()
             self.heartbeat = None
         end_heartbeats()
 
-        # 途中で止まった場合も原因が分かるように, エラーを train.log に記録して再送出
-        # 外から読める状態にも, 完了, 中断, 失敗のどれかを記録
+        # エラーを train.log に記録して再送出し, 外から読める状態にも記録
         try:
             history = self.train_epochs(train_loader, valid_loader)
         except KeyboardInterrupt:
@@ -3791,7 +3655,7 @@ class Trainer:
             )
             raise
 
-        # 結果のファイルを全て保存した後に完了の書き込み (読み手は完了を見てから読み込み可能)
+        # 結果を全て保存した後に完了を書き込み (読み手は完了を見てから読む)
         self.run_status.finish(
             "stopped" if self.stopped_by_request else "completed",
             completed_epochs=len(self.history.records),
@@ -3800,11 +3664,10 @@ class Trainer:
             final_weights=self.final_weights
         )
 
-        # 終了処理 (評価など) も GPU を使うので, その前に, 学習で使い終わった分を返却
+        # 終了処理も GPU を使うので, 学習で使い終わった分を先に返却
         release_memory(self.device)
 
-        # スクリプトが続ける学習の終了処理 (評価, 推論パッケージの書き出し
-        # など) の間, 動いている目印を書き続ける心拍の開始
+        # 学習の終了処理の間, 動いている目印を書き続ける心拍の開始
         self.heartbeat = PostHeartbeat(self.run_status.run_dir, self.logger)
         self.heartbeat.start()
 
@@ -3814,8 +3677,7 @@ class Trainer:
         """
         学習の終了処理を終えたことを heartbeat.json に書く関数
 
-        プロセスが普通に終われば自動で書くので, ノートブックのように
-        プロセスが残り続ける場合に呼ぶ
+        プロセスが残り続ける場合に呼ぶ (普通に終われば自動で書く)
 
         Parameters
         ----------
@@ -3866,7 +3728,7 @@ class Trainer:
                 if per_epoch == 0:
                     raise ValueError("train の loader が空です。")
             except TypeError as error:
-                # バッチ数が要る引数を名前に出して, 書き方を案内
+                # バッチ数が必要な引数を名前に出して, 書き方を案内
                 _, scheduler_cfg, _, section = targets[0]
                 missing = missing_data_size_params(scheduler_cfg)
                 needed = [name for name in missing if name != "epochs"]
@@ -3994,9 +3856,8 @@ class Trainer:
         Returns
         ----------
         state: dict
-            モデル, Optimizer, Scheduler, 更新回数, 乱数, loader (環境の
-            状態と乱数), 継承したクラスが加えた状態 (テンソルは cpu のコピー.
-            学習しない重みは, 複製せずにモデルの重みを指す)
+            モデル, Optimizer, Scheduler, 更新回数, 乱数, loader,
+            継承したクラスが加えた状態 (テンソルは cpu のコピー)
         """
         # チェックポイントと同じ名前で, 戻すのに必要なものだけを写す
         state = clone_to_cpu({
@@ -4063,10 +3924,8 @@ class Trainer:
         """
         途中で止めたエポックを捨て, 最後に終えたエポックの状態に戻す関数
 
-        記録 (history) にはまだ加えていないので, 更新ごとの学習率と,
         モデル, Optimizer, Scheduler, 更新回数, 乱数, 継承したクラスが加えた
-        状態を戻す (同じ Trainer で fit を呼び直せるように). last.pt は
-        書かないので, 再開は最後に保存した last.pt から
+        状態を戻す. last.pt は書かない
 
         Parameters
         ----------
@@ -4084,8 +3943,7 @@ class Trainer:
         self.lr_steps.drop_from_epoch(epoch)
         message = f"{reason}エポック {epoch} の途中で学習を止めました"
 
-        # 学習を始めたエポックなら始めた時点の状態, そうでなければ前のエポックの
-        # last.pt の状態に戻す
+        # 始めたエポックなら始めた時点, ほかは前のエポックの last.pt に戻す
         last_path = self.experiment.run_dir / "last.pt"
         source = None
         rewritten = []
@@ -4098,8 +3956,7 @@ class Trainer:
                 str(last_path), map_location="cpu",
                 weights_only=True, mmap=True
             )
-            # この fit で書いた前のエポックのものか, 更新回数でも確認
-            # (前の fit が残した同じエポックの last.pt を除外)
+            # 前の fit が残した last.pt を除くため, 更新回数でも確認
             if (
                 last.get("epoch") == epoch - 1
                 and last.get("global_step") == self.epoch_start_step
@@ -4108,7 +3965,6 @@ class Trainer:
                 message += f"。状態はエポック {epoch - 1} のものに戻しました"
         if source is not None:
             # 評価に使うモデルが別の場合は, 戻したかを重みの変化で判定
-            # (config の EMA は状態と一緒に戻すので判定不要)
             separate = self.eval_model() is not self.model and not (
                 self.ema_model is not None
                 and self.eval_model() is self.ema_model.module
@@ -4119,8 +3975,7 @@ class Trainer:
             )
             self.load_training_state(source)
 
-            # 評価に使うモデルの状態を extra_state_dict で保存していない場合は,
-            # そのモデルの途中の更新は戻せないので途中までの重み
+            # extra_state_dict に無いモデルの更新は戻せないので途中までの重み
             unchanged = before is not None and all(
                 torch.equal(before[key], value.detach().cpu())
                 for key, value in self.eval_model().state_dict().items()
@@ -4136,8 +3991,7 @@ class Trainer:
                 warnings.warn(message, stacklevel=2)
                 return
 
-            # 学習しない設定のまま途中で書き換えた重みは, 始めた時点の値を
-            # 持っていないので途中までの重み
+            # 途中で書き換えた学習しない重みも戻せないので途中までの重み
             if rewritten:
                 self.partial_weights = True
                 message += (
@@ -4213,8 +4067,7 @@ class Trainer:
                 return
         total = self.end_epoch * per_epoch
 
-        # 続きの学習は前の fit までに進めた回数にこの fit の分を足した数
-        # (前の fit とバッチ数が違っても合うように, 進めた回数から計算)
+        # 続きの学習は, 進めた回数にこの fit の分を足した数
         if continuing:
             done = (
                 self.global_step if self.scheduler_interval == "step"
@@ -4222,8 +4075,7 @@ class Trainer:
             )
             total = done + self.trainer_cfg.epochs * per_epoch
 
-        # warmup が学習全体以上か, 割合が小さく 0 回になった場合は通知
-        # (続きの学習では warmup を終えているので確認不要)
+        # warmup が学習全体以上か, 0 回になった場合は通知
         for label, scheduler, scheduler_cfg in self.scheduler_entries():
             warmup = scheduler_cfg.get("warmup_steps")
             section = (
@@ -4258,11 +4110,8 @@ class Trainer:
         """
         OneCycleLR の総ステップ数が, 予定の総ステップ数と合うかを確かめる関数
 
-        総ステップ数を超えて進めると学習の途中で PyTorch がエラーを出すので,
-        学習を始める前にエラーにする. 少ない場合は学習率が下がりきらないので警告.
-        再開した場合は再開元の総ステップ数が使われるので, trainer.epochs や
-        バッチ数を変えて再開した場合も確認. fit を呼び直した場合は, 前の fit
-        までを含めた予定の総ステップ数と比べる
+        総ステップ数を超えて進めると PyTorch がエラーを出すので, 学習を
+        始める前にエラーにする. 少ない場合は警告にとどめる
 
         Parameters
         ----------
@@ -4330,11 +4179,8 @@ class Trainer:
         """
         同じ Trainer で fit を呼び直した場合に, 前の fit の続きを準備する関数
 
-        最後に終えたエポックの次から trainer.epochs の分だけ学習するように
-        エポックの範囲を決める. 前の fit がエポックの途中でエラーか割り込みで
-        止まった場合は, そのエポックを捨てて最後に終えたエポックの状態に戻す.
-        モデルの重みと Early Stopping の状態は, 学習の前の確認を全て通って
-        から apply_continue で変える
+        最後に終えたエポックの次から trainer.epochs の分だけ学習する範囲を
+        決め, 途中で止まったエポックは捨てる. 重みは apply_continue で変える
 
         Parameters
         ----------
@@ -4366,8 +4212,7 @@ class Trainer:
             stop_path.unlink()
             self.logger.info("前の fit で置いた STOP のファイルを消しました")
 
-        # auto で補った Scheduler の長さは最初の fit の分なので, 続きの学習では
-        # 予定の外に出ることを通知
+        # auto で補った長さは最初の fit の分なので, 続きの学習では通知
         if self.auto_values:
             filled = ", ".join(
                 f"{name}={value}" for name, value in self.auto_values.items()
@@ -4388,10 +4233,8 @@ class Trainer:
         続きの学習を始める直前に, モデルの重みと Early Stopping の状態を
         続きの学習の始めの状態にする関数
 
-        前の fit の終わりにベストモデルなどの重みに置き換えた場合は, 置き換える
-        前 (最後のエポック) の重みに戻し, Early Stopping は止めた目印と
-        我慢の回数を戻す. Optimizer, Scheduler, 更新回数, 記録, ベストモデルは
-        そのまま続ける
+        置き換える前の重みに戻し, Early Stopping の目印と我慢の回数も戻す.
+        Optimizer, Scheduler, 更新回数, 記録, ベストモデルはそのまま続ける
 
         Parameters
         ----------
@@ -4402,7 +4245,6 @@ class Trainer:
         None
         """
         # Optimizer の状態と揃うように, 最後のエポックの重みに復元
-        # (退避していない重みは, 置き換えても値が同じだったもの)
         if self.continue_weights is not None:
             self.model.load_state_dict({
                 **self.model.state_dict(), **self.continue_weights
@@ -4441,12 +4283,10 @@ class Trainer:
         # チェックポイントに状態を保存する loader (環境の状態と乱数など)
         self.loaders = {"train": train_loader, "valid": valid_loader}
 
-        # 前の fit が学習を始めていれば, この fit は続き (最後に終えたエポックの
-        # 次から, trainer.epochs の分だけ追加で学習)
+        # 前の fit が学習を始めていれば, この fit は続き
         continuing = self.loop_started
         if continuing:
-            # ベストモデルと Early Stopping の値を比べられるように, 監視する
-            # 指標は前の fit と同じものに制限 (検証用データの有無など)
+            # 値を比べられるように, 監視する指標は前の fit と同じものに制限
             if monitor != self.last_monitor:
                 raise ValueError(
                     f"前の fit と監視する指標が違います: 前の fit は "
@@ -4475,8 +4315,7 @@ class Trainer:
                 "fit に検証用のデータ (valid_loader) を渡してください。"
             )
 
-        # 学習の指標 (train/) は記録しないので, 監視する指標は検証か評価し直し
-        # の指標に制限
+        # 学習の指標は記録しないので, 監視する指標は検証の指標に制限
         prefixes = ["valid/"] + (
             ["train_eval/"] if self.trainer_cfg.eval_train else []
         )
@@ -4487,8 +4326,7 @@ class Trainer:
                 f"{' か '.join(prefixes)} で始まる指標を書いてください。"
             )
 
-        # 学習用データの評価し直しは, ワーカーを使い回す DataLoader では
-        # ワーカーの中の乱数を進めるので, 学習が変わることを通知
+        # 学習用データの評価し直しは, ワーカーの乱数を進めるので通知
         persistent = getattr(train_loader, "persistent_workers", False)
         if (
             self.trainer_cfg.eval_train and persistent
@@ -4502,8 +4340,7 @@ class Trainer:
             warnings.warn(message, stacklevel=3)
             self.logger.warning(message)
 
-        # 始めの重みから学習するときだけ, 学習が進まないおそれを loader
-        # (RolloutLoader) に確認 (続きの学習では, 学んだ方策なので調べない)
+        # 始めの重みから学習するときだけ, 学習が進むかを loader に確認
         fresh = not continuing and self.trainer_cfg.resume_from is None and (
             self.trainer_cfg.init_weights.path is None
         )
@@ -4520,7 +4357,6 @@ class Trainer:
         )
 
         # データの量で決まる Scheduler の引数を補って作成 (再開の復元の前)
-        # 予定の総ステップ数を求め, 再開しない場合はここで確認
         if self.pending_scheduler:
             self.build_scheduler_from_data(train_loader)
             self.run_status.update(
@@ -4548,7 +4384,6 @@ class Trainer:
             )
 
         # 続きの学習は確認を全て通ってからモデルの重みなどを変更
-        # (前の fit のベストモデルの重みは, 学習しない設定が変わったものを複製)
         if continuing:
             self.shared_weights.release_trainable()
             self.check_shared_best()
@@ -4567,8 +4402,7 @@ class Trainer:
         # 学習の設定を記録
         self.log_settings(monitor)
 
-        # エポックの途中で止めたときに戻せるように, 始めた時点の状態を cpu に
-        # 退避 (以降のエポックでは last.pt から戻す)
+        # エポックの途中で止めたときに戻せるように, 始めた状態を cpu に退避
         self.partial_weights = False
         self.start_state = self.training_state()
         self.epoch_start_step = self.global_step
@@ -4577,8 +4411,7 @@ class Trainer:
         self.loop_started = True
         self.last_monitor = monitor
 
-        # エポックごとに学習
-        # 止めたエポックも数えられるように, 進捗バーは手動で更新
+        # エポックごとに学習 (止めたエポックも数えるので進捗バーは手動)
         start_time = time.time()
         every = self.trainer_cfg.checkpoint.every_n_epochs
         disable = not self.trainer_cfg.progress_bar
@@ -4591,9 +4424,7 @@ class Trainer:
                 lrs = self.current_lrs()
 
                 # 学習し, 判定するエポックでは評価し直しと検証
-                # (判定しないエポックは学習だけ. パラメータを持たないモデルは,
-                # 自分で学習するクラスのほかは学習なし)
-                # エポックの途中で止める要求があれば, このエポックを捨てて終了
+                # (途中で止める要求があればこのエポックを捨てて終了)
                 judged = self.is_judged_epoch(epoch)
                 record = {"epoch": epoch}
                 self.epoch_extra = {}
@@ -4617,8 +4448,7 @@ class Trainer:
                     break
                 record.update(lrs)
 
-                # step の extra で返した値は, 平均せずにエポックの最後の値を記録
-                # 指標と同じ名前は学習曲線とダッシュボードで混ざるので禁止
+                # extra の値はエポックの最後の値を記録 (指標と同じ名前は禁止)
                 for name in self.epoch_extra:
                     if name in lrs or any(
                         f"{phase}/{name}" in record
@@ -4630,8 +4460,7 @@ class Trainer:
                         )
                 record.update(self.epoch_extra)
 
-                # 判定するエポックでは, 監視する指標があることを確かめて
-                # 同じ値の場合に比べる指標も取得してから記録
+                # 判定するエポックでは, 監視する指標と比べる指標を取得
                 value: Optional[float] = None
                 tiebreak: Optional[float] = None
                 if judged:
@@ -4639,17 +4468,14 @@ class Trainer:
                     tiebreak = self.get_tiebreak(record)
                 self.history.append(record)
 
-                # 始めた時点の状態に戻すのは, 最初のエポックを記録する前に
-                # 止まった場合だけなので解放
+                # 始めた時点の状態は最初のエポックを記録したら不要なので解放
                 self.drop_start_state()
 
                 # epoch ごとに学習率を更新する場合はここで更新
-                # (判定しないエポックでは ReduceLROnPlateau だけ更新なし)
                 if self.scheduler_interval == "epoch":
                     step_scheduler(self.scheduler, value, judged)
 
-                # 判定するエポックだけ, ベストモデルと Early Stopping の状態を
-                # 先に更新 (ベストモデルを選ばない設定では, 改善を判定しない)
+                # 判定するエポックだけ, ベストモデルと Early Stopping を更新
                 improved = False
                 should_stop = False
                 if judged:
@@ -4665,17 +4491,14 @@ class Trainer:
                         )
                     )
 
-                # 登録した関数にエポックの結果を渡し, 止める要求があるかの確認
-                # 外から止める要求 (STOP のファイル) と同じく, このエポックで停止
-                # (判定しないエポックで止めた場合, ベストモデルは前の判定のまま)
+                # 登録した関数にエポックの結果を渡し, 止める要求の確認
                 callback_stop = self.run_callbacks(
                     epoch, record, improved, should_stop, judged
                 )
                 file_stop = self.run_status.stop_requested()
                 stop_requested = file_stop or callback_stop
 
-                # last.pt は決めた間隔と, 最後のエポックと止めるエポックに保存
-                # 保存するものがある場合だけ, 更新した状態をまとめて保存
+                # last.pt は決めた間隔と, 最後と止めるエポックに保存
                 write_last = (
                     epoch % every == 0 or epoch == self.end_epoch
                     or should_stop or stop_requested
@@ -4712,7 +4535,6 @@ class Trainer:
                     break
 
                 # 外から止める要求があった場合は, このエポックで学習の停止
-                # 予定の最後のエポックの場合は全て学習したので完了扱い
                 if stop_requested and epoch < self.end_epoch:
                     self.stopped_by_request = True
                     source = (

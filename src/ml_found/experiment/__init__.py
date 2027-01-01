@@ -2,8 +2,7 @@ from typing import TYPE_CHECKING
 
 from ml_found.lazy import lazy_attributes
 
-# 型の検査と IDE が定義に飛べるように, 公開の名前を読む (動かすときは
-# 読まない)
+# 型の検査と IDE のために, 公開の名前を読む (動かすときは読まない)
 if TYPE_CHECKING:
     from ml_found.experiment.model_spec import SKIP_REASONS
     from ml_found.experiment.run_names import (
@@ -27,8 +26,7 @@ if TYPE_CHECKING:
     )
 
 # パッケージの公開の名前と, その名前を持つモジュール. 読むのは初めて使う
-# とき (SKIP_REASONS, RUN_STATUS_NAMES のような名前だけを使う画面が, PyTorch を読まずに
-# 使えるように)
+# とき (名前だけを使う画面が PyTorch を読まずに済むように)
 SOURCES = {
     "SKIP_REASONS": "ml_found.experiment.model_spec",
     "RUN_STATUS_NAMES": "ml_found.experiment.run_names",

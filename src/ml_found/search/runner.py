@@ -16,29 +16,26 @@ from ml_found.search.variables import (
 # 探し方の名前. auto は連続の値だけなら cma_es, 他は annealing
 METHODS = ("auto", "annealing", "cma_es", "random")
 
-# auto が CMA-ES を選ぶ, 連続の値の数の上限. これより多いと, 共分散行列を
-# 学ぶ前に回数が尽き, 1 回の計算も重くなるので, 焼きなましの方が良くなる
+# auto が CMA-ES を選ぶ, 連続の値の数の上限 (多いと焼きなましが良くなる)
 CMA_LIMIT = 300
 
 # 無作為に試すときに, 1 回に作る組の数
 RANDOM_BLOCK = 64
 
-# 試す回数を決めない場合の, 回数の下限と上限. 下限は配送 8 か所や 8 人の
-# 割り当てのような小さい課題で, 乱数の種を変えても最良に届いた回数
+# 試す回数を決めない場合の, 回数の下限と上限
 BUDGET_LIMITS = (8000, 300_000)
 
 # run_search で, 途中の結果を渡す間隔の秒数の目安
 CALLBACK_SECONDS = 1.0
 
-# 組の値を受け取り, 費用か, 費用と破った量のタプルを返す関数. order と choice
-# の値は添字に使える int64, 他は既定の浮動小数の型のテンソル
+# 組の値を受け取り, 費用か, 費用と破った量のタプルを返す関数
 Score = Callable[[dict[str, torch.Tensor]], Any]
 
 
 class RandomSearch:
     # 比べる相手として, 範囲の中から無作為に選んだ組を試す探し方
     def __init__(self, variables: dict[str, Variable], seed: int):
-        # 決めるものと乱数生成器を保存 (探す側とは別の乱数の並び)
+        # 決めるものと乱数生成器を保存
         self.variables = variables
         self.rng = np.random.default_rng([seed, 1])
 
@@ -53,7 +50,7 @@ class RandomSearch:
         Returns
         ----------
         batch: dict[str, np.ndarray]
-            名前ごとの値, 1 つ目の次元が組
+            名前ごとの値
         """
         batch = random_batch(self.variables, self.rng, RANDOM_BLOCK)
 
@@ -61,7 +58,7 @@ class RandomSearch:
 
     def tell(self, costs: list[float], broken: list[float]) -> None:
         """
-        結果を受け取る関数 (次に試す組は, 結果によらない)
+        結果を受け取る関数
 
         Parameters
         ----------
@@ -111,7 +108,7 @@ class RandomSearch:
 
 @dataclass
 class SearchResult:
-    # 最良の組 (1 つも計算できなければ None), その費用と, 条件を破った量
+    # 最良の組と, その費用と, 条件を破った量
     best: Optional[dict[str, torch.Tensor]]
     best_cost: float
     best_broken: float
@@ -124,10 +121,10 @@ class SearchResult:
     method: str
     stopped: bool = False
 
-    # 最良の組が変わった回の, 回数 (tried), 費用 (cost), 破った量 (broken)
+    # 最良の組が変わった回の tried, cost, broken
     history: list[dict] = field(default_factory=list)
 
-    # 同じ回数だけ無作為に試した結果 (比べなかった場合は None)
+    # 同じ回数だけ無作為に試した結果
     random: Optional["SearchResult"] = None
 
 
@@ -135,22 +132,21 @@ def convert_arrays(value: Any, to_tensor: bool) -> Any:
     """
     状態の中の NumPy の配列とテンソルを変換する関数
 
-    チェックポイントはテンソルと基本の型だけを読む決まり (weights_only)
-    なので, 保存するときは配列をテンソルにする
+    チェックポイントはテンソルと基本の型だけを読むので, 配列を変換する
 
     Parameters
     ----------
     value: Any
-        状態の値, 辞書とリストとタプルは中身も変換する
+        状態の値
     to_tensor: bool
         True なら配列をテンソルに, False ならテンソルを配列にする
 
     Returns
     ----------
     converted: Any
-        変換した値 (配列とテンソルは写したもの)
+        変換した値
     """
-    # 入れ物の中を順に変換し, NumPy の数は Python の数に変換
+    # NumPy の数は Python の数に変換
     if isinstance(value, dict):
         converted = {
             key: convert_arrays(item, to_tensor)
@@ -179,18 +175,18 @@ def read_numbers(value: Any, count: Optional[int], label: str) -> list[float]:
     Parameters
     ----------
     value: Any
-        数, または 1 つの値のテンソル. まとめて渡した場合は組の数のテンソル
+        数か, 組の数のテンソル
     count: Optional[int]
-        まとめて渡した組の数, 1 組だけ渡した場合は None
+        まとめて渡した組の数
     label: str
-        エラーの文に出す名前
+        エラーに出す名前
 
     Returns
     ----------
     numbers: list[float]
         組ごとの数
     """
-    # 数にできない値 (return を書き忘れた場合の None, 文字列など) はエラー
+    # 数にできない値はエラー
     kind = "1 つの実数" if count is None else f"{count} 組それぞれの実数"
     if value is None:
         raise ValueError(
@@ -205,7 +201,7 @@ def read_numbers(value: Any, count: Optional[int], label: str) -> list[float]:
             f"(返した値の型は {type(value).__name__})。"
         ) from error
 
-    # 1 組なら 1 つの数, まとめた場合は組の数だけの並びかを確認
+    # 組の数だけの並びかを確認
     tensor = tensor.detach().cpu()
     expected = (1,) if count is None else (count,)
     single = count is None and tensor.numel() == 1
@@ -226,15 +222,14 @@ def default_budget(settings: Any) -> int:
     Parameters
     ----------
     settings: Any
-        決めるものの説明 (check_variables と同じ)
+        決めるものの説明
 
     Returns
     ----------
     budget: int
         試す回数
     """
-    # 順番は 2 つの位置の組の数, 他は要素の数に比例した回数. 連続の値は,
-    # 共分散行列の要素の数に比例した回数も追加
+    # 順番は 2 つの位置の組の数, 他は要素の数に比例した回数
     budget = 0
     for variable in check_variables(settings).values():
         count = variable.count
@@ -250,8 +245,7 @@ def default_budget(settings: Any) -> int:
 
 
 class Search:
-    # 決めるものと, 良さを返す関数から, 費用の小さい組を少しずつ探す.
-    # advance をどう区切って呼んでも, 同じ種なら同じ結果になる
+    # 費用の小さい組を少しずつ探す. どう区切っても同じ種なら同じ結果
     def __init__(
         self, settings: Any, score: Score, seed: int = 0,
         budget: Optional[int] = None, batch_size: int = 1,
@@ -261,7 +255,7 @@ class Search:
         self.variables = check_variables(settings)
         self.score = score
 
-        # 試す回数の合計. 温度の下げ方がこの回数で決まるので, 初めに決める
+        # 試す回数の合計は, 温度の下げ方が決まるので初めに決める
         if budget is None:
             budget = default_budget(settings)
         self.budget = to_integer(budget, "試す回数")
@@ -311,7 +305,7 @@ class Search:
         Returns
         ----------
         best: Optional[dict[str, torch.Tensor]]
-            名前ごとの値, まだ 1 つも計算できていなければ None
+            名前ごとの値, まだ計算していなければ None
         """
         best = None
         if self.best_arrays is not None:
@@ -331,7 +325,7 @@ class Search:
         Returns
         ----------
         feasible: bool
-            満たしていれば True (守る条件が無い場合も True)
+            満たしていれば True
         """
         feasible = self.best_broken == 0
 
@@ -364,15 +358,14 @@ class Search:
         Parameters
         ----------
         count: Optional[int] = None
-            進める回数, None の場合は残りの全て
+            進める回数
         seconds: Optional[float] = None
-            この秒数を過ぎたら, count の前でも戻る. 0 の場合は, 1 回に渡す組
-            だけを試して戻る. None の場合は戻らない
+            この秒数を過ぎたら, count の前でも戻る
 
         Returns
         ----------
         advanced: int
-            実際に試した回数 (決めた回数を終えていれば 0)
+            実際に試した回数
         """
         # 決めた回数を超えないように, 進める回数を制限
         left = self.budget - self.tried
@@ -382,7 +375,7 @@ class Search:
         end = start + max(left, 0)
         limit = None if seconds is None else time.monotonic() + seconds
 
-        # 探し方から組を受け取り, 結果がそろったら返して次の組に進行
+        # 組を受け取り, 結果がそろったら返して次の組に進行
         while self.tried < end:
             if self.batch is None:
                 self.batch = self.engine.ask()
@@ -410,7 +403,7 @@ class Search:
         ----------
         None
         """
-        # まだ計算していない組を, 一度に渡せる数だけ選択
+        # まだ計算していない組を選択
         first = len(self.costs)
         count = min(limit, self.batch_size)
         arrays = {
@@ -421,8 +414,7 @@ class Search:
         if self.batch_size == 1:
             arrays = {name: array[0] for name, array in arrays.items()}
 
-        # 良さの計算. 勾配は使わないので記録しない (式の中で微分する場合に
-        # enable_grad で戻せるように, inference_mode にはしない)
+        # 式の中で微分を戻せるよう, inference_mode にはせず勾配だけ切る
         with torch.no_grad():
             returned = self.score(to_values(self.variables, arrays))
         costs, broken = self.read_score(
@@ -454,19 +446,18 @@ class Search:
         Parameters
         ----------
         returned: Any
-            費用, または費用と破った量のタプル
+            費用か, 費用と破った量のタプル
         count: Optional[int]
-            まとめて渡した組の数, 1 組だけ渡した場合は None
+            まとめて渡した組の数
 
         Returns
         ----------
         costs: list[float]
-            費用, 計算できない組 (無限大か, 数でない値) は無限大
+            費用, 計算できない組は無限大
         broken: list[float]
-            破った量, tolerance 以下は 0, 計算できない組は無限大
+            破った量, tolerance 以下は 0
         """
-        # 費用だけの場合は, 守る条件が無いものとして計算. まとめて渡した場合の
-        # リストは 2 組の費用と区別できないので, 組ごとの費用として読む
+        # まとめて渡したリストは 2 組の費用と区別できないので組として読む
         kinds = (tuple, list) if count is None else tuple
         if isinstance(returned, kinds) and len(returned) == 2:
             costs = read_numbers(returned[0], count, "費用")
@@ -480,7 +471,7 @@ class Search:
                 f"({min(broken)})。守れている場合は 0 です。"
             )
 
-        # 計算できない組は最も悪い組, 丸めのずれは守れたものとして扱う
+        # 計算できない組は最も悪い組として扱う
         for index, pair in enumerate(zip(costs, broken)):
             if not all(math.isfinite(number) for number in pair):
                 costs[index] = broken[index] = math.inf
@@ -521,9 +512,9 @@ class Search:
         Returns
         ----------
         state: dict
-            テンソルと基本の型だけの辞書 (そのままチェックポイントに入る)
+            テンソルと基本の型だけの辞書
         """
-        # 設定が同じかを確認するための値と, 途中の状態を配列から変換
+        # 設定を確認する値と, 途中の状態
         state = {name: getattr(self, name) for name in SEARCH_NAMES}
         state["settings"] = describe_settings(self)
         state["engine"] = self.engine.state_dict()
@@ -544,7 +535,7 @@ class Search:
         ----------
         None
         """
-        # 設定の違う状態は途中から同じ結果にならないのでエラー
+        # 設定の違う状態は同じ結果にならないのでエラー
         current = describe_settings(self)
         saved = state["settings"]
         different = [
@@ -570,7 +561,7 @@ SEARCH_NAMES = (
     "costs", "broken"
 )
 
-# 再開で同じかを確認する設定と, エラーの文に出す名前
+# 再開で同じかを確認する設定と, エラーに出す名前
 SETTING_LABELS = {
     "variables": "決めるもの", "budget": "試す回数", "seed": "乱数の種",
     "batch_size": "一度に渡す組の数", "tolerance": "破った量の許す大きさ",
@@ -590,7 +581,7 @@ def describe_settings(search: Search) -> dict:
     Returns
     ----------
     settings: dict
-        決めるもの, 試す回数, 乱数の種など
+        決めるものと, 試す回数と, 乱数の種
     """
     settings = {
         "variables": [
@@ -622,7 +613,7 @@ def choose_method(variables: dict[str, Variable], method: str) -> str:
     chosen: str
         annealing, cma_es, random のどれか
     """
-    # 名前の確認と, 連続の値だけでない場合の CMA-ES の確認
+    # 名前と, CMA-ES を使えるかの確認
     if method not in METHODS:
         raise ValueError(
             f"探し方は {'、'.join(METHODS)} のどれかにしてください "
@@ -632,7 +623,7 @@ def choose_method(variables: dict[str, Variable], method: str) -> str:
     if method == "cma_es" and not real:
         raise ValueError("cma_es で探せるのは連続の値だけです。")
 
-    # auto は連続の値だけで, 数が多すぎなければ CMA-ES
+    # auto は連続の値が多すぎなければ CMA-ES
     chosen = method
     if method == "auto":
         total = sum(item.count for item in variables.values())
@@ -651,7 +642,7 @@ def random_best(
     Parameters
     ----------
     settings: Any
-        決めるものの説明 (check_variables と同じ)
+        決めるものの説明
     score: Score
         組の値を受け取り, 費用か, 費用と破った量のタプルを返す関数
     count: int
@@ -659,7 +650,7 @@ def random_best(
     seed: int = 0
         乱数の種
     batch_size: int = 1
-        一度に渡す組の数 (Search と同じ)
+        一度に渡す組の数
     tolerance: float = 1e-6
         守ったことにする, 破った量の大きさ
 
@@ -686,35 +677,25 @@ def run_search(
     """
     最後まで探し, 同じ回数だけ無作為に試した結果と一緒に返す関数
 
-    計算できない組では, 費用に nan か inf を返す. その組は最も悪い組として
-    扱い, 探し続ける. 例外を出すと, そこで止まり, それまでの最良の組も返らない.
-    守る条件を満たさない組では, 費用と一緒に, 条件を破った量を返す. 費用を inf
-    にしたり, 費用に大きな罰を足したりするより, 条件を満たす組に近づいているか
-    が分かるので, 良い組を見つけやすい
+    計算できない組では, 費用に nan か inf を返す. 守る条件を満たさない組では,
+    費用と一緒に条件を破った量を返す
 
     Parameters
     ----------
     settings: Any
-        決めるものの説明 (check_variables と同じ)
+        決めるものの説明
     score: Score
-        組の値を受け取り, 費用か, 費用と破った量のタプルを返す関数. 小さいほど
-        良い. 費用より先に, 破った量の小ささで比べる
+        組の値を受け取り, 費用か, 費用と破った量のタプルを返す関数
     seed: int = 0
         乱数の種
     budget: Optional[int] = None
-        探す側が試す回数の合計, None の場合は決めるものの数から決める
+        探す側が試す回数の合計
     callback: Optional[Callable[[Search], Any]] = None
-        約 1 秒ごとと, 探し終えたときに, Search を受け取る関数. 真の値を返すと
-        止める. 全体の進み具合は Search の tried (試した回数) を budget
-        (試す回数の合計) で割った値になる
+        約 1 秒ごとに Search を受け取る関数. 真の値を返すと止める
     compare: bool = True
-        同じ回数だけ無作為に試すかどうか. 探す側と交互に試すので, 途中で
-        止めても同じ回数の結果と比べられる. 式を呼ぶ回数は budget の 2 倍に
-        なる
+        同じ回数だけ無作為に試すかどうか
     batch_size: int = 1
-        一度に渡す組の数. 1 なら 1 組ずつ渡す. 2 以上なら, 値の先頭に組の
-        次元を付けて渡すので, 組の数だけの費用と破った量を返す
-        (torch.vmap で作った関数など)
+        一度に渡す組の数 (2 以上なら値の先頭に組の次元を付けて渡す)
     tolerance: float = 1e-6
         守ったことにする, 破った量の大きさ
     method: str = "auto"
@@ -736,8 +717,7 @@ def run_search(
             "random"
         )
 
-    # 終わるか止める要求があるまで, 1 回に渡す組ごとに交互に進行. 交代を時間で
-    # 決めると, 乱数を使う式の結果が実行のたびに変わるので, 回数で決める
+    # 結果が実行のたびに変わらないよう, 交代は時間でなく回数で決める
     stopped = False
     notified = time.monotonic()
     while not search.done and not stopped:
@@ -749,7 +729,7 @@ def run_search(
             stopped = bool(callback is not None and callback(search))
             notified = time.monotonic()
 
-    # 途中で止めた場合も, 同じ回数の結果を追加
+    # 止めた場合も, 同じ回数の結果を追加
     result = search.result(stopped and not search.done)
     if rival is not None:
         result.random = rival.result()

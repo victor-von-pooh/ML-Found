@@ -1,6 +1,5 @@
-# 学習の後に使う値の見本を, 今の画面で見られる図と表にして実験に残す部分. 図に
-# するか表にするかは 1 件分の形から決める (画像は絵, 立体の格子は断面の絵, 信号
-# と波形は線の図, 数値が少ないものは表)
+# 学習の後に使う値の見本を, 図と表にして実験に残す部分. 図にするか表にするかは
+# 1 件分の形から決める
 import csv
 from functools import cached_property
 import math
@@ -52,19 +51,13 @@ COLUMNS = 4
 # グラフの頂点ごとの値などの, 図にする行の数の上限
 GROUP_POINTS = 1_000
 
-# 線の図に残す行の数の上限. ML-Dashboard が評価から読む行の数に合わせる. 超えた行は画
-# 面に出ないので, 長い波形の始めだけの図になる
+# 線の図に残す行の数の上限 (ML-Dashboard が評価から読む行の数に合わせる)
 CURVE_ROWS = 2_000
 
-# 0 から 1 の画像とみなす値の下限と上限 (学んだモデルの出力は少しはみ出す). 一番
-# 大きい値が LIT より小さいか, 負の値がその UNDER 倍より大きくはみ出すなら, 波の
-# 高さのような小さい値とみなす. データセットの説明から数値の場と分かる値には使わ
-# ない
+# 0 から 1 の画像とみなす値の下限と上限 (学んだモデルの出力は少しはみ出す)
 BRIGHT, LIT, UNDER = (-0.25, 1.25), 0.5, 0.2
 
-# -1 から 1 の画像とみなす値の大きさの下限と上限と, チャンネルの値の幅がそろってい
-# るとみなす, 全体の幅に対する割合の下限. 標準化した画像の 3 つの色は幅がほぼそろ
-# い, 横と縦の速さと圧力のような違う量はそろわない
+# -1 から 1 の画像とみなす値の大きさの下限と上限と, 幅がそろう割合の下限
 SIGNED, ALIKE = (0.5, 1.25), 0.75
 
 # 全ての件は残していない表の説明に足す文
@@ -83,8 +76,7 @@ class Album:
         self, viewer: Viewer, experiment: "Experiment",
         epoch: Optional[int] = None, note: str = ""
     ):
-        # 値を計算するものと, 残す先の実験, 結果に使ったエポック, 結果の読み方
-        # の文, 今残している使う値の名前を保存
+        # 値を計算するもの, 残す先の実験, エポック, 読み方の文, 使う値の名前を保存
         self.viewer = viewer
         self.experiment = experiment
         self.epoch = epoch
@@ -103,8 +95,7 @@ class Album:
         name: str
             使う値の名前
         label: str
-            評価と見本の名前 (英数字だけ. 使う値の名前は画面の見出しと説明に
-            書く)
+            評価と見本の名前 (英数字だけ)
 
         Returns
         ----------
@@ -115,8 +106,7 @@ class Album:
             self.save_shape(name, label)
             return
 
-        # 1 点の値が図や立体なら, 点ごとの表にすると列が何万にもなるので, 1 件ずつ
-        # の値と同じように, 何点かの図を並べる
+        # 1 点の値が図や立体なら, 点ごとの表にせず, 何点かの図を並べる
         found = self.viewer.found(name, PICTURED, lined=True)
         if found.lined and way_of(found.shown[-1].value[0])[0] == "table":
             self.save_places(name, label)
@@ -129,8 +119,7 @@ class Album:
                   "file": self.save_arrays,
                   "answer": self.save_answer, "whole": self.save_whole}
 
-        # 順番の無い点の集まりは, 番号を横にした線の図の代わりに, 点の位置の図に
-        # する
+        # 順番の無い点の集まりは, 点の位置の図にする
         clouds = save_clouds(self, found, label, formula_text(found), PICTURED)
 
         # 見せ方と大きさが同じ値を 1 つの図か表にまとめ, 使う値の分から残す
@@ -202,9 +191,7 @@ class Album:
         Returns
         ----------
         names: Optional[list]
-            使う値の columns に書いた名前か, 求める値そのものなら, その columns
-            (どちらも無ければ None). 横に並べる値は列の意味が違うことがある.
-            道の図に重ねる値にだけ, 使う値と同じ名前を付ける
+            使う値の columns に書いた名前 (どちらも無ければ None)
         """
         use, own = self.viewer.uses[found.name], self.unknown_of(
             found, title
@@ -294,8 +281,7 @@ class Album:
         titles = [item.title for item in shown]
         place = self.source_text(found, titles, count)
 
-        # 求めた値とデータを並べた表は, 1 行が 1 件. 行の意味を取り違えないよう
-        # に, 上からの順で並べたことも書く
+        # 求めた値とデータを並べた表は, 1 行が 1 件. 上からの順もあわせて書く
         matched = self.is_matched(found, count)
         order = "件" if matched else "番号"
         note = f"{place}です。" if place else ""
@@ -309,8 +295,7 @@ class Album:
                 if isinstance(column, torch.Tensor)
             }, self.first), f"{text} ({place})" if place else text,
                 self.draw_of(found))
-        # 並べ替えた値などもある表では, 行の名前がどの値のものか分からないので
-        # 付けない
+        # 並べ替えた値もある表では, 名前がどの値のものか分からないので付けない
         names = self.name_columns(found, columns, count, count) or (
             {} if place and not matched
             else self.row_names(found, titles, columns, count)
@@ -431,8 +416,7 @@ class Album:
         Returns
         ----------
         names: dict[str, list]
-            見出しから名前 (求める値そのものを並べない表と, 行に名前の無い求める
-            値なら空)
+            見出しから名前 (求める値そのものを並べない表では空)
         """
         items = [self.unknown_of(found, title) for title in titles]
         names = next((
@@ -450,8 +434,7 @@ class Album:
         """
         使う値の rows に書いた種類の, 行の名前の列を返す関数
 
-        名前が合わなくても, 終わった学習の結果は残す. 並べなかったことはログに
-        書く
+        名前が合わなくても, 終わった学習の結果は残す
 
         Parameters
         ----------
@@ -495,8 +478,7 @@ class Album:
         """
         1 行ごとの値の図の描き方を返す関数
 
-        rows を書いた値 (グラフの頂点や辺ごとの値) は, 番号の隣どうしがグラフの
-        中でつながっているとは限らないので, 線で結ばない
+        rows を書いた値は, 番号の隣どうしがつながっているとは限らないので結ばない
 
         Parameters
         ----------
@@ -538,8 +520,7 @@ class Album:
             shown[-1].value[0], shown[-1].value
         ))
         if listed and each:
-            # 画像 1 枚ごとの値 (潜在変数から戻した画像など) は, 始めの何枚かを
-            # 並べる
+            # 画像 1 枚ごとの値は, 始めの何枚かを並べる
             each(found, [
                 Shown(item.title, item.value[:PICTURED]) for item in shown
             ], f"{label}_picture")
@@ -643,8 +624,7 @@ class Album:
         self.save_table(label, table, f"{text}。{''.join(notes)}",
                         not whole or count < sum(sizes))
 
-        # 点か線の図. 列が多ければ, 使う値を含む後ろの何列か. 辺の両端のような頂点
-        # の番号はほかの値と縦の軸がそろわないので並べない
+        # 点か線の図. 列が多ければ, 使う値を含む後ろの何列か
         *others, last = found.shown
         lined: dict = {}
         for item in (*(item for item in others
@@ -745,9 +725,7 @@ class Album:
                 value[:, None] if value.ndim == 3 else value
             ).float()
 
-        # 色とみなせないチャンネルは, 1 つずつの絵にする. 並べる値どうしを比べら
-        # れるように, 同じ数のチャンネルは同じ分け方にして, 同じ番号のチャンネル
-        # の明るさをそろえる
+        # 色とみなせないチャンネルは 1 つずつの絵にし, 同じ数なら同じ分け方にする
         rows: dict = {}
         parts: dict = {}
         for title, value in values.items():
@@ -1081,8 +1059,7 @@ class Album:
         Returns
         ----------
         text: str
-            文 (乱数から作った値と, データから決まる値を分けて書く. 座標から決
-            まる図なら, 図ごとに動かした座標の値. 件の無い値なら空)
+            文 (件の無い値なら空)
         """
         if found.lined:
             return self.spots_text(found, count, index)
@@ -1136,8 +1113,7 @@ class Album:
         Returns
         ----------
         text: str
-            例: a が 0、0.333、0.667、1 (b が 0.5 のとき) の値 (座標を動かして
-            も変わらない図なら空)
+            例: a が 0、0.333、0.667、1 (b が 0.5 のとき) の値 (無ければ空)
         """
         if not found.axes:
             return ""
@@ -1184,8 +1160,7 @@ def save_uses(
     viewer = Viewer(composition, composer.model, loader, split)
     album = Album(viewer, composer.experiment, epoch, note)
     for index, name in enumerate(viewer.uses, 1):
-        # 見本を残せなくても, 終わった学習の結果は残す. 式の直す所でない
-        # エラー (メモリの不足など) は, 起きた場所もログに書く
+        # 見本を残せなくても, 終わった学習の結果は残す
         try:
             album.save(name, f"use_{index}")
             save_sounds(album, name, f"use_{index}")
@@ -1236,7 +1211,7 @@ def items_text(
     index: Optional[int] = None
         1 件だけのときの, 0 から数えた件の番号
     first: int = 1
-        件を何から数えるか. 0 なら, 答えの番号と読み違える「1 件目」を書かない
+        件を何から数えるか (0 なら「1 件目」と書かない)
     total: Optional[int] = None
         データの件の数 (作った値なら None)
 
@@ -1318,9 +1293,7 @@ def way_of(value: torch.Tensor) -> tuple:
     Returns
     ----------
     way: tuple
-        image (絵) と縦と横, table (表), curve (線の図) と点の数, sheets (断面
-        の絵と NumPy の配列) と形, file (NumPy の配列) と形のどれか. 同じなら
-        1 つの図か表に並べられる
+        image と縦と横, table, curve と点の数, sheets と形, file と形のどれか
     """
     shape = tuple(value.shape)
     # 複素数は 1 つを実部と虚部の 2 つの列に書く
@@ -1383,8 +1356,7 @@ def columns_of(
     Returns
     ----------
     columns: dict[str, torch.Tensor]
-        列の名前から値. 列が 2 つ以上なら番号を付け, 複素数は実部と虚部に
-        分ける
+        列の名前から値 (列が 2 つ以上なら番号を付ける)
     """
     value = value.cpu()
     shape = value.shape[1:]
@@ -1490,15 +1462,14 @@ def item_names(
     Parameters
     ----------
     names: Mapping[str, Sequence[str]]
-        見出しから, 行ごとの名前. 件の名前 (グラフの名前など) の列は始めにある
+        見出しから, 行ごとの名前 (件の名前の列は始めにある)
     sizes: Sequence[int]
         件ごとの行の数
 
     Returns
     ----------
     called: list[str]
-        件ごとの名前. 名前の列が無いか, 始めの列が件の中で 1 つにそろわなければ
-        (辺の始点の名前など) 空
+        件ごとの名前 (名前の列が無ければ空)
     """
     column, start = next(iter(names.values()), []), 0
     called: list[str] = []
@@ -1516,8 +1487,7 @@ def shortened(columns: Mapping[str, list], parts: int) -> dict:
     """
     長い列の並びを, 区間ごとの最小と最大だけに減らす関数
 
-    決まった間隔で行を抜くと, 細かく揺れる波形の高さが変わって見える. 区間ごとの最小と
-    最大なら, 全体の形と高さが残る
+    決まった間隔で行を抜くと, 細かく揺れる波形の高さが変わって見える
 
     Parameters
     ----------
@@ -1529,8 +1499,7 @@ def shortened(columns: Mapping[str, list], parts: int) -> dict:
     Returns
     ----------
     table: dict
-        1 つの区間を 2 行にした並び. 横軸は区間の両端で, ほかの列は最小と最大を元の
-        順に並べる
+        1 つの区間を 2 行にした並び. 横軸は区間の両端で, ほかの列は最小と最大
     """
     axis, *names = columns
     count = len(columns[axis])
@@ -1596,8 +1565,7 @@ def number_text(value: Any) -> str:
     elif isinstance(value, torch.Tensor) and value.is_floating_point():
         digits = 7 if value.dtype != torch.float64 else 15
         text = f"{value.item():.{digits}g}"
-        # 探す課題では, 1.59 と渡したデータも倍精度に直すので 1.5900000333786 に
-        # なる. 直す前の値と同じなら, 直す前の桁で書く
+        # 探す課題では倍精度に直すので, 直す前の値と同じなら直す前の桁で書く
         if digits == 15 and bool(value == value.float()):
             short = str(np.float32(value.item()))
             # (1e+18 のような書き方は, 大きい整数の桁が落ちるので使わない)
@@ -1622,8 +1590,7 @@ def is_alike(values: list[torch.Tensor], field: bool = False) -> bool:
     Returns
     ----------
     alike: bool
-        0 から 1 か, -1 から 1 の画像があるか, どのチャンネルも値の幅が同じほど
-        なら True. 違う量が並んでいれば False
+        0 から 1 か -1 から 1 の画像があるか, 値の幅が同じほどなら True
     """
     # 学習の足りないモデルの答えははみ出すので, 隣の元の画像で決める
     for value in [] if field else values:
@@ -1684,20 +1651,16 @@ def joined_picture(
     rows: Mapping[str, torch.Tensor]
         名前から (件, チャンネル, 縦, 横) の値. 1 つが 1 段になる
     parts: Optional[Mapping[str, str]] = None
-        段の名前から, 明るさをそろえる組の名前 (チャンネルの番号). 無い段は残
-        りの全ての段とそろえる. ただし, 色の付いた段と 1 色の段は値の範囲が違
-        えば別に決める
+        段の名前から, 明るさをそろえる組の名前
     looks: Optional[Mapping[str, Optional[bool]]] = None
-        段の名前から, 写真なら True, 数値の場なら False. 無い段は値の範囲から
-        決める
+        段の名前から, 写真なら True, 数値の場なら False
 
     Returns
     ----------
     joined: tuple
         (3, 縦, 横) の 0 から 1 の色と, 明るさの決め方の文
     """
-    # 写真と深度のように, 色と数の段が並ぶなら, 色の段だけを別の組にする. 0 から
-    # 5 の深度に写真の明るさをそろえると, 写真が真っ黒になるため
+    # 写真と深度のように, 色と数の段が並ぶなら, 色の段だけを別の組にする
     shared = parts or {}
     colored = [title for title, value in rows.items()
                if value.shape[1] == 3 and title not in shared]
@@ -1706,8 +1669,7 @@ def joined_picture(
         else {}
     )}
 
-    # 組ごとに, 黒と白にする値を決める. 0 から 1 の画像と, その範囲で全て同じ値の
-    # 絵は明るさを変えない. ほかは, 組の全ての値の幅に合わせる
+    # 組ごとに, 黒と白にする値を決める. 0 から 1 の画像は明るさを変えない
     groups: dict[str, list] = {}
     states: dict[str, list] = {}
     for title, value in rows.items():
@@ -1746,8 +1708,7 @@ def joined_picture(
                   torch.cat(tiles, dim=-1)]
     picture = torch.cat(lines[1:], dim=-2)
     if all(value.shape[1] == 3 for value in rows.values()):
-        # 色だけの絵に黒と白の値を書くと, 何の話かが分からない. 色を変えずに描い
-        # た絵には, 伝えることが無い
+        # 色だけの絵に黒と白の値を書くと, 何の話かが分からない
         low, high = ends[""]
         text = "" if (low, high) == (0.0, 1.0) else (
             f"赤、緑、青の値は {low:.3g} を一番暗く、{high:.3g} を一番明るく描い"

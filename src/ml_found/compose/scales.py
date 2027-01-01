@@ -1,7 +1,5 @@
-# 学習の前に, 求める値と式の大きさを測ってそろえる部分. 1 回の更新で動く幅は学
-# 習率で決まるので, 範囲の無い求める値は答えに近い大きさを 1 として動かす. 条
-# 件を守らせる強さは条件と残りの式の値の散らばりから決める. どちらも, 式や単
-# 位に何倍を掛けても同じ答えに届くようにするため
+# 学習の前に, 求める値と式の大きさを測ってそろえる部分. 範囲の無い求める値は答
+# えに近い大きさを 1 とし, 条件を守らせる強さは値の散らばりから決める
 from collections import deque
 import math
 from typing import (
@@ -23,8 +21,7 @@ from ml_modelcontrol.formula.scope import Scope
 if TYPE_CHECKING:
     from ml_found.compose.composer import Composer
 
-# 求める値の大きさの候補と, 1 つの大きさで値を選ぶ回数. 条件の破れは少ない方
-# から BEST_DRAWS 組の平均で比べる (1 組だけだと, たまたま合った大きさを選ぶ)
+# 大きさの候補と, 1 つの大きさで値を選ぶ回数, 破れを比べる組の数
 SIZES = tuple(10.0 ** power for power in range(-6, 7))
 SIZE_DRAWS = 32
 BEST_DRAWS = 8
@@ -32,8 +29,7 @@ BEST_DRAWS = 8
 # 条件の破れの差がこれより小さい大きさどうしは, 同じ良さとみなす
 CLOSE = 0.15
 
-# 今の大きさでは左と右が 3 倍より大きく違う条件 (破れが 0.5 より大きい) があり,
-# 大きさを替えるとその破れが半分以下になるときだけ, 大きさを替える
+# 大きさを替えるのは, これより大きく破った条件が半分以下になるときだけ
 BROKEN = 0.5
 
 # 小さくする式の値だけで大きさを決めるときに必要な, 値の幅の何倍の改善か
@@ -42,36 +38,31 @@ GAIN = 3
 # 始めの値での破れと比べた割合が, この倍までなら同じ良さとみなす
 EVEN = 1.1
 
-# 始めの値での破れと比べた割合を測るときに除く, 一番良い組の数. 大き過ぎる大きさ
-# でも, たまたま小さい値を引いた組は良く見える
+# 割合を測るときに除く, 一番良い組の数 (たまたま小さい値を引いた組は良く見える)
 LUCKY = 4
 
-# 満たすのに要る動きが, 一番大きく動かす要素のこの割合より小さい要素は, 始めから
-# 満たしているとみなす (丸めの誤差だけの破れに合わせると, ほとんど動けなくなる)
+# 満たすのに要る動きが, 一番大きく動かす要素のこの割合より小さい要素は, 始めか
+# ら満たしているとみなす
 SLIGHT = 1e-3
 
-# 始めの値での破れと比べる要素の, 条件ごとの数の上限. 要素の多い条件では, 等しい
-# 間隔で選ぶ
+# 破れを比べる要素の, 条件ごとの数の上限 (多い条件では等しい間隔で選ぶ)
 SPOTS = 64
 
-# 残りの式だけを小さくして, 始めの値から動く距離を測るときに, 式を計算する回数の
-# 上限
+# 始めの値から動く距離を測るときに, 式を計算する回数の上限
 REACHES = 300
 
 # 式の値の散らばりを測るときに, 値を選ぶ回数
 SCALE_DRAWS = 32
 
 # 学習の終わりに, 値を動かす力が式の値のこの割合より大きければ, 動いている途中
-# とみなす. 式の値が 0 に近い課題では, 散らばりにもう 1 つの割合を掛けて比べる
+# とみなす. FLOOR は, 式の値が 0 に近い課題で散らばりに掛ける割合
 UNSETTLED = 0.1
 FLOOR = 1e-3
 
 
 class Trial(NamedTuple):
-    # 1 つの大きさで選んだ値の結果. 条件ごとの破れと, その平均, 条件の破れの少
-    # ない組での残りの式の最小, 残りの式の値の幅と中央値 (モデルを使う課題では,
-    # 残りの式の計算が重く, 値もモデルの重みで変わるので, どれも 0). shares は,
-    # 始めの値で破った要素ごとの, そのときの破れと比べた割合
+    # 1 つの大きさで選んだ値の結果. 条件ごとの破れとその平均, 残りの式の最小, そ
+    # の幅と中央値, 始めの値で破った要素ごとの破れと比べた割合
     strains: tuple
     strain: float
     rest: float
@@ -90,7 +81,7 @@ class Pull:
         self.terms = [name for name in composition.terms
                       if name not in names]
 
-        # 動かす値だけを, 1 本の実数の並びにする. ほかの値は始めの値のまま
+        # 動かす値だけを 1 本の実数の並びにする. ほかの値は始めの値のまま
         self.begin = begin_of(joint.unknowns)
         self.line = lined(joint.unknowns, {
             name: self.begin[name] for name in joint.unknowns.loose()
@@ -111,7 +102,7 @@ class Pull:
         Returns
         ----------
         slope: tuple[float, torch.Tensor]
-            合計と勾配. 計算できなければ, 合計は無限大
+            合計と勾配 (計算できなければ, 合計は無限大)
 
         Raises
         ----------
@@ -128,7 +119,7 @@ class Pull:
                 self.joint, self.batch, self.composition.generator("train"),
                 values
             )
-            # 動かす値をどの式も使わないときは, 0 を足して勾配を 0 にする
+            # どの式も使わない値の勾配が 0 になるように, 0 を足す
             cost = cost_of(self.composition, scope, self.terms)
             cost = cost + 0 * flat.sum()
             slope, = torch.autograd.grad(cost, [flat])
@@ -142,8 +133,7 @@ class Pull:
         """
         条件を外して残りの式だけを小さくすると, 始めの値からどれだけ動くかを返す関数
 
-        値を乱数で選んで試すと, 要素の多い値では, 全ての要素が良い向きに動く組がほ
-        とんど無い. 勾配で動かして測る
+        乱数では要素の多い値を測れないので, 勾配で動かして測る
 
         Parameters
         ----------
@@ -164,8 +154,8 @@ class Pull:
 
 
 class Scales(NamedTuple):
-    # 条件ごとの値の散らばりと, 同じものを動かす残りの式の散らばり. 全ての残り
-    # の式の散らばりと, 勾配のノルム
+    # 条件ごとの値の散らばり, 同じものを動かす残りの式の散らばり, 全ての残りの式
+    # の散らばり, 勾配のノルム
     gaps: dict
     rests: dict
     rest: float
@@ -179,20 +169,19 @@ def fit_sizes(
     """
     範囲の片側か両側が無い求める値の大きさを, 学習の前に決める関数
 
-    大きさを 10 倍ずつ変えて値を選び, 条件の破れが今よりはっきり小さくなる大き
-    さがあれば替える. 初めに全ての値を同じ大きさで比べ, 次に 1 つずつ比べ直す.
-    大きさは名前ごとに 1 つ. 要素ごとに決めるには, 要素の数だけ試すことになる
+    大きさを 10 倍ずつ変えて値を選び, 条件の破れがはっきり小さくなる大きさがあれ
+    ば替える. 大きさは名前ごとに 1 つ
 
     Parameters
     ----------
     composition: Composition
         並べた行
     joint: Joint
-        学習するモデルと求める値. 求める値の大きさを書き換える
+        学習するモデルと求める値 (大きさを書き換える)
     names: Iterable[str]
         乗数を使う満たす式の名前
     batch: Mapping
-        大きさを測るときに使う, 1 回分の値
+        1 回分の値
     seed: int
         乱数の種
 
@@ -207,8 +196,8 @@ def fit_sizes(
     begin = {name: value.detach() for name, value in unknowns.actual().items()
              if name in unknowns.begun}
 
-    # 始めの値を引いて決める値は, 小さくすると始めの値の違いも消えるので, 全ての
-    # 値に始めの値を書いた課題だけで, 始めの値からの直しに合わせて小さくする
+    # 小さくすると始めの値の違いも消えるので, 全ての値に始めの値を書いた課題だけ
+    # で, 始めの値からの直しに合わせて小さくする
     near = unknowns.begun.issuperset(loose)
     opening, reach = {}, {}
     if near and loose:
@@ -247,7 +236,7 @@ def chosen_size(found: Mapping[float, Trial], now: float) -> float:
     found: Mapping[float, Trial]
         大きさから, 試した結果
     now: float
-        今の大きさ. ほかの大きさがはっきり良くなければ, これを使う
+        今の大きさ
 
     Returns
     ----------
@@ -262,14 +251,11 @@ def chosen_size(found: Mapping[float, Trial], now: float) -> float:
            in zip(found[now].strains, best.strains)):
         size = min(close, key=lambda size: abs(math.log10(size / now)))
 
-    # 大きくするときは, 同じ良さの中で 1 つ上を使う. 答えより小さい大きさでは
-    # 動く幅が足りず届かないが, 何倍か大きくても届く
+    # 小さ過ぎると動く幅が足りないので, 同じ良さの中で 1 つ上を使う
     if size > now:
         size = min((item for item in close if item > size), default=size)
 
-    # 条件の破れでは決まらないときは, 残りの式がはるかに小さくなる, より大きい
-    # 大きさがあれば使う. 小さい方には替えない (0 の近くは, 始めの値の違いが
-    # 消えて動き出せないことがある)
+    # 条件の破れで決まらないときは, 残りの式がはるかに小さくなる大きい方を使う
     far = min(close, key=lambda size: found[size].rest)
     gain = found[size].rest - found[far].rest
     if size in close and far > size and gain > GAIN * found[size].width:
@@ -284,8 +270,7 @@ def finer_size(
     """
     書いた始めの値からの直しが今の大きさよりはるかに小さければ, 小さくする関数
 
-    今の大きさのままだと, 初めの何回かの更新で直しの何倍も動き, 近くの良い答えか
-    ら離れる. 谷の多い課題では, 離れた先の悪い答えに止まる
+    今のままだと初めの何回かの更新で動き過ぎ, 近くの良い答えから離れる
 
     Parameters
     ----------
@@ -299,19 +284,16 @@ def finer_size(
     Returns
     ----------
     size: float
-        選んだ大きさ (小さくする理由が無ければ, 今の大きさ)
+        選んだ大きさ (理由が無ければ, 今の大きさ)
     """
     sizes = [size for size in found if size <= now]
     levels, size = levels_of(found, now), sizes[0]
 
-    # 始めの値で条件を全て満たしていて, 残りの式も動かさなければ, 直しの大きさを測
-    # れない
+    # 始めの値で条件を全て満たし, 残りの式も動かさなければ, 直しを測れない
     if not levels and not reach:
         return now
 
-    # 小さい側から見て, 破れが最初に最も小さくなる大きさと, 同じ良さで続く大きさの
-    # 上の端. もっと大きい大きさでも, 値が振り切れて破れが小さく見えることがある
-    # ので, 一度悪くなった先は使わない
+    # 小さい側から見て, 破れが最初に最も小さくなる大きさと, 同じ良さで続く上の端
     if levels:
         row = [levels[item] for item in sizes]
         end = next((turn for turn in range(len(row) - 1)
@@ -320,15 +302,13 @@ def finer_size(
         size = sizes[next((turn for turn in range(row.index(least), end)
                            if row[turn + 1] > EVEN * least), end)]
 
-    # 答えより小さい大きさでは届かないことがあるので, 1 つ上を使う. 残りの式を小
-    # さくするのに, もっと遠くまで動く必要があれば, その距離に合わせる. 届かないま
-    # ま学習を終えると, 最後の仕上げが遠くの別の答えまで一度に動くことがある
+    # 答えより小さい大きさでは届かないので 1 つ上を使い, 残りの式を小さくするのに
+    # もっと遠くまで動く必要があれば, その距離に合わせる
     size = min((item for item in sizes if item > size), default=now)
     size = max(size, min((item for item in sizes if item >= reach),
                          default=now))
 
-    # 今の大きさで動いても, 残りの式が始めの値よりはるかに悪くならなければ, 良
-    # い答えから離れる心配が無い
+    # 残りの式が始めの値よりはるかに悪くならなければ, 離れる心配が無い
     if not is_far_worse(found, now, size):
         size = now
 
@@ -338,8 +318,6 @@ def finer_size(
 def widest_size(found: Mapping[float, Trial], now: float) -> float:
     """
     小さくした値を, 良さが変わらない一番大きい大きさに戻す関数
-
-    全ての値を同じ大きさで比べて小さくするので, 小さくする必要の無い値も含まれる
 
     Parameters
     ----------
@@ -381,8 +359,7 @@ def is_far_worse(
     Returns
     ----------
     worse: bool
-        悪くなる量の中央値が, 小さい方の GAIN 倍を超えるか. 一番小さい大きさで
-        は始めの値からほとんど動かないので, その値を始めの値での値とみなす
+        悪くなる量の中央値が, 小さい方の GAIN 倍を超えるか
     """
     start = found[min(found)].middle
     lost = [found[size].middle - start for size in (large, small)]
@@ -405,14 +382,13 @@ def levels_of(found: Mapping[float, Trial], now: float) -> dict[float, float]:
     Returns
     ----------
     levels: dict[float, float]
-        大きさから割合. 始めの値と同じだけ破れば 0.5 で, 満たせば 0, はるかに大
-        きく破れば 1 (始めの値で破った条件が無ければ空)
+        大きさから割合 (満たせば 0, 始めの値と同じだけ破れば 0.5)
     """
     table = torch.stack([trial.shares for trial in found.values()])
     if not table.shape[1]:
         return {}
 
-    # 求める値を動かしても変わらない要素と, 始めから満たしているとみなす要素を除く
+    # 動かしても変わらない要素と, 始めから満たしている要素を除く
     needs = 1 / table[list(found).index(now)].clamp(min=SLIGHT) - 1
     moved = table.max(0).values - table.min(0).values > SLIGHT
     needs = torch.where(moved, needs, 0.0)
@@ -430,7 +406,7 @@ def begin_of(unknowns: Unknowns) -> dict[str, torch.Tensor]:
     Parameters
     ----------
     unknowns: Unknowns
-        求める値 (始めの値を何通りも試すときは, 今の一番良い組を使う)
+        求める値
 
     Returns
     ----------
@@ -459,12 +435,12 @@ def opening_of(
     names: Iterable[str]
         乗数を使う満たす式の名前
     batch: Mapping
-        大きさを測るときに使う, 1 回分の値
+        1 回分の値
 
     Returns
     ----------
     opening: dict
-        条件の名前から, 要素の番号と, 破った量 (破っていない条件は含めない)
+        条件の名前から, 要素の番号と, 破った量
     """
     opening, values = {}, begin_of(joint.unknowns)
     with untouched(joint), torch.set_grad_enabled(composition.sloped):
@@ -524,7 +500,7 @@ def trial_of(
     names: Iterable[str]
         乗数を使う満たす式の名前
     batch: Mapping
-        大きさを測るときに使う, 1 回分の値
+        1 回分の値
     begin: Mapping[str, torch.Tensor]
         始めの値を書いた名前から, 元の単位での始めの値
     opening: Mapping[str, tuple]
@@ -535,7 +511,7 @@ def trial_of(
     Returns
     ----------
     trial: Trial
-        まとめた結果 (どの組も計算できなければ, 値は無限大)
+        まとめた結果
     """
     names, found = list(names), []
     terms = [name for name in composition.terms if name not in names]
@@ -567,8 +543,7 @@ def trial_of(
                     for parts in zip(*(item[1] for item in best)))
     rests = sorted(item[2] for item in found)
 
-    # 要素ごとに良い組を選ぶ. 要素の多い条件では, 全ての要素が同時に良くなる組は
-    # ほとんど無い
+    # 全ての要素が同時に良くなる組は少ないので, 要素ごとに良い組を選ぶ
     shares = torch.stack([item[3] for item in found]).nan_to_num(1.0)
     trial = Trial(
         strains, sum(strains) / max(1, len(strains)),
@@ -584,8 +559,7 @@ def is_heavy(composition: Composition, names: Iterable[str]) -> bool:
     """
     残りの式の値を, 大きさを決めるのに使わない課題かを返す関数
 
-    モデルを使う課題では, 計算が重く, 値もモデルの重みで変わる. 動かすものを分け
-    た課題と stop を使う課題では, 合計が良し悪しを表さない
+    モデルを使う課題は計算が重く, 合計が良し悪しを表さない課題もある
 
     Parameters
     ----------
@@ -622,8 +596,7 @@ def trial_values(
     generator: torch.Generator
         乱数生成器
     together: bool
-        範囲の無い値の全ての要素を, ほぼ同じ値にするか. 要素の多い値の平均は,
-        要素ごとに選ぶと, どの大きさでも 0 に近いままになるため
+        範囲の無い値の全ての要素を, ほぼ同じ値にするか
 
     Returns
     ----------
@@ -678,9 +651,7 @@ def scales_of(
     """
     範囲の中で無作為に選んだ値で, 条件と残りの式の大きさを測る関数
 
-    学習の進み具合で変わる式がある課題では, 途中の時点でも測り, 時点ごとに一番
-    大きい値を使う. 条件が始めは無いのと同じ (いつも 0) 課題で, 終わりの大きさ
-    を見落とさないため
+    進み具合で変わる式がある課題では, 途中の時点でも測って一番大きい値を使う
 
     Parameters
     ----------
@@ -691,7 +662,7 @@ def scales_of(
     names: Iterable[str]
         乗数を使う満たす式の名前
     batch: Mapping
-        大きさを測るときに使う, 1 回分の値
+        1 回分の値
     seed: int
         乱数の種
 
@@ -724,8 +695,7 @@ def scales_at(
     """
     学習の 1 つの時点で, 条件と残りの式の大きさを測る関数
 
-    競い合う式は足すと打ち消し合う. 動かすものが違う式と, stop を使う式のある
-    課題の式は分けて測る
+    競い合う式は足すと打ち消し合うので, 動かすものが違う式は分けて測る
 
     Parameters
     ----------
@@ -736,7 +706,7 @@ def scales_at(
     names: Iterable[str]
         乗数を使う満たす式の名前
     batch: Mapping
-        大きさを測るときに使う, 1 回分の値
+        1 回分の値
     seed: int
         乱数の種
     stage: float
@@ -745,7 +715,7 @@ def scales_at(
     Returns
     ----------
     scales: Scales
-        測った大きさ (いつも 0 の式では 0)
+        測った大きさ
     """
     names, generator = list(names), generator_of("scale", seed)
     sides = []
@@ -833,7 +803,7 @@ def slope_of(costs: Iterable[tuple[torch.Tensor, list]]) -> float:
     Returns
     ----------
     slope: float
-        勾配のノルム (動かすものに依らなければ 0)
+        勾配のノルム
     """
     found: dict = {}
     for cost, parts in costs:
@@ -854,18 +824,17 @@ def spread_of(values: Iterable[torch.Tensor]) -> float:
     """
     何組かの値の散らばりを, 1 つの数で返す関数
 
-    中央値からの差の中央値なので, 一部の組だけの極端な値に引っ張られない. 計算
-    できない値 (NaN と無限大) は除く
+    一部の組の極端な値に引っ張られないように, 中央値からの差の中央値で測る
 
     Parameters
     ----------
     values: Iterable[torch.Tensor]
-        組ごとの値 (どの組も同じ形)
+        組ごとの値
 
     Returns
     ----------
     spread: float
-        散らばり. どの組も同じ値なら, その値の大きさ
+        散らばり
     """
     rows = torch.stack([
         (torch.view_as_real(value) if value.is_complex() else value)
@@ -874,8 +843,7 @@ def spread_of(values: Iterable[torch.Tensor]) -> float:
     rows = torch.where(rows.isfinite(), rows, math.nan)
     away = (rows - rows.nanmedian(0).values).abs()
 
-    # 要素ごとの散らばりの中央値. 半分より多くの組で同じ値になる要素は, 差の平
-    # 均で測る
+    # 要素ごとの散らばりの中央値. 同じ値の組が多い要素は差の平均で測る
     for sizes in (away.nanmedian(0).values, away.nanmean(0),
                   rows.abs().nanmedian(0).values):
         sizes = sizes[sizes > 0]
@@ -891,9 +859,7 @@ def unsettled_names(
     """
     範囲の無い求める値のうち, まだ動いている途中のものを返す関数
 
-    大きさの違い過ぎる値を範囲を書かずに一緒に求めると, 答えに届かないまま学習
-    が終わることがある. 答えに届いていれば, 値を動かす力 (値と勾配の積) は 0 に
-    近い
+    答えに届いていれば, 値を動かす力 (値と勾配の積) は 0 に近い
 
     Parameters
     ----------
@@ -907,14 +873,14 @@ def unsettled_names(
     Returns
     ----------
     names: list[str]
-        求める値の名前. モデル, 点, データ, 乱数を使う課題では調べない (空)
+        求める値の名前 (調べない課題では空)
     """
     composition, joint = composer.composition, composer.model
     unknowns = joint.unknowns
     if not unknowns.loose() or not is_steady(composer, data):
         return []
 
-    # 始めの値の違う組を同時に解いたときは, 一番良い組の値と勾配を使う
+    # 組を同時に解いたときは, 一番良い組の値と勾配を使う
     values = dict(unknowns.scaled.items())
     with torch.enable_grad():
         if composer.starts is None:

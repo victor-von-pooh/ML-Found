@@ -1,8 +1,7 @@
 from typing import Any
 
 # Optimizer と Scheduler の説明と, 引数の説明と範囲の表
-# PyTorch を読まないモジュールに置く (画面のアプリが, torch を読まずに
-# 引数の名前を受け取れるように). 引数の仕様は registry.py が組み立てる
+# (画面のアプリが torch を読まずに引数の名前を受け取れるように分けている)
 
 # 学習の結果ではなく実装の都合で使う引数 (画面では詳細設定として扱う)
 ADVANCED = {
@@ -49,10 +48,7 @@ SCHEDULER_NOTES = {
 }
 
 # 引数の説明と範囲 (名前ごとに, 2 つ以上の Optimizer が持つ引数)
-# 説明の最初の文 (「。」の前) は画面が項目の名前として使う短い名詞に
-# する. 真偽値の引数も名詞にする (画面は値を「する」「しない」で出すため).
-# 範囲は意味のある値の範囲で, PyTorch の確認より狭いものもある
-# (momentum の上限など). torch のクラスでは, 範囲の外の値を学習の前にエラー
+# 説明の最初の文は画面が項目の名前に使うので, 短い名詞にする
 OPTIMIZER_PARAM_NOTES: dict[str, dict[str, Any]] = {
     "lr": {"description": "学習率", "minimum": 0.0},
     "weight_decay": {"description": "重み減衰の強さ", "minimum": 0.0},
@@ -86,16 +82,13 @@ SCHEDULER_PARAM_NOTES: dict[str, dict[str, Any]] = {
     "max_momentum": {"description": "モメンタムの上限"}
 }
 
-# 名前ごとの引数の説明と範囲 (全てのクラスで共通. 上の 2 つの表は名前が
-# 重ならない)
+# 名前ごとの引数の説明と範囲 (全てのクラスで共通)
 PARAM_NOTES: dict[str, dict[str, Any]] = {
     **OPTIMIZER_PARAM_NOTES, **SCHEDULER_PARAM_NOTES
 }
 
-# 1 つのクラスだけが持つ引数と, 同じ名前でもクラスによって意味が違う引数の
-# 説明 (上の説明より優先)
-# 範囲は PyTorch が初期化で確かめる範囲か, 外れると学習中に 0 除算になる
-# 範囲. 範囲は両端を含み, 端を含まない場合は exclusive_minimum などで指定
+# 1 つのクラスだけが持つ引数と, クラスで意味が違う引数の説明 (上より優先)
+# 範囲は両端を含み, 端を含まない場合は exclusive_minimum などで指定
 CLASS_PARAM_NOTES: dict[tuple[str, str], dict[str, Any]] = {
     # Optimizer
     ("SGD", "dampening"): {
@@ -224,8 +217,7 @@ CLASS_PARAM_NOTES: dict[tuple[str, str], dict[str, Any]] = {
     ("OneCycleLR", "anneal_strategy"): {
         "description": "学習率の変え方。cos か linear"
     },
-    # 真偽値なので名詞にする. する: 上げた後に最初の学習率へ戻し, 3 段目で
-    # 下げきる. しない: 2 段目で下げきる
+    # 真偽値なので名詞にする
     ("OneCycleLR", "three_phase"): {
         "description": "3 段目での学習率の下げきり。しない場合は 2 段目で下げきる"
     },
@@ -296,9 +288,8 @@ def param_names(
     """
     引数の名前から, 画面に出す項目の名前への辞書を作る関数
 
-    1 つのクラスだけが持つ引数は, 名前の後ろの括弧にクラスの名前を添える.
-    クラスによって意味が違う引数は, 引数の名前の後ろの括弧にクラスごとの
-    意味を書く
+    1 つのクラスだけの引数はクラスの名前を, 意味が違う引数はクラスごとの
+    意味を括弧に添える
 
     Parameters
     ----------
@@ -349,7 +340,6 @@ def param_names(
     return names
 
 
-# Optimizer と Scheduler の引数の画面に出す名前 (引数の名前から名前への
-# 辞書). 画面は表を写さずにここから読む (ML-Studio#271)
+# 引数の画面に出す名前 (画面は表を写さずにここから読む)
 OPTIMIZER_PARAM_NAMES = param_names(OPTIMIZER_NOTES, OPTIMIZER_PARAM_NOTES)
 SCHEDULER_PARAM_NAMES = param_names(SCHEDULER_NOTES, SCHEDULER_PARAM_NOTES)

@@ -1,22 +1,9 @@
-# いつも平均を答えたときの値を計算する部分. 学習する前のモデルの答えは正解の平均
-# から離れているので, どの件にも平均を答えるだけのモデルになっても, 学習する前よ
-# り良い値になる. 平均を答えたときの値と比べると, 受け取った値から答えを読み取れ
-# たかが分かる
+# いつも平均を答えたときの値を計算する部分. 学習した値と比べると, 答えを読み取れ
+# たかが分かる. 計算するのは正解との差を小さくする式だけ
 #
-# 計算するのは正解との差を小さくする式だけ. 差の片側を, 学習するモデルか求める
-# 値から件ごとに計算し, もう片側 (正解) を, データか乱数だけから計算する式がこれに
-# 当たる. 報酬や物理の方程式には正解が無いので, 計算しない
-#
-# 平均は 1 件の中の場所ごと (画像なら画素ごと, 波形なら刻みごと) に, 件で取る.
-# どの件にも同じ絵を答えるモデルを見分けるため. 全体で 1 つの平均を答えるより, 値
-# は小さい
-#
-# 件ごとの印や重みを掛けた式では, 平均にも同じ印と重みを使う. 式の中の答えを, ど
-# の件でも同じ値に替えて, 式を最も小さくする値を求めれば, 印と重みの付いた平均に
-# なる. 差の 2 乗の式は場所ごとの 2 次式なので, 2 つの値での勾配から 1 回で決まる.
-# 差の絶対値の式も, 平均は 2 乗に替えた式から求める
-#
-# 正解は一度に全てを持たず, 学習と同じ件数ずつ計算して足す
+# 式の中の答えをどの件でも同じ値に替え, 式を最も小さくする値を求めると, 印と重み
+# の付いた平均になる. 差の 2 乗の式は 2 次式なので 2 つの値での勾配から 1 回で決
+# まり, 絶対値の式も 2 乗に替えた式から求める
 import ast
 import copy
 from typing import (
@@ -38,22 +25,19 @@ if TYPE_CHECKING:
     from ml_found.compose.definition import Composition
     from ml_found.compose.parts import Joint
 
-# 答えの代わりに置く名前 (式の名前には書けない字を使うので, 書いた名前と重ならな
-# い)
+# 答えの代わりに置く名前 (式の名前には書けない字を使い, 書いた名前と重ねない)
 ANSWER = "<いつも同じ答え>"
 
 # 差を小さくする関数
 GAPS = ("mse", "mae", "huber")
 
 # 差の 2 乗の平均が, 正解の 2 乗の平均のこの割合より小さい式は計算しない. 正解が
-# どの件もほとんど同じ (散らばりが大きさの 0.1% より小さい) で, 平均を答えたとき
-# の値がほぼ 0 になり, 比べると大きく揺れるため
+# どの件もほとんど同じで, 比べると値が揺れるため
 SPREAD = 1e-6
 
 
 class FlatTerm(NamedTuple):
-    # 答えを ANSWER に替えた式と, 平均を求めるための, 差を 2 乗した式と, 替える前
-    # の答え
+    # 答えを ANSWER に替えた式, 差を 2 乗した式, 替える前の答え
     tree: ast.expr
     square: ast.expr
     answer: ast.expr
@@ -61,8 +45,7 @@ class FlatTerm(NamedTuple):
 
 class Finder:
     def __init__(self, composition: "Composition", data: Iterable[str]):
-        # 並べた行と, 学習で変わる名前, 件ごとに変わる名前を保存. 固定したモデル
-        # の出力は正解にも使えるので除く. 1 件ごとに求める値はどちらにも入る
+        # 並べた行と, 学習で変わる名前, 件ごとに変わる名前を保存
         self.composition = composition
         models = composition.settings["models"]
         self.learned = {
@@ -118,8 +101,7 @@ class Finder:
         Returns
         ----------
         tree: ast.expr
-            名前なら, その行の式. 繰り返しの状態と, 乱数をその場で引く行は名
-            前のまま (式に替えると, ほかの所と違う乱数を引く)
+            名前なら, その行の式. 乱数を引く行は名前のまま
         """
         rows = self.composition.book.rows
         while isinstance(tree, ast.Name) and tree.id in rows:
@@ -138,13 +120,12 @@ class Finder:
         Parameters
         ----------
         tree: ast.expr
-            小さくする式か, その一部. 平均と合計と平方根, 学習で変わらない値を掛
-            けるか割る計算, where の内側をたどる
+            小さくする式か, その一部
 
         Returns
         ----------
         found: Optional[FlatTerm]
-            答えを替えた式 (正解との差を小さくする式でなければ None)
+            答えを替えた式 (差を小さくする式でなければ None)
         """
         tree = self.written(tree)
         if isinstance(tree, ast.BinOp) and isinstance(tree.op, ast.Pow):
@@ -244,8 +225,7 @@ class Finder:
         Parameters
         ----------
         tree: ast.expr
-            差か, 差の大きさ (abs か norm). 学習で変わらない値を掛けた差と, 差に
-            名前を付けた行もたどる
+            差か, 差の大きさ (abs か norm)
         close: Callable[[ast.expr], ast.expr]
             替えた式に, 外側の計算を付ける関数
         power: Optional[int]
@@ -296,9 +276,7 @@ class Finder:
         Returns
         ----------
         found: Optional[FlatTerm]
-            答えを替えた式. 片側だけが学習で変わり, 両側とも件ごとに変わるとき
-            だけ. 件ごとに変わらない答え (求める点と, データの点との差など) は,
-            初めからいつも同じ値を答えるので除く
+            答えを替えた式 (答えの側を見分けられなければ None)
         """
         flags = [self.is_learned(side) for side in (left, right)]
         if sum(flags) != 1 or not (
@@ -307,8 +285,7 @@ class Finder:
             return None
         answer, target = (left, right) if flags[0] else (right, left)
 
-        # 正解にも掛けた印は, 替えた後も答えに掛ける. 印の無い所の答えが 0 のまま
-        # になる
+        # 正解にも掛けた印は, 替えた後も答えに掛ける
         marks = self.marks_of(target)
         swapped, held = self.unmarked(answer, marks)
         sides = (swapped, right) if flags[0] else (left, swapped)
@@ -426,7 +403,7 @@ def replaced(
 
 class Mean:
     def __init__(self, term: FlatTerm, formula: Formula):
-        # 答えを替えた式と, 元の式 (値を 1 つの数にする決まりを使う) を保存
+        # 答えを替えた式と, 元の式を保存
         self.term = term
         self.formula = formula
 
@@ -435,13 +412,11 @@ class Mean:
         self.dtype = torch.float32
         self.device = torch.device("cpu")
 
-        # 答えの代わりの値を 0 と 1 にしたときの, 勾配の合計を保存. 最後の軸は,
-        # 複素数なら実部と虚部, 実数なら大きさ 1. 倍精度を使えない機器があるの
-        # で, CPU に置く
+        # 答えの代わりの値を 0 と 1 にしたときの, 勾配の合計を保存. 倍精度を使え
+        # ない機器があるので CPU に置く
         self.slopes: list[torch.Tensor] = []
 
-        # 平均を答えたときの, 式の値と, 差の 2 乗と, 0 を答えたときの差の 2 乗の
-        # 合計を保存 (件数を掛けて足す)
+        # 平均を答えたときの式の値, 差の 2 乗, 0 を答えたときの差の 2 乗を保存
         self.value = self.gap = self.whole = 0.0
 
     def begin(self, answer: torch.Tensor, size: int) -> None:
@@ -526,8 +501,7 @@ class Mean:
         FormulaError
             替えた式を計算できない場合と, 平均が数にならない場合
         """
-        # 場所ごとの 2 次式の, 勾配が 0 になる値. どの件にも印の無い場所は何を
-        # 答えても式の値が変わらないので 0 にする
+        # 場所ごとの 2 次式の, 勾配が 0 になる値 (印の無い場所は 0)
         first, second = self.slopes
         steep = second - first
         held = torch.where(steep == 0, 0.0, -first / steep)
@@ -559,7 +533,7 @@ class Mean:
         scope: Scope
             1 回分の値を引く Scope
         held: torch.Tensor
-            1 件分の答え (最後の軸は slopes と同じ)
+            1 件分の答え
         size: int
             件数
 
@@ -625,16 +599,14 @@ def flat_values(
     """
     1 つの分割で, いつも平均を答えたときの式の値を計算する関数
 
-    平均は測る分割の正解から取る. 式の値と比べられるように, 乱数は学習の後に式
-    の値を測ったときと同じものを引く. 学習と同じ件数ずつ計算し, 値は平均する
+    式の値と比べられるように, 乱数は式の値を測ったときと同じものを引く
 
     Parameters
     ----------
     composition: Composition
         並べた行
     joint: Joint
-        学習を終えたモデルと求める値. 乱数を引く順番をそろえるときと, 答えの形を
-        調べるときだけに使う
+        学習を終えたモデルと求める値
     loader: Iterable
         分割の値を順に返すもの
     split: str
@@ -647,8 +619,7 @@ def flat_values(
     Returns
     ----------
     values: dict[str, float]
-        式の名前から値. 正解との差を小さくする式でないもの, 答えの形から件の軸
-        が分からないもの, 正解がどの件もほとんど同じものは入れない
+        式の名前から値 (計算できない式は入れない)
     count: int
         件数
     """
@@ -717,8 +688,7 @@ def save_flat(
     ----------
     None
     """
-    # 検証の分割と学習のデータの値は, 重みを残したエポックの記録から取る. 学習の
-    # 後に答えを替えたときは, 記録の値と違うので並べない
+    # 検証の分割と学習のデータの値は, 重みを残したエポックの記録から取る
     best, data = measured_epoch(composer, epoch), [*data]
     record = {} if epoch is not None else next(
         (item for item in composer.history.records if item["epoch"] == best),

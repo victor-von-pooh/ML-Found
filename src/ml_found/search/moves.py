@@ -5,7 +5,7 @@ import numpy as np
 
 from ml_found.search.variables import Variable
 
-# 連続の値と整数を動かす幅の, 初めの値と下限, 上限 (値の範囲に対する割合)
+# 連続の値と整数を動かす幅の, 初めの値と下限, 上限
 STEP_START = 0.2
 STEP_LIMITS = (1e-9, 0.5)
 
@@ -16,16 +16,13 @@ STEP_RATE = 0.2
 # 連続の値と整数を, 今の値と関係なく範囲の中から選び直す割合
 RESET_RATE = 0.05
 
-# 動かし方を選ぶ割合のうち, 全ての動かし方に同じだけ配る分の合計.
-# 残りは最近の採用した割合に比例して配る
+# 動かし方を選ぶ割合のうち, 全てに同じだけ配る分の合計
 EVEN_SHARE = 0.3
 
 # 動かし方ごとの採用した割合を数えるときに, 1 回ごとに昔の回を薄める割合
 MEMORY = 0.995
 
-# 種類ごとの動かし方. 順番は区間の反転 (2-opt), 並びの移動 (挿入),
-# 2 つの入れ替え, 離れた 3 つの位置の回転. 他は 1 つだけ動かす, 2 つの値を
-# 入れ替える, 2 つを別々に動かす, 片方を増やして同じだけ片方を減らす
+# 種類ごとの動かし方
 ORDER_MOVES = ("reverse", "insert", "swap", "rotate")
 ELEMENT_MOVES = ("one", "swap", "two")
 STEP_MOVES = (*ELEMENT_MOVES, "transfer")
@@ -49,7 +46,7 @@ def fold(value: float, low: float, high: float) -> float:
     folded: float
         範囲の中の値
     """
-    # 端で跳ね返る動きを繰り返した場合と同じ位置を計算
+    # 端で跳ね返る動きと同じ位置を計算
     span = high - low
     offset = (value - low) % (2 * span)
     folded = low + (offset if offset <= span else 2 * span - offset)
@@ -65,9 +62,9 @@ def move_order(row: np.ndarray, move: str, rng: random.Random) -> None:
     Parameters
     ----------
     row: np.ndarray
-        並べ替え (その場で書き換える)
+        並べ替え
     move: str
-        動かし方, ORDER_MOVES のどれか
+        ORDER_MOVES のどれか
     rng: random.Random
         乱数生成器
 
@@ -75,15 +72,14 @@ def move_order(row: np.ndarray, move: str, rng: random.Random) -> None:
     ----------
     None
     """
-    # 離れた 3 つの位置の値を回す (2 つの入れ替えだけでは直せない割り当て用)
+    # 2 つの入れ替えでは直せない割り当てのため, 離れた 3 つの値を回す
     size = len(row)
     if move == "rotate" and size > 2:
         places = rng.sample(range(size), 3)
         row[places] = row[[places[1], places[2], places[0]]]
         return
 
-    # 他の動かし方の区間の長さは, 対数で一様に選択 (近い位置の変更ほど費用の
-    # 変化が小さく, 終わりの方でも採用されやすいため)
+    # 近い位置ほど採用されやすいので, 区間の長さは対数で一様に選択
     gap = min(int(math.exp(rng.random() * math.log(size))), size - 1)
     start = rng.randrange(size - gap)
     last = start + gap
@@ -106,7 +102,6 @@ class Mover:
         self.rng = rng
 
         # 動かす名前を選ぶ割合. 半分は名前ごとに同じ, 残りは要素の数に比例
-        # (数の少ないものと多いものが混ざっても, 両方を動かすため)
         self.names = list(variables)
         total = sum(item.elements for item in variables.values())
         self.weights = [
@@ -114,17 +109,14 @@ class Mover:
             for item in variables.values()
         ]
 
-        # 連続の値と整数の, 要素ごとの動かす幅. 1 行目は 1 つずつ動かす幅,
-        # 2 行目は片方から片方に移す幅 (合計を決める条件では, 1 つずつ動かす
-        # 幅だけがとても小さくなるので, 別に持つ)
+        # 連続の値と整数の, 要素ごとの動かす幅 (1 行目と 2 行目で別)
         self.steps = {
             name: np.full((2, item.count), STEP_START)
             for name, item in variables.items()
             if item.kind in ("real", "integer")
         }
 
-        # 名前と動かし方ごとの, 良さが変わって採用した回数と, 試した回数
-        # (昔の回ほど薄める)
+        # 名前と動かし方ごとの, 採用した回数と試した回数
         self.moves = {
             name: ORDER_MOVES if item.kind == "order"
             else STEP_MOVES if name in self.steps else ELEMENT_MOVES
@@ -149,8 +141,7 @@ class Mover:
         move: int
             動かし方の番号
         """
-        # 配送の順番では区間の反転, 割り当てでは入れ替えのように, 課題に合う
-        # 動かし方を増やす. 合わない動かし方も少しは試し続ける
+        # 課題に合う動かし方を増やし, 合わないものも少しは試し続ける
         counts = self.counts[name]
         rates = [accepted / tried for accepted, tried in counts]
         total = max(sum(rates), 1e-300)
@@ -171,7 +162,7 @@ class Mover:
         Parameters
         ----------
         state: dict[str, np.ndarray]
-            今の組 (書き換えない)
+            今の組
 
         Returns
         ----------
@@ -188,7 +179,7 @@ class Mover:
         single = variable.kind != "order" and variable.count == 1
         move = 0 if single else self.choose_move(name)
 
-        # 選んだ名前の値だけを写して変更
+        # 選んだ名前の値だけを変更
         array = state[name].copy()
         stepped: list[int] = []
         if variable.kind == "order":
@@ -211,9 +202,9 @@ class Mover:
         Parameters
         ----------
         array: np.ndarray
-            要素の並び (その場で書き換える)
+            要素の並び
         move: str
-            動かし方, STEP_MOVES のどれか
+            STEP_MOVES のどれか
         variable: Variable
             決めるもの
 
@@ -227,8 +218,7 @@ class Mover:
         if move == "one":
             return self.move_one(array, first, variable)
 
-        # 2 つ目の要素を選び, 値を入れ替えるか, 片方から片方に移す. どちらも
-        # 数や合計を決める条件を守ったまま動ける
+        # 2 つ目の要素を選び, 値を入れ替えるか, 片方から片方に移す
         second = self.rng.randrange(variable.count - 1)
         second += second >= first
         if move == "swap" and array[first] != array[second] and all(
@@ -248,8 +238,7 @@ class Mover:
             array[second] -= shift
             return [first]
 
-        # 値が同じで入れ替えても変わらない場合, 入れ替えると範囲を出る場合, 2
-        # つを別々に動かす場合
+        # 入れ替えても変わらないか範囲を出る場合は, 別々に動かす
         stepped = self.move_one(array, first, variable)
         stepped += self.move_one(array, second, variable)
 
@@ -264,7 +253,7 @@ class Mover:
         Parameters
         ----------
         array: np.ndarray
-            要素の並び (その場で書き換える)
+            要素の並び
         index: int
             動かす要素の番号
         variable: Variable
@@ -273,9 +262,9 @@ class Mover:
         Returns
         ----------
         stepped: list[int]
-            動かす幅を使った場合は, その要素の番号
+            動かす幅を使った要素の番号
         """
-        # するかしないかは反転, 番号は今と違う番号に変更
+        # binary は反転, choice は今と違う番号に変更
         if variable.kind == "binary":
             array[index] = 1 - array[index]
             return []
@@ -284,7 +273,7 @@ class Mover:
             array[index] = other + (other >= array[index])
             return []
 
-        # 連続の値と整数は普段は今の値から動かし, ときどき選び直す
+        # 連続の値と整数は, ときどき選び直す
         low, high = variable.ends(index)
         if self.rng.random() >= RESET_RATE:
             value = float(array[index]) + self.draw_shift(0, index, variable)
@@ -304,7 +293,7 @@ class Mover:
         Parameters
         ----------
         row: int
-            動かす幅の行, 1 つずつ動かすなら 0, 片方から片方に移すなら 1
+            動かす幅の行
         index: int
             動かす要素の番号
         variable: Variable
@@ -313,7 +302,7 @@ class Mover:
         Returns
         ----------
         shift: float
-            足す量 (整数では 0 にならない整数)
+            足す量
         """
         # 正規分布から選び, 整数では 1 以上動かす
         width = self.steps[variable.name][row, index]
@@ -334,7 +323,7 @@ class Mover:
         Parameters
         ----------
         moved: tuple[str, int, list[int]]
-            propose が返した, 変えた名前, 動かし方の番号, 要素の番号
+            propose が返した値
         accepted: bool
             変えた組を採用したかどうか
         changed: bool
@@ -344,8 +333,7 @@ class Mover:
         ----------
         None
         """
-        # 動かし方ごとの, 採用した回数と試した回数を更新. 良さの変わらない
-        # 動きは必ず採用されるので, 数えるとその動かし方ばかりになる
+        # 良さの変わらない動きは偏るので, 変わった動きだけを数える
         name, move, stepped = moved
         count = self.counts[name][move]
         count[0] = MEMORY * count[0] + (accepted and changed)
@@ -371,7 +359,7 @@ class Mover:
         Returns
         ----------
         state: dict
-            動かす幅と, 動かし方ごとの回数 (乱数生成器は持ち主が保存する)
+            動かす幅と, 動かし方ごとの回数
         """
         state = {
             "steps": {name: step.copy() for name, step in self.steps.items()},
@@ -396,7 +384,7 @@ class Mover:
         ----------
         None
         """
-        # 受け取った状態を書き換えないように写して保存
+        # 受け取った状態を書き換えないよう写す
         self.steps = {
             name: np.array(step) for name, step in state["steps"].items()
         }

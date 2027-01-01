@@ -2,8 +2,7 @@ from typing import TYPE_CHECKING
 
 from ml_found.lazy import lazy_attributes
 
-# 型の検査と IDE が定義に飛べるように, 公開の名前を読む (動かすときは
-# 読まない)
+# 型の検査と IDE が定義に飛べるよう, 公開の名前を読む
 if TYPE_CHECKING:
     from ml_found.search.formulas import (
         FormulaChoice, FormulaResult, FormulaSearch, find_formula
@@ -14,9 +13,7 @@ if TYPE_CHECKING:
     )
     from ml_found.search.variables import KIND_NAMES, check_variables
 
-# パッケージの公開の名前と, その名前を持つモジュール. 読むのは初めて使う
-# とき (決めるものの書き方だけを確認する画面が, PyTorch を読まずに
-# 使えるように)
+# 公開の名前と, その名前を持つモジュール. 初めて使うときに読む
 SOURCES = {
     "FormulaChoice": "ml_found.search.formulas",
     "FormulaResult": "ml_found.search.formulas",

@@ -98,8 +98,7 @@ def average_precision(scores: Any, labels: Any) -> float:
     Returns
     ----------
     value: float
-        同点の行を 1 つのしきい値にまとめ, 補間せずに数えた平均の precision.
-        正解の異常が無い場合は 0
+        補間せずに数えた平均の precision, 正解の異常が無い場合は 0
     """
     # 入力の確認と同点のまとまり
     scores, labels = to_vectors(scores, labels)
@@ -131,8 +130,7 @@ def precision_at_k(scores: Any, labels: Any, k: int) -> float:
     Returns
     ----------
     value: float
-        上位 K 件のうちの異常の割合. K 件目の境の同点の行は,
-        残りの枠の数だけを同点の行の中の異常の割合で数える
+        上位 K 件のうちの異常の割合
     """
     # K の確認
     if isinstance(k, bool):

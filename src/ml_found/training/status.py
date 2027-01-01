@@ -14,8 +14,7 @@ from ml_found.experiment.run_names import (  # noqa: F401 (名前の表の公開
 )
 from ml_found.utils.files import read_plain_file
 
-# 実験の状態を書くファイルの形式のバージョン (項目の意味を変えるか消す場合と,
-# 実験のディレクトリの他のファイルの形を変える場合に上げる. docs/FORMAT.md)
+# 実験の状態を書くファイルの形式のバージョン (docs/FORMAT.md)
 FORMAT_VERSION = 1
 
 # 学習を止めてほしい場合に置くファイルの名前
@@ -60,15 +59,13 @@ def write_json(path: Path, data: dict, sync: bool = False) -> None:
     data: dict
         書き込む内容
     sync: bool = False
-        置き換えの前にディスクに書き出すか (開始と終了の状態のように,
-        電源が落ちても残したい場合だけ. 書き出しは 1 回 0.4 ms ほどかかる)
+        置き換えの前にディスクに書き出すか
 
     Returns
     ----------
     None
     """
-    # 一時ファイルに書いてから置き換え, 読み手が読むのは古いか新しいかのどちらか
-    # 失敗した場合は一時ファイルの削除
+    # 一時ファイルに書いてから置き換え (失敗した場合は一時ファイルを削除)
     temp = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -105,8 +102,7 @@ class RunStatus:
         # 前の fit までの所要時間 (fit を呼び直した続きの学習で足す分)
         self.duration_base = 0.0
 
-        # 最後に run.json を書いた時刻 (エポックごとの更新の間隔の確保に使用) と,
-        # 間隔の中で書かずに残した更新があるかの目印
+        # 最後に run.json を書いた時刻と, 書かずに残した更新があるかの目印
         self.last_update = -math.inf
         self.pending = False
 
@@ -152,8 +148,7 @@ class RunStatus:
         Parameters
         ----------
         planned_epochs: int
-            予定のエポック数 (trainer.epochs. fit を呼び直した場合は前の
-            fit までを含めた数)
+            予定のエポック数
         start_epoch: int
             最初のエポック, 再開した場合と fit を呼び直した場合は 2 以上
         monitor: str
@@ -167,15 +162,10 @@ class RunStatus:
         select_best: bool = True
             監視する指標でベストモデルを選ぶかどうか
         continue_run: bool = False
-            同じ Trainer で fit を呼び直した続きの学習かどうか. True の場合は,
-            前の fit の開始時刻, 終えたエポック数, ベストモデルを引き継ぎ,
-            所要時間は前の fit までの分に足す
+            同じ Trainer で fit を呼び直した続きの学習かどうか
         optimizers: Optional[list] = None
-            Optimizer ごとの name (名前付きの場合の名前, 1 つの場合は None),
-            optimizer (クラスの名前), modules (担当する部分, 1 つの場合は
-            None), scheduler (クラスの名前, 使わない場合は None),
-            scheduler_params (Scheduler の主な引数, 使わない場合は None) の
-            辞書のリスト. Trainer を作れなかった場合は None
+            Optimizer ごとの name, optimizer, modules, scheduler,
+            scheduler_params の辞書のリスト, 作れなかった場合は None
 
         Returns
         ----------
@@ -221,8 +211,7 @@ class RunStatus:
         """
         run.json の項目を更新する関数
 
-        1 エポックが短い学習の邪魔にならないように, 進み具合と同じ間隔より
-        短い間は内容だけを更新し, ファイルには次の書き込みでまとめて書く
+        間隔より短い間は内容だけを更新し, 次の書き込みでまとめて書く
 
         Parameters
         ----------
@@ -265,7 +254,6 @@ class RunStatus:
         None
         """
         # 終わった状態は間隔に関係なく, ディスクまで書き出し
-        # (学習を始める前に呼ばれた場合は run.json を書かない)
         if self.data:
             self.data.update(
                 status=status, finished_at=now_iso(),
@@ -308,8 +296,7 @@ class RunStatus:
         force: bool = False
             間隔に関係なく書く場合は True
         stage: str = "batches"
-            フェーズの中の段階. batches (バッチを回している) か epoch_end
-            (エポックの終わりの処理. FID など高価な評価が入りうる)
+            フェーズの中の段階, batches か epoch_end
 
         Returns
         ----------
@@ -350,11 +337,9 @@ class RunStatus:
         Returns
         ----------
         requested: bool
-            実験のディレクトリに STOP があるかどうか (リンク, ディレクトリ,
-            FIFO なども要求があるもの)
+            実験のディレクトリに STOP があるかどうか
         """
-        # 毎エポック確かめるので, 開かずにリンクを辿らずに調べるだけ
-        # (FIFO でも止まらず, リンクの先も読まない)
+        # 毎エポック確かめるので, 開かずに調べるだけ (FIFO でも止まらない)
         requested = os.path.lexists(self.run_dir / STOP_FILE)
 
         return requested
@@ -373,16 +358,13 @@ class RunStatus:
         ----------
         requested: bool
             STOP の普通のファイルに now と書かれているかどうか
-            (リンク, 普通でないファイル, MAX_STOP_BYTES を超えるファイルは
-            読まずに now でないものとし, エポックの区切りで止める)
         """
         now = time.monotonic()
         if now - self.last_stop_check < self.progress_interval:
             return False
         self.last_stop_check = now
 
-        # 書きかけ, 読まないファイル, 読めない場合は, 要求が無いものとして
-        # 扱い
+        # 読めない場合は要求が無いものとして扱う
         content = read_plain_file(self.run_dir, STOP_FILE, MAX_STOP_BYTES)
         if content is None:
             return False
@@ -407,7 +389,7 @@ def error_text(error: BaseException) -> str:
     Returns
     ----------
     text: str
-        「型の名前: メッセージ」, キーボードの割り込みは fit と同じく型の名前だけ
+        「型の名前: メッセージ」, 割り込みは型の名前だけ
     """
     if isinstance(error, KeyboardInterrupt):
         text = "KeyboardInterrupt"
@@ -429,11 +411,9 @@ def read_run_status(run_dir: Path) -> Optional[dict]:
     Returns
     ----------
     data: Optional[dict]
-        run.json の内容, 無いか読めない場合は None (リンク, 普通でない
-        ファイル, MAX_RUN_BYTES を超えるファイルも読めないもの)
+        run.json の内容, 無いか読めない場合は None
     """
-    # run.json は置き換えで書くので, 読めない場合は書かれていないものとして
-    # 扱い (実験の外を読まず, FIFO で止まらないため)
+    # 読めない場合は書かれていないものとして扱う (FIFO で止まらないため)
     content = read_plain_file(Path(run_dir), "run.json", MAX_RUN_BYTES)
     if content is None:
         return None
@@ -508,7 +488,7 @@ def record_unfinished(
     ----------
     None
     """
-    # 所要時間は開始時刻から求め, 読めない場合は分からないものとして扱い
+    # 所要時間は開始時刻から求め, 読めない場合は分からないものとする
     finished = datetime.now().astimezone()
     try:
         started = datetime.fromisoformat(data["started_at"])

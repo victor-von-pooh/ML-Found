@@ -1,5 +1,5 @@
-# モデルを組み立てる前に, そのモデルに渡す値を計算する. 公開のモデルの特徴の数
-# のように, 計算してみるまで分からない大きさから, 受け取るモデルの形を決める
+# モデルを組み立てる前に, そのモデルに渡す値を計算する部分 (計算するまで分からな
+# い大きさからモデルの形を決めるため)
 from typing import Any, Mapping, Optional
 
 import torch
@@ -17,8 +17,7 @@ from ml_modelcontrol.formula.compute import compute, tensor_of
 from ml_modelcontrol.formula.scope import Scope
 from ml_modelcontrol.formula.syntax import FormulaError, parse_formula
 
-# 計算に使う件数 (1 件だけでは, 件をまたぐ計算の結果が 0 の割り算になることが
-# ある)
+# 計算に使う件数 (1 件では件をまたぐ計算が 0 の割り算になることがある)
 ROWS = 2
 
 
@@ -37,10 +36,9 @@ def sample_value(
     formula: str
         計算する式 (途中の量の名前だけでもよい)
     networks: Optional[Mapping[str, nn.Module]] = None
-        名前から, 組み立て終えたモデル (この式が使うものだけでよい. 重みと状態
-        は変えない)
+        名前から, 組み立て終えたモデル (重みと状態は変えない)
     tensors: Optional[Mapping[str, Mapping]] = None
-        分割の名前から, 名前を付けたデータ (データを使わない課題なら None)
+        分割の名前から, 名前を付けたデータ (無ければ None)
 
     Returns
     ----------

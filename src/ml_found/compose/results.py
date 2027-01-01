@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from ml_found.compose.composer import Composer
     from ml_found.experiment import Experiment
 
-# 解の表に書く行の数の上限 (全ての値は solution.json に書く)
+# 解の表に書く行の数の上限
 SOLUTION_ROWS = 200
 
 # 図にする, モデルの出力の列と繰り返しの状態の列の数の上限
@@ -92,8 +92,7 @@ def save_results(
     rates: str = ""
         評価の説明だけに足す, 学習率の文
     epoch: Optional[int] = None
-        測った重みのエポック (None なら最良の時点. 学習を始めた解を答えにした課
-        題では 0)
+        測った重みのエポック (None なら最良の時点)
 
     Returns
     ----------
@@ -102,7 +101,7 @@ def save_results(
     composition, experiment = composer.composition, composer.experiment
     epoch = measured_epoch(composer, epoch)
 
-    # 式ごとの値. scale は学習の前に測った条件の値の散らばり
+    # 式ごとの値
     scales = {name: float(multiplier.spread) for name, multiplier
               in getattr(composer.model, "pressures", {}).items()}
     rows = [
@@ -115,7 +114,7 @@ def save_results(
          "scale": scales.get(name)}
         for name, term in composition.terms.items()
     ]
-    # 値は重みを掛ける前のものなので, 重みのある課題では, 重みも並べる
+    # 値は重みを掛ける前のものなので, 重みも並べる
     weights = {name: term.weight for name, term in composition.terms.items()}
     weighed = any(weight != 1 for weight in weights.values())
     if weighed:
@@ -165,7 +164,7 @@ def measured_epoch(composer: "Composer", epoch: Optional[int] = None) -> int:
     Returns
     ----------
     epoch: int
-        エポック. 最良の時点を選ばない課題では, 最後のエポック
+        エポック
     """
     if epoch is None:
         epoch = composer.checkpoint.best_epoch or len(composer.history.records)
@@ -184,7 +183,7 @@ def save_measures(
     Parameters
     ----------
     composition: Composition
-        並べた行 (測る式のあるもの)
+        並べた行
     experiment: Experiment
         実験
     split: str
@@ -196,7 +195,7 @@ def save_measures(
     note: str = ""
         説明に足す, 結果の読み方の文
     before: Optional[Mapping] = None
-        測る式の名前から, 比べる相手の値 (比べる相手が無ければ None)
+        測る式の名前から, 比べる相手の値 (無ければ None)
     rival: Optional[str] = None
         比べる相手の名前
 
@@ -211,8 +210,7 @@ def save_measures(
             row[f"{name}_baseline"] = before[name]
         if name in known:
             row[f"{name}_known"] = known[name]
-        # 向きの無い値 (使ったお金など) は, 読む側が良し悪しを決めないように,
-        # 向きは残さない
+        # 向きの無い値は, 読む側が良し悪しを決めないように残さない
         if item.get("better"):
             better[name] = item["better"]
     save_evaluation(experiment, "measures", row, split, baseline=rival,
@@ -227,16 +225,14 @@ def save_moving(
     動いているか, 良くなり続けている途中で学習が終わった値を, 評価の表に書く関
     数
 
-    説明の文と同じ中身を, 結果を読む側が文を読まずに使えるようにする. 途中でな
-    ければ, 表を書かない
+    結果を読む側が, 説明の文を読まずに同じ中身を使えるようにする
 
     Parameters
     ----------
     composer: Composer
         学習を終えた Composer
     rows: Sequence[dict[str, Any]]
-        値の行 (moving_ending, unsettled_ending, drifting_ending,
-        growing_ending のどれかの結果)
+        値の行
 
     Returns
     ----------
@@ -268,7 +264,7 @@ def save_another(
     composer: Composer
         学習を終えた Composer
     rows: Sequence[dict[str, Any]]
-        値の行 (another_answer の結果)
+        値の行
 
     Returns
     ----------
@@ -298,7 +294,7 @@ def save_unmoved(
     composer: Composer
         学習を終えた Composer
     rows: Sequence[dict[str, Any]]
-        値の行 (unmoved_values の結果. 無ければ, 表を書かない)
+        値の行
 
     Returns
     ----------
@@ -324,14 +320,14 @@ def save_starts(
     """
     始めの値の違う組ごとの値を, 評価の表に書く関数
 
-    どの組も同じ答えに届いたか, ばらついたかを見られるようにする
+    どの組も同じ答えに届いたか, ばらついたかを見られるように
 
     Parameters
     ----------
     composer: Composer
         学習を終えた Composer
     found: Mapping[str, Any]
-        組ごとの値 (Composer.choose_start の結果)
+        組ごとの値
     epoch: Optional[int] = None
         測った重みのエポック (None なら最良の時点)
 
@@ -345,7 +341,7 @@ def save_starts(
         "chosen": [index == leader for index in range(count)],
         "total": found["total"], "worst": found["worst"]
     }
-    # 測る式の名前が表の列と同じなら, 見分けられるように言葉を足す
+    # 表の列と同じ名前の測る式には, 見分けられるように言葉を足す
     for name in composer.composition.measures:
         values = found.get(f"measure/{name}")
         if values is not None:
@@ -361,7 +357,7 @@ def save_starts(
         better={"total": "lower", "worst": "lower"}
     )
 
-    # 組ごとの答えがそろったかを, 学習のログにも書く
+    # 答えがそろったかを, 学習のログにも書く
     terms = [term.formula.relation for term
              in composer.composition.terms.values()]
     best = composer.composition.settings["best"]
@@ -407,7 +403,7 @@ def save_solution(
     first = first_number(unknowns.settings)
     for name, value in unknowns.actual().items():
         value = value.detach().cpu()
-        # 整数と, するかしないかは式では小数で計算するので整数に直す
+        # 式では小数で計算するので, 整数に直す
         if kind_of(unknowns.settings[name]) in ("integer", "binary"):
             value = value.long()
         parts = (
@@ -419,7 +415,7 @@ def save_solution(
              for key, part in parts.items()} if value.is_complex()
             else value.tolist()
         )
-        # 行か列か, 番号が指すものに名前を付けた値はその名前の表にする
+        # 名前を付けた値は, その名前の表にする
         if is_labeled(unknowns.settings[name]):
             tables[name] = labeled_columns(name, unknowns.settings[name],
                                            value, first)
@@ -439,7 +435,7 @@ def save_solution(
                     encoding="utf-8")
     save_labeled(unknowns, experiment, split, tables, note)
 
-    # 1 つの表に並べる. ほかの値と同じ見出しには, 求める値の名前を足す
+    # 1 つの表に並べ, 同じ見出しには求める値の名前を足す
     counts = Counter(title for table in tables.values() for title in table)
     columns = {
         title if counts[title] == 1 and title != "index"
@@ -468,7 +464,7 @@ def plain_list(values: Union[torch.Tensor, list]) -> list:
     Parameters
     ----------
     values: Union[torch.Tensor, list]
-        1 列の値か, 行の名前
+        1 列の値
 
     Returns
     ----------
@@ -485,8 +481,7 @@ def save_labeled(
     tables: Mapping[str, Mapping], note: str = ""
 ) -> None:
     """
-    行か列か, 番号が指すものに名前を付けた求める値を, 画面から受け取れる CSV に
-    残す関数
+    名前を付けた求める値を, 画面から受け取れる CSV に残す関数
 
     Parameters
     ----------
@@ -532,9 +527,7 @@ def file_labels(names: Iterable[str]) -> dict[str, str]:
     """
     モデルと状態の名前を, 結果のファイルの名前に使える字にする関数
 
-    ファイルの名前は英数字と記号だけで, 日本語などの名前は使えない. 大文字と
-    小文字だけが違う名前は Mac と Windows では同じファイルになる. 元の名前
-    は評価と見本の説明に書く
+    大文字と小文字だけが違う名前は, Mac と Windows で同じファイルになる
 
     Parameters
     ----------
@@ -544,9 +537,7 @@ def file_labels(names: Iterable[str]) -> dict[str, str]:
     Returns
     ----------
     labels: dict[str, str]
-        名前から, ファイルの名前に使う字. 英数字だけで, 小文字にそろえても
-        重ならない名前はそのまま, ほかは 1 から数えた順番 (名前は数字で始まら
-        ないので, 重ならない)
+        名前から, ファイルの名前に使う字か, 1 から数えた順番
     """
     names = list(names)
     counts = Counter(name.lower() for name in names)
@@ -565,9 +556,7 @@ def save_fields(
     """
     座標だけを受け取るモデルの出力を, 座標の範囲で図か曲線にして書く関数
 
-    座標が 1 つなら曲線, 2 つ以上なら始めの 2 つを軸にした画像 (残りの座標は
-    範囲の真ん中). 1 点の値が画像や立体になるモデルは図にしない. 計算の途中の
-    値だけでメモリが足りなくなるので, 格子の点を渡す前に 1 点で見る
+    座標が 1 つなら曲線, 2 つ以上なら始めの 2 つを軸にした画像にする
 
     Parameters
     ----------
@@ -603,8 +592,7 @@ def save_fields(
         if not columns:
             continue
 
-        # 答えが数でも, 途中で画像などを作るモデルでは, 点を分けて計算する. 1 点で
-        # 計算した大きさだけで分けないと決まるモデルは, 2 点では試さない
+        # 途中で画像などを作るモデルでは, 点を分けて計算する
         if one.load().room * count > HELD:
             with Weight() as two:
                 columns_at(composition, composer, name, points, 0, 2)
@@ -677,8 +665,7 @@ def named_outputs(
     Returns
     ----------
     outputs: dict[str, torch.Tensor]
-        名前から出力. 式の側で付けた名前が無い出力はモデルの定義の名前か, 番
-        号で呼ぶ形 (u[1] など)
+        名前から出力
     """
     value = scope[name]
     if not isinstance(value, Outputs):
@@ -706,8 +693,7 @@ def field_columns(
     Returns
     ----------
     columns: list[tuple[str, torch.Tensor]]
-        題と, 点ごとの 1 つの値 (1 つの出力につき FIELD_COLUMNS 列まで. 点
-        ごとの値が並びでない出力は除く)
+        題と, 点ごとの 1 つの値 (1 つの出力につき FIELD_COLUMNS 列まで)
     """
     columns = []
     for name, value in outputs.items():

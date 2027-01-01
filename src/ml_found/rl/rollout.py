@@ -23,8 +23,7 @@ BIT_GENERATORS = {
     "SFC64": np.random.SFC64
 }
 
-# 観測と報酬の正規化の Wrapper (NormalizeObservation, NormalizeReward) が
-# 持つ, エピソードを越えて続く統計の属性
+# 観測と報酬の正規化の Wrapper が持つ, 続く統計の属性
 RUNNING_STATS = ("obs_rms", "return_rms")
 
 # 状態を持つが戻せない Gymnasium の Wrapper と, 戻せない状態
@@ -34,19 +33,15 @@ UNSAVED_WRAPPERS = {
     )
 }
 
-# 連続の行動の方策の対数の標準偏差の範囲 (発散して inf や nan にしないため.
-# 標準偏差に掛ける action_scale がある場合は, 掛ける前の値の範囲)
+# 連続の行動の方策の対数の標準偏差の範囲 (inf や nan にしないため)
 LOG_STD_MIN = -20.0
 LOG_STD_MAX = 2.0
 
-# 学習が進みやすい, 始めの標準偏差に対する行動の範囲の半分の幅の倍率. 倍率が
-# MIN_REACH より小さいと試した行動のほとんどが範囲の端になり, MAX_REACH より
-# 大きいと範囲の一部しか試さない
+# 学習が進みやすい, 始めの標準偏差に対する範囲の半分の幅の倍率
 MIN_REACH = 1.0
 MAX_REACH = 10.0
 
-# 始めの平均が, 標準偏差の何倍より範囲から離れていると, 試した行動がほとんど
-# 範囲に入らないか
+# 始めの平均が範囲から離れすぎているかを測る, 標準偏差の倍率
 MAX_AWAY = 3.0
 
 
@@ -95,7 +90,7 @@ def behavior_probs(
     Parameters
     ----------
     logits: torch.Tensor
-        方策のモデルの出力 (行動ごとのスコア. 最後の次元が行動)
+        方策のモデルの出力 (行動ごとのスコア)
     exploration: Exploration
         探索の設定
 
@@ -131,9 +126,7 @@ def model_scores(model: nn.Module, observation: Any) -> torch.Tensor:
     output: torch.Tensor
         1 件分の出力 (discrete なら行動ごとのスコア, box なら行動の平均)
     """
-    # モデルと同じデバイスで, 推論モードにして勾配を記録せずに計算
-    # (1 件の観測の BatchNorm と, Dropout の違いで確率がずれるのを避ける
-    # ため. 元のモードに復帰)
+    # BatchNorm と Dropout で確率がずれないよう, 推論モードで計算
     device = model_device(model)
     obs = torch.as_tensor(
         np.asarray(observation, dtype=np.float32), device=device
@@ -153,26 +146,20 @@ def gaussian_std(model: nn.Module, size: int) -> torch.Tensor:
     """
     連続の行動の方策の標準偏差を, モデルの log_std から求める関数
 
-    行動の範囲が -1 から 1 でない環境では, モデルが平均を元の単位の範囲に
-    広げて返し, 範囲の半分の幅を action_scale に, 真ん中を action_center に
-    持つと, 標準偏差も同じ幅に広がる (真ん中は計算には使わず, 範囲の違うモデル
-    の重みを読んだことを見つけるために持つ). 行動は元の単位のままなので, 環境
-    と, 書き出した方策を読む側は変えずに使える
+    モデルが平均を範囲に広げて返し, 範囲の半分の幅を action_scale に持つ
+    環境では, 標準偏差も同じ幅に広げる
 
     Parameters
     ----------
     model: nn.Module
-        log_std (行動の要素ごとか 1 つの対数の標準偏差) を持つモデル.
-        action_scale (要素ごとか 1 つの, 標準偏差に掛ける幅のバッファ) が
-        あれば掛ける
+        log_std を持つモデル. action_scale があれば掛ける
     size: int
         行動の要素の数
 
     Returns
     ----------
     std: torch.Tensor
-        要素が size 個の, 行動と同じ単位の標準偏差 (log_std の値は
-        LOG_STD_MIN 以上 LOG_STD_MAX 以下に制限し, 勾配は制限せずに通す)
+        要素が size 個の, 行動と同じ単位の標準偏差
     """
     # log_std の無いモデルと, 要素の数が合わない log_std はエラー
     if not isinstance(getattr(model, "log_std", None), torch.Tensor):
@@ -187,9 +174,7 @@ def gaussian_std(model: nn.Module, size: int) -> torch.Tensor:
             f"{size} にしてください。"
         )
 
-    # 発散して標準偏差が 0 か無限大にならないように, 値は決めた範囲に制限
-    # 勾配はそのまま通し (範囲の外に出た log_std も更新で戻れるように).
-    # 値は 0 の差だけを足すので, 大きな値や無限大でも桁落ちと nan は無し
+    # 標準偏差が 0 か無限大にならないよう範囲に制限 (勾配はそのまま通す)
     clamped = log_std.clamp(LOG_STD_MIN, LOG_STD_MAX)
     log_std = clamped.detach() + (
         log_std - log_std.detach()
@@ -224,9 +209,9 @@ def select_action(
     observation: Any
         環境の観測
     exploration: Exploration
-        探索の設定 (greedy の場合は使わない)
+        探索の設定
     greedy: bool
-        最もスコアの高い行動を選ぶ場合は True (評価のエピソード)
+        最もスコアの高い行動を選ぶ場合は True
 
     Returns
     ----------
@@ -262,14 +247,14 @@ def select_box_action(
     observation: Any
         環境の観測
     exploration: Exploration
-        探索の設定 (温度を標準偏差に掛ける. greedy の場合は使わない)
+        探索の設定 (温度を標準偏差に掛ける)
     greedy: bool
-        平均の行動を選ぶ場合は True (評価のエピソード)
+        平均の行動を選ぶ場合は True
 
     Returns
     ----------
     action: np.ndarray
-        選んだ行動 (平らな float32. 空間の範囲で clip する前の値)
+        選んだ行動 (clip する前の値)
     log_prob: float
         その行動を選んだ確率密度の対数 (greedy の場合は 0)
     """
@@ -300,7 +285,7 @@ def to_env_action(action: Any, space: Any) -> Any:
     action: Any
         選んだ行動 (番号か, 平らな連続の行動)
     space: Any
-        行動の空間 (box の場合は low, high, shape を持つ)
+        行動の空間
 
     Returns
     ----------
@@ -312,7 +297,7 @@ def to_env_action(action: Any, space: Any) -> Any:
         env_action = action
         return env_action
 
-    # 要素の数の確認と, 空間の範囲 (書き出しの守りの範囲の外側) での clip
+    # 要素の数の確認と, 空間の範囲での clip
     low = np.asarray(space.low, dtype=np.float64).reshape(-1)
     high = np.asarray(space.high, dtype=np.float64).reshape(-1)
     if np.size(action) != low.size:
@@ -358,12 +343,12 @@ def is_violation(info: Any, safety_key: Optional[str]) -> bool:
     info: Any
         環境の step が返した info
     safety_key: Optional[str]
-        違反を表す info のキー, None の場合は数えない
+        違反を表す info のキー
 
     Returns
     ----------
     violated: bool
-        値が 0 より大きい (True を含む) 場合は True
+        値が 0 より大きい場合は True
     """
     # キーが無い場合と数えない設定は違反なし
     if safety_key is None or not isinstance(info, dict):
@@ -388,8 +373,7 @@ def run_episode(
     Parameters
     ----------
     env: Any
-        reset(seed=...) が (観測, info) を, step(行動) が (観測, 報酬,
-        終了, 打ち切り, info) を返す環境
+        Gymnasium の形の環境
     model: nn.Module
         方策のモデル
     buffer: ExperienceBuffer
@@ -399,18 +383,17 @@ def run_episode(
     greedy: bool
         最もスコアの高い行動を選ぶ場合は True
     seed: Optional[int]
-        reset に渡す乱数の種, None の場合は環境の乱数の続き
+        reset に渡す乱数の種
     max_steps: Optional[int]
-        1 エピソードの歩数の上限, None の場合は環境に任せる
+        1 エピソードの歩数の上限
     safety_key: Optional[str]
         安全の違反を表す info のキー
     success_key: Optional[str]
-        成功を表す info のキー (最後の歩の値を読む)
+        成功を表す info のキー
     kind: str = "discrete"
         行動の空間の種類 (discrete か box)
     trajectory: Optional[Trajectory] = None
-        1 歩ごとの観測, 環境に渡した行動, 報酬, 終わったかを記録する軌跡,
-        None の場合は記録しない
+        1 歩ごとに記録する軌跡
     episode: int = 0
         軌跡に書くエピソードの番号
 
@@ -457,8 +440,7 @@ def run_episode(
         limited = max_steps is not None and steps >= max_steps
         done = ended or bool(truncated) or limited
 
-        # 軌跡には行動の前の観測と, 環境に渡した (clip した) 行動を記録.
-        # 歩数の上限で切った歩も打ち切り
+        # 軌跡には行動の前の観測と, 環境に渡した行動を記録
         if trajectory is not None:
             trajectory.add(
                 observation, env_action, float(reward), ended,
@@ -499,8 +481,7 @@ def action_kind(env: Any) -> str:
         kind = "discrete"
         return kind
 
-    # 0 から始まる Discrete (MultiBinary なども n を持つので, 形が () で
-    # あることも確認)
+    # 0 から始まる Discrete (MultiBinary と分けるため形も確認)
     shape = tuple(getattr(space, "shape", ()) or ())
     if isinstance(getattr(space, "n", None), (int, np.integer)):
         if shape != ():
@@ -559,8 +540,7 @@ def check_box_model(model: nn.Module, exploration: Exploration) -> None:
             f"で標準偏差を広げます): {exploration.epsilon}"
         )
 
-    # 行動を広げる幅と真ん中は, 学習では動かない数. 重みのファイルに残す
-    # (範囲の違うモデルの重みを読んだことを, 読むときに見つけるため)
+    # 行動を広げる幅と真ん中は, 学習では動かさず重みのファイルに残す
     scale = getattr(model, ACTION_SCALE, None)
     if scale is None:
         return
@@ -594,8 +574,7 @@ def range_messages(
     """
     学習を始める前の方策が, 環境の行動の範囲に合っているかを調べる関数
 
-    合っていないと, エラーにならずに報酬が上がらないため. 調べるだけなので,
-    始めの行動を計算できないときは何も返さず, 乱数の状態も元に戻す
+    合っていないと, エラーにならずに報酬が上がらないため
 
     Parameters
     ----------
@@ -611,9 +590,7 @@ def range_messages(
     messages: list[str]
         合っていない要素と, 直し方の文 (合っていれば空)
     """
-    # 観測が数の配列の環境だけ, 値が全て 0 の観測で始めの行動を計算 (環境の
-    # 乱数を進めないように, 環境は動かさない). 環境に書いた観測の形が実際と違
-    # う場合や, 全て 0 の観測だけ計算できないモデルは, 学習は進むので止めない
+    # 環境の乱数を進めないよう, 全て 0 の観測で始めの行動を計算
     shape = getattr(getattr(env, "observation_space", None), "shape", None)
     if shape is None:
         return []
@@ -632,10 +609,7 @@ def range_messages(
             exploration.temperature
         )
 
-    # 範囲の半分の幅が標準偏差の何倍かと, 平均が範囲の外に大きく離れているか
-    # の確認. 幅は両側に端がある要素だけで比べ, 上と下の端が同じ要素はどの
-    # 行動を選んでも変わらないので調べない. 範囲に広げるモデルの始めの倍率は
-    # ちょうど 1 なので, 計算の誤差は見逃す
+    # 範囲の半分の幅が標準偏差の何倍かと, 平均が離れていないかの確認
     reach = (high - low) / 2
     closed = np.isfinite(reach) & (reach > 0)
     small = closed & (reach > MAX_REACH * std)
@@ -695,8 +669,7 @@ def action_ends(space: Any) -> tuple[np.ndarray, np.ndarray]:
     Returns
     ----------
     low: np.ndarray
-        下の端. 端の無い要素と, 端の代わりに float32 の最大の値を書いた要素は
-        -inf
+        下の端 (端の無い要素は -inf)
     high: np.ndarray
         上の端 (端の無い要素は inf)
     """
@@ -900,7 +873,7 @@ def env_layers(env: Any) -> list[Any]:
     layers: list[Any]
         外側から順の層 (最後は unwrapped. 同じものは 1 回だけ)
     """
-    # .env を辿り, 最後に unwrapped (辿れなかった場合) を追加
+    # .env を辿り, 最後に unwrapped を追加
     layers: list[Any] = []
     current = env
     while current is not None and all(
@@ -919,8 +892,7 @@ def vars_of(value: Any) -> dict:
     """
     オブジェクトが自分で持つ属性の辞書を返す関数
 
-    古い Gymnasium の Wrapper は属性を中の環境から転送するので, 転送で
-    中の層の属性を外の層のものと取り違えないように, 自分の属性だけを見る
+    古い Gymnasium の Wrapper は属性を転送するので, 自分の属性だけを見る
 
     Parameters
     ----------
@@ -942,8 +914,7 @@ def vars_of(value: Any) -> dict:
 
 def has_state_hooks(layer: Any) -> bool:
     """
-    層が状態を保存して戻す入口 (state_dict と load_state_dict) を持つかを
-    判定する関数
+    層が状態を保存して戻す入口を持つかを判定する関数
 
     Parameters
     ----------
@@ -955,8 +926,7 @@ def has_state_hooks(layer: Any) -> bool:
     stateful: bool
         クラスか自分の属性に両方のメソッドを持つ場合は True
     """
-    # 古い Gymnasium の転送で中の層のメソッドを拾わないように,
-    # クラスと自分の属性だけを確認
+    # 中の層のメソッドを拾わないよう, クラスと自分の属性だけを確認
     stateful = all(
         callable(vars_of(layer).get(name, getattr(type(layer), name, None)))
         for name in ("state_dict", "load_state_dict")
@@ -967,8 +937,7 @@ def has_state_hooks(layer: Any) -> bool:
 
 def running_stats(layer: Any) -> Optional[dict]:
     """
-    観測や報酬の正規化の Wrapper (NormalizeObservation など) が持つ統計を
-    写す関数
+    観測や報酬の正規化の Wrapper が持つ統計を写す関数
 
     Parameters
     ----------
@@ -978,8 +947,7 @@ def running_stats(layer: Any) -> Optional[dict]:
     Returns
     ----------
     state: Optional[dict]
-        RUNNING_STATS の属性ごとの mean, var, count と, 報酬の割引の和
-        (discounted_reward), 統計を持たない層は None
+        属性ごとの mean, var, count と discounted_reward, 無ければ None
     """
     # mean, var, count を持つ統計だけを写す
     attributes = vars_of(layer)
@@ -1044,8 +1012,7 @@ def stateful_layers(env: Any) -> dict[int, tuple[Any, str]]:
     Returns
     ----------
     layers: dict[int, tuple[Any, str]]
-        深さごとの層と種類 (state_dict を持つ層は state_dict, 正規化の
-        統計を持つ層は running_stats)
+        深さごとの層と種類 (state_dict か running_stats)
     """
     # 自分の入口を持つ層を優先し, 無ければ正規化の統計を持つ層
     layers = {}
@@ -1060,8 +1027,7 @@ def stateful_layers(env: Any) -> dict[int, tuple[Any, str]]:
 
 def save_env_state(env: Any) -> list[dict]:
     """
-    環境の層が持つエピソードを越えて続く状態を, チェックポイントに保存できる
-    形で返す関数
+    環境の層が持つ, エピソードを越えて続く状態を返す関数
 
     Parameters
     ----------
@@ -1071,8 +1037,7 @@ def save_env_state(env: Any) -> list[dict]:
     Returns
     ----------
     states: list[dict]
-        状態を持つ層ごとの深さ (外側から 0), クラスの名前, 種類, 状態
-        (NumPy の配列は保存できる形), 無い場合は空
+        層ごとの depth, name, kind, state
     """
     # 層ごとに状態を取り出し, 保存できない型はエラー
     states = []
@@ -1101,7 +1066,7 @@ def load_env_state(env: Any, states: Optional[list]) -> list[str]:
     env: Any
         Gymnasium の形の環境
     states: Optional[list]
-        save_env_state の値, 保存しなかった場合は None
+        save_env_state の値
 
     Returns
     ----------
@@ -1127,7 +1092,7 @@ def load_env_state(env: Any, states: Optional[list]) -> list[str]:
                 load_running_stats(layer, value)
             continue
 
-        # 片方にしか無い (か, 層が違う) 状態の通知
+        # 片方にしか無い状態の通知
         if layer is not None:
             messages.append(
                 f"再開元に環境の {name} の状態が無いので、その状態は戻しません。"
@@ -1161,8 +1126,7 @@ def runs_together(env: Any) -> bool:
     Returns
     ----------
     together: bool
-        クラスが run_episodes を持つ (式で書いた環境) なら True. Wrapper で包む
-        と, Wrapper の変換を通すために 1 つずつ進める
+        クラスが run_episodes を持つなら True
     """
     together = callable(getattr(type(env), "run_episodes", None))
 
@@ -1242,7 +1206,7 @@ class RolloutLoader:
         Returns
         ----------
         seed: Optional[int]
-            最初の reset だけ種, その後は None (環境の乱数の続き)
+            最初の reset だけ種, その後は None
         """
         # 最初だけ種を渡して, 後は環境の乱数を続けて使用
         seed = None if self.seeded else self.seed
@@ -1261,8 +1225,7 @@ class RolloutLoader:
         Returns
         ----------
         messages: list[str]
-            range_messages の文 (番号で選ぶ行動では空. Trainer が警告して
-            train.log に残す)
+            range_messages の文 (番号で選ぶ行動では空)
         """
         # 行動の範囲があるのは連続の行動だけ
         messages = [] if self.kind != "box" else range_messages(
@@ -1275,10 +1238,7 @@ class RolloutLoader:
         """
         再開で戻すための, loader と環境の状態を返す関数
 
-        エピソードは途中で止めずにエポックを区切るので, エポックの終わりの
-        環境はエピソードの間にある (次は reset). そのため環境の中の物理の
-        状態は持たず, reset に使う環境の乱数と, 環境の層 (Wrapper と中の
-        環境) が持つエピソードを越えて続く状態を持つ
+        環境はエピソードの間にあるので, 環境の乱数と層の状態だけを持つ
 
         Parameters
         ----------
@@ -1287,11 +1247,9 @@ class RolloutLoader:
         Returns
         ----------
         state: dict
-            種を渡したかの目印, 探索の設定, 環境の乱数 (np_random) の状態,
-            環境の層の状態 (save_env_state. チェックポイントに安全に保存
-            できる形)
+            seeded, exploration, np_random, env
         """
-        # 環境の乱数は reset した後だけ (前は種を渡す最初の reset から)
+        # 環境の乱数は reset した後だけ
         rng = env_rng(self.env) if self.seeded else None
         rng_state = (
             None if rng is None
@@ -1325,8 +1283,7 @@ class RolloutLoader:
         Returns
         ----------
         messages: list[str]
-            戻せなかった状態と, 再開元の値で上書きした設定についての警告の文
-            (Trainer が警告して train.log に残す)
+            戻せなかった状態と, 上書きした設定についての警告の文
         """
         # 種を渡したかの目印と, 環境の乱数の復元
         messages = []
@@ -1346,7 +1303,7 @@ class RolloutLoader:
                 "unwrapped で中の環境を返してください。"
             )
 
-        # 探索の設定は登録した関数で差し替えた値も続くように再開元のもの
+        # 探索の設定は再開元のものを続ける
         saved = state.get("exploration")
         if saved is not None:
             exploration = Exploration(
@@ -1379,8 +1336,7 @@ class RolloutLoader:
         batches: Iterator[dict[str, torch.Tensor]]
             ExperienceBuffer.to_batch の形のバッチ
         """
-        # 推論モード (trainer.eval_train の評価し直し) では, 学習の環境の
-        # 乱数を進めて結果を変えてしまうのでエラー
+        # 推論モードでは学習の環境の乱数を進めて結果を変えるのでエラー
         if not self.model.training:
             raise ValueError(
                 "RolloutLoader は学習だけに使えます。trainer.eval_train は "
@@ -1388,7 +1344,6 @@ class RolloutLoader:
             )
 
         # エピソードの数か歩数がエポックの長さに達するまでの収集
-        # 歩数で決める場合は, 達したエピソードの終わりまで
         buffer = ExperienceBuffer(self.gamma)
         n_episodes = 0
         n_steps = 0
@@ -1480,7 +1435,7 @@ class EvaluationLoader:
         Returns
         ----------
         n_batches: int
-            全てのエピソードを 1 つのバッチにまとめるので 1
+            1 (全てのエピソードを 1 つのバッチにまとめる)
         """
         # 評価のエピソードはまとめて 1 つのバッチ
         n_batches = 1
@@ -1491,8 +1446,7 @@ class EvaluationLoader:
         """
         再開で戻すための, 評価の環境の状態を返す関数
 
-        エピソードごとに決まった種で reset するので環境の乱数は持たず,
-        環境の層が持つエピソードを越えて続く状態だけを持つ
+        エピソードごとに決まった種で reset するので, 層の状態だけを持つ
 
         Parameters
         ----------
@@ -1501,7 +1455,7 @@ class EvaluationLoader:
         Returns
         ----------
         state: dict
-            環境の層の状態 (save_env_state)
+            環境の層の状態
         """
         # 環境の層が持つ状態
         state = {"env": save_env_state(self.env)}

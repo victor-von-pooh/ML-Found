@@ -40,10 +40,12 @@ def make_formula_env(
     - constants: 変わらない値
     - state: 状態ごとの start と next
     - action: 行動の名前と, choice か low と high
-    - values: 途中の量, loops: 1 歩の中の繰り返し
+    - values: 途中の量
+    - loops: 1 歩の中の繰り返し
     - observation: 方策に渡す値の式の並び
     - reward: 報酬の式
-    - success, failure, violation: 終わりと安全の違反の条件
+    - success, failure: うまくいった終わりと, 失敗の終わりの条件
+    - violation: 安全の違反の条件 (終わらせずに数える)
     - steps: 1 つのエピソードの歩数の上限
 
     条件の式では, 進む前の状態に prev_ を, 今の歩の番号に step を使える

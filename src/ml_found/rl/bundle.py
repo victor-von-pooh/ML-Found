@@ -666,7 +666,7 @@ def export_policy(
     metadata: Optional[dict] = None
 ) -> Path:
     """
-    方策の重みと空間と守りを, 方策パッケージに書き出す関数
+    方策の重み, 観測と行動の空間, 守りを方策パッケージに書き出す関数
 
     Parameters
     ----------

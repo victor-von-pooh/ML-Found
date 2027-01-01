@@ -599,7 +599,8 @@ class Composition:
         generator: Optional[torch.Generator] = None
             式の中の乱数の生成器 (None なら学習の乱数)
         unknowns: Optional[Mapping[str, torch.Tensor]] = None
-            求める値の代わりに試す値 (None なら joint が持つ値)
+            求める値の代わりに試す, 範囲を -1 から 1 に直した値 (None なら joint
+            が持つ値)
         progress: float = 1.0
             学習の進み具合 (検証とテストと, 探す課題では 1 のまま)
 
@@ -1378,7 +1379,7 @@ def column_errors(
     columns = {split: normal_keys(values)
                for split, values in (tensors or {}).items()}
 
-    # 1 つの分割にあれば, ほかの分割も同じ直しで済むことが多いので伝えない
+    # 直す所が 1 つの分割で見つかれば, ほかの分割も同じ直しで済むので伝えない
     for split, values in columns.items():
         errors = errors or sequence_errors(sequences, split, values)
     errors = errors or loose_errors(sequences, columns.values())
@@ -2364,6 +2365,8 @@ def flat_errors(
 def weighted_sum(gap: torch.Tensor) -> torch.Tensor:
     """
     要素ごとに決まった無作為な重みを掛けて, 合計する関数
+
+    足すと必ず 0 になる式 (平均を引いた差など) でも 0 にならないように掛ける
 
     Parameters
     ----------

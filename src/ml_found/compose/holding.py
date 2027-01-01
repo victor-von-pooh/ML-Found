@@ -424,7 +424,8 @@ class Hold(nn.Module):
         broken = (worst > MET * self.most) | (added > FAR * goal) | large
         needed = (added > SHARE * goal) | large
 
-        # 競い合わない課題でも, 破った量が減っていなければ, その強さを超えて上げる
+        # 競い合わない課題でも, 破った量が減っていなければ, 同じ速さで縮む強さを
+        # 超えて上げる
         limit = torch.where(rival | (worst > STILL * self.most), self.limit,
                             torch.fmin(self.limit, self.pace / span))
         self.raised.copy_(

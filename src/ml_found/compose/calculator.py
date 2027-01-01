@@ -112,7 +112,8 @@ def calculate_composition(
     experiment: Experiment
         start_experiment で始めた実験
     tensors: Optional[Mapping[str, Mapping]] = None
-        分割の名前から, 名前を付けたデータ (test だけを使う)
+        分割の名前から, 名前を付けたデータ (test, valid, train の始めにあるもの
+        を使う)
     given: Optional[Mapping] = None
         件に依らず毎回渡すデータ
     remake: Optional[Remake] = None
@@ -271,7 +272,8 @@ def calculated_rows(
     Returns
     ----------
     rows: list[dict]
-        測る式と使う値の名前, 式, 種類, 値
+        測る式と使う値の名前, 式, 種類, 値. 2 回以上計算したなら lowest,
+        highest, mean, count も
     """
     rows = [{"name": name, "formula": formula.text, "kind": "確認に使う値",
              "value": values[0][name]}

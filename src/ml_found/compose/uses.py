@@ -80,7 +80,7 @@ MARGIN = 0.1
 # 音として聞く値に書ける, サンプリング周波数の下限と上限
 LEAST_RATE, MOST_RATE = 1_000, 384_000
 
-# 値が何から決まるか. データの件, 範囲の座標, 乱数, どれも使わないの順
+# 値が何から決まるか (順に, データの件, 範囲の座標, 乱数, どれも使わない)
 DATA, PLACES, DRAWN, FIXED = "data", "places", "drawn", "fixed"
 
 # 使えない式を学習の前に止める文 (使う値の名前の後に続ける)
@@ -1308,7 +1308,8 @@ class Viewer:
         Returns
         ----------
         aligned: Optional[bool]
-            全ての並び方で対応するなら True, 対応しないなら False, ほかは None
+            全ての並び方で対応するなら True, 言い切れなければ None. 順番の求める値
+            がどの並び方でも件の番号と対応しないなら False
         """
         names = [normal_name(name) for name in self.full.tensors]
         if self.full.count == 1 or normal_name(formula.text.strip()) in names:

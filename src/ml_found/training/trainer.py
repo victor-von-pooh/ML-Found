@@ -231,7 +231,8 @@ def json_value(value: Any) -> Any:
     Returns
     ----------
     converted: Any
-        数, 文字, 真偽値, null と, それらのリストと辞書. 書けない値は文字
+        数, 文字, 真偽値, null と, それらのリストと辞書. 回数の辞書は小さい順の
+        並びにし, 書けない値は文字にする
     """
     # 配列と NumPy の数は Python の値に直してから変換
     if hasattr(value, "tolist") and not isinstance(value, (list, tuple)):
@@ -417,7 +418,8 @@ def sequential_arguments(state: dict) -> dict:
     Returns
     ----------
     arguments: dict
-        区切りの回数 (milestones) と, 中の Scheduler ごとの引数の値
+        区切りの回数 (milestones) と, 中の Scheduler ごとの引数の値 (名前は
+        scheduler<番号>.<引数>)
     """
     # 区切りと, 中の Scheduler の進み具合と内部の値以外を収集
     arguments = {"milestones": state.get("_milestones")}
@@ -3857,7 +3859,8 @@ class Trainer:
         ----------
         state: dict
             モデル, Optimizer, Scheduler, 更新回数, 乱数, loader,
-            継承したクラスが加えた状態 (テンソルは cpu のコピー)
+            継承したクラスが加えた状態. テンソルは cpu のコピーだが, 学習しない
+            重みはモデルの重みを指す
         """
         # チェックポイントと同じ名前で, 戻すのに必要なものだけを写す
         state = clone_to_cpu({

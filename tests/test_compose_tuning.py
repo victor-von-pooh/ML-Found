@@ -1,4 +1,4 @@
-# 既製の言語モデルの調整に使う行 (長さの違う列, LoRA, LoRA を切った同じモデル,
+# 学習済みの言語モデルの調整に使う行 (長さの違う列, LoRA, LoRA を切った同じモデル,
 # 値の作り替え) の確認. モデルは手元で作った小さなもの, データは数字の規則から
 # 作ったもの
 import copy
@@ -67,7 +67,7 @@ class Reader(nn.Module):
         Returns
         ----------
         outputs: dict
-            点と, 式では使えない途中の計算 (既製のモデルと同じ形)
+            点と, 式では使えない途中の計算 (学習済みのモデルと同じ形)
         """
         inputs = self.table(input_ids) * attention_mask[..., None]
         values, last = self.memory(inputs)

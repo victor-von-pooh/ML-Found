@@ -23,7 +23,7 @@ MOVING, RIVAL = "動いている途中で学習が終わった", "良し悪し�
 GROWING = "良くなり続けています"
 DRIFTING = "学習の終わりまで同じ向きに動き続けた"
 
-# 左の辺の真ん中から熱を逃がす板. 材料を 3 割だけ置いて, 平均の温度を下げる
+# 左の辺の真ん中から熱を逃がす板. 入力データを 3 割だけ置いて, 平均の温度を下げる
 PLATE = {
     "constants": {"口": [[0.0 if 3 <= row <= 4 else 1.0] + [1.0] * 7
                         for row in range(8)]},
@@ -37,7 +37,7 @@ PLATE = {
                           " * diff(T, dim=1)^2) / 2 - 0.01 * sum(T)"},
         "形": {"formula": "-sum(kx * stop(diff(T, dim=0))^2) - sum(ky * "
                          "stop(diff(T, dim=1))^2)"},
-        "材料": {"formula": "mean(密度) <= 0.3"}
+        "入力データ": {"formula": "mean(密度) <= 0.3"}
     },
     "measures": {"平均の温度": {"formula": "mean(T)"}},
     "steps": 20

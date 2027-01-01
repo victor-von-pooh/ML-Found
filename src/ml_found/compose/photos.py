@@ -156,7 +156,7 @@ def part_looks(info: Mapping, place: Path) -> dict[str, bool]:
             in listed(steps.get(name, {}), "item_steps")
         ] for name, photo in parts.items()}
 
-    # 組にした正解の配列は, 材料とは別に書かれている
+    # 組にした正解の配列は, 入力データとは別に書かれている
     if info.get("kind") == "array":
         parts = {**dict.fromkeys(TARGETS, False), **parts}
 

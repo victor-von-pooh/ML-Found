@@ -571,7 +571,7 @@ def test_stopped_terms_do_not_choose_size(
         "terms": {
             "釣り合い": {"formula": "sum(硬さ * x^2) / 2 - sum(F * x)"},
             "分け方": {"formula": "-sum(k * 伸び^2)"},
-            "材料": {"formula": "sum(k) <= 1"}
+            "入力データ": {"formula": "sum(k) <= 1"}
         },
         "steps": 50
     }

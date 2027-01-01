@@ -10,9 +10,9 @@ def make_env(env_id: str, **kwargs: Any) -> Any:
     Parameters
     ----------
     env_id: str
-        Gymnasium に登録された環境の名前 (CartPole-v1 など)
+        Gymnasium に登録された環境の名前
     **kwargs: Any
-        gymnasium.make に渡す引数 (max_episode_steps など)
+        gymnasium.make に渡す引数
 
     Returns
     ----------
@@ -37,37 +37,25 @@ def make_formula_env(
 
     definition に書ける項目は次のとおり. 式の書き方は compose と同じ
 
-    - constants: 変わらない値 (数, 表, 学習の前に 1 回だけ計算する式)
-    - state: 状態ごとの start (始めの値の式. 乱数も使える) と next (次の値の
-      式). 全ての状態が同時に進む
-    - action: 行動の名前と, choice (番号で選ぶときの通りの数) か, low と high
-      (範囲のある 1 つの数. 部屋ごとに選ぶときなどは shape: [2] のように書く
-      と並びになる)
-    - values: 途中の量, loops: 1 歩の中で細かく進める繰り返し (繰り返しの中の
-      状態は 1 回ごとの値を並べたものになるので, 最後の値は 位置[-1] のよう
-      に書く)
-    - observation: 方策に渡す値の式の並び (書かなければ状態の全て)
+    - constants: 変わらない値
+    - state: 状態ごとの start と next
+    - action: 行動の名前と, choice か low と high
+    - values: 途中の量
+    - loops: 1 歩の中の繰り返し
+    - observation: 方策に渡す値の式の並び
     - reward: 報酬の式
-    - success: うまくいった終わりの条件, failure: 失敗の終わりの条件 (同じ歩
-      で両方が成り立てば, 失敗に数える)
+    - success, failure: うまくいった終わりと, 失敗の終わりの条件
     - violation: 安全の違反の条件 (終わらせずに数える)
     - steps: 1 つのエピソードの歩数の上限
 
-    reward, success, failure, violation の中の状態は進んだ後の値. 進む前の
-    値は名前の前に prev_ を付ける. 途中の量のうち, 行動か乱数で決まるもの
-    (売れた数など) はその歩で次の状態を決めたときの値になる. step は今の歩
-    の番号 (0 から)
-
-    行動は範囲に書いた単位のまま方策に選ばせる. 範囲が -1 から 1 でないとき
-    は方策のモデルが平均を範囲に広げて返し, 範囲の半分の幅を action_scale
-    に持つようにする (範囲は environment_sizes の action_range で読める)
+    条件の式では, 進む前の状態に prev_ を, 今の歩の番号に step を使える
 
     Parameters
     ----------
     definition: Mapping
-        config の environment. 先に environment_errors で確かめる
+        config の environment
     given: Optional[Mapping[str, Any]] = None
-        一緒に渡すデータ (名前から表)
+        一緒に渡すデータ
     safety_key: str = "cost"
         安全の違反を知らせる info の名前
     success_key: str = "is_success"

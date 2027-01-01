@@ -22,8 +22,7 @@ HEADS = {"categorical", "deterministic"}
 # 外れたときの動き
 FALLBACK_KINDS = {"stop", "handover", "action"}
 
-# 空間, 守り, 外れたときの動きに書ける項目 (書き損じを見つけるため,
-# 他の項目はエラー)
+# 空間, 守り, 外れたときの動きに書ける項目 (他の項目はエラー)
 SPACE_KEYS = {
     "discrete": {"type", "n", "start"},
     "box": {"type", "shape", "low", "high"}
@@ -50,10 +49,9 @@ def bounds_to_json(values: Any) -> list[Optional[float]]:
     Returns
     ----------
     items: list[Optional[float]]
-        平らにした値, 無限大は None (その向きに制限なし)
+        平らにした値, 無限大は None
     """
-    # None は制限なしのまま無限大に置き換え, nan は守りを黙って外すことに
-    # なるのでエラー, 無限大は制限なしの目印
+    # nan は守りを黙って外すことになるのでエラー
     raw = np.asarray(values, dtype=object).reshape(-1)
     flat = np.array(
         [math.inf if value is None else value for value in raw],
@@ -75,13 +73,13 @@ def bounds_from_json(
     Parameters
     ----------
     items: Optional[list]
-        範囲の値のリスト, None の場合は全て制限なし
+        範囲の値のリスト
     size: int
         要素の数
     fill: float
         制限なしの値 (下限は -inf, 上限は inf)
     name: str
-        エラーメッセージに出す名前
+        エラーに出す名前
 
     Returns
     ----------
@@ -97,7 +95,7 @@ def bounds_from_json(
             f"{name} は要素が {size} 個のリストにしてください: {items!r}"
         )
 
-    # 要素は有限の数か None だけ (nan, 無限大, 真偽値, 文字はエラー)
+    # 要素は有限の数か None だけ
     for value in items:
         is_number = isinstance(value, (int, float)) and not isinstance(
             value, bool
@@ -126,7 +124,7 @@ def is_int(value: Any) -> bool:
     Returns
     ----------
     result: bool
-        int (と NumPy の整数) で, 真偽値でない場合は True
+        整数で, 真偽値でない場合は True
     """
     # bool は int の子なので除外
     result = isinstance(value, (int, np.integer)) and not isinstance(
@@ -161,16 +159,14 @@ def space_to_dict(space: Any) -> dict[str, Any]:
     Parameters
     ----------
     space: Any
-        n を持つ Discrete の形か, shape, low, high を持つ Box の形の空間.
-        辞書の場合はそのまま確かめて返す
+        Discrete か Box の形の空間
 
     Returns
     ----------
     spec: dict[str, Any]
         discrete なら type, n, start. box なら type, shape, low, high
     """
-    # 辞書はそのまま確認, Gymnasium は読み込まずに属性での見分け
-    # (MultiBinary なども n を持つので, 形が () の場合だけ discrete)
+    # Gymnasium は読み込まずに属性で見分ける (MultiBinary と分けるため形も)
     shape = tuple(getattr(space, "shape", ()) or ())
     if isinstance(space, dict):
         spec = dict(space)
@@ -207,7 +203,7 @@ def check_space(spec: dict) -> None:
     ----------
     None
     """
-    # 辞書であることと, 種類ごとに書ける項目だけであることの確認
+    # 種類ごとに書ける項目だけであることの確認
     if not isinstance(spec, dict):
         raise ValueError(f"空間は辞書にしてください: {spec!r}")
     if spec.get("type") not in SPACE_KEYS:
@@ -274,21 +270,19 @@ def make_guards(
     action_space: Any
         行動の空間 (Discrete か Box の形)
     action_low: Optional[Any] = None
-        box の行動の下限 (clip する), None の場合は空間の下限
+        box の行動の下限 (clip する)
     action_high: Optional[Any] = None
-        box の行動の上限 (clip する), None の場合は空間の上限
+        box の行動の上限 (clip する)
     allowed_actions: Optional[list[int]] = None
-        discrete で選んでよい行動, None の場合は全て
+        discrete で選んでよい行動
     observation_low: Optional[Any] = None
-        観測の下限. 下回ったら外れたときの動きにする (要素ごとに None で
-        制限なし)
+        観測の下限. 下回ったら外れたときの動きにする
     observation_high: Optional[Any] = None
         観測の上限. 上回ったら外れたときの動きにする
     fallback: str = "stop"
-        外れたときの動き. stop (止める), handover (元の制御に戻す),
-        action (決めた行動にする)
+        外れたときの動き. stop, handover, action のどれか
     fallback_action: Optional[Any] = None
-        action の場合の行動, None の場合は box なら 0 の行動
+        action の場合の行動
 
     Returns
     ----------
@@ -348,7 +342,7 @@ def check_guards(guards: dict, obs_spec: dict, act_spec: dict) -> None:
     ----------
     None
     """
-    # 守りと外れたときの動きは辞書で, 書ける項目だけ
+    # 守りと外れたときの動きに書ける項目だけであることの確認
     if not isinstance(guards, dict):
         raise ValueError(f"guards は辞書にしてください: {guards!r}")
     unknown = sorted(set(guards) - GUARD_KEYS)
@@ -361,7 +355,7 @@ def check_guards(guards: dict, obs_spec: dict, act_spec: dict) -> None:
     if unknown:
         raise ValueError(f"fallback に不明な項目 {unknown} があります。")
 
-    # 観測は box に限り, 止める条件の要素の数と向きを確認
+    # 止める条件の要素の数と向きを確認
     if obs_spec["type"] != "box":
         raise ValueError("観測の空間は box にしてください。")
     obs_size = space_size(obs_spec)
@@ -405,7 +399,7 @@ def check_discrete_guards(guards: dict, act_spec: dict) -> None:
     ----------
     None
     """
-    # box の範囲は書けず, 選んでよい行動と決めた行動は空間の中
+    # 選んでよい行動と決めた行動は空間の中
     if guards.get("action_low") is not None or (
         guards.get("action_high") is not None
     ):
@@ -446,7 +440,7 @@ def check_box_guards(guards: dict, act_spec: dict) -> None:
     ----------
     None
     """
-    # 選んでよい行動は書けず, 範囲は空間の範囲の中
+    # 範囲は空間の範囲の中
     if guards.get("allowed_actions") is not None:
         raise ValueError("box の行動には allowed_actions を書けません。")
     low, high = action_limits(guards, act_spec)
@@ -481,13 +475,12 @@ def float32_inside(
     """
     行動を float32 にし, 丸めで範囲の外に出た要素を内側に寄せる関数
 
-    0.1 のような範囲は float32 で少し大きな値 (0.10000000149) になるので,
     丸めた後に範囲を確かめ直し, 外に出た要素は内側の隣の float32 に寄せる
 
     Parameters
     ----------
     values: np.ndarray
-        範囲の中の行動 (float64)
+        範囲の中の行動
     low: np.ndarray
         行動の下限
     high: np.ndarray
@@ -496,9 +489,9 @@ def float32_inside(
     Returns
     ----------
     action: Optional[np.ndarray]
-        float32 の行動, 有限でないか範囲の中に表せない場合は None
+        float32 の行動, 範囲の中に表せない場合は None
     """
-    # 大きすぎる値は無限大になるので, 警告を出さずに丸めて確認
+    # 警告を出さずに丸めて確認
     with np.errstate(over="ignore"):
         action = np.asarray(values, dtype=np.float64).astype(np.float32)
     if not np.all(np.isfinite(action)):
@@ -511,7 +504,7 @@ def float32_inside(
     below = action.astype(np.float64) < low
     action[below] = np.nextafter(action[below], np.float32(np.inf))
 
-    # それでも外の要素 (範囲に float32 が無い場合) は表せない
+    # それでも外の要素は表せない
     widened = action.astype(np.float64)
     if np.any((widened > high) | (widened < low)):
         action = None
@@ -571,7 +564,7 @@ def check_spec(spec: dict) -> None:
     ----------
     None
     """
-    # バージョンが無いものと新しいバージョンは, 守りを読み違えないように停止
+    # 守りを読み違えないよう, 新しいバージョンでは停止
     if not isinstance(spec, dict):
         raise ValueError("policy.json は辞書にしてください。")
     version = spec.get("format_version")
@@ -586,7 +579,7 @@ def check_spec(spec: dict) -> None:
             "ください (安全上の制約を読み違えないように止めます)。"
         )
 
-    # 出力の読み方と行動の空間の組み合わせ, 空間と守り
+    # 出力の読み方と行動の空間の組み合わせ
     obs_spec = spec.get("observation_space")
     act_spec = spec.get("action_space")
     check_space(obs_spec)
@@ -602,7 +595,7 @@ def check_spec(spec: dict) -> None:
         )
     check_guards(spec.get("guards"), obs_spec, act_spec)
 
-    # 重みは方策パッケージの中の決まったファイルだけで, 中身の sha256 を持つこと
+    # 重みは決まったファイルだけで, 中身の sha256 を持つこと
     if spec.get("weights") != WEIGHTS_FILE:
         raise ValueError(
             f"policy.json の weights は {WEIGHTS_FILE} にしてください: "
@@ -659,7 +652,7 @@ class ReadChunk:
         Returns
         ----------
         chunk: bytes
-            読んだ塊, 終わりでは空
+            読んだ塊
         """
         # 決めた大きさだけ読み込み
         chunk = self.file.read(self.size)
@@ -673,23 +666,22 @@ def export_policy(
     metadata: Optional[dict] = None
 ) -> Path:
     """
-    方策の重み, 観測と行動の空間, 守りを方策パッケージのディレクトリに書き出す関数
+    方策の重み, 観測と行動の空間, 守りを方策パッケージに書き出す関数
 
     Parameters
     ----------
     path: Union[str, Path]
-        方策パッケージのディレクトリ (実験のディレクトリの policy/ を推奨)
+        方策パッケージのディレクトリ
     model: nn.Module
-        方策のモデル (discrete なら行動ごとのスコア, box なら行動を出す)
+        方策のモデル
     observation_space: Any
         観測の空間 (Box の形)
     action_space: Any
         行動の空間 (Discrete か Box の形)
     guards: Optional[dict] = None
-        make_guards で作った守り, None の場合は止める条件なしで,
-        外れたとき (観測が有限でないなど) は止める
+        make_guards で作った守り
     metadata: Optional[dict] = None
-        JSON にできる補足 (元の実験, モデルの組み立て方など)
+        JSON にできる補足
 
     Returns
     ----------
@@ -747,7 +739,7 @@ def read_policy_spec(path: Union[str, Path]) -> dict[str, Any]:
     spec: dict[str, Any]
         policy.json の中身
     """
-    # NaN と Infinity は JSON の外なので拒んで読み, バージョンと形を確認
+    # NaN と Infinity は拒んで読み, バージョンと形を確認
     spec = json.loads(
         (Path(path) / SPEC_FILE).read_text(encoding="utf-8"),
         parse_constant=reject_constant
@@ -774,14 +766,13 @@ def check_observation(spec: dict, observation: Any) -> list[str]:
         当たった条件, 当たらなければ空
     """
     # 数の配列にできること, 形と有限であることの確認
-    # 形は空間と同じか, 同じ大きさの平らな配列だけ
     obs_spec = spec["observation_space"]
     size = space_size(obs_spec)
     try:
         raw = np.asarray(observation)
         obs = raw.astype(np.float64)
     except (TypeError, ValueError, OverflowError) as exc:
-        # 桁の大きな整数は float にできず OverflowError
+        # 桁の大きな整数は float にできない
         reasons = [f"観測を数の配列にできない ({exc})"]
         return reasons
     if raw.dtype.kind not in NUMERIC_KINDS:
@@ -793,7 +784,6 @@ def check_observation(spec: dict, observation: Any) -> list[str]:
         ]
         return reasons
     # モデルには float32 で渡すので, 丸めた後も有限であることを確認
-    # (1e39 は float64 では有限でも float32 では無限大)
     obs = obs.reshape(-1)
     with np.errstate(over="ignore"):
         obs32 = obs.astype(np.float32)
@@ -832,8 +822,7 @@ def fallback_result(spec: dict, reasons: list[str]) -> dict[str, Any]:
     Returns
     ----------
     result: dict[str, Any]
-        action (stop と handover は None), status (stop, handover,
-        fallback), reasons
+        action, status (stop, handover, fallback), reasons
     """
     # 止める, 元の制御に戻す, 決めた行動にする, のどれか
     fallback = spec["guards"]["fallback"]
@@ -863,7 +852,7 @@ def to_action(spec: dict, value: Any) -> Union[int, np.ndarray]:
     action: Union[int, np.ndarray]
         discrete なら整数, box なら shape の形の float32 の配列
     """
-    # 空間の種類ごとの型, box は float32 にしても範囲の中に収める
+    # box は float32 にしても範囲の中に収める
     act_spec = spec["action_space"]
     if act_spec["type"] == "discrete":
         action = int(value)
@@ -881,7 +870,7 @@ def apply_guards(
     spec: dict, observation: Any, output: Any
 ) -> dict[str, Any]:
     """
-    観測とモデルの出力に守りを当てて, 行動を決める関数 (純粋な関数)
+    観測とモデルの出力に守りを当てて, 行動を決める関数
 
     Parameters
     ----------
@@ -890,13 +879,12 @@ def apply_guards(
     observation: Any
         環境の観測
     output: Any
-        モデルの出力 (discrete なら行動ごとのスコア, box なら行動)
+        モデルの出力
 
     Returns
     ----------
     result: dict[str, Any]
-        action (行動. 止めるか元の制御に戻す場合は None), status (ok,
-        clipped, fallback, stop, handover), reasons (守りが働いた理由)
+        action, status (ok, clipped, fallback, stop, handover), reasons
     """
     # 止める条件に当たった場合は外れたときの動き
     reasons = check_observation(spec, observation)
@@ -904,7 +892,7 @@ def apply_guards(
         result = fallback_result(spec, reasons)
         return result
 
-    # 出力が数の配列でないか, 有限でない場合も外れたときの動き
+    # 出力が数でないか有限でない場合も外れたときの動き
     try:
         values = np.asarray(output, dtype=np.float64).reshape(-1)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -991,7 +979,7 @@ def guard_box(spec: dict, values: np.ndarray) -> dict[str, Any]:
         )
         return result
 
-    # 範囲の中に clip し, float32 にしても有限で範囲の中であることを確認
+    # 範囲の中に clip し, float32 でも範囲の中であることを確認
     clipped = np.clip(values, low, high)
     inside = float32_inside(clipped, low, high)
     if inside is None:
@@ -1034,14 +1022,13 @@ class GuardedPolicy:
         result: dict[str, Any]
             action, status (ok, clipped, fallback, stop, handover), reasons
         """
-        # 止める条件に当たる場合はモデルを動かさずに外れたときの動き
+        # 止める条件に当たる場合は外れたときの動き
         reasons = check_observation(self.spec, observation)
         if reasons:
             result = fallback_result(self.spec, reasons)
             return result
 
         # 勾配を記録せずにモデルを動かして守りを適用
-        # モデルのエラーも外れたときの動き
         shape = self.spec["observation_space"]["shape"]
         obs = torch.as_tensor(
             np.asarray(observation, dtype=np.float32).reshape(shape)
@@ -1065,22 +1052,21 @@ def load_policy(path: Union[str, Path], model: nn.Module) -> GuardedPolicy:
     """
     方策パッケージを読み, 守りを当てて行動を返す方策を作る関数
 
-    実機での実行はツールの外. 返す方策は観測から行動と守りの結果を返す
-    だけで, 環境や機械には触れない
+    返す方策は観測から行動と守りの結果を返すだけで, 環境には触れない
 
     Parameters
     ----------
     path: Union[str, Path]
         方策パッケージのディレクトリ
     model: nn.Module
-        書き出したときと同じ組み立てのモデル (重みは方策パッケージから読む. cpu で動かす)
+        書き出したときと同じ組み立てのモデル
 
     Returns
     ----------
     policy: GuardedPolicy
         act(observation) で行動を返す方策
     """
-    # バージョンと形と, 重みのファイルの sha256 を確かめてから読み込み
+    # バージョンと形と, 重みの sha256 を確かめてから読み込み
     directory = Path(path)
     spec = read_policy_spec(directory)
     digest = file_sha256(directory / spec["weights"])

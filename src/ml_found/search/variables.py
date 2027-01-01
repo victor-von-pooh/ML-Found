@@ -6,8 +6,7 @@ from typing import TYPE_CHECKING, Any, Union
 
 import numpy as np
 
-# torch は値をテンソルにするときだけに使用 (書き方の確認は torch を読まずに
-# 済ませる. 画面が, 探す前に書き方を確認できるように)
+# 書き方の確認を torch を読まずに済ませるため, 値の変換だけに使う
 if TYPE_CHECKING:
     import torch
 
@@ -23,18 +22,16 @@ KIND_KEYS = {
     "choice": ("size",), "real": ("low", "high")
 }
 
-# 整数の大きさの上限. 式には float32 で渡すので, 1 の違いを表せる 2 の 24 乗
-# までにする
+# 整数の大きさの上限 (float32 で 1 の違いを表せる 2 の 24 乗)
 MAX_INTEGER = 2 ** 24
 
-# 決めるものの数の上限 (書き間違えた大きさで, メモリを使い切らないように)
+# 決めるものの数の上限
 MAX_ELEMENTS = 100_000
 
 
 @dataclass(frozen=True)
 class Variable:
-    # 名前, 種類, 並びの形, 下限, 上限 (order と choice は 0 から size - 1).
-    # 下限と上限は要素ごとに違えば, 要素の順に並べた数
+    # 名前, 種類, 並びの形, 下限, 上限 (要素ごとに違えば要素の順)
     name: str
     kind: str
     shape: tuple[int, ...]
@@ -53,7 +50,7 @@ class Variable:
         Returns
         ----------
         count: int
-            並びの形の要素の数 (order では, 並べ替えの本数)
+            並びの形の要素の数
         """
         count = math.prod(self.shape)
 
@@ -71,7 +68,7 @@ class Variable:
         Returns
         ----------
         ends: tuple[float, float]
-            下限と上限 (両端を含む)
+            下限と上限
         """
         low, high = (
             limit[index] if isinstance(limit, tuple) else limit
@@ -126,14 +123,14 @@ def to_integer(value: Any, label: str) -> int:
     value: Any
         項目の値
     label: str
-        エラーの文に出す, 決めるものと項目の名前
+        エラーに出す, 決めるものと項目の名前
 
     Returns
     ----------
     checked: int
         整数の値
     """
-    # 真偽値と, 整数でない値はエラー
+    # 整数でない値はエラー
     try:
         if isinstance(value, bool):
             raise TypeError
@@ -155,14 +152,14 @@ def to_number(value: Any, label: str) -> float:
     value: Any
         項目の値
     label: str
-        エラーの文に出す, 決めるものと項目の名前
+        エラーに出す, 決めるものと項目の名前
 
     Returns
     ----------
     checked: float
         有限の数
     """
-    # 真偽値, 文字列, 無限大, 数でない値はエラー
+    # 数でない値と無限大はエラー
     try:
         if isinstance(value, (bool, str)):
             raise TypeError
@@ -184,7 +181,7 @@ def check_shape(value: Any, name: str) -> tuple[int, ...]:
     Parameters
     ----------
     value: Any
-        並びの形 (1 つだけ決める場合は空)
+        並びの形
     name: str
         決めるものの名前
 
@@ -193,7 +190,7 @@ def check_shape(value: Any, name: str) -> tuple[int, ...]:
     shape: tuple[int, ...]
         1 以上の整数の並び
     """
-    # 整数 1 つと, 文字列は並びの形として受け付けない
+    # 整数 1 つと文字列は受け付けない
     if isinstance(value, str) or not isinstance(value, Sequence):
         raise ValueError(
             f"{name} の shape は [3, 4] のような整数の並びにしてください "
@@ -224,9 +221,9 @@ def check_limits(spec: Mapping, kind: str, name: str) -> tuple:
     Returns
     ----------
     limits: tuple
-        下限と上限 (両端を含む). 要素ごとに違えば, 要素の順に並べた数
+        下限と上限, 要素ごとに違えば要素の順に並べた数
     """
-    # 並べ替えと番号の選択は 0 から size - 1 まで, するかしないかは 0 と 1
+    # order と choice は 0 から size - 1, binary は 0 と 1
     if kind in ("order", "choice"):
         size = to_integer(spec["size"], f"{name} の size")
         if size < 2:
@@ -268,14 +265,13 @@ def check_limit(
     Parameters
     ----------
     value: Any
-        書いた値. 1 つの数か, 並びの形に合う数の並び (後ろの軸の分だけ書け
-        ば, 前の軸では同じ数を使う)
+        1 つの数か, 並びの形に合う数の並び
     kind: str
-        決めるものの種類 (integer か real)
+        integer か real
     shape: tuple[int, ...]
         並びの形
     label: str
-        エラーの文に出す, 決めるものと項目の名前
+        エラーに出す, 決めるものと項目の名前
 
     Returns
     ----------
@@ -299,16 +295,16 @@ def check_limit(
 
 def check_variables(variables: Any) -> dict[str, Variable]:
     """
-    決めるものの書き方を確認する関数 (PyTorch を読み込まずに使える)
+    決めるものの書き方を確認する関数
 
     Parameters
     ----------
     variables: Any
-        名前をキーにした, 決めるものの説明. 説明は kind (種類), shape (並びの
-        形, 1 つだけなら書かない) と, 種類ごとの項目を持つ辞書.
-        order (0 から size - 1 の並べ替え) と choice (0 から size - 1 の番号)
-        は size, integer と real は low と high (両端を含む), binary は
-        他の項目を書かない
+        名前をキーにした, 決めるものの説明. kind, shape と次の項目を持つ
+
+        - order と choice: size
+        - integer と real: low と high
+        - binary: 他の項目を書かない
 
     Returns
     ----------
@@ -319,7 +315,7 @@ def check_variables(variables: Any) -> dict[str, Variable]:
     if not isinstance(variables, Mapping) or not variables:
         raise ValueError("決めるものを 1 つ以上書いてください。")
 
-    # 名前ごとに, 種類と項目の過不足, 値の範囲を確認
+    # 種類と項目の過不足, 値の範囲を確認
     checked = {}
     for name, spec in variables.items():
         if not isinstance(name, str):
@@ -353,7 +349,7 @@ def check_variables(variables: Any) -> dict[str, Variable]:
         low, high = check_limits(spec, kind, name)
         checked[name] = Variable(name, kind, shape, low, high)
 
-    # 決めるものの数の合計が上限を超える場合はエラー
+    # 数の合計が上限を超える場合はエラー
     total = sum(variable.elements for variable in checked.values())
     if total > MAX_ELEMENTS:
         raise ValueError(
@@ -382,11 +378,9 @@ def random_batch(
     Returns
     ----------
     batch: dict[str, np.ndarray]
-        名前ごとの値. 1 つ目の次元が組, 2 つ目の次元が要素 (order は
-        2 つ目が本数, 3 つ目が並べ替えの中の位置)
+        名前ごとの値. 1 つ目の次元が組, 2 つ目の次元が要素
     """
-    # 範囲の中で, どの値も同じ確率で選択 (要素ごとに違う下限と上限は, 2 つ目
-    # の次元に合う並びで渡す)
+    # 範囲の中で, どの値も同じ確率で選択
     batch = {}
     for name, variable in variables.items():
         shape = (count, variable.count)
@@ -411,24 +405,23 @@ def to_values(
     """
     組の値を, 式に渡すテンソルにする関数
 
-    order と choice は添字に使えるように int64, 他は行列の積や平均に使える
-    ように既定の浮動小数の型にする
+    order と choice は添字に使える int64, 他は既定の浮動小数の型にする
 
     Parameters
     ----------
     variables: dict[str, Variable]
         決めるもの
     arrays: dict[str, np.ndarray]
-        名前ごとの値. 先頭に組の次元を持つ場合は, その次元を残す
+        名前ごとの値
 
     Returns
     ----------
     values: dict[str, torch.Tensor]
-        名前ごとの, 並びの形のテンソル (order は最後に並べ替えの次元)
+        名前ごとの, 並びの形のテンソル
     """
     import torch
 
-    # 組の次元があれば残し, 要素の次元を並びの形に変換
+    # 要素の次元を並びの形に変換
     values = {}
     for name, variable in variables.items():
         array = arrays[name]

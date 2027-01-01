@@ -8,8 +8,7 @@ from typing import Any, Optional, Union, get_args, get_origin
 from omegaconf import DictConfig, ListConfig
 from torch import optim
 
-# 説明と範囲の表は PyTorch を読まない notes.py が持つ (今までどおり
-# このモジュールからも読める)
+# 説明と範囲の表は PyTorch を読まない notes.py が持つ
 from ml_found.training.notes import (
     ADVANCED, CLASS_PARAM_NOTES, OPTIMIZER_NOTES, PARAM_NOTES,
     SCHEDULER_NOTES, UNSUPPORTED
@@ -155,10 +154,8 @@ def refine_kind(kind: str, annotation: Any) -> str:
     """
     既定値から決めた種類を, 引数の型の注釈で補う関数
 
-    既定値が 0 の float の引数 (weight_decay: float = 0 など) を int と,
-    既定値が None の数の引数 (total_steps: int | None = None など) を
-    none と判定しないために使う. Callable[[float], float] のような
-    入れ子の型は対象外
+    既定値が 0 の float を int と, 既定値が None の数を none と判定しない
+    ために使う. 入れ子の型は対象外
 
     Parameters
     ----------
@@ -198,8 +195,7 @@ def describe_params(cls: type) -> list[ParamSpec]:
     specs: list[ParamSpec]
         引数の名前, 種類, 既定値, 必須か, 説明
     """
-    # self と, ML-Found が最初の位置で渡す引数 (params か optimizer) は名前に
-    # 関係なく除外し, 可変長の引数も除外
+    # self, 最初の位置で渡す引数, 可変長の引数を除外
     parameters = list(inspect.signature(cls.__init__).parameters.values())[2:]
     specs = []
     for param in parameters:
@@ -283,9 +279,7 @@ def register_optimizer(
     プロジェクト側で作った Optimizer を, config の名前と登録簿に加える関数
 
     start_experiment の前に呼ぶ. 登録すると config の optimizer.name に
-    名前だけで書け, describe_optimizers() にも説明と引数の仕様が加わる.
-    param_notes に書いた範囲は, torch のクラスと同じく出力先を作る前に
-    確かめる (書かない引数の範囲は確かめない)
+    名前だけで書け, describe_optimizers にも仕様が加わる
 
     Parameters
     ----------
@@ -303,8 +297,7 @@ def register_optimizer(
     ----------
     None
     """
-    # プロジェクトの Optimizer であること, torch の名前と重ならないこと,
-    # 同じクラスを別の名前で登録していないことを確認
+    # クラス, torch と重ならない名前, 二重の登録でないことを確認
     if not (isinstance(cls, type) and issubclass(cls, optim.Optimizer)):
         raise TypeError(f"Optimizer のクラスを渡してください: {cls!r}")
     if cls.__module__.startswith("torch."):
@@ -440,8 +433,7 @@ def describe_schedulers() -> list[dict[str, Any]]:
     """
     module = optim.lr_scheduler
 
-    # 他の Scheduler を組み合わせるものと, 関数を受け取るものは
-    # config だけでは作れないので除外
+    # 組み合わせるものと関数を受け取るものは config だけでは作れないので除外
     excluded = {
         "SequentialLR", "ChainedScheduler", "LambdaLR", "MultiplicativeLR"
     }
@@ -472,8 +464,7 @@ def is_checkable(cls: type) -> bool:
     checkable: bool
         引数を取り出せ, 任意の名前の引数や位置だけの引数を受け取らないか
     """
-    # 引数を取り出せないクラスと, 任意の名前の引数や位置だけの引数を受け取る
-    # クラス (自作のものなど) は確認の対象外
+    # 引数を取り出せないクラスと, 名前で確かめられないクラスは対象外
     try:
         parameters = list(inspect.signature(cls.__init__).parameters.values())
     except (TypeError, ValueError):
@@ -531,7 +522,7 @@ def is_in_range(spec: ParamSpec, value: float) -> bool:
     inside: bool
         範囲に入るか (範囲が無ければ常に True)
     """
-    # NaN は比べられないので範囲外として扱い
+    # NaN は比べられないので範囲外として扱う
     if math.isnan(value):
         return False
     inside = True
@@ -596,8 +587,7 @@ def describe_value_error(spec: ParamSpec, items: list) -> Optional[str]:
     """
     problem = None
     for item in items:
-        # 引用符で囲んだ数や真偽値は, 学習を始めてからの分かりにくいエラーに
-        # なるので, 数で書くように通知
+        # 引用符で囲んだ数や真偽値は分かりにくいエラーになるので先に通知
         if isinstance(item, bool) or not isinstance(item, (int, float)):
             problem = f"{spec.name} は数で書いてください (今は {item!r})"
             break
@@ -627,8 +617,7 @@ def check_param_values(cls: type, params: Any) -> None:
     ----------
     None
     """
-    # auto と書けない引数の auto は, 範囲を持たない引数 (eta_min など) でも
-    # 学習の途中で初めてエラーになるので, 自作のクラスを含めて先に確認
+    # auto と書けない引数の auto は学習の途中までエラーにならないので先に確認
     if isinstance(params, (dict, DictConfig)):
         allowed = set(auto_total_params(cls))
         wrong = []
@@ -647,18 +636,14 @@ def check_param_values(cls: type, params: Any) -> None:
                 f"(auto と書ける引数: {allowed_text})。"
             )
 
-    # 範囲は torch のクラスの引数の意味で決めたので, 自作のクラス (同じ名前の
-    # 引数や同じクラス名でも意味が違う可能性あり) は, 登録して範囲を渡した
-    # 場合だけが対象
+    # 範囲は torch の引数の意味で決めたので, 自作のクラスは登録した場合だけ
     torch_class = cls.__module__.startswith("torch.")
     if (
         not (torch_class or registered_notes(cls)) or not is_checkable(cls)
     ):
         return
 
-    # 範囲を持つ引数の値を, 補間を解決してから確認
-    # 配列 (betas やグループごとの値) は要素ごとに確認, ??? の値, 解決できない
-    # 補間と null は対象外
+    # 範囲を持つ引数の値を確認 (配列は要素ごと, ??? と null は対象外)
     out_of_range = []
     for spec in describe_params(cls):
         if spec.minimum is None and spec.maximum is None:
@@ -713,9 +698,7 @@ def check_params(cls: type, names: set[str]) -> None:
             f"(使える引数: {', '.join(sorted(valid))})。"
         )
 
-    # 必須の引数の確認
-    # OneCycleLR の総ステップ数 (total_steps, または epochs と steps_per_epoch)
-    # は書かなければ Trainer が学習用データのバッチ数から補うので対象外
+    # 必須の引数の確認 (OneCycleLR の総ステップ数は Trainer が補うので対象外)
     missing = [
         spec.name for spec in specs
         if spec.required and spec.name not in names
@@ -769,7 +752,6 @@ def check_optim_params(cfg: Any) -> None:
                 check_optim_params(view)
         return
 
-    # 自分で作った Optimizer を Trainer に渡す場合も, config の引数は確認
     # 名前と必須の引数を確かめてから, 値の範囲を確認
     optimizer_cls = resolve_optimizer_class(cfg.optimizer.name)
     check_params(

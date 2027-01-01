@@ -1,5 +1,4 @@
-# 学習の後に使う値 (compose の uses に書いた式) を計算する部分. 使うときは 1 件
-# だけを渡すこともあるので, ほかの件の値に依る式は学習の前に止める
+# 学習の後に使う値 (compose の uses に書いた式) を計算する部分
 import ast
 from contextlib import contextmanager, nullcontext
 import copy
@@ -39,66 +38,52 @@ if TYPE_CHECKING:
 # 雑音から作る式で使う, 作る件の数の名前. 例: G(normal(件数, 4))
 COUNT = "件数"
 
-# 乱数から作った値と, 長さの違う列の値を表に残す件の数と, 式の形を確かめるときに
-# 計算する件の数
+# 乱数と長さの違う列の値を表に残す件の数と, 式の形を確かめるときに計算する件数
 LISTED, TRIED = 200, 4
 
 # ほかの件の値も使う式かを確かめるときに, 元の件に並べる件の値が, 元の何倍か
 FACTORS = (3.0, 1 / 3)
 
-# 1 つの表に残すマスの数の上限 (CSV で 10 MB ほど) と, 値の横に並ぶ番号と名前の
-# 列の数の目安
+# 1 つの表に残すマスの数の上限 (CSV で 10 MB ほど) と, 番号と名前の列の数の目安
 NUMBERS, HEADS = 1_000_000, 3
 
-# 1 件が何行かになる値 (グラフの頂点ごとの値など) を表に残す件の数の上限. 1 件ず
-# つ計算するので, 件の数だけ時間がかかる
+# 1 件が何行かになる値を表に残す件の数の上限 (1 件ずつ計算するので時間がかかる)
 GROUPS = 10_000
 
 # 動かすと値が変わる座標かを見る点の数と, ほかの座標を置き直す回数
 PROBED, PROBES = 16, 3
 
-# 値の行がデータの件と対応するかを調べるときの, 並び方の候補の数の上限と, 確かめ
-# に使う求める値の組の数, それを選ぶために引く組の数
+# 値の行がデータの件と対応するかを調べるときの, 候補と組の数の上限
 LAYOUTS, GUESSES, DRAWN_GUESSES = 64, 2, 20
 
-# そのときに, 値が同じとみなす差の割合. 緯度や日付の番号のように, 大きさに比べて
-# 差の小さい値も見分ける. モデルは単精度で計算するので, 使う式では広げる
+# そのときに値が同じとみなす差の割合. モデルは単精度なので, 使う式では広げる
 CLOSE, ROUNDED = 1e-9, 1e-6
 
-# 順番の求める値が, データの件の番号を並べたものになる並び方の印 (ほかの並び方
-# は件の順に並ぶ軸で表す)
+# 順番の求める値が, データの件の番号を並べたものになる並び方の印
 NUMBERS_OF_ITEMS = "numbers"
 
-# 立体の表面を取り出すときに, 軸 1 つを分ける数の決まった値, 下限, 上限. 上限は,
-# 途中の計算に使うメモリが 1 GB ほどに収まる数
+# 立体の表面を取り出す, 軸 1 つを分ける数 (上限はメモリが 1 GB に収まる数)
 CELLS, LEAST_CELLS, MOST_CELLS = 128, 8, 256
 
 # 平面の形の輪郭を取り出すときに, 軸 1 つを分ける数の決まった値と上限
 FLAT_CELLS, MOST_FLAT_CELLS = 512, 2048
 
-# 形を取り出せる配列の, 値の数の上限. 途中の計算に使うメモリが 2 GB ほど
-# に収まる数
+# 形を取り出せる配列の値の数の上限 (途中の計算に使うメモリが 2 GB ほど)
 MOST_VALUES = 64_000_000
 
 # 道の形の図にできる列の数 (平面と立体)
 WIDTHS = (2, 3)
 
-# データの点から立体の範囲を決めるときに, 最小と最大の外側へ足す幅の割合. 点の外
-# では式の値が当てにならないので, 広げすぎない
+# 立体の範囲を決めるときに外側へ足す幅の割合 (点の外の値は当てにならない)
 MARGIN = 0.1
 
-# 音として聞く値に書ける, サンプリング周波数の下限と上限. 下限は kHz の数をそのまま
-# 書いた間違いを見つけられる数. 上限はブラウザが鳴らせる数
+# 音として聞く値に書ける, サンプリング周波数の下限と上限
 LEAST_RATE, MOST_RATE = 1_000, 384_000
 
-# 値が何から決まるか. データの件, 範囲の座標, 乱数, どれも使わない (決まって
-# いる値と求めた値だけ)
+# 値が何から決まるか (順に, データの件, 範囲の座標, 乱数, どれも使わない)
 DATA, PLACES, DRAWN, FIXED = "data", "places", "drawn", "fixed"
 
-# 使えない式を学習の前に止める文 (使う値の名前の後に続ける). 1 件だけで計算
-# すると値が変わる式, 形が変わる式, 行の数が使う値と違う式, 値が変わるかを確か
-# められない式, 求める値と並べたときに行の数が違う式と, 行の意味が違う式, 件
-# ごとの値にならない式の順
+# 使えない式を学習の前に止める文 (使う値の名前の後に続ける)
 COUPLED = (
     "ほかの{unit}の値も使って計算しているので、1 {unit}だけで計算すると答えが"
     "変わります。mean(…, dim=0) のように{unit}をまとめる計算や、sort(…, dim=0) "
@@ -135,8 +120,7 @@ GATHERED = (
 
 
 class Shape(NamedTuple):
-    # 式の値から形を取り出す書き方. config の項目の名前, 座標の数, 軸 1 つを分け
-    # る数の決まった値と上限, 文に書く言葉 (取り出すもの, 形, 座標, 式の例)
+    # 式の値から形を取り出す書き方 (項目の名前, 座標の数, 分ける数, 文の言葉)
     key: str
     size: int
     cells: int
@@ -160,12 +144,8 @@ class Shown(NamedTuple):
 
 
 class Found(NamedTuple):
-    # 使う値 1 つと, 並べて見せる値を計算した結果. sources は見出しから何で
-    # 決まる値か, rows は渡した座標, axes は動かした座標 (名前と列). sizes は
-    # 1 件が何行かになる値の, 件ごとの行の数 (1 件が 1 行なら None). total は
-    # 全ての件を一度に渡して計算したときの件の数 (件ごとに計算したなら 0),
-    # matched は使う値とその横の値の行が, データの件の順に並ぶか. lined は座標を 1
-    # つだけ動かして, 点ごとの図を並べるために計算したか
+    # 使う値 1 つと, 並べて見せる値を計算した結果. sizes は 1 件が何行かになる
+    # 値の行の数 (1 件 1 行なら None), total は計算した件の数 (0 なら件ごと)
     name: str
     text: str
     kind: str
@@ -260,38 +240,31 @@ class Use:
         models = tuple(models)
         self.formula = read_used(item, models)
 
-        # 説明に, 計算する式と違う式を出すかと, 1 件の値が範囲全体の図になるとき
-        # の図の軸 (ならなければ空) を保存
+        # 説明に出す式と, 1 件の値が範囲全体の図になるときの軸を保存
         self.reworded = item.get("written") is not None
         self.axes = axes_of(item)
 
-        # 立体の表面か平面の形の輪郭を取り出すなら, 書き方と, 軸 1 つを分ける数
-        # を保存 (取り出さなければ None と 0). 式は条件を満たす側で負になる差
-        # に替える
+        # 形の書き方と, 軸 1 つを分ける数を保存 (取り出さなければ None と 0)
         self.shape = shape_of(item)
         self.cells = cells_of(item, self.shape)
         if self.shape:
             self.formula.tree = gap_of(self.formula, self.shape)
 
-        # 分ける数を書いたかと, 配列の 1 マスの大きさを保存 (書いていなければ
-        # None)
+        # 分ける数を書いたかと, 配列の 1 マスの大きさを保存 (無ければ None)
         self.counted = bool(self.shape) and item[self.shape.key] is not True
         self.widths = widths_of(item, self.shape)
 
         # 音として聞く値の, サンプリング周波数を保存 (書いていなければ None)
         self.rate = rate_of(item, self.shape)
 
-        # 点の並びを道の形の図にもするかと, 列の名前 (書いていなければ None) を
-        # 保存
+        # 点の並びを道の形の図にもするかと, 列の名前を保存 (無ければ None)
         self.path = is_path(item, self.shape)
         self.columns = column_names(item, self.shape)
 
-        # 使うときに, 計算する代わりに測った値を渡す名前と, 読み方を借りるデータ
-        # の名前を保存 (配列か表で渡すなら None)
+        # 測った値を渡す名前と, 読み方を借りるデータの名前を保存
         self.takes = takes_of(item, self.shape)
 
-        # 1 件が表の何行かになるデータで, 値が何の表の 1 行ごとか (書いていなけれ
-        # ば None) を保存
+        # 値が何の表の 1 行ごとかを保存 (無ければ None)
         self.table = item.get("table")
         beside = item.get("beside")
         self.beside = None if beside is None else [
@@ -310,8 +283,7 @@ class Viewer:
         self.uses = {name: Use(item, settings["models"])
                      for name, item in settings["uses"].items()}
 
-        # 使う値の式だけに微分があることもあるので, 途中の量を読み直した
-        # コピーで計算 (学習の計算は変えない)
+        # 途中の量を読み直したコピーで計算 (学習の計算は変えない)
         self.composition = copy.copy(composition)
         self.composition.book = Book(
             settings["models"], settings["values"], settings["loops"],
@@ -324,10 +296,7 @@ class Viewer:
         self.joint = joint
         self.split = split
 
-        # 分割のデータ (無ければ None) と, 表に残せる件数を保存. 長さの違う列
-        # は何件ずつ渡しても形が変わらないように, 残す件の中で先にそろえるの
-        # で, 始めの何件かだけにする. 分割に分けずに毎回渡す表も, 1 行を 1 件と
-        # みなす
+        # 分割のデータ (無ければ None) と, 表に残せる件数を保存
         loaded = data_of(loader)
         if loaded is not None and composition.saved:
             # 書いたままの式で計算するので, 学習の前に計算した値の列は除く
@@ -351,8 +320,7 @@ class Viewer:
                 for name, value in self.data.tensors.items()
             }
 
-        # 測った件の, 行の名前を保存 (検証やテストの代わりに学習用の件で測った
-        # ときは, 学習用の名前)
+        # 測った件の行の名前を保存 (学習用の件で測ったときは学習用の名前)
         measured = "train" if split in composition.replaced else split
         self.row_names = composition.row_names if loaded is None else (
             composition.row_names.get(measured) or {}
@@ -363,8 +331,7 @@ class Viewer:
         """
         データの始めの 1 件と, 座標 1 点を返す関数
 
-        書き間違えた名前を伝える文に全ての名前が並ぶように, 式が使わない名前に
-        も渡す. 1 歩分の値を作り替える課題では, そこで足した名前も入る
+        書き間違えた名前を伝える文に並ぶように, 式が使わない名前にも渡す
 
         Parameters
         ----------
@@ -392,8 +359,7 @@ class Viewer:
         """
         1 件が何行かになるデータがあるかを返す関数
 
-        1 枚のグラフを 1 件とするデータでは, 頂点や辺の値を何件か選ぶと, 選んだ
-        グラフの全ての行がつながって返る
+        1 枚のグラフを 1 件とするデータでは, 全ての行がつながって返る
 
         Parameters
         ----------
@@ -417,8 +383,7 @@ class Viewer:
         """
         いつも全ての件を一度に渡して計算する課題かを返す関数
 
-        求める値の行とデータの件が 1 対 1 で対応することがある (入れる物を選ぶ
-        課題の, 物ごとの値段など)
+        求める値の行とデータの件が 1 対 1 で対応することがある
 
         Parameters
         ----------
@@ -427,8 +392,7 @@ class Viewer:
         Returns
         ----------
         whole: bool
-            データのある, 試しながら探す課題と, 毎回渡す表のある課題と, 学習用の
-            件と対応する値のある課題なら True (1 件が何行かになるデータは除く)
+            試しながら探す課題, 毎回渡す表, 対応する値のある課題なら True
         """
         whole = self.data is not None and not self.loose and bool(
             self.composition.searched or self.composition.paired
@@ -564,8 +528,7 @@ class Viewer:
         Returns
         ----------
         scope: Scope
-            式に渡す Scope. 1 つの Scope で計算した式は, 途中の量に使った乱数も
-            同じになる
+            式に渡す Scope
         """
         composition = self.composition
         if generator is None:
@@ -653,8 +616,7 @@ class Viewer:
         size: int
             件か点の数
         alone: bool
-            1 件だけで計算したときと同じ値になるかも確かめるか (PyTorch の乱数の
-            種を決めるので, untouched の中で使う)
+            1 件だけで計算したときと同じ値になるかも確かめるか
 
         Returns
         ----------
@@ -695,8 +657,7 @@ class Viewer:
         if axes is None or len(axes) != 1:
             raise FormulaError(RESHAPED.format(unit=unit))
 
-        # ほかの件を, データも乱数も同じ件に替えて計算し, 値が変わらないかを
-        # 確認 (件の数は変えないので, 引く乱数の並びは同じになる)
+        # ほかの件を同じ件に替えて計算し, 値が変わらないかを確認
         for index in (0, count - 1) if alone else ():
             chosen = torch.full((count,), index)
             other = self.redone(part.formula, self.picked(rows, chosen),
@@ -705,8 +666,7 @@ class Viewer:
                            other.select(axes[0], index)):
                 raise FormulaError(COUPLED.format(unit=unit))
 
-        # sort(t) と argsort(t) は, 始めから小さい順のデータでは同じ件だけを渡し
-        # ても値が変わらないので, 件を 1 つずつずらした値も同じだけずれるかを確認
+        # sort(t) と argsort(t) は同じ件だけでは変わらないので, ずらして確認
         if alone and count > 1 and self.is_ordered(part, rows, many.values,
                                                    drawn, value, axes[0]):
             raise FormulaError(COUPLED.format(unit=unit))
@@ -763,8 +723,7 @@ class Viewer:
         一番近い相手を選ぶ計算のように, 件か点によってはほかの件の値も使う式かを
         返す関数
 
-        選ばれた相手が自分自身の件では, ほかの件を替えても値が変わらない. 自分自身
-        が選ばれないように組み替えた件 (rearranged) で, 1 件だけの値と比べる
+        自分自身が選ばれないように組み替えた件で, 1 件だけの値と比べる
 
         Parameters
         ----------
@@ -802,8 +761,7 @@ class Viewer:
         if counted:
             draws, value = drawn.values, whole
         else:
-            # 組み替えた件を計算できないモデルでは, 元の件のうち, まだ確かめてい
-            # ない件で確認
+            # 組み替えた件を計算できないモデルでは, 残りの件で確認
             indexes, stream = range(1, count - 1), None
             given = self.picked(rows, torch.arange(count))
 
@@ -819,9 +777,7 @@ class Viewer:
         """
         1 件の値が, ほかの件を替えると変わるかを返す関数
 
-        1 件だけの計算は軽いので先に比べ, 違うときだけ, 全てを同じ件にして件の数
-        をそろえて比べる (件の数を使う式と, モデルの中で乱数を引く式は 1 件だけ
-        にすると値が変わる)
+        1 件だけの計算は軽いので先に比べ, 違うときだけ件の数をそろえて比べる
 
         Parameters
         ----------
@@ -866,10 +822,7 @@ class Viewer:
         次の何件かの値を, 式で使う名前ごとに 1 件ずつずらし, 始めの件を大きくした
         件と小さくした件を後ろに足して返す関数
 
-        公開のモデルや学習した後のモデルでは, 組になる 2 つの値 (画像と説明など)
-        はどの件でも自分の組が一番近い. 組をずらすと, ほかの件の方が近くなる. 同
-        じ値どうしを比べる式では, 大きくした件が一番大きく, 小さくした件が一番小
-        さくなる
+        組になる 2 つの値は自分の組が一番近いので, ずらすとほかの件が近くなる
 
         Parameters
         ----------
@@ -932,8 +885,7 @@ class Viewer:
         Returns
         ----------
         ordered: bool
-            変わるなら True (モデルの中や pick で乱数を引くと, ずらした値と比べ
-            られないので False)
+            変わるなら True
         """
         count = value.shape[axis]
         order = torch.arange(count)
@@ -960,8 +912,7 @@ class Viewer:
         """
         1 件が何行かになるデータの式の値の, 行が並ぶ軸を返す関数
 
-        件を 1 つずつ計算した値をつなげると, 何件かを一度に計算した値と同じに
-        なる軸を探す
+        件を 1 つずつ計算した値をつなげて, 一度に計算した値と同じになる軸を探す
 
         Parameters
         ----------
@@ -996,13 +947,11 @@ class Viewer:
                 unit="件"
             ))
 
-        # データの名前だけの式は, その件のデータそのもの. 辺の両端の番号は何
-        # 件かをつなげると後の件の分がずれるが, 1 件だけで渡せば元の番号になる
+        # データの名前だけの式は, その件のデータそのもの
         if not alone or count == 1 or part.formula.text in self.data.tensors:
             return axis
 
-        # 乱数も, 一度に計算したときのその件の値に替えて計算し, 値が変わらない
-        # かを確認
+        # 乱数も一度に計算したときの値に替えて, 値が変わらないかを確認
         places = [joined_axis(item.shape, shapes) for item, *shapes in zip(
             many.values, *([item.shape for item in drawn] for drawn in draws)
         )]
@@ -1215,8 +1164,7 @@ class Viewer:
         Returns
         ----------
         listed: int
-            件の数. データから決まる値は 1 つの表に残す数の上限を超えない限り,
-            全ての件. 乱数から作る値は何件でも作れるので決まった数
+            件の数. データから決まる値は全ての件, 乱数から作る値は決まった数
         """
         if DATA not in found.sources.values():
             return LISTED
@@ -1285,8 +1233,7 @@ class Viewer:
         if not written and not (
             value.ndim and size == total and self.is_aligned(main.formula)
         ):
-            # 値段[順番] のような, 件の順に並ばない値の横に, 件ごとの値を黙って
-            # 並べない
+            # 値段[順番] のような件の順に並ばない値の横に, 件ごとの値を並べない
             beside = []
         for part in (*beside, main):
             with labeled(part.title) if part is not main else nullcontext():
@@ -1351,9 +1298,7 @@ class Viewer:
         """
         値の行が, データの件と 1 対 1 で対応するかを返す関数
 
-        データの件と求める値を 1 つずつずらして計算すると, 対応する値だけが同じ
-        だけずれる. 今の答えは何も選ばないときのように全ての行が同じ値になり,
-        見分けられないことがあるので, 無作為に引いた求める値で確かめる
+        データの件と求める値を 1 つずつずらすと, 対応する値だけ同じだけずれる
 
         Parameters
         ----------
@@ -1363,9 +1308,8 @@ class Viewer:
         Returns
         ----------
         aligned: Optional[bool]
-            あり得る並び方の全てで対応するなら True. 順番の求める値が件の番号の
-            並びで, どの並び方でも対応しないなら False. どちらとも言い切れなけれ
-            ば None (全ての行が同じ値のときや, 料金を順に足した値など)
+            全ての並び方で対応するなら True, 言い切れなければ None. 順番の求める値
+            がどの並び方でも件の番号と対応しないなら False
         """
         names = [normal_name(name) for name in self.full.tensors]
         if self.full.count == 1 or normal_name(formula.text.strip()) in names:
@@ -1411,8 +1355,7 @@ class Viewer:
         Returns
         ----------
         near: float
-            割合. 試しながら探す課題は倍精度で計算するので狭く, 勾配で解く課題と
-            モデルを使う式は単精度なので広く取る
+            割合. 倍精度で計算する課題は狭く, 単精度の課題は広く取る
         """
         composition = self.composition
         precise = composition.searched and not (
@@ -1426,8 +1369,7 @@ class Viewer:
         """
         無作為に引いた求める値の組を返す関数
 
-        [2, 1, 0] のような順番では, 番号に 1 を足した値と行を 1 つずらした値が同
-        じになり, 並び方を見分けられないので, ほかにあれば使わない
+        並び方を見分けられない順番 ([2, 1, 0] など) は, ほかにあれば使わない
 
         Parameters
         ----------
@@ -1458,9 +1400,7 @@ class Viewer:
         """
         データの件の数と同じ長さの軸を持つ値の, あり得る並び方を返す関数
 
-        同じ長さでも, 件の順に並ぶとは限らない (荷物と車が 6 つずつの課題の, 車ご
-        との上限など). 件をどの順に並べても同じ課題なので, データの件を 1 つずつ
-        ずらしても, 小さくする式と条件の値が変わらない並び方だけを残す
+        件をずらしても, 小さくする式と条件の値が変わらない並び方だけを残す
 
         Parameters
         ----------
@@ -1469,8 +1409,7 @@ class Viewer:
         Returns
         ----------
         layouts: list[dict]
-            並び方ごとの, 名前から件の順に並ぶ軸 (順番の求める値が件の番号の並び
-            なら NUMBERS_OF_ITEMS). 式から絞れなかった名前は書かない
+            並び方ごとの, 名前から件の順に並ぶ軸 (絞れなかった名前は書かない)
         """
         given, rest = [], []
         for term in self.composition.terms.values():
@@ -1502,8 +1441,7 @@ class Viewer:
         Returns
         ----------
         choices: dict
-            名前から, 件の順に並ぶ軸の候補 (最後は同じ長さの軸の全て). データの
-            先頭の軸はいつも件の順なので, 残りの軸だけを書く
+            名前から, 件の順に並ぶ軸の候補 (データの先頭の軸は除く)
         """
         composition, count = self.composition, self.full.count
         settings = composition.settings["unknowns"]
@@ -1541,8 +1479,7 @@ class Viewer:
         Returns
         ----------
         kept: list[dict]
-            残った並び方 (この式で決まる名前を足す. 食い違うときと, 多過ぎるとき
-            は空)
+            残った並び方 (食い違うときと, 多過ぎるときは空)
         """
         kept = [
             {**layout, **fit} for layout, fit
@@ -1565,9 +1502,7 @@ class Viewer:
         Returns
         ----------
         fits: list[dict]
-            式が使う名前の並び方. 前の時刻までの合計のように, 件の順番に意味があ
-            る式はどの並び方でも値が変わり, 手がかりにならないので, 何も決めない
-            並び方 1 つだけ. 候補が多過ぎる式も同じ
+            式が使う名前の並び方 (手がかりにならない式では何も決めない 1 つ)
         """
         layouts = self.expanded([{}], formula)
         before = [self.amounts(formula, None, guess) for guess in self.guesses]
@@ -1730,10 +1665,8 @@ class Viewer:
         shown: list[Shown]
             計算した値
         """
-        # データの件は学習と同じ件数ずつ計算 (1 回に渡せる件数はモデルの
-        # 大きさで決まるため). 座標の点と乱数から作る件は途中で画像などを作
-        # る式のときだけ分ける. 並べる値は使う値と同じ Scope で計算し, 途中の
-        # 量に使った乱数をそろえる
+        # データの件は学習と同じ件数ずつ計算し, 並べる値は同じ Scope で乱数を
+        # そろえる
         step, draws = (self.data.size, []) if parts[0].kind == DATA else (
             self.portion(parts, lines, rows, size)
         )
@@ -1768,8 +1701,7 @@ class Viewer:
         """
         座標の点や乱数から作る件を, 1 回にいくつ計算するかを決める関数
 
-        分けるときは, 一度に計算したときと同じ値になるように, 全ての件の乱数を先に
-        引いておく
+        分けるときは, 全ての件の乱数を先に引いておく
 
         Parameters
         ----------
@@ -1787,8 +1719,7 @@ class Viewer:
         step: int
             1 回に計算する数 (途中の値が大きくなければ size)
         draws: list[tuple[torch.Tensor, Optional[int]]]
-            引く順に, 全ての件の乱数と, 件が並ぶ軸 (どの件にも同じ値を使うなら
-            None). 分けないなら空
+            引く順に, 全ての件の乱数と, 件が並ぶ軸 (分けないなら空)
         """
         if size <= TRIED or parts[0].kind == FIXED:
             return size, []
@@ -1801,8 +1732,7 @@ class Viewer:
         if step >= size or one.weight.picked:
             return size, []
 
-        # 1 つから 2 つに増やしても, 値か乱数が件の数どおりに増えない式は分けない.
-        # normal(16, 4) のように, 作る数を式に書いた値など
+        # 値か乱数が件の数どおりに増えない式 (normal(16, 4) など) は分けない
         axes = [changed_axes(after.shape, before.shape, 2)
                 for before, after in zip(one.drawn.values, two.drawn.values)]
         if any(changed_axes(after.shape, before.shape, 2) != [
@@ -1894,9 +1824,7 @@ class Viewer:
         Returns
         ----------
         found: tuple[list[Shown], Optional[list[int]]]
-            計算した値と, 件ごとの行の数 (どの件も 1 行なら None). 行の数が使う
-            値と違う値は除く. 残す数の上限を超える件は残さず, 始めの 1 件だけ
-            で超えるときは途中の行まで残す
+            計算した値と, 件ごとの行の数 (どの件も 1 行なら None)
 
         Raises
         ----------
@@ -1971,15 +1899,13 @@ class Viewer:
         Returns
         ----------
         moving: list[tuple[str, int]]
-            座標の名前と列の番号 (どれを動かしても変わらなければ, 式が使う
-            全ての座標)
+            座標の名前と列の番号 (どれを動かしても変わらなければ全て)
         """
         used = self.composition.uses(formula)
         axes = [(name, column)
                 for name, item in self.composition.places.items()
                 if name in used for column in range(item["size"])]
-        # 真ん中や等間隔の点だけで見ると, x * (1 - x) のようにそこで 0 になる式
-        # を見落とすので, 範囲の中の無作為な点で見る
+        # 真ん中や等間隔の点では x * (1 - x) を見落とすので, 無作為な点で見る
         generator = generator_of("use places")
         moving = [axis for axis in axes if any(
             self.is_moved(formula, axis, generator) for _ in range(PROBES)
@@ -2087,8 +2013,7 @@ class Viewer:
             spans = [Span(place, column, item["low"], item["high"])
                      for place, item in self.composition.places.items()
                      for column in range(item["size"])]
-            # x^2 + y^2 <= 0.25 のように座標を 1 つ省いた式は, 省いた向きに長い
-            # 柱とみなす. 時刻などもあって多過ぎるなら, 式の値を変えるものだけ
+            # 座標を 1 つ省いた式は, 省いた向きに長い柱とみなす
             if len(spans) != shape.size:
                 spans = [span for span in spans if span.name in used]
             if len(spans) > shape.size:
@@ -2257,8 +2182,7 @@ def handed_rows(composition: "Composition") -> Optional[Batches]:
     Returns
     ----------
     data: Optional[Batches]
-        データ. 行の数がそろわない (距離の表と定数など) か, 範囲の座標や値を作り
-        替える関数もある課題では, 件とみなせないので None
+        データ (件とみなせない課題では None)
     """
     if composition.places or composition.remake is not None:
         return None
@@ -2312,8 +2236,7 @@ def read_used(item: Any, models: Iterable[str]) -> Formula:
     Returns
     ----------
     formula: Formula
-        読んだ式. 範囲を分けた点を並べる長い式に書き換えて渡されても, 説明には書き
-        換える前の式を出せるように, text は written にする
+        読んだ式. 説明には書き換える前の式を出せるように, text は written にする
 
     Raises
     ----------
@@ -2507,8 +2430,7 @@ def resized(value: torch.Tensor, factor: float) -> torch.Tensor:
     Returns
     ----------
     made: torch.Tensor
-        何倍かにした値 (種類や行を選ぶ番号と, 真偽の値は計算できなくなるのでそ
-        のまま)
+        何倍かにした値 (番号と真偽の値はそのまま)
     """
     numeric = value.is_complex() or value.is_floating_point() and not bool(
         (value == value.round()).all()
@@ -2753,8 +2675,7 @@ def is_path(item: Mapping, shape: Optional[Shape]) -> bool:
     """
     値を道の点の並びとみなして, 道の形の図にもするかを読む関数
 
-    形だけでは, 順番の無い点 (装置の配置など) や, 位置でない 2 つの値と見分けられ
-    ないので, 書いた値だけを道とみなす
+    形だけでは見分けられないので, 書いた値だけを道とみなす
 
     Parameters
     ----------
@@ -2878,8 +2799,7 @@ def takes_of(item: Mapping, shape: Optional[Shape]) -> dict:
     Returns
     ----------
     takes: dict
-        名前から, 読み方を借りるデータの名前 (配列か表で渡すなら None. 書いていな
-        ければ空)
+        名前から, 読み方を借りるデータの名前 (無ければ空)
 
     Raises
     ----------
@@ -3205,8 +3125,7 @@ def use_errors(
     if errors:
         return errors
 
-    # 評価に使う分割の始めの何件かで, 使うときと同じ形で計算 (1 件しか無い分割
-    # では, ほかの件の値に依るかを確かめられないので, 件の多い分割を使う)
+    # 評価に使う分割の始めの何件かで, 使うときと同じ形で計算
     viewers = [Viewer(composition, joint, loaders[name], name)
                for name in ("test", "valid", "train") if name in loaders]
     viewer = max(viewers, key=lambda item: min(item.count, TRIED))
@@ -3252,8 +3171,7 @@ def use_errors(
 
 def lost_text(viewer: Viewer, found: Found) -> str:
     """
-    計算だけの課題の使う値が, 有限の数にならないときの, 直す所の文を返す関数.
-    学習する課題と違い, 後から値が変わらないので, 計算の前に伝える
+    計算だけの課題の使う値が, 有限の数にならないときの, 直す所の文を返す関数
 
     Parameters
     ----------
@@ -3265,9 +3183,7 @@ def lost_text(viewer: Viewer, found: Found) -> str:
     Returns
     ----------
     text: str
-        直す所の文. 直す所が無ければ空. 0 で割る点がある場のように, 一部だけが
-        値にならないものは図や表で分かるので止めない (繰り返しで値が大きくな
-        りすぎたときだけは, 残りの値も正しくないので止める)
+        直す所の文 (無ければ空)
     """
     fine = found.shown[-1].value.isfinite()
     if bool(fine.all()):

@@ -1,5 +1,4 @@
-# 学習の後に使う値の式が決める平面の形の輪郭を, 中を塗った図と DXF (図面) のファイ
-# ルにして実験に残す部分
+# 使う値の式が決める平面の形の輪郭を, 図と DXF のファイルにして実験に残す部分
 from pathlib import Path
 import tempfile
 from typing import TYPE_CHECKING

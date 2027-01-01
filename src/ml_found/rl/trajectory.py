@@ -20,27 +20,26 @@ TRAJECTORIES_DIR = "trajectories"
 # 軌跡の表の説明 (trajectories/<名前>.json) の形式のバージョン
 TRAJECTORY_FORMAT_VERSION = 1
 
-# 軌跡の表 (trajectories/<名前>.csv) の大きさの上限 (公開. 読む側も使う).
-# 書くときはこの大きさに収まるエピソードまでを書く
+# 軌跡の表 (trajectories/<名前>.csv) の大きさの上限
 MAX_TRAJECTORY_BYTES = 64 * 1024 * 1024
 
-# 軌跡の表の説明の大きさの上限 (読む側が使う)
+# 軌跡の表の説明の大きさの上限
 MAX_TRAJECTORY_INFO_BYTES = 1024 * 1024
 
-# 1 つの軌跡が貯める歩の数の既定の上限 (メモリを使い切らないため)
+# 1 つの軌跡が貯める歩の数の既定の上限
 DEFAULT_MAX_ROWS = 100_000
 
-# 観測と行動の要素の数の上限 (列の数. 画像のような観測は表にしない)
+# 観測と行動の要素の数の上限 (画像のような観測は表にしない)
 MAX_ELEMENTS = 256
 
 # 観測と行動の列の名前の前の部分
 OBSERVATION_PREFIX = "obs"
 ACTION_PREFIX = "action"
 
-# 守りの結果の列 (守りを当てた評価だけ)
+# 守りの結果の列
 GUARD_COLUMNS = ("guard", "guard_reasons")
 
-# 記録した方策が行動を選んだ確率の列 (方策が確率を返した軌跡だけ)
+# 記録した方策が行動を選んだ確率の列
 PROB_COLUMN = "action_prob"
 
 # 守りの理由をつなぐ文字
@@ -59,7 +58,7 @@ def check_max_rows(max_rows: Any, where: str) -> None:
     max_rows: Any
         歩の数の上限
     where: str
-        エラーメッセージに出す引数の名前
+        エラーに出す引数の名前
 
     Returns
     ----------
@@ -87,7 +86,7 @@ def env_id(env: Any) -> Optional[str]:
     Returns
     ----------
     name: Optional[str]
-        spec.id (CartPole-v1 など), 無い場合は None
+        spec.id, 無い場合は None
     """
     # make で作った環境だけが spec を持つ
     name = getattr(getattr(env, "spec", None), "id", None)
@@ -104,15 +103,14 @@ def space_size(space: Any) -> int:
     Parameters
     ----------
     space: Any
-        Gymnasium の形の空間 (Discrete か Box), 分からない場合は None
+        Gymnasium の形の空間
 
     Returns
     ----------
     size: int
-        Discrete と形が () の Box は 0 (1 つの列), 他の Box は要素の数,
-        決められない場合は -1
+        形が () の空間は 0 (1 つの列), 他は要素の数, 決まらなければ -1
     """
-    # 形が () のもの (Discrete など) は 1 つの列, 形があれば要素の数
+    # 形が () のものは 1 つの列, 形があれば要素の数
     shape = getattr(space, "shape", None)
     if space is None or shape is None:
         size = -1
@@ -137,7 +135,7 @@ def value_size(value: Any) -> int:
     Returns
     ----------
     size: int
-        0 次元の値は 0 (1 つの列), 配列は要素の数
+        0 次元は 0 (1 つの列), 配列は要素の数
     """
     # 0 次元は 1 つの列, 配列は平らにした要素の数
     array = np.asarray(value)
@@ -153,16 +151,16 @@ def column_names(prefix: str, size: int) -> list[str]:
     Parameters
     ----------
     prefix: str
-        列の名前の前の部分 (obs か action)
+        obs か action
     size: int
-        要素の数 (0 は 1 つの列)
+        要素の数
 
     Returns
     ----------
     names: list[str]
         0 なら [prefix], 他は prefix_0, prefix_1, ...
     """
-    # 要素の数の上限の確認 (画像のような観測で列が増えすぎないため)
+    # 列が増えすぎないよう, 要素の数の上限を確認
     if size > MAX_ELEMENTS:
         raise ValueError(
             f"{prefix} の要素の数 {size} が軌跡の表の上限 {MAX_ELEMENTS} を"
@@ -181,15 +179,14 @@ def format_number(value: Any) -> str:
     Parameters
     ----------
     value: Any
-        数 (Python か NumPy の数)
+        数
 
     Returns
     ----------
     text: str
-        整数はそのまま, 小数は型の最短の書き方, nan は nan, 無限大は
-        inf か -inf, 真偽値は 0 か 1 (空は欠けた値だけに使う)
+        整数はそのまま, 小数は最短の書き方, 真偽値は 0 か 1
     """
-    # 真偽値と整数はそのまま, 小数は NumPy の型の最短の書き方
+    # 真偽値と整数はそのまま, 小数は最短の書き方
     if isinstance(value, (bool, np.bool_)):
         text = str(int(value))
         return text
@@ -216,16 +213,16 @@ def flat_values(value: Any, size: int) -> Optional[list[str]]:
     Parameters
     ----------
     value: Any
-        観測か行動, 無い場合は None
+        観測か行動
     size: int
-        列の要素の数 (0 は 1 つの列)
+        列の要素の数
 
     Returns
     ----------
     values: Optional[list[str]]
-        列ごとの値. 形が合わないか, 数でない場合は None (空の値にする)
+        列ごとの値, 形が合わないか数でない場合は None
     """
-    # 行動の無い歩 (守りで止めた判断) と, 形の合わない値は空
+    # 行動の無い歩と, 形の合わない値は空
     if value is None:
         values = None
         return values
@@ -244,21 +241,20 @@ def flat_values(value: Any, size: int) -> Optional[list[str]]:
 
 def check_action_prob(action_prob: Any, action: Any) -> None:
     """
-    記録した方策が行動を選んだ確率が, 0 より大きく 1 以下の数か None で
-    あることを確かめる関数
+    行動を選んだ確率が, 0 より大きく 1 以下の数か None かを確かめる関数
 
     Parameters
     ----------
     action_prob: Any
         行動を選んだ確率
     action: Any
-        環境に渡した行動 (守りで止めた判断では None)
+        環境に渡した行動
 
     Returns
     ----------
     None
     """
-    # 確率の無い歩と, 行動の無い歩 (止めた判断) には書かない
+    # 確率の無い歩と, 行動の無い歩には書かない
     if action_prob is None:
         return
     if action is None:
@@ -336,13 +332,11 @@ class Trajectory:
         self.source: Optional[str] = None
         self.env_id: Optional[str] = None
 
-        # 観測と行動の列の要素の数 (最初の歩か空間から決める)
+        # 観測と行動の列の要素の数
         self.observation_size: Optional[int] = None
         self.action_size: Optional[int] = None
 
-        # 終えたエピソードの歩とその数と CSV の文字数, 途中のエピソードと
-        # その文字数, 上限に達したか, 入れなかったエピソードの数,
-        # 守りの結果があるか, 行動を選んだ確率があるか
+        # 終えたエピソードと途中のエピソードと, その数や上限の目印
         self.episodes: list[list[dict]] = []
         self.n_rows = 0
         self.n_bytes = 0
@@ -387,8 +381,7 @@ class Trajectory:
         ----------
         None
         """
-        # Discrete と Box の他 (Dict, Tuple など) は表の列にできないので
-        # 止まり, 空間の分からない場合は最初の値で確かめる
+        # Discrete と Box の他は表の列にできないので止まる
         for prefix, space in (
             (OBSERVATION_PREFIX, self.observation_space),
             (ACTION_PREFIX, self.action_space)
@@ -409,15 +402,15 @@ class Trajectory:
         Parameters
         ----------
         episode: int
-            エピソードの番号 (0 から)
+            エピソードの番号
         seed: Optional[int]
-            エピソードを始めた乱数の種, 環境の乱数の続きなら None
+            エピソードを始めた乱数の種
 
         Returns
         ----------
         None
         """
-        # 前のエピソードを終えずに始めた場合は, 前のものを捨てる
+        # 終えずに始めた場合は, 前のものを捨てる
         self.current = []
         self.current_bytes = 0
         self.current_episode = int(episode)
@@ -432,14 +425,13 @@ class Trajectory:
         observation: Any
             最初の観測
         action: Any
-            最初の行動 (守りで止めた判断では None)
+            最初の行動
 
         Returns
         ----------
         None
         """
         # 空間から決められなければ, 最初の値の形から
-        # (上限を超える場合は決めずに止まる)
         if self.observation_size is None:
             size = space_size(self.observation_space)
             if size < 0:
@@ -460,34 +452,32 @@ class Trajectory:
         reasons: Optional[list] = None, action_prob: Optional[float] = None
     ) -> None:
         """
-        1 歩 (か守りで止めた判断) を記録する関数
+        1 歩を記録する関数
 
         Parameters
         ----------
         observation: Any
             行動を選ぶ前の観測
         action: Any
-            環境に渡した行動, 守りで止めた判断では None
+            環境に渡した行動
         reward: Optional[float]
-            行動の後の報酬, 環境を進めていない場合は None
+            行動の後の報酬
         terminated: bool
             環境が終了を知らせたか
         truncated: bool
-            打ち切り (環境か歩数の上限) で終えたか
+            打ち切りで終えたか
         guard: Optional[str] = None
             守りの結果 (ok, clipped, fallback, stop, handover)
         reasons: Optional[list] = None
             守りが働いた理由
         action_prob: Optional[float] = None
-            記録した方策がその行動を選んだ確率 (0 より大きく 1 以下),
-            方策が確率を返さない場合は None
+            記録した方策がその行動を選んだ確率
 
         Returns
         ----------
         None
         """
-        # 確率の確認. 始めていない場合は次の番号から. 上限に達した後の
-        # エピソードは先頭から続く表にするため全て捨てる
+        # 確率の確認. 上限に達した後のエピソードは全て捨てる
         check_action_prob(action_prob, action)
         if self.current is None:
             self.start_episode(len(self.episodes), None)
@@ -498,8 +488,7 @@ class Trajectory:
             self.mark_full()
             return
 
-        # 値はその場で CSV の文字にし, 観測を後で書き換えられても変わらない形.
-        # 行動があれば resolve_sizes が要素の数を決めている
+        # 後で書き換えられても変わらないよう, 値はその場で文字にする
         text_reasons = REASON_SEPARATOR.join(str(r) for r in reasons or [])
         row = {
             "episode": self.current_episode,
@@ -519,7 +508,7 @@ class Trajectory:
             )
         }
 
-        # 書き出しと同じ文字数の上限 (見出しを含む) で, メモリも抑える
+        # 書き出しと同じ文字数の上限で, メモリも抑える
         guarded = self.guarded or guard is not None
         probed = self.probed or action_prob is not None
         size = len(
@@ -563,7 +552,7 @@ class Trajectory:
         ----------
         None
         """
-        # 上限に達したエピソードは途中までを残さずに捨てる
+        # 上限に達したエピソードは捨てる
         if self.current is None:
             return
         if self.full:
@@ -584,19 +573,17 @@ class Trajectory:
         Parameters
         ----------
         guarded: Optional[bool] = None
-            守りの結果の列を足すか, None の場合は記録した軌跡から決める
+            守りの結果の列を足すか
         probed: Optional[bool] = None
-            行動を選んだ確率の列を足すか, None の場合は記録した軌跡から
-            決める
+            行動を選んだ確率の列を足すか
 
         Returns
         ----------
         columns: list[str]
-            episode, step, 観測, 行動, reward, terminated, truncated, seed,
-            守りを当てた場合は guard と guard_reasons, 確率を記録した場合は
-            action_prob
+            episode, step, 観測, 行動, reward, terminated, truncated,
+            seed, guard, guard_reasons, action_prob
         """
-        # 行動の無い軌跡 (全て止めた判断) は 1 つの列
+        # 行動の無い軌跡は 1 つの列
         observation = column_names(
             OBSERVATION_PREFIX, self.observation_size or 0
         )
@@ -621,10 +608,9 @@ class Trajectory:
         Parameters
         ----------
         guarded: Optional[bool] = None
-            守りの結果の列を足すか, None の場合は記録した軌跡から決める
+            守りの結果の列を足すか
         probed: Optional[bool] = None
-            行動を選んだ確率の列を足すか, None の場合は記録した軌跡から
-            決める
+            行動を選んだ確率の列を足すか
 
         Returns
         ----------
@@ -648,7 +634,7 @@ class Trajectory:
         types: dict[str, str]
             列の名前から integer, number, boolean, string
         """
-        # 観測と行動は番号の空間 (Discrete) なら整数, 他は小数
+        # 観測と行動は Discrete なら整数, 他は小数
         observation_type = "integer" if is_discrete(
             self.observation_space
         ) else "number"
@@ -684,17 +670,16 @@ class Trajectory:
         steps: list[dict]
             エピソードの歩
         guarded: Optional[bool] = None
-            守りの結果の列を書くか, None の場合は記録した軌跡から決める
+            守りの結果の列を書くか
         probed: Optional[bool] = None
-            行動を選んだ確率の列を書くか, None の場合は記録した軌跡から
-            決める
+            行動を選んだ確率の列を書くか
 
         Returns
         ----------
         text: str
             CSV の行 (見出しを除く)
         """
-        # 形の合わない観測と, 行動と確率の無い歩は空の値 (欠け)
+        # 形の合わない観測と, 行動と確率の無い歩は空の値
         if guarded is None:
             guarded = self.guarded
         if probed is None:
@@ -760,11 +745,9 @@ def is_table_space(space: Any) -> bool:
     Returns
     ----------
     table: bool
-        Discrete (形が () で n を持つ) か, low, high, shape を持つ Box
-        (形が () も含む) の場合は True. Dict, Tuple, MultiDiscrete などは
-        False
+        Discrete か Box なら True
     """
-    # Box は low, high と形 (並び) を持つ. Dict と Tuple は形が None
+    # Box は low, high と形を持つ. Dict と Tuple は形が None
     shape = getattr(space, "shape", None)
     box = (
         hasattr(space, "low") and hasattr(space, "high")
@@ -787,9 +770,9 @@ def space_info(space: Any) -> Optional[dict]:
     Returns
     ----------
     info: Optional[dict]
-        space_to_dict の形 (Discrete か Box), 書けない空間は None
+        space_to_dict の形, 書けない空間は None
     """
-    # Discrete と Box の他 (Dict など) と, 分からない空間は書かない
+    # Discrete と Box の他と, 分からない空間は書かない
     if space is None:
         info = None
         return info
@@ -825,8 +808,7 @@ def write_pair(
     ----------
     None
     """
-    # 両方を一時ファイルに書き終えてから, 説明, 表の順に置き換え.
-    # 表を置き換えられなければ説明を元に戻し, 一時ファイルは必ず削除
+    # 両方を一時ファイルに書き終えてから, 説明, 表の順に置き換え
     old_info = None
     if info_path.is_file() and not info_path.is_symlink():
         old_info = info_path.read_bytes()
@@ -862,13 +844,13 @@ def restore_info(path: Path, old: Optional[bytes]) -> None:
     path: Path
         説明のファイル
     old: Optional[bytes]
-        元の説明の中身, 無かった場合は None (新しい説明を消す)
+        元の説明の中身, 無かった場合は None
 
     Returns
     ----------
     None
     """
-    # 戻すのにも失敗した場合は, 元のエラーを優先して黙る
+    # 戻すのにも失敗した場合は, 元のエラーを優先
     try:
         if old is None:
             path.unlink(missing_ok=True)
@@ -888,17 +870,16 @@ def save_trajectory(
     epoch: Optional[int] = None, description: Optional[str] = None
 ) -> Path:
     """
-    評価の軌跡を trajectories/<名前>.csv (1 歩が 1 行の表) と説明の
-    trajectories/<名前>.json に書く関数
+    評価の軌跡を trajectories/ の表と説明に書く関数
 
     Parameters
     ----------
     target: Any
         start_experiment が返した実験か, 実験のディレクトリのパス
     name: str
-        軌跡の名前 (英数字と _ . @ - だけ. 先頭は . 以外)
+        軌跡の名前 (英数字と _ . @ - だけ)
     trajectory: Trajectory
-        EvaluationLoader の trajectory か, evaluate_policy に渡した軌跡
+        記録した軌跡
     epoch: Optional[int] = None
         評価した重みのエポック
     description: Optional[str] = None
@@ -923,7 +904,7 @@ def save_trajectory(
         raise ValueError(f"epoch は 0 以上の整数にしてください: {epoch!r}")
     check_optional_text(description, "description")
 
-    # 大きさの上限に収まるエピソードまでを, エピソードの単位で
+    # 大きさの上限に収まるエピソードまでを書く
     columns = trajectory.columns()
     header = trajectory.header()
     size = len(header.encode("utf-8"))
@@ -940,7 +921,7 @@ def save_trajectory(
         len(trajectory.episodes) - len(chunks)
     )
 
-    # 実験のディレクトリの外に書かないように, リンクの保存場所には書かない
+    # 実験のディレクトリの外に書かないよう, リンクには書かない
     folder = run_dir / TRAJECTORIES_DIR
     if folder.is_symlink():
         raise ValueError(f"軌跡の保存先がリンクです: {folder}")

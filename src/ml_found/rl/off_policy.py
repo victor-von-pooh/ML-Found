@@ -14,16 +14,16 @@ from ml_found.rl.trajectory import (
 )
 from ml_found.utils.files import read_plain_file
 
-# 見積もりに要る列 (観測と行動の他)
+# 見積もりに必要な列
 REQUIRED_COLUMNS = ("episode", "step", "reward", "terminated", "truncated")
 
 # 有効なサンプルの数がエピソードの数のこの割合より少なければ知らせる
 LOW_ESS_RATIO = 0.1
 
-# 元に戻せる重みの対数の上限 (exp が float64 で溢れない値)
+# 元に戻せる重みの対数の上限 (exp が溢れない値)
 MAX_LOG_WEIGHT = 700.0
 
-# 守りで止めた判断の結果 (行動と報酬の無い行)
+# 止めた判断の結果 (行動と報酬の無い行)
 STOP_GUARDS = ("stop", "handover")
 
 
@@ -34,7 +34,7 @@ def column_index(column: str, prefix: str) -> int:
     Parameters
     ----------
     column: str
-        列の名前 (prefix か prefix_<番号>)
+        列の名前
     prefix: str
         obs か action
 
@@ -93,8 +93,7 @@ def read_table_file(path: Path) -> tuple[list[dict], Optional[dict]]:
     Returns
     ----------
     result: tuple[list[dict], Optional[dict]]
-        見出しの列の名前から値の文字の行と, 説明の中身 (無いか読めない
-        場合は None)
+        見出しの列の名前から値の文字の行と, 説明の中身
     """
     # リンクでない普通のファイルを, 大きさの上限までだけ読む
     raw = read_plain_file(path.parent, path.name, MAX_TRAJECTORY_BYTES)
@@ -135,13 +134,12 @@ def table_from_trajectory(
     Parameters
     ----------
     trajectory: Trajectory
-        記録を終えたエピソードを持つ軌跡
+        記録した軌跡
 
     Returns
     ----------
     result: tuple[list[dict], dict]
-        save_trajectory が書くのと同じ文字の行と, 説明の types,
-        observation_space, complete の項目
+        同じ文字の行と, 説明の types, observation_space, complete
     """
     # 書き出しと同じ文字にして, 表と同じ読み方にする
     text = trajectory.header() + "".join(
@@ -167,7 +165,7 @@ def parse_number(text: str, column: str, integer: bool) -> Any:
     text: str
         値の文字
     column: str
-        エラーメッセージに出す列の名前
+        エラーに出す列の名前
     integer: bool
         整数として読むか
 
@@ -195,7 +193,7 @@ def parse_bool(text: str, column: str) -> bool:
     text: str
         値の文字
     column: str
-        エラーメッセージに出す列の名前
+        エラーに出す列の名前
 
     Returns
     ----------
@@ -226,13 +224,12 @@ def element_value(
     integer: bool
         番号の空間 (Discrete) の値か
     shape: Optional[list]
-        値の形 (説明の空間の shape), 分からない場合は None
+        値の形, 分からない場合は None
 
     Returns
     ----------
     value: Any
-        1 つの値の列は数, 番号の列は形を戻した配列 (形が分からなければ
-        平らな配列). 全ての列が空なら None
+        数か形を戻した配列, 全ての列が空なら None
     """
     # 空の値 (欠け) は行動の無い歩と形の合わない観測だけ
     texts = [row.get(column) or "" for column in columns]
@@ -267,8 +264,7 @@ def check_columns(columns: list[str]) -> None:
     ----------
     None
     """
-    # 記録した方策の確率の無い表 (最もスコアの高い行動で選ぶ評価など) は
-    # 重みが決まらないので止まる
+    # 記録した方策の確率の無い表は, 重みが決まらないので止まる
     missing = [name for name in REQUIRED_COLUMNS if name not in columns]
     if missing:
         raise ValueError(f"軌跡の表に必要な列がありません: {missing}")
@@ -284,15 +280,14 @@ def group_episodes(
     rows: list[dict], info: Optional[dict]
 ) -> tuple[list[list[dict]], list[str]]:
     """
-    表の行を読み, エピソードごとの歩 (観測, 行動, 報酬, 確率) にまとめる
-    関数
+    表の行を, エピソードごとの歩にまとめる関数
 
     Parameters
     ----------
     rows: list[dict]
-        見出しの列の名前から値の文字の行
+        表の行
     info: Optional[dict]
-        表の説明, 無い場合は None
+        表の説明
 
     Returns
     ----------
@@ -350,7 +345,7 @@ def group_episodes(
         )
         episodes[-1].append(step)
 
-    # 終わりの目印の無いエピソード (ユーザーの表の途中で切ったもの) を数える
+    # 終わりの目印の無いエピソードを数える
     open_episodes = sum(not ended for ended in episode_ends(rows))
     if skipped:
         notes.append(
@@ -380,9 +375,9 @@ def check_row(row: dict, number: int) -> None:
     Parameters
     ----------
     row: dict
-        DictReader の 1 行 (足りない列は None, 余る値は None のキー)
+        DictReader の 1 行
     number: int
-        エラーメッセージに出す行の番号 (見出しが 1 行目)
+        エラーに出す行の番号
 
     Returns
     ----------
@@ -402,7 +397,7 @@ def make_step(row: dict, action: Any, observation: Any) -> dict:
     Parameters
     ----------
     row: dict
-        表の 1 行 (行動のある行)
+        表の 1 行
     action: Any
         行動
     observation: Any
@@ -484,11 +479,11 @@ def target_prob_of(
     Parameters
     ----------
     target_prob: Callable
-        target_prob(観測, 行動) が確率を返す関数
+        確率を返す関数
     observation: Any
         観測
     action: Any
-        記録した方策がとった行動
+        行動
 
     Returns
     ----------
@@ -515,8 +510,7 @@ def episode_weights(
     steps: list[dict], target_prob: Callable, gamma: float
 ) -> dict[str, Any]:
     """
-    1 つのエピソードの重み (確率の比の積) の対数と割り引いた報酬を計算
-    する関数
+    1 つのエピソードの重みの対数と割り引いた報酬を計算する関数
 
     Parameters
     ----------
@@ -530,13 +524,10 @@ def episode_weights(
     Returns
     ----------
     result: dict[str, Any]
-        log_weight (エピソード全体の重みの対数. 確率 0 の歩があれば
-        -inf), return (割り引いた報酬の和), terms (歩ごとの, そこまでの
-        重みの対数と割り引いた報酬の組), zero_steps (見積もる方策の確率が
-        0 の歩の数)
+        log_weight (重みの対数), return (割り引いた報酬の和), terms (歩ご
+        との対数と報酬の組), zero_steps (確率が 0 の歩の数)
     """
-    # 比の積は対数の和にし, 大きな重みと小さな重みで溢れない形.
-    # 記録の確率は正なので, 確率 0 の歩の後は -inf のまま (nan にならない)
+    # 溢れないよう比の積を対数の和にする (確率 0 の後は -inf のまま)
     log_weight = 0.0
     total = 0.0
     terms = []
@@ -599,15 +590,14 @@ def unscaled_mean(
     shift: float
         引いた重みの対数の最大の値
     what: str
-        知らせる文に出す見積もりの名前
+        見積もりの名前
     notes: list[str]
         ユーザーに知らせることを足す並び
 
     Returns
     ----------
     mean: Optional[float]
-        元の重みでの平均 (全ての重みが 0 なら 0). 戻すと有限にならない
-        場合は None
+        元の重みでの平均, 有限にならない場合は None
     """
     # 重みを戻すと有限でなくなる場合は決めず, 理由を知らせる
     if shift == -math.inf:
@@ -643,8 +633,7 @@ def per_decision_value(
     Returns
     ----------
     value: Optional[float]
-        歩ごとの重みを掛けた割り引いた報酬の和の, エピソードの平均.
-        有限にならない場合は None
+        歩ごとの見積もり, 有限にならない場合は None
     """
     # 全ての歩の重みの最大の値を引いて足し, 最後に戻す
     logs = np.array(
@@ -671,8 +660,7 @@ def summarize_weights(
     results: list[dict], notes: list[str]
 ) -> dict[str, Any]:
     """
-    エピソードごとの重みから, 3 つの見積もりと重みのばらつきの目印を
-    まとめる関数
+    エピソードごとの重みから, 見積もりとばらつきの目印をまとめる関数
 
     Parameters
     ----------
@@ -711,8 +699,7 @@ def summarize_weights(
         ess = 0.0
         share = None
 
-    # 確率 0 で重みが 0 のエピソードと, 他より非常に小さく 0 に潰れた
-    # エピソードは分けて数える
+    # 確率 0 のエピソードと, 小さすぎて 0 になったものを分けて数える
     zero_episodes = int(np.sum(log_weights == -math.inf))
     underflow = int(np.sum(np.isfinite(log_weights) & (weights == 0.0)))
     zero_steps = sum(row["zero_steps"] for row in results)
@@ -733,7 +720,7 @@ def summarize_weights(
             "全てのエピソードの重みが 0 なので、重み付きの見積もり (value)"
             " は決まりません。見積もる方策に近い方策で記録してください。"
         )
-    # 有効なサンプルの数が少ないかの目印 (重み付きの見積もりが決まる場合だけ)
+    # 有効なサンプルの数が少ないかの目印
     low_ess = value is not None and ess < LOW_ESS_RATIO * count
     if low_ess:
         notes.append(
@@ -763,36 +750,32 @@ def estimate_policy_value(
     gamma: float = 1.0
 ) -> dict[str, Any]:
     """
-    記録した軌跡から, 環境で動かさずに方策の良さ (エピソードの割り引いた
-    報酬の和の期待値) を重点サンプリングで見積もる関数
+    記録した軌跡から, 環境で動かさずに方策の良さを見積もる関数
 
     Parameters
     ----------
     trajectory: Union[Trajectory, str, Path]
-        save_trajectory が書いた表 (trajectories/<名前>.csv. 隣の説明も
-        読む) の場所か, 記録した軌跡 (Trajectory). 記録した方策が行動を
-        選んだ確率の列 action_prob が要る
+        軌跡の表 (CSV) の場所か, 記録した軌跡. action_prob の列が必要
     target_prob: Callable
-        target_prob(観測, 行動) が, 見積もる方策がその観測でその行動を
-        選ぶ確率 (0 以上 1 以下) を返す関数. 観測と行動は 1 つの値の列は
-        数 (番号の空間は整数), 番号の列は配列 (観測は空間の形)
+        target_prob(観測, 行動) が, その行動を選ぶ確率を返す関数
     gamma: float = 1.0
         割引率 (0 以上 1 以下)
 
     Returns
     ----------
     result: dict[str, Any]
-        value (重み付きの重点サンプリングの見積もり. 決まらなければ None),
-        ordinary (普通の重点サンプリング), per_decision (歩ごとの重点
-        サンプリング. どちらも重みが大きすぎて有限にならなければ None),
-        behavior_value (記録した方策の報酬の和の平均), episodes, steps,
-        effective_sample_size (有効なサンプルの数),
-        max_weight_share (最も大きい重みの割合), low_ess (有効なサンプルの
-        数がエピソードの数の 1 割より少なく, 見積もりが当てにならないか.
-        value が決まらなければ False), zero_weight_episodes
-        (見積もる方策の確率 0 の行動で重みが 0 のエピソードの数),
-        underflow_episodes (最も大きい重みより非常に小さく 0 として計算
-        したエピソードの数), notes (知らせること)
+        次のキーを持つ辞書
+
+        - value: 重み付きの重点サンプリングの見積もり
+        - ordinary, per_decision: 普通と歩ごとの重点サンプリング
+        - behavior_value: 記録した方策の報酬の和の平均
+        - episodes, steps: エピソードの数と歩の数
+        - effective_sample_size, max_weight_share: 有効なサンプルの数と,
+          最も大きい重みの割合
+        - low_ess: 見積もりが当てにならないか
+        - zero_weight_episodes, underflow_episodes: 重みが 0 の
+          エピソードの数
+        - notes: 知らせること
     """
     # 割引率と関数の確認
     if isinstance(gamma, bool) or not isinstance(

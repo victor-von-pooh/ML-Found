@@ -27,26 +27,22 @@ SAMPLES_DIR = "samples"
 # 見本の一覧のファイルの名前
 SAMPLES_INDEX = "index.json"
 
-# 見本の一覧 (samples/index.json) の形式のバージョン (無い一覧はバージョン 1).
-# バージョン 2 の値の決まりの shift は ML-EDA と同じ向き
-# (正規化した座標 = 元の座標 + shift). バージョン 1 は逆の向き
+# 見本の一覧 (samples/index.json) の形式のバージョン (無い一覧は 1).
+# バージョン 2 の shift は ML-EDA と同じ向き (正規化した座標 = 元の座標 + shift)
 SAMPLES_FORMAT_VERSION = 2
 
 # 学習の後の見本 (エポックを渡さない場合) のファイルの名前 (拡張子の前)
 FINAL_STEM = "final"
 
-# ML-Found の形より前にプロジェクトが samples/ の直下に置いた画像
-# (samples/epoch_010.png のような番号付きの画像. ML-Dashboard の画像の推移と
-# 同じ見分け方)
+# samples/ の直下の番号付きの画像 (ML-Dashboard の画像の推移と同じ見分け方)
 LEGACY_IMAGE = re.compile(r"^(.*?)(\d+)\.(png|jpe?g|gif|webp)$", re.IGNORECASE)
 LEGACY_NAME = "samples"
 
 # 見本の一覧の読み書きを 1 つずつにする鍵 (同じプロセスのスレッドの間)
 SAMPLES_LOCK = threading.Lock()
 
-# 評価と見本の名前に使える文字 (ファイルの名前になるため.
-# ML-Quest の指標の名前と同じ決まり)
-# 先頭の . は一時ファイルと見分けるために禁止
+# 評価と見本の名前に使える文字 (ML-Quest の指標の名前と同じ決まり).
+# 先頭の . は一時ファイルと見分けるため禁止
 NAME_PATTERN = re.compile(r"[A-Za-z0-9_@-][A-Za-z0-9_.@-]*")
 
 # 読む評価のファイルの大きさの上限 (公開. 画面も評価を読むときに使う)
@@ -67,8 +63,7 @@ BETTER_VALUES = ("lower", "higher")
 # 表に無い列のエラーに添える表の列の数の上限
 MAX_SHOWN_COLUMNS = 10
 
-# 比べる相手との表の形で, 同じ指標の向きを持つ列の名前の終わり
-# (<指標>, <指標>_baseline, <指標>_diff)
+# 同じ指標の向きを持つ列の名前の終わり (<指標>, <指標>_baseline, <指標>_diff)
 METRIC_SUFFIXES = ("_baseline", "_diff")
 
 # 見本の種類と, 写すファイルの拡張子から決める種類
@@ -260,7 +255,7 @@ def table_records(table: Any) -> tuple[list[str], list[dict]]:
     ----------
     table: Any
         行の辞書の並び, 列の名前から値の並びの辞書, 1 行の辞書,
-        pandas の DataFrame (索引は使わない) のどれか
+        pandas の DataFrame のどれか
 
     Returns
     ----------
@@ -328,9 +323,7 @@ def metric_family(column: str, columns: list[str]) -> list[str]:
     Returns
     ----------
     family: list[str]
-        <指標>, <指標>_baseline, <指標>_diff のうち表にある列 (列の順).
-        列自体も含む. 終わりは 1 段だけ外す (acc_baseline_diff の指標は
-        acc_baseline)
+        <指標>, <指標>_baseline, <指標>_diff のうち表にある列 (列の順)
     """
     # 終わりを除いた名前を指標とし, 同じ指標の 3 つの列の候補を作成
     metric = column
@@ -399,16 +392,15 @@ def spread_better(
     columns: list[str]
         表の列
     strict: bool
-        同じ指標の列に違う向きを書いた場合にエラーとするか. False の場合は
-        向きのある列はそのままにし, 2 つの向きが届く列は埋めない
+        同じ指標の列に違う向きを書いた場合にエラーとするか
 
     Returns
     ----------
     spread: dict[str, str]
         広げた後の向き (列の順)
     """
-    # 向きのある列から同じ指標の列へ届く向きを, 変化が無くなるまで広げる
-    # (各回で全ての列から集めてから決めるので, 書いた順に頼らない)
+    # 向きのある列から同じ指標の列へ, 変化が無くなるまで広げる
+    # (書いた順に頼らないよう, 各回で全ての列から集めてから決める)
     filled = dict(better)
     while True:
         arrivals: dict[str, dict[str, str]] = {}
@@ -417,7 +409,6 @@ def spread_better(
                 arrivals.setdefault(item, {})[column] = value
 
         # 1 つの列に 2 つの向きが届いた場合, 書く側はエラー, 読む側は埋めない
-        # (向きのある列はその向きのまま)
         added: dict[str, str] = {}
         for item, sources in arrivals.items():
             values = set(sources.values())
@@ -449,8 +440,7 @@ def check_better(better: Any, columns: list[str]) -> dict[str, str]:
     checked: dict[str, str]
         同じ指標の列に広げた向き. None の場合は空
     """
-    # 辞書 (DictConfig などの Mapping も可) で, 列は表にあり, 値は lower か
-    # higher に制限. NumPy の文字などは str にそろえる
+    # 列は表にあるもの, 値は lower か higher に制限 (NumPy の文字は str に)
     if better is None:
         checked: dict[str, str] = {}
         return checked
@@ -491,8 +481,7 @@ def read_better(data: dict) -> dict[str, str]:
     Returns
     ----------
     better: dict[str, str]
-        表の列のうち向きのあるもの (同じ指標の列に広げたもの).
-        better を持たないファイルは空, 表に無い列と知らない値の欄は除く
+        表の列のうち向きのあるもの (同じ指標の列に広げたもの)
     """
     # 列が文字のリストでない場合と better が辞書でない場合は向きが無い扱い
     columns = data.get("columns")
@@ -531,8 +520,8 @@ def save_evaluation(
     name: str
         評価の名前 (英数字と _ . @ - だけ. 先頭は . 以外)
     table: Any
-        評価の表. 行の辞書の並び, 列の名前から値の並びの辞書, 1 行の辞書,
-        pandas の DataFrame のどれか
+        評価の表 (行の辞書の並び, 列から値の並びの辞書, 1 行の辞書,
+        pandas の DataFrame)
     split: str
         評価に使った分割 (test, valid など)
     description: Optional[str] = None
@@ -542,20 +531,17 @@ def save_evaluation(
     x: Optional[str] = None
         曲線の横軸の列 (curve だけ)
     baseline: Optional[str] = None
-        比べる相手の名前 (今の処理, 前の実験など. 差の列を持つ場合)
+        比べる相手の名前
     guard: bool = False
         守る指標の表か
     epoch: Optional[int] = None
         評価した重みのエポック
     better: Optional[Mapping[str, str]] = None
-        列ごとの指標の向き (DictConfig などの Mapping も可). 列の名前から lower (小さいほど良い) か
-        higher (大きいほど良い). <指標>, <指標>_baseline, <指標>_diff は
-        同じ向きで, どれか 1 つに書けば他にも広げて書く
+        列の名前から lower (小さいほど良い) か higher (大きいほど良い)
     title: Optional[str] = None
-        画面の見出しに使う名前 (日本語も使える. None なら書かない)
+        画面の見出しに使う名前
     draw: Optional[str] = None
-        曲線の描き方 (curve だけ). points なら, 点を線で結ばない. 横軸の隣どう
-        しにつながりが無いとき (グラフの頂点ごとの値など) に使う
+        曲線の描き方 (curve だけ). points なら点を線で結ばない
 
     Returns
     ----------
@@ -628,8 +614,7 @@ def evaluation_names(folder: Path, dir_fd: Optional[int]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        名前の順の *.json の名前. 一時ファイル (. で始まる) を除く.
-        並べられない場合は空
+        名前の順の *.json の名前 (. で始まる一時ファイルを除く)
     """
     try:
         entries = os.listdir(dir_fd if dir_fd is not None else folder)
@@ -655,10 +640,8 @@ def load_evaluations(run_dir: Union[str, os.PathLike]) -> list[dict]:
     Returns
     ----------
     evaluations: list[dict]
-        名前の順の評価. evaluations/ が無い実験 (評価を書かなかった実験など)
-        と, evaluations/ がリンクの実験は空. better は列ごとの指標の向きの
-        辞書 (無いファイルは空). リンク, 通常のファイル以外, 大きすぎる
-        ファイル, 読めないファイルは除く
+        名前の順の評価. better は列ごとの指標の向きの辞書.
+        evaluations/ が無い実験と, リンクの実験は空
     """
     # evaluations/ 自体がリンクか, ディレクトリでなければ空
     folder = Path(run_dir) / EVALUATIONS_DIR
@@ -887,7 +870,7 @@ def mask_color(class_id: int) -> tuple[int, int, int]:
     Returns
     ----------
     color: tuple[int, int, int]
-        赤, 緑, 青 (0 から 255). 番号 0 は黒
+        赤, 緑, 青 (0 から 255)
     """
     # 番号の下位のビットから 3 つずつ取り, 色の上位のビットに順に配置
     red = 0
@@ -1008,8 +991,7 @@ def class_table(mask: np.ndarray, classes: Any) -> list[dict]:
     Returns
     ----------
     table: list[dict]
-        番号の順の id, name, color (#rrggbb). 名前を渡した番号と,
-        配列に現れた番号の全て
+        番号の順の id, name, color (#rrggbb)
     """
     names = class_names(classes)
     present = {int(value) for value in np.unique(mask)}
@@ -1160,8 +1142,7 @@ def sample_folder(root: Path, name: str) -> Path:
     folder: Path
         samples/<名前>/
     """
-    # 一覧のファイルの名前と, 前からある同じ名前のファイル (直下の画像など)
-    # とのぶつかりはエラー
+    # 一覧のファイルの名前と, 同じ名前のファイルとのぶつかりはエラー
     folder = root / name
     if name == SAMPLES_INDEX:
         raise ValueError(f"見本の名前に {SAMPLES_INDEX} は使えません。")
@@ -1232,13 +1213,10 @@ def read_samples_index(path: Path) -> tuple[list[dict], int]:
     Returns
     ----------
     result: tuple[list[dict], int]
-        見本の項目の並び (ファイルが無ければ空) と形式のバージョン
-        (ファイルが無ければ今のバージョン, バージョンの無い一覧は 1). 一覧がリンク,
-        通常のファイル以外, MAX_SAMPLES_INDEX_BYTES を超えるファイルの場合と,
-        samples/ がリンクの場合は ValueError
+        見本の項目の並びと, 一覧の形式のバージョン.
+        読めない一覧と, リンクの samples/ は ValueError
     """
-    # samples/ か一覧が無い場合と, samples/ がディレクトリでないファイルの
-    # 場合 (sample_folder がエラーにする) は一覧が無いもの
+    # samples/ か一覧が無い場合と, samples/ がファイルの場合は一覧が無い扱い
     root = path.parent
     try:
         root_info = os.lstat(root)
@@ -1333,9 +1311,8 @@ def upgrade_sample(item: Any, version: int) -> Any:
     Returns
     ----------
     upgraded: Any
-        バージョン 1 の shift (元の座標 = 値 × scale + shift) の符号を反転し,
-        今のバージョン (正規化した座標 = 元の座標 + shift) にした項目のコピー.
-        今のバージョンの項目と, 辞書でない項目はそのまま
+        バージョン 1 の shift の符号を反転した項目のコピー.
+        今のバージョンの項目はそのまま
     """
     convention = item.get("convention") if isinstance(item, dict) else None
     if (
@@ -1363,9 +1340,8 @@ def original_coordinates(
     points: Any
         (点の数, 3) の座標 (見本の PLY の頂点など)
     convention: Optional[dict]
-        load_samples が返した項目の値の決まり (今のバージョンの意味).
-        scale (無ければ 1) と shift (無ければ 0) を使う.
-        newer_version が True の項目は None なので, 呼ぶ前に確かめる
+        load_samples が返した項目の値の決まり.
+        scale (無ければ 1) と shift (無ければ 0) を使う
 
     Returns
     ----------
@@ -1423,13 +1399,11 @@ def save_sample(
     name: str
         見本の名前 (英数字と _ . @ - だけ. 先頭は . 以外, index.json は不可)
     value: Any
-        見本. 文字 (文), pathlib.Path (ファイルを写す), 配列かテンソル
-        (画像, 音, 点群. kind が要る)
+        見本 (文字, ファイルの pathlib.Path, 配列かテンソル)
     epoch: Optional[int] = None
         エポック, None は学習の後
     kind: Optional[str] = None
-        image, text, audio, point_cloud, mask, file のどれか.
-        None の場合は文字なら text, パスなら拡張子から決める
+        image, text, audio, point_cloud, mask, file のどれか
     split: Optional[str] = None
         見本の入力の分割
     caption: Optional[str] = None
@@ -1437,14 +1411,13 @@ def save_sample(
     sample_rate: Optional[int] = None
         音の 1 秒のサンプル数 (配列の音だけ)
     classes: Any = None
-        mask の番号の名前. 名前のリスト (番号の順) か, 番号から名前の辞書
-        (mask だけ)
+        mask の番号の名前 (名前のリストか, 番号から名前の辞書)
     convention: Optional[dict] = None
-        値の決まり (点群の座標の単位, 正規化のずらしなど. JSON にできる辞書)
+        値の決まり (点群の座標の単位, 正規化のずらしなど)
     title: Optional[str] = None
-        画面の見出しに使う名前 (日本語も使える. None なら書かない)
+        画面の見出しに使う名前
     partial: bool = False
-        大きすぎるので, 表に始めの件だけを残したか (False なら書かない)
+        大きすぎるので, 表に始めの件だけを残したか
 
     Returns
     ----------
@@ -1483,8 +1456,7 @@ def save_sample(
         raise ValueError("classes は kind が mask の場合だけ渡せます。")
 
     # 一覧の読み書きは同じプロセスのスレッドの間で 1 つずつ.
-    # 一覧を先に読むのは samples/ がリンクの場合に外へディレクトリを
-    # 作る前に止めるため
+    # 先に読むのは, samples/ がリンクなら外にディレクトリを作る前に止めるため
     root = run_dir / SAMPLES_DIR
     index_path = root / SAMPLES_INDEX
     with SAMPLES_LOCK:
@@ -1507,7 +1479,7 @@ def save_sample(
             temp.unlink(missing_ok=True)
 
         # 同じエポックと名前の前の項目を置き換えた一覧の書き込み
-        # (古いバージョンの一覧の項目は, 今のバージョンの意味に写した上での書き直し)
+        # (古いバージョンの項目は今の意味に写して書き直し)
         kept = []
         removed = []
         for item in samples:
@@ -1555,11 +1527,9 @@ def legacy_samples(root: Path) -> list[dict]:
     Returns
     ----------
     samples: list[dict]
-        名前とエポックの順の項目. 名前は番号の前の部分 (空か epoch なら
-        samples), 番号をエポックとし, legacy を True にする.
+        名前とエポックの順の項目 (legacy は True).
         samples/ が無いかリンクの場合は空
     """
-    # ML-Found の形より前のプロジェクトの画像 (samples/epoch_010.png など).
     # samples/ 自体がリンクなら, 実験の外を並べないので空
     samples: list[dict] = []
     try:
@@ -1623,13 +1593,8 @@ def load_samples(run_dir: Union[str, os.PathLike]) -> list[dict]:
     ----------
     samples: list[dict]
         一覧の項目 (書いた順) と, samples/ の直下の番号付きの画像
-        (ML-Found の形より前のプロジェクトのもの. legacy が True).
-        samples/ が無い実験と, samples/ がリンクの実験は空. 一覧が
-        読めない場合 (リンク, 通常のファイル以外, MAX_SAMPLES_INDEX_BYTES を
-        超えるファイルも) は直下の画像だけ.
-        convention は今のバージョンの意味 (古いバージョンの shift は符号を反転).
-        新しいバージョンの一覧の項目は convention を None にし,
-        newer_version を True にする
+        (legacy が True). samples/ が無い実験とリンクの実験は空.
+        新しいバージョンの項目は convention が None で newer_version が True
     """
     root = Path(run_dir) / SAMPLES_DIR
     try:
@@ -1639,8 +1604,8 @@ def load_samples(run_dir: Union[str, os.PathLike]) -> list[dict]:
     newer = version > SAMPLES_FORMAT_VERSION
     samples = [upgrade_sample(item, version) for item in samples]
 
-    # classes と convention の無い項目には null を補完.
-    # 新しいバージョンの値の決まりは, 意味が変わったかもしれないので読まない扱い
+    # classes と convention の無い項目に null を補完.
+    # 新しいバージョンの値の決まりは意味が変わったかもしれないので読まない
     for item in samples:
         if isinstance(item, dict):
             item.setdefault("classes", None)

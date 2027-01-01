@@ -81,10 +81,9 @@ def _to_array(tensor: torch.Tensor) -> np.ndarray:
     Returns
     ----------
     array: np.ndarray
-        同じ値の 64 ビットの浮動小数点数の配列
+        64 ビットの浮動小数点数の配列
     """
-    # 勾配を切り, CPU に写してから 64 ビットに変換 (Mac の GPU は 64 ビットを
-    # 扱えないため)
+    # Mac の GPU は 64 ビットを扱えないので, CPU に写してから変換
     array = tensor.detach().cpu().to(torch.float64).numpy()
 
     return array
@@ -106,7 +105,7 @@ def generalized_advantages(
     final_values: torch.Tensor
         エピソードごとの最後の歩の後の状態の価値 (終了なら 0)
     lengths: list[int]
-        エピソードごとの歩数 (バッチの中の順)
+        エピソードごとの歩数
     gamma: float
         割引率
     gae_lambda: float
@@ -122,9 +121,7 @@ def generalized_advantages(
     value_array = _to_array(values)
     final_array = _to_array(final_values)
 
-    # 次の状態の価値 (エピソードの最後の歩は最後の歩の後の状態の価値) と,
-    # 重ねる重み (エピソードの最後の歩で 0 にして, 前のエピソードと分ける).
-    # 歩数 0 のエピソードは歩が無いので除外
+    # 次の状態の価値と, 最後の歩で 0 にしてエピソードを分ける重み
     length_array = np.asarray(lengths, dtype=np.int64)
     ends = np.cumsum(length_array)[length_array > 0] - 1
     next_values = np.empty_like(value_array)
@@ -192,12 +189,9 @@ class ActorCriticStep(ReinforceStep):
         advantages: torch.Tensor
             1 歩ごとの利得 (勾配は流さない)
         targets: torch.Tensor
-            1 歩ごとの価値の関数の目標 (利得と推論モードの価値の和.
-            勾配は流さない)
+            1 歩ごとの価値の関数の目標 (勾配は流さない)
         """
-        # 勾配を流す学習モードの価値と, 利得と目標に使う推論モードの価値
-        # (行動を選んだときと同じモード. BatchNorm の統計を進めず,
-        # Dropout の雑音を入れないため). 最後の観測の価値は打ち切りだけ
+        # BatchNorm と Dropout でずれないよう, 目標は推論モードの価値
         values = state_values(model, batch["observations"])
         fixed = eval_state_values(model, batch["observations"])
         final_values = eval_state_values(
@@ -220,14 +214,12 @@ class ActorCriticStep(ReinforceStep):
         self, model: nn.Module, batch: dict[str, torch.Tensor], phase: str
     ) -> dict:
         """
-        Actor-Critic (価値の関数で利得を見積もる方法) の loss と,
-        エピソードの指標を求める関数
+        Actor-Critic の loss と, エピソードの指標を求める関数
 
         Parameters
         ----------
         model: nn.Module
-            観測から行動ごとのスコア (連続の行動では正規分布の平均. log_std
-            も持つ) を返し, value(観測) で状態の価値を返すモデル
+            観測から行動ごとのスコアと, value(観測) で状態の価値を返すモデル
         batch: dict[str, torch.Tensor]
             RolloutLoader (学習) か EvaluationLoader (検証) のバッチ
         phase: str
@@ -236,12 +228,12 @@ class ActorCriticStep(ReinforceStep):
         Returns
         ----------
         outputs: dict
-            学習では方策の勾配の loss + value_coef × 価値の関数の loss -
-            entropy_coef × エントロピー, 検証では報酬の和の平均の符号を
-            反転した値を loss に入れ, 報酬, 歩数, 安全の違反の指標と,
-            方策のエントロピー (entropy. 学習ではバッチの観測ごとの平均,
-            検証では評価で通った観測ごとの平均), 学習では価値の関数の
-            loss (value_loss) を加える
+            報酬, 歩数, 安全の違反の指標と, 次のキーを持つ辞書
+
+            - loss: 学習では方策の勾配と価値の関数の loss, 検証では報酬の
+              和の平均の符号を反転した値
+            - entropy: 方策のエントロピー
+            - value_loss: 価値の関数の loss (学習のときだけ)
         """
         # 検証は ReinforceStep と同じ指標
         if phase != "train":
@@ -254,8 +246,7 @@ class ActorCriticStep(ReinforceStep):
         outputs = episode_metrics(batch)
         chosen, entropy, ratio = self.chosen(model, batch)
 
-        # 価値の関数で見積もった利得 (normalize の場合は標準化) で方策の
-        # 勾配, 価値の関数は利得と価値の和を目標に学習
+        # 見積もった利得で方策の勾配, 価値の関数は利得と価値の和が目標
         values, advantages, targets = self.estimate(model, batch)
         if self.normalize and advantages.numel() > 1:
             advantages = (advantages - advantages.mean()) / (

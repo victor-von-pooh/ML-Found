@@ -33,11 +33,9 @@ def is_missing_env(message: str, expression: str) -> bool:
     Returns
     ----------
     missing: bool
-        oc.env の文の形で, その名前の環境変数が本当に無い場合は True,
-        自作の resolver が出した KeyError などは False
+        oc.env の文の形で, その環境変数が本当に無い場合は True
     """
-    # 文の形と参照の oc.env に加え, 名前の環境変数が無いことの確認
-    # 値は読まずに有無だけを確認
+    # 文の形と oc.env に加え, 環境変数が無いことを確認 (値は読まない)
     matched = ENV_PATTERN.match(message)
     missing = (
         matched is not None and "oc.env:" in expression
@@ -61,8 +59,7 @@ def describe_reason(error: OmegaConfBaseException, expression: str) -> str:
     Returns
     ----------
     reason: str
-        理由, OmegaConf の文は解決した値 (環境変数の値など) を含み得るので
-        使わず, エラーの種類だけで決める
+        理由 (解決した値を含み得る OmegaConf の文は使わない)
     """
     # OmegaConf が種類を分けるエラー
     if isinstance(error, InterpolationKeyError):
@@ -161,8 +158,7 @@ def check_references(cfg: DictConfig, label: str = "config") -> None:
     ----------
     None
     """
-    # 解決できない参照を全て並べてエラー
-    # 秘密の値を出さないように, 解決した値と OmegaConf の文は含めない
+    # 解決できない参照を全て並べてエラー (秘密の値は含めない)
     problems = find_unresolved(cfg)
     if problems:
         lines = "".join(f"\n\t{problem}" for problem in problems)

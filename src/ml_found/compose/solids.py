@@ -1,5 +1,4 @@
-# 学習の後に使う値の式が決める立体の表面を, 影を付けた図と STL のファイルにして実
-# 験に残す部分
+# 使う値の式が決める立体の表面を, 図と STL のファイルにして実験に残す部分
 from pathlib import Path
 import tempfile
 from typing import TYPE_CHECKING, Sequence, Union
@@ -19,20 +18,16 @@ if TYPE_CHECKING:
     from ml_found.compose.figures import Album
     from ml_found.compose.voxels import Voxels
 
-# 1 回に計算する点の数. 格子の全ての点を一度に渡すと, モデルの途中の値でメモリが
-# 足りなくなる
+# 1 回に計算する点の数 (全ての点を一度に渡すとメモリが足りなくなる)
 CHUNK = 65_536
 
-# 1 マスより細い所を探すときに, 調べるマスの数の上限と, 1 マスの中で軸 1 つに置く
-# 点の数
+# 1 マスより細い所を探すときの, 調べるマスの数の上限と, 1 マスの軸 1 つの点の数
 CHECKED, INNER = 4_096, 4
 
-# 番号の式 (分類の結果など) かを調べるときに, 比べる隣の点を範囲に対してずらす割合.
-# 格子の点だけだと, x == y のような線の式も, 範囲の書き方によって全て整数になる
+# 番号の式かを調べるときに, 比べる隣の点を範囲に対してずらす割合
 NUDGE = 0.01
 
-# 図に描く三角形の数の上限と, 超えたときに格子を粗くする倍率, 粗くしても残す軸 1
-# つの分け方の数
+# 図に描く三角形の数の上限と, 超えたときに格子を粗くする倍率と, 残す分け方の数
 DRAWN_FACES, STEPS, LEAST_DRAWN = 200_000, (2, 4), 16
 
 # 図の 1 辺の画素の数, 見る向き (見上げる角と回す角), 光の来る向き
@@ -60,7 +55,7 @@ class Body:
         Parameters
         ----------
         values: np.ndarray
-            格子の点ごとの値. 条件を満たす側で負になる
+            格子の点ごとの値
 
         Returns
         ----------
@@ -163,8 +158,7 @@ class Field(Body):
             for span in self.spans
         ])
 
-        # 整数どうしを == で比べる式は, 配列と同じように, 等しい所を中の詰まった
-        # 形にする
+        # 整数どうしを == で比べる式は, 等しい所を中の詰まった形にする
         self.whole = self.is_whole()
         self.alike = self.whole and not self.solid
         self.solid = self.solid or self.whole
@@ -227,8 +221,7 @@ class Field(Body):
         Returns
         ----------
         values: np.ndarray
-            値. 整数になる式では, 番号の差の大きさに依らず, 点と点の真ん中が境
-            目になるように, 中と外の 2 つの値だけにする
+            値 (整数になる式では中と外の 2 つの値だけ)
         """
         values = gaps
         if self.whole:
@@ -253,7 +246,7 @@ class Field(Body):
         Returns
         ----------
         gaps: np.ndarray
-            点ごとの差. 条件を満たす側で負か 0 になる
+            点ごとの差 (満たす側で負か 0)
         """
         viewer = self.viewer
         generator = viewer.composition.generator(viewer.split)
@@ -305,7 +298,7 @@ class Field(Body):
         Returns
         ----------
         values: np.ndarray
-            軸ごとに並ぶ値. 条件を満たす側で負になる
+            軸ごとに並ぶ値 (満たす側で負)
         """
         # 点の座標も, 全ての点の分を一度に作るとメモリを使うので, 分けて作る
         shape = tuple(map(len, self.axes))
@@ -333,7 +326,7 @@ class Field(Body):
         Returns
         ----------
         lossy: bool
-            角の値の符号がそろっているマスの中で, 符号が替われば True
+            マスの中で符号が替われば True
         """
         cells = hidden_cells(values, self.gaps, CHECKED) if self.whole else (
             doubtful_cells(values)
@@ -366,7 +359,7 @@ class Field(Body):
         Returns
         ----------
         text: str
-            文. データの名前や列を使う軸には, 図の x, y, z との対応も書く
+            文
         """
         names = [span.name for span in self.spans]
         titles = [
@@ -592,8 +585,7 @@ def piece_text(surface: Surface) -> str:
     """
     いくつの塊に分かれているかと, 中の空洞の数を伝える文を返す関数
 
-    塊どうしは離れているので, 1 つの部品として作れない. 斜め上からの図では, 小さ
-    い塊や中の空洞に気付けない
+    塊どうしは離れているので, 1 つの部品としては作れない
 
     Parameters
     ----------
@@ -658,8 +650,7 @@ def picture_of(surface: Surface) -> torch.Tensor:
     from matplotlib.figure import Figure
     from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
-    # 面の向きと光の向きから明るさを決める. 開いた面の裏側は見る側を向いた面
-    # とみなす
+    # 面の向きと光の向きから明るさを決める (開いた面の裏側は表とみなす)
     elevation, turn = np.radians(ANGLES)
     toward = np.array([np.cos(elevation) * np.cos(turn),
                        np.cos(elevation) * np.sin(turn), np.sin(elevation)])

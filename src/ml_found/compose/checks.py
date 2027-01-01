@@ -1,5 +1,5 @@
-# 学習の前に, 値の書き間違い, データの食い違い, 学習の設定との食い違いを見つけ
-# る部分. 返す文は画面にそのまま出すので, 直し方が分かるように書く
+# 学習の前に値の書き間違いとデータの食い違いを見つける部分. 返す文は画面にその
+# まま出るので, 直し方が分かるように書く
 from contextlib import contextmanager
 import math
 from typing import TYPE_CHECKING, Any, Iterator, Mapping, Optional
@@ -34,8 +34,7 @@ RESERVED = ("loss", "batch_size", "extra")
 MAX_STARTS = 1000
 JOINED = ("LBFGS", "Adafactor", "Muon")
 
-# 繰り返しの途中で値が大きくなりすぎたとみなす, 直前の回の値の大きさの下限. 0 で
-# 割る所や log で止まった繰り返しとは, 直し方が違う
+# 繰り返しの途中で値が大きくなりすぎたとみなす, 直前の回の値の大きさの下限
 RUNAWAY = 1e6
 
 # どの値の学習率も同じにする Scheduler
@@ -52,7 +51,7 @@ def number_of(value: Any) -> Optional[float]:
     Parameters
     ----------
     value: Any
-        config に書いた値 (1e-3 のように, 文字として読まれた数も含む)
+        config に書いた値
 
     Returns
     ----------
@@ -81,7 +80,7 @@ def leaves(value: Any) -> list:
     Returns
     ----------
     found: list
-        並びの中の値 (並びでなければ, その値だけ. 空の並びはその並びだけ)
+        並びの中の値 (並びでなければ, その値だけ)
     """
     if not isinstance(value, (list, tuple)) or not value:
         return [value]
@@ -123,7 +122,7 @@ def part_errors(definition: Mapping, parts: Mapping) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     errors = [
         f"{part} には、名前と中身を組にして書いてください。例: {part}: "
@@ -143,12 +142,12 @@ def value_errors(definition: Mapping) -> list[str]:
     Parameters
     ----------
     definition: Mapping
-        config の compose (項目の名前は確かめたもの)
+        config の compose
 
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     errors = []
     parts = {part: definition.get(part) or {} for part in (
@@ -159,8 +158,7 @@ def value_errors(definition: Mapping) -> list[str]:
             if not isinstance(item, Mapping):
                 item = dict(zip(("low", "high"), item or ()))
             for key in NUMBERS.get(part, ()):
-                # 求める値の範囲だけは, 書かないことも, 要素ごとの数の並びも
-                # 選べる
+                # 求める値の範囲だけは, 書かないことも数の並びも選べる
                 wrong = [value for value in (
                     leaves(item[key]) if part == "unknowns" else [item[key]]
                 ) if number_of(value) is None] if key in item else []
@@ -250,7 +248,7 @@ def shape_errors(places: Mapping, unknowns: Mapping) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     errors = [
         f"「{name}」の size には、1 以上の整数を書いてください "
@@ -290,7 +288,7 @@ def model_errors(
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     models = {name: item or {} for name, item in models.items()}
     errors = [f"モデル {name} が渡されていません。"
@@ -370,12 +368,12 @@ def tensor_errors(tensors: Optional[Mapping[str, Mapping]]) -> list[str]:
     Parameters
     ----------
     tensors: Optional[Mapping[str, Mapping]]
-        分割の名前から, 名前を付けたデータ (無ければ None)
+        分割の名前から, 名前を付けたデータ
 
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     if not tensors:
         return []
@@ -436,7 +434,7 @@ def unfinished_text(name: str, place: str, learned: bool = True) -> str:
     place: str
         計算した件の説明 (学習の始めの回では空)
     learned: bool = True
-        学習で値が変わる課題か (計算だけの課題には, 始めの状態が無い)
+        学習で値が変わる課題か
 
     Returns
     ----------
@@ -469,9 +467,9 @@ def growth_text(
     formula: Formula
         式
     scope: Scope
-        名前ごとの値 (式を計算した後のもの)
+        名前ごとの値
     place: str
-        計算した件の説明 (学習の始めの回では空)
+        計算した件の説明
 
     Returns
     ----------
@@ -543,7 +541,7 @@ def count_texts(batch: Mapping, split: str, placed: bool) -> tuple[str, str]:
     Returns
     ----------
     texts: tuple[str, str]
-        「 (検証の 12 件)」のような場所と, 直し方 (学習の始めの回では空)
+        「 (検証の 12 件)」のような場所と, 直し方
     """
     if not split:
         return "", ""
@@ -568,7 +566,7 @@ def data_names(tensors: Optional[Mapping[str, Mapping]]) -> list[str]:
     Parameters
     ----------
     tensors: Optional[Mapping[str, Mapping]]
-        分割の名前から, 名前を付けたデータ (無ければ None)
+        分割の名前から, 名前を付けたデータ
 
     Returns
     ----------
@@ -616,12 +614,12 @@ def config_errors(
     tensors: Optional[Mapping]
         分割の名前から, 名前を付けたデータ
     cfg: Any
-        config (無ければ None. 式の側だけを確認)
+        config (None なら式の側だけを確認)
 
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     # 試しながら探す課題では, 探す側が最も良い解を持ち続け, 早期終了も外す
     errors = start_errors(composition, tensors, cfg)
@@ -698,7 +696,7 @@ def rate_errors(cfg: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     if uses_named_optimizers(cfg):
         return [
@@ -741,7 +739,7 @@ def start_errors(
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     if not composition.several:
         return []
@@ -785,13 +783,12 @@ def nonfinite_text(
     composition: Composition
         並べた行
     outputs: Mapping[str, Any]
-        小さくする式と満たす式の名前から, その値 (ほかの項目を含んでよい)
+        小さくする式と満たす式の名前から, その値
 
     Returns
     ----------
     text: str
-        エラーの文に添える文. データの欠損は値を計算できなくなった式がデー
-        タを使うときだけ疑う
+        エラーの文に添える文
     """
     lost = [name for name in composition.terms if name in outputs
             and not math.isfinite(float(outputs[name]))]

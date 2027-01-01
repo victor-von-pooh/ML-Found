@@ -1,13 +1,5 @@
-# 守る条件を破ったまま, どの値を動かしても直らない所で止まったときに, 条件を強
-# くしてやり直す部分. 掛け算の条件 (x * y * z = 1000 など) は, 全ての値が 0 に
-# なると傾きも 0 になる. 条件がまだ弱い間に, 小さくする式だけでそこに着くと, そ
-# の後で条件をいくら強くしても戻れない
-#
-# 1 回目は始めの値からやり直す. 範囲の広い課題では, 始めの値で条件の値が大き過
-# ぎ, 小さくする式と条件のどちらも値を小さくする向きに押すので, 何回やり直して
-# も同じ端に着く. そのため 2 回目からは, 端に着いた値を少しだけ内側に戻し, そこ
-# から続ける. 内側でも値を動かせない課題 (確率を softmax で書いて, 端の近くで傾
-# きがほとんど 0 になる場合など) では, 2 回目からも始めの値からやり直す
+# 守る条件を破ったまま, どの値を動かしても直らない所で止まったときに, 条件を強く
+# してやり直す部分. 2 回目からは端に着いた値を少しだけ内側に戻して続ける
 from typing import TYPE_CHECKING, Mapping
 
 import torch
@@ -17,16 +9,13 @@ from ml_found.compose.parts import MET, Multiplier
 if TYPE_CHECKING:
     from ml_found.compose.composer import Composer
 
-# やり直すたびに, 直らなかった条件の始めの強さを何倍にするか. 100 倍では, 範囲
-# の広い課題で強くなり過ぎ, 答えに届かない
+# やり直すたびに, 直らなかった条件の始めの強さを何倍にするか
 RAISE = 10.0
 
 # 範囲を -1 から 1 に直した値の, 端から端までの幅
 WIDTH = 2.0
 
-# 端に着いた値を, 更新で動く量 (学習率) の何回分だけ内側に戻すか. 学習率が下が
-# るほど端の近くから始めるので, 答えが範囲に比べてずっと小さい課題でも, いつか
-# 届く. 戻す幅は端から端までの MOST_BACK 倍までにする
+# 端に着いた値を, 更新で動く量 (学習率) の何回分だけ内側に戻すかと, 幅の上限
 UPDATES_BACK = 5
 MOST_BACK = 0.05
 
@@ -35,8 +24,7 @@ def retry_stuck(composer: "Composer", due: Mapping[str, Multiplier]) -> None:
     """
     破った条件が直らない所で止まっていれば, 条件を強くしてやり直す関数
 
-    始めの値の違う組を同時に解くときは, 止まった組だけをやり直す. 始めの値でも
-    同じように止まっている条件はやり直しても変わらないので, そのまま続ける
+    始めの値の違う組を同時に解くときは, 止まった組だけをやり直す
 
     Parameters
     ----------
@@ -60,9 +48,7 @@ def retry_stuck(composer: "Composer", due: Mapping[str, Multiplier]) -> None:
 
     dead = {name: here[name] & ~there[name] for name in broken}
 
-    # 一度やり直した組は端に着いた値を内側に戻して続ける. 戻した所でも値を動
-    # かせなければ, 続けても同じなので, 始めの値からやり直す. 強さの上限に着い
-    # た後も, 学習率が下がれば届くことがあるので, 強くせずに続ける
+    # 一度やり直した組は端に着いた値を内側に戻し, 動かせなければ始めからやり直す
     pressures = composer.model.pressures
     values, moved = away_from_ends(composer)
     after = stuck_rows(composer, broken, values)
@@ -79,9 +65,7 @@ def retry_stuck(composer: "Composer", due: Mapping[str, Multiplier]) -> None:
     put_values(composer, rows & ~inside, composer.begin)
     put_values(composer, rows & inside, values)
 
-    # 直らなかった条件だけを強くする. 始めの値からやり直す組では, 全ての条件の
-    # 乗数を 0 から始める. 端から続ける組では, 直らなかった条件だけにする. 守れ
-    # ない条件が 1 つあっても, 残りの条件は守れるように
+    # 直らなかった条件だけを強くする (始めからやり直す組では全ての条件)
     calm = torch.zeros_like(rows)
     stronger = {name: dead.get(name, calm) & item.raisable(RAISE)
                 for name, item in pressures.items()}
@@ -111,10 +95,9 @@ def retry_text(
     rows: torch.Tensor
         組の順に並べた, やり直したか
     inside: torch.Tensor
-        組の順に並べた, 端に着いた値を内側に戻すか (戻さなければ, 始めの値から
-        やり直す)
+        組の順に並べた, 端に着いた値を内側に戻すか
     spent: bool
-        強さの上限に着いたか. この後のやり直しは何回も続くのでログに書かない
+        強さの上限に着いたか
 
     Returns
     ----------
@@ -156,7 +139,7 @@ def away_from_ends(composer: "Composer") -> tuple[dict, torch.Tensor]:
     values: dict
         名前から, 範囲を -1 から 1 に直した値
     moved: torch.Tensor
-        組の順に並べた, 端に着いた値があったか (1 組だけなら長さ 1)
+        組の順に並べた, 端に着いた値があったか
     """
     unknowns = composer.model.unknowns
     rates = {id(param): group["lr"] for group
@@ -194,8 +177,7 @@ def stuck_rows(
     Returns
     ----------
     stuck: dict
-        名前から, 組の順に並べた真偽 (1 組だけなら長さ 1). 全ての値を範囲の端
-        から端まで動かしても, 減る見込みが破った量の MET 倍以下なら True
+        名前から, 組の順に並べた真偽 (動かせなければ True)
     """
     composition, starts = composer.composition, composer.starts
     leaves = {name: value.detach().clone().requires_grad_()
@@ -244,7 +226,7 @@ def put_values(
     composer: Composer
         学習の途中の Composer
     rows: torch.Tensor
-        組の順に並べた, 書き換えるか (1 組だけなら長さ 1)
+        組の順に並べた, 書き換えるか
     values: Mapping[str, torch.Tensor]
         名前から, 書き換える値
 

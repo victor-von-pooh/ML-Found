@@ -29,8 +29,7 @@ def run_git(args: list, repo_dir: str) -> str:
     output: str
         コマンドの出力, 取得できない場合は空文字
     """
-    # git リポジトリでない場合や git が無い場合は空文字
-    # UTF-8 でないファイル名などがあっても止まらないように読めない文字は置換
+    # git が無い場合は空文字. 読めない文字は止まらないように置換
     try:
         output = subprocess.check_output(
             ["git", *args], cwd=repo_dir, stderr=subprocess.DEVNULL
@@ -61,14 +60,12 @@ def get_git_info(repo_dir: str) -> str:
         git_info = f"\tgit 管理外のディレクトリです: {repo_dir}\n"
         return git_info
 
-    # ブランチ名, タグからの位置, ユーザー名を取得
-    # submodule はブランチを持たない状態が普通なのでタグからの位置も記録
+    # ブランチ名, タグからの位置 (submodule 向け), ユーザー名を取得
     branch = run_git(["rev-parse", "--abbrev-ref", "HEAD"], repo_dir)
     describe = run_git(["describe", "--always", "--tags"], repo_dir)
     username = run_git(["config", "user.name"], repo_dir)
 
-    # 未コミットの変更があると commit id だけでは再現できないので記録
-    # 未追跡のディレクトリを 1 行にまとめず, ファイルごとに集計
+    # 未コミットの変更があると再現できないので, ファイルごとに集計して記録
     changes = run_git(
         ["status", "--porcelain", "--untracked-files=all"], repo_dir
     )
@@ -105,8 +102,7 @@ def get_git_diff(repo_dir: str) -> bytes:
     with tempfile.TemporaryDirectory() as tmp_dir:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp_dir) / "index"))
 
-        # 未追跡のファイルも含めて最新の commit からの差分を取得
-        # 文字コードに関わらず git apply で戻せるように, 出力は手を加えずに使用
+        # 未追跡も含めた差分を取得 (git apply で戻せるよう手を加えない)
         try:
             for args in (["read-tree", "HEAD"], ["add", "--all"]):
                 subprocess.run(
@@ -136,8 +132,7 @@ def get_ml_found_info() -> str:
     ml_found_info: str
         git 情報, または pip でインストールした場合のバージョン
     """
-    # submodule などで git 管理されている場合は git の情報を使用
-    # pip でインストールした場合はプロジェクト内にあっても git 管理外なので区別
+    # git 管理されている場合は git の情報を使用 (pip の場合と区別)
     tracked = run_git(
         ["ls-files", "--error-unmatch", "__init__.py"], str(PACKAGE_DIR)
     )
@@ -244,9 +239,8 @@ def get_package_list() -> str:
     package_list: str
         パッケージ名とバージョンの一覧
     """
-    # pip が無い環境でも取得できるように実行中の Python から直接確認
-    # メタデータが壊れていて名前が取れないものは除き,
-    # 編集可能インストールで同じパッケージが 2 回見つかる場合は 1 つに集約
+    # pip が無い環境でも取得できるように実行中の Python から直接確認.
+    # 名前が取れないものは除き, 2 回見つかるものは 1 つに集約
     packages = sorted(
         {
             (dist.metadata["Name"], dist.version)

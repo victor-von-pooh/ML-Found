@@ -1,6 +1,5 @@
-# 学ぶものの無い課題 (最短経路, 価値反復, 乱数で値段を出すなど) で, 書いた計算を
-# そのまま行い, 結果を実験に残す部分. 実験に残すもの (進み具合, 記録, 評価, 見本)
-# は学習する場合と同じ形にする. 1 エポックが, 1 回の計算にあたる
+# 学ぶものの無い課題 (最短経路, 価値反復など) で, 書いた計算をそのまま行い, 結果
+# を実験に残す部分
 import math
 from typing import (
     TYPE_CHECKING, Any, Container, Iterable, Mapping, Optional
@@ -86,7 +85,7 @@ class Calculator(Composer):
         Returns
         ----------
         record: dict[str, float]
-            測る式の名前から値. 小さくする式は無いので, loss は記録しない
+            測る式の名前から値 (loss は記録しない)
         """
         self.found = totals_of(self.composition, self.model, loader, "test",
                                self.device)
@@ -109,20 +108,20 @@ def calculate_composition(
     Parameters
     ----------
     definition: Mapping
-        config の compose (小さくする式, 満たす式, 求める値, モデルの無いもの)
+        config の compose
     experiment: Experiment
         start_experiment で始めた実験
     tensors: Optional[Mapping[str, Mapping]] = None
-        分割の名前から, 名前を付けたデータ. test (無ければ valid, train) だけを
-        使う
+        分割の名前から, 名前を付けたデータ (test, valid, train の始めにあるもの
+        を使う)
     given: Optional[Mapping] = None
-        件に依らず毎回渡すデータ. 全ての行を使う計算では, こちらに渡す
+        件に依らず毎回渡すデータ
     remake: Optional[Remake] = None
         式の計算の前に値を作り替える関数
     row_names: Optional[Mapping[str, Mapping]] = None
         使う値の表に並べる, 行の名前 (train_composition と同じ形)
     sample_rates: Optional[Mapping[str, int]] = None
-        音のデータの名前から, サンプリング周波数 (train_composition と同じ形)
+        音のデータの名前から, サンプリング周波数
 
     Returns
     ----------
@@ -216,7 +215,7 @@ def save_calculation(
     loader: Iterable
         点とデータを 1 回で渡すもの
     values: list[Mapping]
-        計算した回ごとの, 測る式の名前から値. 使う値と見本は始めの回のもの
+        計算した回ごとの, 測る式の名前から値
 
     Returns
     ----------
@@ -273,9 +272,8 @@ def calculated_rows(
     Returns
     ----------
     rows: list[dict]
-        測る式と使う値の名前, 式, 種類, 値 (図や表にする使う値では None). 2 回以
-        上計算したときは, 最も小さい値, 最も大きい値, 平均 (数にならない回があ
-        った式では None) と, 計算した回数も
+        測る式と使う値の名前, 式, 種類, 値. 2 回以上計算したなら lowest,
+        highest, mean, count も
     """
     rows = [{"name": name, "formula": formula.text, "kind": "確認に使う値",
              "value": values[0][name]}

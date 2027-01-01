@@ -40,8 +40,7 @@ class ExperienceBuffer:
         ] = []
         self.current_violations = 0
 
-        # 終えたエピソードごとの集計, 終了か (打ち切りでないか), 最後の歩の
-        # 後の観測
+        # 終えたエピソードごとの集計, 終了か, 最後の歩の後の観測
         self.episodes: list[dict[str, Any]] = []
         self.terminated: list[bool] = []
         self.final_observations: list[np.ndarray] = []
@@ -81,19 +80,17 @@ class ExperienceBuffer:
         reward: float
             行動で得た報酬
         behavior_prob: float = 1.0
-            探索を含めて, 実際にその行動を選んだ確率
+            実際にその行動を選んだ確率
         violation: bool = False
             その歩で安全の違反があったか
         behavior_log_prob: Optional[float] = None
-            選んだ確率 (連続の行動では確率密度) の対数. 指定した場合は
-            behavior_prob の代わりに使う
+            選んだ確率の対数 (behavior_prob の代わりに使う)
 
         Returns
         ----------
         None
         """
-        # 観測は float32 の配列, 行動は番号か平らな float32 の配列,
-        # 選んだ確率は対数にして保存
+        # 観測と行動は float32 の配列, 選んだ確率は対数にして保存
         obs = np.asarray(observation, dtype=np.float32)
         if isinstance(action, (int, np.integer)):
             value = int(action)
@@ -125,7 +122,7 @@ class ExperienceBuffer:
         rewards: np.ndarray
             (歩数,) の報酬
         behavior_log_probs: np.ndarray
-            (歩数,) の, 行動を選んだ確率 (連続の行動では確率密度) の対数
+            (歩数,) の, 行動を選んだ確率の対数
         violations: int = 0
             安全の違反があった歩の数
 
@@ -149,29 +146,22 @@ class ExperienceBuffer:
         """
         途中のエピソードを終え, 割引した報酬の和を求めて貯める関数
 
-        終了 (terminated) と打ち切り (truncated. TimeLimit や
-        max_episode_steps) を区別せず, 最後の歩の後の報酬を 0 として
-        求める (モンテカルロの REINFORCE). 打ち切りの後の価値を見積もって
-        足す方法は価値の関数を持つ方法 (ActorCriticStep) で行うので,
-        終了か打ち切りかと最後の歩の後の観測も残す. 打ち切りでは最後の歩の
-        後の観測が要る (無いと行動の前の観測で見積もるため)
+        終了と打ち切りを区別せず, 最後の歩の後の報酬を 0 として求める.
+        打ち切りの後の価値を足すのは ActorCriticStep
 
         Parameters
         ----------
         success: Optional[bool] = None
-            環境が成功を知らせた場合はその値, 知らせない場合は None
+            環境が成功を知らせた場合はその値
         terminated: bool = True
-            環境が終了した場合は True, 打ち切り (truncated や歩数の上限)
-            の場合は False
+            環境が終了したなら True, 打ち切りなら False
         final_observation: Optional[Any] = None
-            最後の歩の後の観測. 打ち切りでは必須で, 終了で None の場合は
-            最後の歩の観測 (終了の後の価値は 0 なので使わない)
+            最後の歩の後の観測 (打ち切りでは必須)
 
         Returns
         ----------
         stats: dict[str, Any]
-            エピソードの報酬の和 (reward), 歩数 (length), 安全の違反の数
-            (violations), 成功 (success)
+            reward (報酬の和), length (歩数), violations, success
         """
         # 歩の無いエピソードと, 最後の観測の無い打ち切りはエラー
         if not self.current:
@@ -230,15 +220,14 @@ class ExperienceBuffer:
         Returns
         ----------
         batch: dict[str, torch.Tensor]
-            1 歩ごとの observations, actions (番号は long, 連続の行動は
-            (歩数, 要素の数) の float32), returns, behavior_log_probs,
-            behavior_probs (番号の行動の確率. 連続の行動では確率密度で,
-            小さい値は 0 にアンダーフローするので使わず,
-            behavior_log_probs を使う), rewards と, エピソードごとの
-            episode_rewards, episode_lengths, episode_violations,
-            episode_terminated (終了なら 1, 打ち切りなら 0),
-            final_observations (最後の歩の後の観測) (環境が成功を知らせた
-            場合は episode_success) と, 割引率 gamma (0 次元)
+            次のキーを持つ辞書
+
+            - 1 歩ごとの observations, actions, returns, rewards
+            - behavior_log_probs, behavior_probs
+            - エピソードごとの episode_rewards, episode_lengths,
+              episode_violations, episode_terminated, final_observations
+            - episode_success (環境が成功を知らせた場合だけ)
+            - gamma (割引率)
         """
         # 途中のエピソードと空の入れ物はエラー
         if self.current:
@@ -296,8 +285,7 @@ class ExperienceBuffer:
         Returns
         ----------
         actions: torch.Tensor
-            番号なら (歩数,) の long, 連続の行動なら (歩数, 要素の数) の
-            float32
+            番号なら (歩数,) の long, 連続の行動なら (歩数, 要素の数)
         """
         # 番号と連続の行動が混ざる場合はエラー
         is_index = [isinstance(action, int) for action in self.actions]

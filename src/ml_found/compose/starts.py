@@ -1,6 +1,5 @@
-# 始めの値だけが違う組を同時に解き, 一番良い組を選ぶ部分. 山や谷の多い課題は
-# 始めの値によって違う答えに止まり, 1 組だけでは良い答えに届いたかが分からない.
-# 組は 1 つ目の軸に並べ, 式は 1 組のときと同じ物を torch.vmap で計算する
+# 始めの値だけが違う組を同時に解き, 一番良い組を選ぶ部分. 組は 1 つ目の軸に並べ,
+# 式は 1 組のときと同じ物を torch.vmap で計算する
 from functools import partial
 import math
 from typing import Callable, Iterable, Mapping, Optional
@@ -14,15 +13,12 @@ from ml_found.compose.streams import generator_of
 from ml_modelcontrol.formula.scope import Scope
 from ml_modelcontrol.formula.syntax import FormulaError
 
-# 条件を守ったとみなす破った量の, 比べる値の大きさに対する割合. 乗数で満たす
-# 条件には, 丸めの誤差より大きい破れが残り, その量は組ごとに違う. 0 だけを
-# 守ったとみなすと, 破れの小ささだけで, 小さくする値の悪い組を選んでしまう
+# 条件を守ったとみなす破った量の, 比べる値の大きさに対する割合. 0 だけを守った
+# とみなすと, 小さくする値の悪い組を選んでしまう
 SLACK = 1e-4
 
-# 学習しながら強さを決める条件で, 守ったとみなす破った量の, 比べる値の大きさに対
-# する割合. 範囲の点ごとの条件は乗数で満たす条件ほど細かくは守れない. わずかに破
-# ると小さくする値も同じくらい良くなるので, 差がこの割合より小さい組は同じ良さとみ
-# なし, 破った量の小さい方を選ぶ
+# 学習しながら強さを決める条件での, 同じ割合. 良さの差がこの割合より小さい組は,
+# 破った量の小さい方を選ぶ
 HELD_SLACK = 0.01
 
 # 比べる値の片側が 0 の条件で, 値の大きさの目安を測る組の数の上限
@@ -38,8 +34,7 @@ class Starts:
         # 並べた行を保存
         self.composition = composition
 
-        # 学習の前の値から, 満たす式ごとの大きさの目安と, まとめて計算できる
-        # かを決める
+        # 満たす式ごとの大きさの目安と, まとめて計算できるかを決める
         self.together = False
         self.scales: dict = {}
         self.scales = self.measure_scales(joint, batch)
@@ -64,13 +59,13 @@ class Starts:
         Returns
         ----------
         results: dict
-            名前から, 組の順に並べた値 (乱数はどの組も同じ値を引く)
+            名前から, 組の順に並べた値
         """
         if self.together:
             results = torch.vmap(function, randomness="same")(*inputs)
             return results
 
-        # まとめて計算できない式では, 組ごとに乱数を戻しながら 1 組ずつ計算
+        # まとめて計算できない式では, 乱数を戻しながら 1 組ずつ計算
         before = (torch.get_rng_state() if generator is None
                   else generator.get_state())
         rows = []
@@ -94,7 +89,7 @@ class Starts:
         """
         全ての組を同時に小さくする loss と, 記録に使う値を計算する関数
 
-        値を計算できない組はほかの組を止めないように loss から除く
+        値を計算できない組は loss から除く
 
         Parameters
         ----------
@@ -108,8 +103,7 @@ class Starts:
         Returns
         ----------
         losses: tuple[torch.Tensor, dict, dict]
-            loss (値は一番良い組の合計, 勾配は組ごとの合計の勾配), その組の
-            式ごとの値, 式ごとに合計へ足す値 (組の合計)
+            loss, 一番良い組の式ごとの値, 式ごとに合計へ足す値
 
         Raises
         ----------
@@ -129,8 +123,7 @@ class Starts:
         totals = {name: torch.where(fine, value, torch.zeros_like(value)).sum()
                   for name, value in found.items()}
 
-        # 記録には, 一番良い組の値を使う. その組が計算できなくなっていれば,
-        # 残りの組の中で合計が最も小さい組の値にする
+        # 記録には一番良い組の値を使う. 計算できなければ合計が最も小さい組
         shown = int(joint.unknowns.leader)
         if not fine[shown]:
             shown = int(torch.where(fine, found["loss"], math.inf).argmin())
@@ -170,9 +163,12 @@ class Starts:
         Returns
         ----------
         found: dict
-            loss (合計) と式ごとの値. 動かすものを式ごとに決めた課題では,
-            share/ と式の名前から, 合計に足す値も入れる. 学習しながら強さを決
-            める条件があれば, gap/ と式の名前から, 左と右の差も入れる
+            次のキーを持つ辞書
+
+            - loss: 合計
+            - 式の名前: その値
+            - share/ と式の名前: 合計に足す値
+            - gap/ と式の名前: 左と右の差
         """
         scope = self.composition.scope(joint, batch, generator, scaled,
                                        progress)
@@ -228,7 +224,7 @@ class Starts:
         batch: Mapping
             引いた点
         found: dict
-            loss_of の結果を組の順に並べたもの. 左と右の差は取り除く
+            loss_of の結果を組の順に並べたもの
 
         Returns
         ----------
@@ -259,7 +255,7 @@ class Starts:
         progress: float = 1.0
             学習の進み具合
         values: Optional[Mapping[str, torch.Tensor]] = None
-            組を 1 つ目の軸に並べた, 差を計算する値 (None なら今の値)
+            差を計算する値 (None なら今の値)
 
         Returns
         ----------
@@ -300,10 +296,7 @@ class Starts:
         """
         組ごとの良さを測り, 一番良い組を決める関数
 
-        条件を守った組の中で, 小さくする値の合計 (best を書いた課題では, その
-        測る式) が最も良い組を選ぶ. 守った組が無ければ, 破った量が最も小さい
-        組を選ぶ. 学習しながら強さを決める条件があれば, 良さがほぼ同じ組の中か
-        ら, 破った量が最も小さい組を選ぶ
+        破った量が最も小さく, 次に組を選ぶ値が最も良い組を選ぶ
 
         Parameters
         ----------
@@ -317,10 +310,14 @@ class Starts:
         Returns
         ----------
         found: dict
-            leader (一番良い組の番号), lost (値を計算できない組の数) と, 組の
-            順に並べた値. broken (守ったとみなす量を超えて破った量), total (小
-            さくする値の合計), worst (最も大きく破った量), goal (組を選ぶ値),
-            measure/ と測る式の名前から, その値
+            次のキーを持つ辞書
+
+            - leader: 一番良い組の番号
+            - lost: 値を計算できない組の数
+            - broken, worst: 破った量
+            - total: 小さくする値の合計
+            - goal: 組を選ぶ値
+            - measure/ と測る式の名前: その値
 
         Raises
         ----------
@@ -335,8 +332,7 @@ class Starts:
         found = {name: value.detach().tolist()
                  for name, value in found.items()}
 
-        # 値を計算できない組は, 条件を守っていても, どの組よりも悪いとみなす
-        # (選ぶと, 検証の loss が計算できずに学習が止まるため)
+        # 値を計算できない組を選ぶと学習が止まるので, どの組よりも悪いとみなす
         fine = [all(map(math.isfinite, values)) for values in zip(
             found["broken"], found["total"], found["goal"]
         )]
@@ -383,8 +379,7 @@ class Starts:
         Returns
         ----------
         worth: dict
-            broken, total, worst, goal (best の測る式か, 書いていなければ
-            total) と, 測る式の値
+            broken, total, worst, goal と, 測る式の値
         """
         composition = self.composition
         scope = composition.scope(joint, batch, generator, scaled)
@@ -412,9 +407,7 @@ class Starts:
         """
         条件を守ったとみなす破った量を, 要素ごとに決める関数
 
-        1 つの条件に, 大きさの違う上限が並ぶことがある. 全体の大きさから決め
-        ると, 小さい側の違反を見逃す. 範囲の点ごとの条件では, 点によって比べる
-        値が 0 に近づくので, 全ての点の中で一番大きいものから決める
+        全体の大きさから決めると, 大きさの違う上限が並ぶときに見逃すため
 
         Parameters
         ----------
@@ -428,8 +421,7 @@ class Starts:
         Returns
         ----------
         slack: torch.Tensor
-            量. 片側が 0 の所は条件に書いた量か, 学習の前の値の大きさから
-            決める
+            量
         """
         left, right = self.composition.terms[name].formula.sizes(scope)
         scale, share = self.scales[name], SLACK
@@ -456,8 +448,7 @@ class Starts:
         Returns
         ----------
         scales: dict
-            満たす式の名前から, 要素ごとの, 条件に書いた量. 書いていない所は,
-            左右の大きい方の絶対値の中央値 (0 か, 計算できない所は 1)
+            満たす式の名前から, 要素ごとの大きさ
         """
         generator = generator_of("scale")
 
@@ -496,9 +487,8 @@ class Starts:
             middle = known.nanmedian(dim=0).values.nan_to_num(nan=0.0)
             middle = torch.where(middle > 0, middle, 1.0).to(size.device)
 
-            # 条件に書いた量があれば, その量と比べる. 範囲の広い課題では学習の
-            # 前の値が大き過ぎ, 体積を 500 にする条件で体積が 0 の組も守ったこ
-            # とになるため
+            # 学習の前の値が大き過ぎると破った組も守ったことになるので, 条件に
+            # 書いた量があればその量と比べる
             amount = self.composition.written(name, scope)
             scales[name] = torch.where(amount.isfinite(), amount, middle)
 
@@ -518,7 +508,7 @@ class Starts:
         Returns
         ----------
         agrees: bool
-            合えば True. 合わないか, まとめて計算できない式があれば False
+            合えば True
         """
         alone = self.trial(joint, batch, False)
         # まとめて計算できない式で起きるエラーの種類は, 式によって違う
@@ -638,7 +628,7 @@ def fenced(value: torch.Tensor) -> torch.Tensor:
     Returns
     ----------
     fence: torch.Tensor
-        値は同じで, 勾配だけを直すもの
+        勾配だけを直すもの
     """
     fence = value.view_as(value)
     if fence.requires_grad:
@@ -682,7 +672,7 @@ def close(one: torch.Tensor, other: torch.Tensor) -> bool:
     Returns
     ----------
     close: bool
-        計算できない所が同じで, 残りの差が AGREEMENT の割合までなら True
+        差が AGREEMENT の割合までなら True
     """
     fine = one.isfinite()
     if not torch.equal(fine, other.isfinite()):
@@ -703,20 +693,19 @@ def clip_groups(
     """
     組ごとに勾配のノルムを求め, 上限があれば組ごとにクリップする関数
 
-    全ての組のノルムでまとめてクリップすると, 勾配の大きい組が残りの組の歩幅
-    まで縮める
+    まとめてクリップすると, 勾配の大きい組が残りの組の歩幅まで縮めるため
 
     Parameters
     ----------
     slopes: Iterable[torch.Tensor]
-        求める値ごとの, 組を 1 つ目の軸に並べた勾配
+        求める値ごとの勾配
     limit: Optional[float]
         ノルムの上限 (None なら求めるだけ)
 
     Returns
     ----------
     norms: torch.Tensor
-        クリップ前の, 組ごとのノルム
+        クリップ前のノルム
     """
     slopes = list(slopes)
     norms = torch.stack([

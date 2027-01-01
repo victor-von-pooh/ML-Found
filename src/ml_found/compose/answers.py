@@ -1,5 +1,5 @@
-# モデルの値がそのまま正解と比べられている所を探し, モデルが出すべき値を, 正解との差
-# を小さくする式から求める部分. 学習の前に, 答えの大きさをそろえるために使う
+# モデルの値がそのまま正解と比べられている所を探し, モデルが出すべき値を, 差を小
+# さくする式から求める部分
 import ast
 import copy
 from typing import TYPE_CHECKING, Iterable, NamedTuple, Optional, Union
@@ -18,8 +18,7 @@ VIEWS = ("reshape", "transpose")
 
 
 class AnswerSite(NamedTuple):
-    # モデルの値を正解と比べる所. 式の名前, モデルを呼ぶ式, モデルの値を ANSWER に
-    # 替えた, 差を 2 乗した式
+    # モデルの値を正解と比べる所. 式の名前, モデルを呼ぶ式, 差を 2 乗した式
     term: str
     call: Union[ast.Call, ast.Name]
     square: ast.expr
@@ -67,8 +66,7 @@ def called_model(
     Returns
     ----------
     found: Optional[tuple[Union[ast.Call, ast.Name], ast.expr]]
-        モデルを呼ぶ式 (括弧なしで書いたモデルなら名前) と, 答えの式の, 呼ぶ式を
-        ANSWER に替えたもの. ほかの計算が入っていれば None
+        モデルを呼ぶ式と, 答えの式の呼ぶ式を ANSWER に替えたもの (無ければ None)
     """
     tree = finder.written(tree)
     models = composition.settings["models"]
@@ -134,13 +132,12 @@ def wanted(
     1 回分の件で, モデルが出すべき値を計算する関数
 
     差を 2 乗した式はモデルの値の 1 つずつについて 2 次式なので, 勾配が 0 になる
-    値が正解になる. 正解を並べ替えた式, 一部の列だけを比べる式, 印の付いた所だけを
-    比べる式でも, モデルの値と同じ形で求まる
+    値が正解になる
 
     Parameters
     ----------
     formula: Formula
-        正解と比べる式 (値を 1 つの数にする決まりを使う)
+        正解と比べる式
     site: AnswerSite
         モデルの値を正解と比べる所
     scope: Scope

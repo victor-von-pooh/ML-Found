@@ -1,6 +1,5 @@
-# 固定したモデルにデータを渡した値は, 学習の間ずっと変わらない. 公開の画像の
-# モデルなどは計算の時間のほとんどを占めるので, 更新ごとに計算し直さず, 学習の
-# 前に 1 回だけ計算してデータの列として残す
+# 固定したモデルにデータを渡した値は学習の間ずっと変わらないので, 更新ごとに計算
+# し直さず, 学習の前に 1 回だけ計算してデータの列として残す
 import ast
 import math
 import os
@@ -38,8 +37,7 @@ SPARE = 0.1
 # 1 回に計算する件数の上限と, 進み具合をログに出す間隔 (秒)
 CHUNK, PAUSE = 16, 30.0
 
-# まとめて計算した値と 1 件ずつ計算した値を同じとみなす差の, 最も大きい値に対
-# する割合
+# まとめて計算した値と 1 件ずつ計算した値を同じとみなす差の割合
 ROOM = 1e-3
 
 
@@ -58,8 +56,8 @@ class Picker:
         self.constants = move_to_device(composition.fixed, device)
         self.device = device
 
-        # データの列のうち, 1 件が 1 行になるものの名前を保存. グラフの頂点の
-        # 値や長さの違う列は, 渡す件の組によって形が変わるので残さない
+        # データの列のうち, 1 件が 1 行になるものの名前を保存. 渡す件の組によって
+        # 形が変わる列は残さない
         first = torch.arange(min(2, len(next(iter(values.values())))))
         self.rows = frozenset(
             name for name, value in values.items()
@@ -67,8 +65,7 @@ class Picker:
             and not points_inside(value) and len(value[first]) == len(first)
         )
 
-        # 使うと更新ごとに値が変わる名前 (学ぶモデル, 求める値, 範囲の点, 乱数,
-        # 進み具合, 繰り返しの状態) と, 式の途中で値を替える名前を保存
+        # 使うと更新ごとに値が変わる名前と, 式の途中で値を替える名前を保存
         settings = composition.settings
         self.moving = (
             composition.moving(values) - self.rows - self.fixed
@@ -123,8 +120,7 @@ class Picker:
         Returns
         ----------
         names: set
-            名前 (残した値は at で替えても計算し直されないので, 使う部分を残さ
-            ない)
+            名前
         """
         trees = [*self.trees(), *self.book.rows.values()]
         names = {
@@ -166,7 +162,7 @@ class Picker:
         Returns
         ----------
         trees: list[ast.expr]
-            小さくする式と測る式 (満たす式は左右に分ける) と, 繰り返しの式
+            小さくする式, 測る式, 繰り返しの式
         """
         trees = [
             tree for formula in self.formulas()
@@ -190,7 +186,7 @@ class Picker:
         Returns
         ----------
         parts: list[ast.expr]
-            1 段下の式 (途中の量の名前ならその式, 括弧なしのモデルなら渡す値)
+            1 段下の式
         """
         name = tree.id if isinstance(tree, ast.Name) else None
         if name is None:
@@ -239,7 +235,7 @@ class Picker:
         Returns
         ----------
         savable: bool
-            固定したモデルとデータだけで, 1 件ごとに決まる値なら True
+            1 件ごとに決まる値なら True
         """
         used = self.composition.reached(tree)
         if used & self.moving or not (used & self.fixed and used & self.rows):
@@ -257,9 +253,7 @@ class Picker:
         """
         残せる部分の中から, 残す量の一番小さい所を選ぶ関数
 
-        位置ごとの特徴を平均して使う式では, 平均した後の値の方がずっと小さい.
-        大きさが同じなら, 内側を残す (外側の簡単な計算だけが違う式どうしで, 同
-        じ値を 2 つ残さないように)
+        同じ値を 2 つ残さないように, 大きさが同じなら内側を残す
 
         Parameters
         ----------
@@ -269,7 +263,7 @@ class Picker:
         Returns
         ----------
         parts: dict[str, ast.expr]
-            残す値の名前から, 式の一部. 固定したモデルの計算は必ず中に入る
+            残す値の名前から, 式の一部
         """
         inner = [part for part in self.below(tree)
                  if self.composition.reached(part) & self.fixed]
@@ -296,7 +290,7 @@ class Picker:
         Returns
         ----------
         found: bool
-            E(image) か, 渡す値を決めたモデルとその出力の名前なら True
+            モデルの計算なら True
         """
         name = (
             tree.func.id if isinstance(tree, ast.Call)
@@ -329,10 +323,7 @@ class Picker:
         """
         何度計算しても, 1 件ずつ計算しても, 同じ値になるかを返す関数
 
-        中で乱数を引くモデルや, 一緒に渡した件を混ぜるモデルの値は 1 回だけ計
-        算して残すと学習の中身が変わる. 1 件だけでは計算できないモデルや, 件の
-        軸が無くなるモデル (最後に squeeze するものなど) の値は, 件の順に並べら
-        れない
+        乱数を引くモデルや件を混ぜるモデルの値を残すと, 学習の中身が変わる
 
         Parameters
         ----------
@@ -346,7 +337,7 @@ class Picker:
         """
         value = self.reader.value(tree)
 
-        # 1 件だけを渡したモデルがどのエラーで止まるかは, モデルによって違う
+        # 1 件だけを渡したモデルが止まるエラーは, モデルによって違う
         try:
             other = torch.cat([reader.value(tree) for reader in self.singles])
         except Exception:
@@ -439,15 +430,14 @@ def keep_fixed(
     """
     固定したモデルとデータだけで決まる値を先に計算し, データに加える関数
 
-    学習の結果は更新ごとに計算し直したときと同じになる. 乱数, 学ぶモデル,
-    LoRA を使う部分は値が変わるので毎回計算する
+    乱数, 学ぶモデル, LoRA を使う部分は値が変わるので毎回計算する
 
     Parameters
     ----------
     composition: Composition
         並べた行 (残した部分を, 値の名前に替える)
     joint: Joint
-        学習するモデルと求める値 (使わなくなった固定のモデルを外す)
+        学習するモデルと求める値
     tensors: Optional[Mapping[str, Mapping]]
         分割の名前から, 名前を付けたデータ
     experiment: Experiment
@@ -456,8 +446,7 @@ def keep_fixed(
     Returns
     ----------
     kept: Optional[Mapping[str, Mapping]]
-        残した値を加え, 使わなくなった列を除いたデータ. 残す部分が無ければ, 渡
-        したデータのまま
+        残した値を加え, 使わなくなった列を除いたデータ
     """
     # 値を作り替える関数があれば, 何が変わるか分からない
     if not (tensors and joint.fixed) or composition.remake is not None:
@@ -488,8 +477,7 @@ def keep_fixed(
         for name in spare & picker.fixed:
             del joint.fixed[name]
 
-    # 学習の後に使う値は書いたままの式と元のデータで計算する. 求める値が件と
-    # 1 つずつ対応する課題では, どの分割の代わりにも学習用の件を渡すことがある
+    # 学習の後に使う値は, 書いたままの式と元のデータで計算する
     last = "test" if "test" in named else "valid"
     whole = {last, *(named if composition.settings["unknowns"] else ())}
     kept = {split: {
@@ -518,7 +506,7 @@ def computed(
     Returns
     ----------
     saved: dict[str, dict]
-        分割の名前から, 残す値の名前と, 件の順に並べた値. 置く場所が無ければ空
+        分割の名前から, 残す値の名前と, 件の順に並べた値
     """
     logger, count = experiment.logger, sum(map(count_of, named.values()))
     names = picker.needed(picker.parts.values()) & picker.rows
@@ -612,8 +600,7 @@ def name_of(tree: ast.expr) -> str:
     Returns
     ----------
     name: str
-        式の文字. 前後の計算とつながって読めないように, 演算は括弧で囲む. 括弧
-        なしのモデルの名前も, モデルと見分けられるように囲む
+        式の文字 (前後とつながって読めないように, 演算は括弧で囲む)
     """
     text = ast.unparse(tree)
     name = text if isinstance(tree, (ast.Call, ast.Subscript)) else f"({text})"
@@ -658,8 +645,7 @@ def room(
     Returns
     ----------
     values: torch.Tensor
-        中身の決まっていない値. ファイルはすぐに名前を消すので, 学習が途中で止
-        まっても残らない
+        中身の決まっていない値
     """
     if not on_disk or not math.prod(shape):
         return torch.empty(shape, dtype=kind)

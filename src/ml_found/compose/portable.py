@@ -1,6 +1,5 @@
-# 学習の後に使う値 (compose.uses) を, 学習のコードが無くても計算できる形で実験
-# に残す部分. 使う値ごとの定義 (ML-ModelControl の定義のバージョン 4) と, 全体
-# で 1 つの重みを書く. 書けない値は後で画面が伝えられるように理由を残す
+# 学習の後に使う値 (compose.uses) を, 学習のコードが無くても計算できる形で実験に
+# 残す部分. 使う値ごとの定義と, 全体で 1 つの重みを書き, 書けない値は理由を残す
 import ast
 from functools import partial
 from logging import Logger
@@ -46,8 +45,7 @@ PLACE, INDEX, WEIGHTS = "formulas", "index.json", "weights.pt"
 # 一覧の形のバージョン
 INDEX_FORMAT_VERSION = 1
 
-# 確かめるときに引く乱数の種と, 同じとみなす差の割合. 同じ機器で同じ計算をする
-# ので, 丸めの分だけを許す
+# 確かめるときに引く乱数の種と, 同じとみなす差の割合 (丸めの分だけを許す)
 CHECK_SEED, CLOSE = 0, 1e-5
 
 # 書き出さない理由 (画面に出る文)
@@ -116,8 +114,7 @@ def save_formulas(viewer: Viewer, composer: "Composer") -> None:
     try:
         write_formulas(viewer, composer, place)
     except Exception as error:
-        # ディスクの空きが足りないときなども, 終わった学習の結果は残す. 途中ま
-        # で書いたものは読む側が間違えないように消す
+        # 途中まで書いたものは, 読む側が間違えないように消す
         shutil.rmtree(place, ignore_errors=True)
         composer.logger.warning(
             "使う値を、新しいデータで計算できる形に残せませんでした: "
@@ -136,14 +133,13 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
     composer: Composer
         学習を終えた Composer
     place: Path
-        書くディレクトリ (無いもの)
+        書くディレクトリ
 
     Returns
     ----------
     None
     """
-    # 正解と比べた値を見分ける部分は, 見本の図を描く部分を通してこのファイルを読む
-    # ので, 使うときに読む
+    # 正解と比べた値を見分ける部分はこのファイルを読むので, 使うときに読む
     from ml_found.compose.truths import (
         add_truth, read_lengths, read_paired
     )
@@ -168,14 +164,13 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
                     handed.seen
                 )
         except Exception as error:
-            # 書けなくても, 終わった学習の結果は残す. 理由の分からないエラー
-            # は起きた場所もログに書く
+            # 理由の分からないエラーは, 起きた場所もログに書く
             known = isinstance(error, FormulaError)
             item["reason"] = str(error) if known else (
                 f"{type(error).__name__}: {error}"
             )
             if item["reason"] == REASONS["fixed"]:
-                # 1 つに決まった答えは, 残せなくても困らないので注意にしない
+                # 1 つに決まった答えは, 残せなくても困らない
                 composer.logger.info(f"使う値「{name}」は{item['reason']}")
             else:
                 composer.logger.warning(
@@ -186,15 +181,14 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
             item["spec"] = f"{index}.yaml"
             add_columns(spec, use.takes or {}, sources)
             if handed is None:
-                # 途中の値を直に渡す値は, 正解のあるデータの件を受け取らない
+                # 途中の値を直に渡す値は, データの件を受け取らない
                 add_truth(spec, viewer, use.formula, sources, lengths, paired)
             dump_spec(spec, place / item["spec"])
             state.update(weights)
             if handed is not None and handed.samples:
                 write_samples(place / f"{index}_takes.npz", handed.samples)
 
-            # 答えを音として書き, 周波数の違う音を渡されたら気付けるように残す.
-            # 途中の値に渡す音のファイルは, 読み方を借りるデータの周波数で読む
+            # 周波数の違う音を渡されたら気付けるように, 答えを音として書く
             value, known = spec["outputs"]["value"], (
                 viewer.composition.sample_rates
             )
@@ -220,14 +214,16 @@ def sources_of(experiment: Any) -> dict:
     Parameters
     ----------
     experiment: Any
-        実験 (config の data.names に, 式の名前からデータの中の名前がある)
+        実験
 
     Returns
     ----------
     sources: dict
-        名前の組 (書いていなければ空). 前後の何行かの値を並べた名前のように, 列
-        が何本もあれば, 列の名前の並び. 写真などの前後の行の値なら, of (元の値の,
-        データセットの中の名前) と rows (並べる行がどの件かの列の並び) の辞書
+        名前の組. 値は次のどれか
+
+        - 文字: データセットの中の名前
+        - 並び: 列の名前
+        - of と rows の辞書: 元の値の名前と, 行を選ぶ列
     """
     sources = data_settings(experiment, "names")
 
@@ -238,19 +234,17 @@ def tables_of(experiment: Any) -> dict[str, dict]:
     """
     式の名前から, 何の表の 1 行ごとの値かを返す関数
 
-    1 件が表の何行かになるデータ (グラフの頂点と辺など) では, どの表の行を選んで
-    渡すかと, 番号がどの表の行を指すかが, 値だけからは分からない
+    1 件が表の何行かになるデータでは, どの表の行かが値だけからは分からない
 
     Parameters
     ----------
     experiment: Any
-        実験 (config の data.tables に, 式の名前から table と points_to がある)
+        実験
 
     Returns
     ----------
     tables: dict[str, dict]
-        名前から, table (表の名前) と, 番号なら points_to (指す表の名前). 書いて
-        いなければ空
+        名前から, table と points_to を持つ辞書
     """
     tables = data_settings(experiment, "tables")
 
@@ -271,7 +265,7 @@ def data_settings(experiment: Any, key: str) -> dict:
     Returns
     ----------
     settings: dict
-        式の名前から, 書いてある値 (書いていなければ空)
+        式の名前から, 書いてある値
     """
     data = (getattr(experiment, "cfg", None) or {}).get("data") or {}
     written = data.get(key) if isinstance(data, Mapping) or hasattr(
@@ -322,7 +316,7 @@ def borrowed(takes: Mapping, sources: Mapping[str, Any]) -> dict:
     Returns
     ----------
     found: dict
-        名前の組. 配列か表で渡すなら, データセットを使わないので空
+        名前の組
 
     Raises
     ----------
@@ -348,8 +342,7 @@ def add_columns(
     配列か表で渡す名前のうち, データの値をそのまま使うものの, データセットの中の名
     前を定義の ui に足す関数
 
-    文字の列は種類に付けた番号で学習する. 推論パッケージを作る側が, 列の種類の名
-    前を探して, 番号の代わりに名前でも渡せるようにするために使う
+    推論パッケージを作る側が, 番号の代わりに名前でも渡せるようにするため
 
     Parameters
     ----------
@@ -386,8 +379,7 @@ def write_samples(path: Path, samples: Mapping[str, np.ndarray]) -> None:
     ----------
     None
     """
-    # np.savez は引数の名前で配列を受け取り, file などの名前とぶつかるので, 同じ
-    # 形のファイルを自分で書く
+    # np.savez は引数の名前が配列の名前とぶつかるので, 自分で書く
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as file:
         for name, value in samples.items():
             with file.open(f"{name}.npy", "w") as target:
@@ -398,7 +390,7 @@ def save_settings(viewer: Viewer, place: Path, logger: Logger) -> None:
     """
     公開のモデルの設定のファイルを, 定義の隣に写す関数
 
-    配布元に届かない PC でも, 残した定義からモデルを組み立てられるようにする
+    配布元に届かない PC でも, 残した定義からモデルを組み立てられるように
 
     Parameters
     ----------
@@ -442,25 +434,25 @@ def portable(
     name: str
         使う値の名前
     sources: Mapping[str, Any]
-        式の名前から, データセットの中の名前 (sources_of の結果)
+        式の名前から, データセットの中の名前
     place: Path
-        定義を書くディレクトリ (公開のモデルの設定が写してある)
+        定義を書くディレクトリ
     seen: Mapping[str, Mapping] = MappingProxyType({})
         測った値を渡す名前から, 学習で見た値の範囲
     tables: Mapping[str, Mapping] = MappingProxyType({})
-        式の名前から, 何の表の 1 行ごとの値か (tables_of の結果)
+        式の名前から, 何の表の 1 行ごとの値か
 
     Returns
     ----------
     spec: dict
         定義
     weights: dict
-        定義に要る重み (名前から tensor)
+        定義に要る重み
 
     Raises
     ----------
     FormulaError
-        書き出せない場合 (文は, 画面に出す理由)
+        書き出せない場合
     """
     formula, table = viewer.uses[name].formula, viewer.uses[name].table
     composition = viewer.composition
@@ -476,7 +468,7 @@ def portable(
     if paired and kind == DATA:
         raise Unportable(REASONS["paired"].format(name="、".join(paired)))
 
-    # 確かめに使う何件か (座標は範囲の中の無作為な点) と, 名前の値
+    # 確かめに使う何件かと, 名前の値
     rows, count = rows_of(viewer, kind)
     tables = tables if kind == DATA and table is not None else {}
     if kind == DATA and has_lines(viewer, used, tables):
@@ -484,8 +476,7 @@ def portable(
     try:
         axis = viewer.item_axis(Part(name, formula, kind), rows, count, True)
     except FormulaError:
-        # 件ごとに決まる値かは学習の前に確認してあるので, ここで止まるのは,
-        # 全ての件を一度に渡す課題だけ
+        # ここで止まるのは, 全ての件を一度に渡す課題だけ
         if kind == DATA and viewer.whole:
             raise Unportable(REASONS["whole"])
         raise
@@ -493,15 +484,13 @@ def portable(
         axis = lone_row_axis(viewer, formula)
     scope = viewer.scope(viewer.picked(rows, torch.arange(count)), count,
                          torch.Generator().manual_seed(CHECK_SEED))
-    # 乱数の形だけに使うデータは, 受け取らない式に書き換える. 測った値を渡すと書
-    # いた名前は書いたとおりに受け取る
+    # 乱数の形だけに使うデータは, 受け取らない式に書き換える
     written = without_shapes(viewer, formula, viewer.given()) if (
         kind == DATA and not tables and not seen
     ) else written_of(viewer, formula)
     used = written.used
 
-    # 件に依らず毎回渡す表は 1 行を 1 件とみなす式でだけ, 新しいデータにする. 入
-    # 力はデータの並びの順に書く
+    # 入力は, データの並びの順に書く
     names = sorted(viewer.given(), key=[
         *map(normal_name, viewer.data.tensors)
     ].index) if kind == DATA else composition.places
@@ -520,13 +509,12 @@ def portable(
     if shape or laws or use.reworded:
         spec["formula"] = ast.unparse(spelled(written.formula.tree, laws))
 
-    # 推論の結果に出す式. 計算の都合で書き換えただけなら, 書いた式を出す
+    # 推論の結果に出す式 (計算の都合で書き換えただけなら, 書いた式)
     shown = formula.text if use.reworded or (
         written.left_out and not shape and not laws
     ) else spec["formula"]
     if shape:
-        # 立体の表面や平面の形の輪郭は, 満たすかどうかの 0 か 1 でなく, 左右の
-        # 差で残す
+        # 立体や平面の形は, 満たすかどうかでなく左右の差で残す
         notes.append((
             f"{formula.text} の左右の差. 条件を満たす側 ({shape.whole}の中) で"
             "負になる",
@@ -542,8 +530,7 @@ def portable(
         ))
     value = viewer.value(formula, scope)
     if axis:
-        # 繰り返しの全ての回の値などは, 件が先頭に並ばない. 推論の段階は先頭を件
-        # とみなすので, 件の軸を先頭に移した式にして残す
+        # 推論の段階は先頭を件とみなすので, 件の軸を先頭に移した式で残す
         value = value.movedim(axis, 0)
         spec["formula"] = rows_first(spec["formula"], axis, value.ndim)
         sizes = " x ".join(map(str, value.shape[1:]))
@@ -580,14 +567,13 @@ def portable(
                     for key, value in fixed.items()
                     if isinstance(value, torch.Tensor)})
 
-    # 書いた定義だけで計算し直し, 学習のコードで計算した値と比較
+    # 書いた定義だけで計算し直し, 学習のコードの値と比較
     spec["outputs"] = {"value": {"shape": [2, *value.shape[1:]],
                                  "dtype": type_text(value)}}
     if tables:
         spec["outputs"]["value"]["table"] = table
 
-    # 推論の結果の文と図に出す, 書いた式と図の軸と値の説明と, 1 件の答えから形の
-    # ファイルを作るときの書き方 (計算には使わない)
+    # 推論の結果に出す説明と, 形のファイルを作るときの書き方
     hint = shape_hint(use, value.shape[1:])
     spec["ui"] = {**({"formula": shown} if shown != spec["formula"] else {}),
                   **({"axes": [axis._asdict() for axis in use.axes]}
@@ -614,9 +600,7 @@ def weights_of(networks: Mapping[str, nn.Module]) -> dict[str, torch.Tensor]:
     Returns
     ----------
     weights: dict[str, torch.Tensor]
-        「models.<モデルの名前>.<重みの名前>」から重み (CPU). 入口と出口で同じ重
-        みを使う言語モデルのように, 1 つの重みに名前が 2 つあるモデルでは, 2 つ
-        の名前が同じテンソルを指す (torch.save は, 同じテンソルを 1 回だけ書く)
+        「models.<モデルの名前>.<重みの名前>」から重み (CPU)
     """
     weights = {}
     for name, network in networks.items():
@@ -634,8 +618,7 @@ def shape_hint(use: Use, size: Sequence[int]) -> dict:
     """
     1 件の答えの配列から, 立体や平面の形のファイルを作るときの書き方を返す関数
 
-    答えは左右の差なので, 値だけからは, 立体か平面の形か, 等しい所を面にするのか中
-    の詰まった形にするのかが分からない
+    答えは左右の差なので, 何の形かは値だけからは分からない
 
     Parameters
     ----------
@@ -647,10 +630,12 @@ def shape_hint(use: Use, size: Sequence[int]) -> dict:
     Returns
     ----------
     hint: dict
-        form (surface か outline), relation (比べる記号), cell (x, y, z の順の 1 マ
-        スの大きさ). 1 件の答えが座標の範囲全体の図になる式では, cell の代わりに
-        axes (x, y, z の順の, 座標の名前と範囲). 形を取り出さない式と, 1 件の答え
-        が 1 つの形の配列でない式 (座標の式など) では空
+        次のキーを持つ辞書 (形のファイルを作れない式では空)
+
+        - form: surface か outline
+        - relation: 比べる記号
+        - cell: x, y, z の順の 1 マスの大きさ
+        - axes: 座標の名前と範囲 (cell の代わりに入る)
     """
     if use.shape is None:
         return {}
@@ -671,10 +656,7 @@ def lone_row_axis(viewer: Viewer, formula: Formula) -> int:
     """
     1 件しか無いデータの式の値の, 件が並ぶ軸を返す関数
 
-    繰り返しの全ての回の値は回が先頭に並ぶので, 先頭を件とみなすと, 何件も渡し
-    たときに回を件と取り違える. 後ろに, 全て 0 の件と, 元の件を大きくした件と小
-    さくした件を足して計算し, 長さが変わる軸を探して, その軸の先頭の値が 1 件だ
-    けのときと同じかを確かめる
+    件を足して計算し, 長さが変わる軸を探して, その軸の先頭の値を確かめる
 
     Parameters
     ----------
@@ -695,7 +677,7 @@ def lone_row_axis(viewer: Viewer, formula: Formula) -> int:
     """
 
     def value_of(count: int) -> torch.Tensor:
-        # 学習の 1 件の後ろに, 足した件を並べて, 始めの count 件で計算した値
+        # 学習の 1 件の後ろに足した件を並べ, 始めの count 件で計算した値
         picked = viewer.picked(None, torch.zeros(1, dtype=torch.long))
         return viewer.value(formula, viewer.scope({
             key: torch.cat([value, torch.zeros_like(value), *(
@@ -714,7 +696,7 @@ def lone_row_axis(viewer: Viewer, formula: Formula) -> int:
             unit="件"
         ))
 
-    # 1 件だけのときにも, 何件かのときに先頭の件に使った乱数を渡して比較
+    # 1 件だけのときにも, 先頭の件に使った乱数を渡して比較
     drawn = [(after, changed_axes(after.shape, before.shape, size))
              for after, before in zip(many.values, few.values)]
     with Draws([item.narrow(place[0], 0, 1) if place and len(place) == 1
@@ -815,13 +797,12 @@ def has_lines(
     used: frozenset
         式の値に関わる名前
     tables: Mapping[str, Mapping]
-        式の名前から, 何の表の 1 行ごとの値か (答えの表を書いていなければ空)
+        式の名前から, 何の表の 1 行ごとの値か
 
     Returns
     ----------
     lines: bool
-        長さの違う列を使うなら True. グラフの頂点や辺のように行の数が違うデータ
-        では, 使うデータか答えが何の表の行かを書いていなければ True
+        書けないデータを使うなら True
     """
     given = {key: value for key, value in viewer.data.tensors.items()
              if key in used}
@@ -846,7 +827,7 @@ def rows_of(viewer: Viewer, kind: str) -> tuple[Optional[dict], int]:
     Returns
     ----------
     rows: Optional[dict]
-        座標の名前から値 (データの件を使うなら None. どちらも使わなければ空)
+        座標の名前から値 (データの件を使うなら None)
     count: int
         件か点の数
     """
@@ -880,13 +861,12 @@ def input_of(
     places: Mapping[str, Mapping]
         範囲から引く座標
     sources: Mapping[str, Any]
-        式の名前から, データセットの中の名前 (sources_of の結果)
+        式の名前から, データセットの中の名前
 
     Returns
     ----------
     item: dict
-        形 (件の数は 2 とする) と型と, 座標なら学習した範囲, データならデータ
-        セットの中の名前
+        形と型と, 座標なら学習した範囲, データならデータセットの中の名前
     """
     item = {"shape": [2, *value.shape[1:]], "dtype": type_text(value)}
     if name in places:
@@ -909,7 +889,7 @@ def fixed_of(value: Any) -> dict:
     Returns
     ----------
     item: dict
-        1 つの数ならそのまま, tensor なら形と型 (中身は重みに入れる)
+        1 つの数ならそのまま, tensor なら形と型
     """
     if isinstance(value, torch.Tensor):
         item = {"shape": list(value.shape), "dtype": type_text(value)}
@@ -997,8 +977,7 @@ def left_network(
     Returns
     ----------
     network: nn.Module
-        定義 (spec) を持つモデル. LoRA で調整したモデルは足した重みを元の重み
-        に足し込んだ写しで, LoRA を切って呼ぶモデルは LoRA を付ける前の写し
+        定義 (spec) を持つモデル
 
     Raises
     ----------
@@ -1041,7 +1020,7 @@ def check_same(
     expected: torch.Tensor
         学習のコードで計算した値
     place: Path
-        定義を書くディレクトリ (公開のモデルの設定が写してある)
+        定義を書くディレクトリ
 
     Returns
     ----------
@@ -1056,8 +1035,7 @@ def check_same(
               if issue["severity"] == "error"]
     if errors:
         raise Unportable("定義を書けませんでした: " + "".join(errors))
-    # 重みは全て残したものを使い, 配布元からは読まない. 半分の精度で配られたモ
-    # デルでも値が変わらないように, 残した重みの型のまま使う
+    # 値が変わらないように, 重みは残したものを型のまま使う
     model = build_model(spec, load_weights=False, base_dir=place,
                         pretrained=False)
     model.load_state_dict(weights, assign=True)

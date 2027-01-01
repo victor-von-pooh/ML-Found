@@ -1,7 +1,5 @@
-# cross entropy で数える所 (番号が -100 でない所) が, 学習の前に試す件と, 分割の全体
-# にあるかを調べる部分. 数える所の無い件では値も勾配も 0 になるので, その件だけで試
-# すと, 式の間違いを見つけられない. 分割の全体に無ければ, loss が 0 のまま学習が進む
-# か, テストの値が良く見える
+# cross entropy で数える所 (番号が -100 でない所) が, 学習の前に試す件と, 分割の
+# 全体にあるかを調べる部分
 import ast
 from itertools import chain
 from typing import TYPE_CHECKING, Any, Iterable, Mapping
@@ -36,8 +34,7 @@ def counted_batch(
     Returns
     ----------
     result: tuple[Mapping, list[tuple[str, ast.expr]]]
-        選んだ 1 回分の値と, 分割の全体に数える所が無い式の名前と番号の式 (無ければ
-        空). どの式にも数える所がある回が無ければ, 始めの回
+        選んだ 1 回分の値と, 数える所が無い式の名前と番号の式 (無ければ空)
     """
     first, targets = loader.samples()[0], label_trees(composition)
     if not targets:
@@ -62,10 +59,8 @@ def label_trees(composition: "Composition") -> list[tuple[str, ast.expr]]:
     """
     小さくする式の中の cross entropy の, 番号の式を集める関数
 
-    データだけで決まる番号を集める. モデルか求める値で決まる番号は学習で変わり (自信
-    のある答えだけを正解とみなす式では, 始めは数える所が無い), 乱数か範囲の点で決ま
-    る番号は引くたびに変わるので除く. 値を作り替える関数があれば, 何が変わるか分か
-    らないので集めない
+    データだけで決まる番号を集める. モデルや求める値, 乱数, 範囲の点で決まる番号
+    は変わるので除く
 
     Parameters
     ----------
@@ -113,8 +108,7 @@ def mark_text(composition: "Composition", tree: ast.expr) -> str:
     text: str
         行と直し方の文 (印を決めた行が無ければ空)
     """
-    # 数えない所の印は「数える所 = 1 - (mask == 255)」のような, 値を比べる途中の量に
-    # 書く
+    # 数えない所の印は, 値を比べる途中の量に書く
     rows, given = composition.book.rows, composition.settings["values"]
     names = frozenset().union(*map(composition.book.reach,
                                    formula_names(tree)))
@@ -146,13 +140,12 @@ def uncounted_errors(
     blank: Iterable[tuple[str, ast.expr]]
         数える所の無い式の名前と, 番号の式
     split: str
-        分割の名前. テストは検証のデータが無いときだけ渡す (あれば, テストのデー
-        タを除いて学習する)
+        分割の名前
 
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     place, errors = place_name(split), []
     for name, tree in blank:
@@ -233,8 +226,7 @@ def counted_places(
     Returns
     ----------
     found: set[int]
-        数える所のある式の, 並びの中の番号. 計算できない式は直す所を後の確認が伝
-        えるので, 数える所があるとみなす
+        数える所のある式の, 並びの中の番号
     """
     generator, found = generator_of("trial"), set()
     made = composition.prepared(joint, batch, generator)

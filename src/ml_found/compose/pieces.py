@@ -1,6 +1,5 @@
-# 測る式の中で, 1 件ごとに決まる部分と, 全件が必要な部分を見分ける. データは
-# 何件かずつに分けて計算するので, 全件が必要な部分 (合計, 最大, 相関など) を
-# そのまま計算すると, 分けた 1 回分の値になってしまう
+# 測る式の中で, 1 件ごとに決まる部分と, 全件が必要な部分を見分ける. データは何件
+# かずつに分けて計算するので, 全件が必要な部分をそのまま計算すると値が違う
 import ast
 import copy
 from typing import Any, Callable, Iterable, Mapping, Optional, Union
@@ -12,9 +11,8 @@ from ml_modelcontrol.formula.syntax import (
     FormulaError, constant_number, formula_names, option_value
 )
 
-# 件に依らない値, 全件が必要な値, 1 回に渡した中での位置を指す番号の印. 1 件
-# ごとに決まる値は件が並ぶ軸の番号で表す. 位置を指す番号 (つなげたグラフの
-# 辺の両端など) は 1 回ごとの値をつなげると別の所を指すので分ける
+# 件に依らない値, 全件が必要な値, 1 回に渡した中での位置を指す番号の印. 1 件ごと
+# に決まる値は, 件が並ぶ軸の番号で表す
 FIXED, WHOLE, PLACE = "fixed", "whole", "place"
 
 # 位置ごとに計算する関数
@@ -25,13 +23,11 @@ EACH = (
     "polar", "stop", "noise", "uniform_noise"
 )
 
-# 1 つの軸をまとめて無くす関数 (軸を書かなければ全ての値をまとめる.
-# keepdim=True と書いた軸は, 長さ 1 で残る)
+# 1 つの軸をまとめて無くす関数 (軸を書かなければ全ての値をまとめる)
 REDUCERS = ("mean", "sum", "prod", "max", "min", "var", "std", "norm",
             "logsumexp", "count", "argmax", "argmin")
 
-# 1 つの軸に沿って計算し, 軸の数は変えない関数 (書かなければ最後の軸. blur だけ
-# は書かなければ最後の 2 つか 3 つの軸)
+# 1 つの軸に沿って計算し, 軸の数は変えない関数 (書かなければ最後の軸)
 ALONG = ("softmax", "log_softmax", "roll", "diff", "cumsum", "cumprod",
          "sort", "argsort", "fft", "ifft", "blur")
 
@@ -40,12 +36,11 @@ LAST = {"cosine": 1, "cross": 1, "pick": 1, "stft": 1, "istft": 2, "fft2": 2,
         "ifft2": 2, "transpose": 2, "trace": 2, "det": 2, "logdet": 2,
         "inv": 2, "expm": 2}
 
-# 写真の画素を通る光線の関数に渡す画像, カメラの位置, レンズ, 画素の番号の, 1 件
-# 分の軸の数 (これより軸が多ければ, 前の軸に件が並ぶ)
+# 写真の画素を通る光線の関数に渡す画像, カメラの位置, レンズ, 画素の番号の,
+# 1 件分の軸の数
 RAYS = (3, 2, 1, 1)
 
-# 点の集まりを比べる関数 (最後の 2 つの軸が点の数と座標. これより軸が多ければ, 前
-# の軸に件が並ぶ)
+# 点の集まりを比べる関数 (最後の 2 つの軸が点の数と座標)
 CLOUDS = ("dist", "chamfer")
 
 # 番号が同じ値をまとめる関数
@@ -60,22 +55,19 @@ class Coupled(Exception):
 
 
 class Reader:
-    # 式のそれぞれの部分が, 件に依らないか, 1 件ごとに決まるか, 全件が必要か
-    # を, 1 回分の値で計算しながら調べる部分. 上に無い関数は全件が必要と
-    # みなす (つなげる値は増えるが, 間違った値にはならない)
+    # 式のそれぞれの部分が, 件に依らないか, 1 件ごとに決まるか, 全件が必要かを,
+    # 1 回分の値で計算しながら調べる部分. 上に無い関数は全件が必要とみなす
     def __init__(
         self, scope: Scope, rows: Iterable[str],
         sides: Optional[Mapping[str, Side]] = None,
         numbered: Iterable[str] = ()
     ):
-        # 名前から値を引く Scope と, 件ごとに値が変わる名前と, そのうちの, 1 回
-        # に渡した中での位置を指す番号の名前を保存
+        # Scope と, 件ごとに値が変わる名前, 位置を指す番号の名前を保存
         self.scope = scope
         self.rows = frozenset(rows)
         self.numbered = frozenset(numbered)
 
-        # 調べた結果と計算した値を, 式の文字ごとに保存 (始めから結果が
-        # 決まっている名前は, その先をたどらない)
+        # 調べた結果と計算した値を, 式の文字ごとに保存
         self.sides = dict(sides or {})
         self.values: dict = {}
         self.held = frozenset(self.sides)
@@ -238,8 +230,7 @@ class Reader:
         """
         繰り返しの状態が, 件にどう依るかを調べる関数
 
-        数で始めた状態も, 件に依る値を足すと件に依る値になるので, 結果が
-        変わらなくなるまで進めて調べる
+        数で始めた状態も途中で件に依るので, 変わらなくなるまで進めて調べる
 
         Parameters
         ----------
@@ -300,14 +291,12 @@ class Reader:
         Raises
         ----------
         Coupled
-            全件が必要な値の場合, 件とは別の点の並びを渡した場合と, 件に依る
-            式で繰り返しの状態を替える場合
+            全件が必要な値の場合と, 件に依る式で繰り返しの状態を替える場合
         """
         book = self.scope.book
         needed = {found for name in formula_names(tree.args[0])
                   for found in book.reach(name, self.held)}
-        # 状態を 1 歩分の値に替えると軸の数が変わり, 替える前の値では件の並ぶ
-        # 軸を調べられない. 歩の番号は替える前の値が無い
+        # 状態を 1 歩分の値に替えると, 件の並ぶ軸を調べられない
         if needed & self.moving and any(
             (item.arg in book.owners or item.arg == STEP)
             and item.arg not in self.scope.values
@@ -464,8 +453,7 @@ class Reader:
         Raises
         ----------
         FormulaError
-            データの番号で件を選ぶ場合. 番号は 1 回に渡した中での位置なので,
-            全件をつなげると別の件を指す
+            データの番号で件を選ぶ場合
         """
         side = self.side(tree.value)
         numbered = [axis for axis, item in enumerate(items_of(tree))
@@ -495,9 +483,8 @@ class Reader:
         Returns
         ----------
         found: bool
-            データから計算した番号なら True. argsort などの番号は全件を
-            つなげてから数えるので False. つなげた後の位置に取り直せる番号も
-            False
+            データから計算した番号なら True. argsort などの番号と, つなげた後
+            の位置に取り直せる番号は False
         """
         if self.side(tree) == FIXED or any(
             is_call(tree, name) for name in ("argsort", "argmax", "argmin")
@@ -521,13 +508,12 @@ class Reader:
         tree: ast.expr
             式
         sides: list
-            1 段下の式を調べた結果 (どれかが PLACE で, WHOLE は無い)
+            1 段下の式を調べた結果
 
         Returns
         ----------
         side: Side
-            番号で選ぶか, 番号ごとにまとめた値なら, 件が並ぶ軸の番号. 番号の
-            ままなら PLACE, ほかは WHOLE
+            件が並ぶ軸の番号か, 番号のままなら PLACE, ほかは WHOLE
         """
         name = tree.func.id if isinstance(tree, ast.Call) else ""
         others = set(sides) - {FIXED, PLACE}
@@ -556,8 +542,7 @@ class Reader:
         Returns
         ----------
         side: Side
-            件ごとの値を, 同じ回の中の位置にまとめるなら, 件が並ぶ軸の番号.
-            クラスごとの合計のように, 番号の数が件に依らないなら WHOLE
+            件が並ぶ軸の番号. 番号の数が件に依らないなら WHOLE
         """
         side, index, count = sides
         value = tensor_of(self.value(tree.args[0]))
@@ -579,13 +564,12 @@ class Reader:
         Parameters
         ----------
         tree: ast.expr
-            1 回に渡した中での位置を指す番号と, 件に依らない値だけの式
+            位置を指す番号と, 件に依らない値だけの式
 
         Returns
         ----------
         kept: bool
-            face[:, 1] や src + 1 のように, 前に並べた件の数だけずらせば全件
-            の中の位置になるなら True
+            件の数だけずらせば全件の中の位置になるなら True
         """
         if isinstance(tree, ast.Subscript):
             items = items_of(tree)
@@ -691,12 +675,12 @@ class Reader:
         tree: ast.Call
             関数の式
         sides: list
-            引数を調べた結果 (どれかが件に依る)
+            引数を調べた結果
 
         Returns
         ----------
         side: Side
-            件に依る引数の全てで, 先頭の軸に件が並ぶなら 0. ほかの並びは WHOLE
+            先頭の軸に件が並ぶなら 0, ほかの並びは WHOLE
         """
         led = all(
             side == FIXED or side == 0 and self.value(part).ndim > own
@@ -714,20 +698,17 @@ class Reader:
         tree: ast.Call
             関数の式
         sides: list
-            値と重みを調べた結果 (どちらかが件に依る)
+            値と重みを調べた結果
 
         Returns
         ----------
         side: Side
-            件が並ぶ軸の番号 (件に依る重みと, 件の並ぶ軸に沿って重みを掛ける式
-            は WHOLE)
+            件が並ぶ軸の番号か WHOLE
         """
         if sides[1] != FIXED:
             return WHOLE
 
-        # チャンネルを混ぜる重みなら, 値の先頭の軸だけが件. フィルタなら, 重み
-        # を掛ける場所より前の軸は何でもよい (見分け方は ML-ModelControl の
-        # conv と同じ)
+        # 見分け方は ML-ModelControl の conv と同じ
         ndim, own = (self.value(part).ndim for part in tree.args)
         ahead = 1 if own > 3 or own == 3 and ndim <= 3 else ndim - own
 
@@ -742,18 +723,17 @@ class Reader:
         tree: ast.Call
             関数の式
         sides: list
-            格子の上の値と, 取り出す場所を調べた結果 (どちらかが件に依る)
+            格子の上の値と, 取り出す場所を調べた結果
 
         Returns
         ----------
         side: Side
-            件が並ぶ軸の番号 (値と場所で件の並ぶ軸が違う式と, 格子の軸に件が並
-            ぶ式は WHOLE)
+            件が並ぶ軸の番号か WHOLE
         """
         grid, spots = map(self.value, tree.args)
         ahead = grid.ndim - spots.shape[-1]
         if sides[0] == FIXED:
-            # 件に依らない 1 つの格子から取り出すなら, 場所の軸がそのまま残る
+            # 1 つの格子から取り出すなら, 場所の軸がそのまま残る
             return sides[1] if not ahead and sides[1] < spots.ndim - 1 else (
                 WHOLE
             )
@@ -769,13 +749,12 @@ class Reader:
         Parameters
         ----------
         tree: ast.Call
-            CLOUDS の関数の式 (どれかの引数が件に依る)
+            CLOUDS の関数の式
 
         Returns
         ----------
         back: Optional[int]
-            件が並ぶ軸が, 点の数の軸のいくつ前か (1 件が 1 つの点の値のように,
-            件をまたいで比べる式なら None)
+            件が並ぶ軸が, 点の数の軸のいくつ前か (無ければ None)
         """
         backs = {self.value(part).ndim - 2 - self.side(part)
                  if self.side(part) not in (WHOLE, PLACE) else 0
@@ -798,8 +777,7 @@ class Reader:
         Returns
         ----------
         side: Side
-            reshape(x, -1, 3, 8) のように, 1 件ずつの値の形だけを変えるなら 0.
-            件数を数で書いた式と, 1 件を何行かに分ける式は WHOLE
+            1 件ずつの値の形だけを変えるなら 0, ほかは WHOLE
         """
         value, sizes = self.value(tree.args[0]), tree.args[1:]
         counted = constant_number(sizes[0]) == -1
@@ -824,8 +802,7 @@ class Reader:
         Returns
         ----------
         side: Side
-            件が並ぶ軸の番号 (件の軸につなぐか, 件に依らない値が混ざるなら
-            WHOLE)
+            件が並ぶ軸の番号か WHOLE
         """
         added = int(tree.func.id == "stack")
         if len(set(sides)) > 1:
@@ -892,7 +869,7 @@ def number_error(tree: ast.Subscript) -> FormulaError:
     Returns
     ----------
     error: FormulaError
-        理由と直し方の文を持つエラー
+        エラー
     """
     error = FormulaError(
         f"「{ast.unparse(tree)}」は件をデータの番号で選んでいます。データの"
@@ -1111,8 +1088,7 @@ def model_side(sides: list) -> Side:
     Returns
     ----------
     side: Side
-        先頭の軸に件が並ぶ値を渡せば 0 (モデルは 1 回に渡した件ごとに計算
-        する. 辺の両端のような, 1 回の中の位置を指す番号も渡せる)
+        先頭の軸に件が並ぶ値を渡せば 0 (1 回の中の位置を指す番号も渡せる)
     """
     kinds = set(sides) - {FIXED}
     side = FIXED if not kinds else (

@@ -65,8 +65,7 @@ class FeatureStatistics:
         ----------
         None
         """
-        # 次元の確認と, 和と外積の和の更新. CPU に写してから float64 に変換
-        # (Mac の GPU は float64 を扱えないため)
+        # 次元の確認と, 和と外積の和の更新 (CPU の float64 で足す)
         features = features.detach().cpu().to(torch.float64)
         if self.total is None:
             dims = features.shape[1]
@@ -331,7 +330,7 @@ class FrechetInceptionDistance:
         fid: float
             FID (小さいほど本物に近い)
         """
-        # 共分散を求めるのに 2 枚以上ずつ要る
+        # 共分散を求めるのに 2 枚以上ずつ必要
         for label, stats in [("本物", self.real), ("生成", self.fake)]:
             if stats.count < 2:
                 raise ValueError(

@@ -9,8 +9,7 @@ from ml_found.training.status import (
 if TYPE_CHECKING:
     from ml_found.experiment.setup import Experiment
 
-# 記録の対象の実験 (最後に start_experiment で始めたもの), 置き換える前の
-# sys.excepthook, 置き換えたかの目印
+# 記録の対象の実験, 置き換える前の sys.excepthook, 置き換えたかの目印
 STATE: dict[str, Any] = {
     "experiment": None, "previous": None, "installed": False
 }
@@ -22,9 +21,8 @@ def record_uncaught_error(
     """
     学習の外で処理されなかったエラーを, train.log と run.json に記録する関数
 
-    run.json が無い (学習を始める前に止まった) か running のまま (fit を
-    使わずに学習した) の場合だけ記録する. 終わった状態 (fit と Trainer の
-    作成が記録したエラーと, 終えた学習) は書き換えない
+    run.json が無いか running のままの場合だけ記録し,
+    終わった状態は書き換えない
 
     Parameters
     ----------
@@ -106,9 +104,8 @@ def watch_uncaught_errors(experiment: "Experiment") -> None:
     処理されなかったエラーを実験に記録するように, sys.excepthook を置き換える
     関数
 
-    同じプロセスで何度呼んでも置き換えるのは 1 回だけで, 記録の対象は最後に
-    渡した実験. ノートブックと IPython のセルのエラーは sys.excepthook を
-    通らない (カーネルが動き続ける) ので記録しない
+    置き換えるのは 1 回だけで, 記録の対象は最後に渡した実験.
+    sys.excepthook を通らないノートブックのエラーは記録しない
 
     Parameters
     ----------
@@ -122,8 +119,7 @@ def watch_uncaught_errors(experiment: "Experiment") -> None:
     # 記録の対象を最新の実験に変更 (ロガーも最新の実験の train.log に書くため)
     STATE["experiment"] = experiment
 
-    # 元の sys.excepthook を残して 1 回だけ置き換え (他のものが後から
-    # 置き換えて元に繋いだ場合に, 互いに呼び合わないように 2 回目以降は省略)
+    # 互いに呼び合わないよう, 元を残して 1 回だけ置き換え
     if STATE["installed"]:
         return
     STATE["previous"] = sys.excepthook

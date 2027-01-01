@@ -77,8 +77,7 @@ def find_batch_size(batch: Any) -> Optional[int]:
         size = batch.shape[0] if batch.dim() > 0 else None
         return size
 
-    # 辞書 (dict 以外の Mapping も含む) の場合は値を,
-    # リストやタプルの場合は要素を順に確認
+    # 辞書は値を, リストやタプルは要素を順に確認
     if isinstance(batch, Mapping):
         values = list(batch.values())
     elif isinstance(batch, (list, tuple)):

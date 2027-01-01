@@ -1,5 +1,5 @@
-# 件と 1 つずつ対応すると書いた求める値 (each) の, 行の数を補う部分. 学習用の件数は
-# 分ける割合で変わるので, 数を書かなくてよいようにする
+# 件と 1 つずつ対応すると書いた求める値 (each) の, 行の数を補う部分 (学習用の件
+# 数は分ける割合で変わるため)
 from typing import Any, Mapping, Optional
 
 from ml_found.compose.checks import rows_of
@@ -24,8 +24,7 @@ def fill_rows(
     Returns
     ----------
     result: tuple[dict, list[str]]
-        形を補った定義と, 直す所の文 (無ければ空). 補った値の each は true の代
-        わりに件の数にする
+        形を補った定義と, 直す所の文
     """
     unknowns = dict(definition.get("unknowns") or {})
     names = [name for name, item in unknowns.items()

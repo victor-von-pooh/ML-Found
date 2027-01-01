@@ -23,8 +23,7 @@ def to_float64(values: Any) -> torch.Tensor:
     tensor: torch.Tensor
         勾配を外した CPU の float64 のテンソル
     """
-    # テンソルは CPU に写してから float64 にし (Mac の GPU は float64 を扱えな
-    # いため), 数の並びは float32 を経ずに float64 で読む
+    # CPU に写してから float64 にする (Mac の GPU は float64 を扱えない)
     if isinstance(values, torch.Tensor):
         return values.detach().cpu().to(torch.float64)
     tensor = torch.as_tensor(values, dtype=torch.float64)
@@ -214,9 +213,7 @@ def price_elasticity(units_now: Any, units_up: Any) -> dict[str, Any]:
     Returns
     ----------
     result: dict[str, Any]
-        items (列 elasticity の商品ごとの弾力性. 今の予測が 0 の商品は
-        nan), mean (nan でない弾力性の平均. 無ければ nan),
-        counted (平均に数えた商品の数) の辞書
+        items (商品ごとの elasticity), mean (平均), counted (数えた商品の数)
     """
     # 入力の確認
     units_now = to_vector(units_now, "今の値段での予測した数")
@@ -304,8 +301,7 @@ def profit_lift(
     price: Any
         商品ごとの今の値段 (正の数) の 1 次元の並び
     candidates: Any
-        今の値段に対する変える割合の 1 次元の並び (0 を含む. 0.1 で 1 割
-        上げる)
+        今の値段に対する変える割合の 1 次元の並び (0.1 で 1 割上げる)
     units: Any
         商品ごと候補ごとの予測した数 (0 以上) の (商品の数, 候補の数) の並び
     cost: Any = None
@@ -316,11 +312,8 @@ def profit_lift(
     Returns
     ----------
     result: dict[str, Any]
-        items (列 change, price, profit, current_profit の商品ごとの値),
-        total (選んだ値段の見込みの利益の和), current_total (今の値段の
-        見込みの利益の和), gain (total - current_total), ratio
-        (total / current_total. current_total が 0 以下なら nan),
-        changed (割合が 0 でない候補を選んだ商品の数) の辞書
+        items (商品ごとの change, price, profit, current_profit), total,
+        current_total, gain, ratio, changed の辞書
     """
     # 値段, 候補, 上限の確認
     price = to_vector(price, "今の値段", positive=True)
@@ -360,7 +353,7 @@ def profit_lift(
     chosen_profit = profits[rows, chosen]
     current_profit = profits[:, current]
 
-    # 和と比べ (今の利益の和が 0 以下なら比は nan)
+    # 和と比 (今の利益の和が 0 以下なら比は nan)
     total = float(chosen_profit.sum())
     current_total = float(current_profit.sum())
     ratio = total / current_total if current_total > 0 else float("nan")

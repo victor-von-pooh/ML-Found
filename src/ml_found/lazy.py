@@ -10,18 +10,16 @@ def lazy_attributes(
     パッケージの公開の名前を, 初めて使うときにモジュールから読む関数を作る
     関数
 
-    パッケージを読むだけでは PyTorch を読み込まないようにするため
-    (名前の表だけを使う画面のアプリが, torch を読まずに使えるように)
+    名前の表だけを使う画面のアプリが, torch を読まずに使えるようにするため
 
     Parameters
     ----------
     package: str
         パッケージの名前 (例: "ml_found.experiment")
     sources: dict[str, str]
-        公開の名前から, その名前を持つモジュールの名前への辞書
+        公開の名前から, それを持つモジュールの名前
     feature: Optional[str] = None
-        公開の名前を読むのに要る機能 (utils.requirements の名前). 入っていな
-        ければ, 入れ方を示して止める
+        公開の名前を読むのに必要な機能 (utils.requirements の名前)
 
     Returns
     ----------
@@ -44,9 +42,7 @@ def lazy_attributes(
         value: Any
             名前の値
         """
-        # 公開の名前でなければサブモジュール (ml_found.training.X のように
-        # 属性で読む書き方を, 全てを読んでいた頃と同じく使えるように).
-        # どちらでもなければ属性の無いエラー
+        # 公開の名前でなければサブモジュール. どちらでもなければ属性の無いエラー
         if name in sources:
             if feature is not None:
                 from ml_found.utils.requirements import require

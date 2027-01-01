@@ -1,5 +1,5 @@
 # 求める値をどう変えても, 小さくする式と守る条件の値が同じ課題を, 学習の前に見つ
-# ける部分. 計算はエラーにならず, でたらめな答えが解として残ってしまうため
+# ける部分. でたらめな答えが解として残ってしまうため
 import ast
 from typing import (
     TYPE_CHECKING, Any, Callable, Iterable, Mapping, Optional, Sequence
@@ -16,25 +16,19 @@ if TYPE_CHECKING:
     from ml_found.compose.definition import Composition
     from ml_found.compose.parts import Joint
 
-# 比べる回の数と, 1 回に比べる値の数. 後ろの半分の回では, データと決まっている
-# 値の大きさもばらばらにする (締切に全て間に合うときのように, 今のデータでたまた
-# ま値が変わらない式と, 書き方のせいで変わらない式を見分けるため)
+# 比べる回の数と, 1 回に比べる値の数 (後ろの半分は大きさもばらばらにする)
 ROUNDS, DRAWS = 6, 4
 
-# 残りの件を調べるときに比べる回. 今のデータのままの回と, 大きさをばらばらにす
-# る回を 1 回ずつにして, 件数の多いデータでも時間がかからないようにする
+# 残りの件を調べるときに比べる回 (今のままの回と, 大きさをばらばらにする回)
 BRIEF = (0, ROUNDS // 2)
 
 # データの大きさを変える倍率の幅 (自然対数で. 7 なら 1,000 分の 1 から 1,000 倍)
 SPREAD = 7.0
 
-# 同じ値とみなす差の, 値に対する割合と, 式が使う最も大きい数に対する割合 (足す順
-# が違うときの, 倍精度の計算の丸めより大きい数). 引き算で 0 になる式では, 値が丸
-# めの分しか残らないので, 使う数の大きさとも比べる
+# 同じ値とみなす差の, 値に対する割合と, 使う最も大きい数に対する割合
 CLOSE, ROUNDED = 1e-9, 1e-12
 
-# これより少ない物の順番は確かめない. 3 つまでの物を回る順はどの順でも同じ道の
-# りになるので, 式の書き方のせいとは言えない
+# これより少ない物の順番は確かめない (どの順でも同じ道のりになるため)
 FEWEST = 4
 
 # dim を書かないと最後の軸に働き, 並びの順で値が変わる関数
@@ -48,12 +42,8 @@ def stuck_errors(
     """
     どう変えても式の値が変わらない求める値を伝える関数
 
-    試しながら探す課題では, 順番の求める値だけを見る. ほかの種類は当たりの値が
-    めったに出ない式でも, 探すうちに見つかることがあるため. 勾配で解く課題では,
-    無作為に選んだ所で値が変わらなければ勾配も 0 で, 始めの値から動けない
-
-    データを小分けに渡す課題では, 一部の件だけで値が変わることがある. 1 回分の
-    件で変わらないときだけ, 残りの件も調べ, どの件でも変わらないときに伝える
+    試しながら探す課題では, 順番の求める値だけを見る. データを小分けに渡す課題
+    では, 1 回分の件で値が変わらないときだけ残りの件も調べる
 
     Parameters
     ----------
@@ -69,7 +59,7 @@ def stuck_errors(
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     unknowns = composition.settings["unknowns"]
     formulas = [term.formula for term in composition.terms.values()]
@@ -118,7 +108,7 @@ def is_moving(
     formulas: Sequence[Formula]
         値を見る式
     rounds: Iterable[int] = range(ROUNDS)
-        比べる回 (後ろの半分の回では, データの大きさもばらばらにする)
+        比べる回
 
     Returns
     ----------
@@ -206,7 +196,7 @@ def samples_of(joint: "Joint", index: int) -> list[Mapping]:
     Returns
     ----------
     samples: list[Mapping]
-        組ごとの, 名前から値 (探す部品か学習が渡す値と同じ形)
+        組ごとの, 名前から値
     """
     unknowns = joint.unknowns
     if hasattr(unknowns, "samples"):
@@ -236,7 +226,7 @@ def scattered(
     Returns
     ----------
     made: dict
-        名前から値 (整数は整数のまま. 真偽と複素数は変えない)
+        名前から値 (真偽と複素数は変えない)
     """
     generator = generator_of("scattered", seed)
     made = dict(values)
@@ -301,8 +291,7 @@ def amounts_of(
     Returns
     ----------
     amounts: Optional[list[torch.Tensor]]
-        式ごとの値 (計算できない式があれば None). 条件は行が並べ替わっただけの
-        差を同じとみなせるように, 小さい順に並べる
+        式ごとの値 (計算できない式があれば None)
     """
     scope = composition.scope(joint, values, generator_of("trial"), unknowns)
     amounts = []

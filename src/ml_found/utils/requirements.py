@@ -73,11 +73,8 @@ GITHUB = "https://github.com/victor-von-pooh"
 # ML-Found 自身を pip で入れるときの指定
 FOUND_PACKAGE = f"ml-found @ git+{GITHUB}/ML-Found.git"
 
-# 機能ごとの要るもの, 確認の方法, 入れ方の登録簿
-# checks の kind は module (import できるか), command (コマンドがあるか),
-# function (関数が True を返すか). match は all (全て要る) か any (どれか 1 つ)
-# module の min_version はバージョンの下限 (pyproject.toml の任意の依存の下限と同じ),
-# distribution はバージョンを読むパッケージの名前 (無ければ name と同じ)
+# 機能ごとの必要なもの, 確認の方法, 入れ方の登録簿. checks の kind は module
+# (min_version, distribution も可), command, function. match は all か any
 REQUIREMENTS: dict[str, dict[str, Any]] = {
     "rl": {
         "description": "強化学習の環境 (Gymnasium 形式の環境を作る)",
@@ -163,16 +160,14 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "(TORCH_HOME) に置く。ネットワークの無い計算機では先に取っておく"
         )
     },
-    # 名前と下限は ML-EDA, ML-ModelControl, ML-Inference の追加の依存
-    # huggingface と同じ
+    # 名前と下限は ML-EDA, ML-ModelControl, ML-Inference と同じ
     "huggingface": {
         "description": "学習済みのモデル (transformers で Hugging Face のモデルを読み込む)",
         "checks": [
             {"kind": "module", "name": "transformers", "min_version": "4.40"}
         ],
         "match": "all",
-        # sentencepiece は Marian などの tokenizer を読むときだけ要るので,
-        # 入れ方にだけ書き, 確認はしない
+        # sentencepiece は tokenizer を読むときだけ必要なので確認しない
         "install": {
             "kind": "pip",
             "extra": "huggingface",
@@ -287,9 +282,8 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
         "install": {
             "kind": "pip",
             "extra": None,
-            # ML-Inference が求める ML-EDA と ML-ModelControl も git の URL で
-            # 並べる (pip は ML-Inference の tool.uv.sources を読まないため.
-            # 環境を作るときにコミットを固定すると, 並べたものも同じく固定する)
+            # pip は tool.uv.sources を読まないので, ML-Inference が求める
+            # ML-EDA と ML-ModelControl も git の URL で並べる
             "packages": [
                 f"ml-inference @ git+{GITHUB}/ML-Inference.git",
                 f"ml-eda[parquet] @ git+{GITHUB}/ML-EDA.git",
@@ -315,8 +309,7 @@ def module_found(name: str) -> bool:
     """
     モジュールを import せずに, 入っているかを確かめる関数
 
-    importlib.util.find_spec で探す (バージョンは module_version で別に確かめる).
-    a.b のような名前では, 親のパッケージ a は import される
+    importlib.util.find_spec で探す. a.b の名前では親のパッケージが import される
 
     Parameters
     ----------
@@ -388,9 +381,7 @@ def version_key(text: str) -> Optional[tuple]:
     バージョンの文字を, 大小を比べられる組に直す関数
 
     PEP 440 の順 (1.0.dev1 < 1.0a1 < 1.0rc1 < 1.0 < 1.0.post1) に並べる.
-    1.0 と 1.0.0 は同じ. + の後のローカルのバージョン (2.11.0+cpu の cpu) と
-    エポック (1!) は比べない. そのため 1!0.1 は 0.1 として比べ, 1.0 以上
-    とは見ない (PEP 440 の順より古く見る側に倒れ, 入れ方を案内して止まる).
+    ローカルのバージョン (2.11.0+cpu の cpu) とエポック (1!) は比べない.
     packaging に依存しないための, 下限の比較に足りるだけの実装
 
     Parameters
@@ -472,7 +463,7 @@ def check_module(check: dict) -> tuple[bool, Optional[str], Optional[str]]:
     ok: bool
         あってバージョンの下限を満たす場合は True
     error: Optional[str]
-        バージョンが足りない場合とバージョンを確かめられない場合の説明, 無ければ None
+        バージョンが足りないか確かめられない場合の説明, 無ければ None
     version: Optional[str]
         入っているバージョン, 無いか読めない場合は None
     """
@@ -505,8 +496,7 @@ def run_check(check: dict) -> tuple[bool, Optional[str], Optional[str]]:
     Parameters
     ----------
     check: dict
-        kind と name (function の場合は function, module の場合は任意の
-        min_version と distribution も) を持つ辞書
+        kind, name と, 種類ごとの function, min_version, distribution
 
     Returns
     ----------
@@ -515,7 +505,7 @@ def run_check(check: dict) -> tuple[bool, Optional[str], Optional[str]]:
     error: Optional[str]
         確かめる途中のエラーかバージョンが足りない説明, 無ければ None
     version: Optional[str]
-        module の場合の入っているバージョン, それ以外か読めない場合は None
+        module の入っているバージョン, 読めない場合は None
     """
     # 種類ごとの確認, 関数の例外は満たしていないものとして記録
     error = None
@@ -570,8 +560,7 @@ def extra_command(install: dict) -> Optional[str]:
     Returns
     ----------
     command: Optional[str]
-        submodule の ML-Found に追加の依存を付けて入れるコマンド,
-        追加の依存が無い場合は None
+        ML-Found に追加の依存を付けて入れるコマンド, 無ければ None
     """
     # README の導入と同じく, プロジェクトの直下の submodule を想定
     if not install.get("extra"):
@@ -598,9 +587,9 @@ def format_missing(
     install: dict
         入れ方の辞書
     note: Optional[str] = None
-        補足, None の場合は書かない
+        補足
     outdated: Optional[list[str]] = None
-        バージョンが足りないもの (名前とバージョンの説明), None の場合は無し
+        バージョンが足りないもの (名前とバージョンの説明)
 
     Returns
     ----------
@@ -699,16 +688,14 @@ def describe_requirements(
     """
     機能ごとの要るもの, 入っているか, 入れ方の一覧を返す関数
 
-    画面 (ML-Dashboard) のカードや, 問題の設定の受け渡し (ML-Quest) で,
-    足りないものを早めに知らせるために使う. 戻り値は JSON にできる
+    ML-Dashboard のカードと ML-Quest の受け渡しで使う. 戻り値は JSON にできる
 
     Parameters
     ----------
     names: Optional[list[str]] = None
         機能の名前, None の場合は全て
     check: bool = True
-        入っているかを確かめる場合は True. False の場合は checks の ok と
-        available が None
+        入っているかを確かめる場合は True
 
     Returns
     ----------
@@ -787,8 +774,7 @@ def require(feature: str) -> None:
     )
 
 
-# git の URL で入れる指定の形 (名前[追加の依存] @ git+URL. URL の後ろに
-# @<コミット> が無いもの)
+# git の URL で入れる指定の形 (名前[追加の依存] @ git+URL)
 GIT_PACKAGE_PATTERN = re.compile(
     r"(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])? @ git\+[^@\s]+"
 )
@@ -811,8 +797,7 @@ def pin_package(package: str, revisions: dict[str, str]) -> str:
     Returns
     ----------
     pinned: str
-        コミットを付けた指定. git の URL でない指定, 既にコミットか
-        ブランチを付けた指定, 対応に無い名前はそのまま
+        コミットを付けた指定. 当てはまらない指定はそのまま
     """
     match = GIT_PACKAGE_PATTERN.fullmatch(package)
     if match is None:
@@ -859,8 +844,7 @@ def check_revisions(revisions: dict[str, str]) -> dict[str, str]:
     """
     固定するコミットの対応の書き方を確認し, 名前をそろえる関数
 
-    名前の打ち間違いで固定が効かないまま main から入るのを防ぐため,
-    git の URL で入れるパッケージに無い名前はエラーにする
+    打ち間違いで固定が効かなくなるのを防ぐため, 知らない名前はエラーにする
 
     Parameters
     ----------
@@ -908,23 +892,18 @@ def environment_packages(
     """
     プロジェクトの環境に pip で入れるものの指定の一覧を返す関数
 
-    学習のプロジェクトの仮想環境を作るとき (画面の ML-Dashboard など) に,
-    ML-Found 自身と, 要る機能のうち pip で入るものを 1 回の pip install で
-    入れられる形にする. pip で入らない機能 (install の kind が guide) は
-    含めないので, describe_requirements の入れ方で案内する. 同じ指定は
-    文字が同じものだけを 1 回にまとめる. 登録簿に無い名前は ValueError.
-    revisions を渡すと, git の URL で入れるもの (ML-Found と段階ごとの
-    ライブラリ) をそのコミットに固定する (main が変わっても同じものが入る)
+    ML-Dashboard が仮想環境を作るときに, ML-Found 自身と, 必要な機能のうち
+    pip で入るものを 1 回の pip install で入れられる形にする.
+    kind が guide の機能は含めず, 登録簿に無い名前は ValueError
 
     Parameters
     ----------
     names: list[str]
-        要る機能の名前 (config の requires など)
+        必要な機能の名前 (config の requires など)
     include_found: bool = True
         ML-Found 自身を先頭に含める場合は True
     revisions: Optional[dict[str, str]] = None
-        パッケージの名前 (ml-found, ml-eda など) からコミットへの対応.
-        None の場合と, 対応に無い名前は git の main
+        パッケージの名前 (ml-found, ml-eda など) からコミットへの対応
 
     Returns
     ----------
@@ -1046,12 +1025,11 @@ def register_requirement(
     description: str
         登録簿に出す説明
     checks: list[dict]
-        確認の方法 (kind が module, command, function の辞書. function の場合は
-        引数の無い関数を function に入れる. module の場合はバージョンの下限
-        min_version と, バージョンを読むパッケージの名前 distribution を書ける)
+        確認の方法 (kind は module, command, function).
+        function, min_version, distribution も書ける
     install: dict
-        入れ方 (kind が pip なら packages, guide なら url. extra は ML-Found
-        の追加の依存の名前で, 無ければ None)
+        入れ方 (kind が pip なら packages, guide なら url. extra は
+        ML-Found の追加の依存の名前)
     match: str = "all"
         all なら全ての確認の方法, any ならどれか 1 つを満たせば入っている
     note: Optional[str] = None

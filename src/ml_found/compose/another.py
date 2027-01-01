@@ -1,14 +1,6 @@
-# 測ったデータから求めた値が, 1 つに決まっているかを調べる部分. 2 つの値の比だ
-# けが式に効く課題などでは, 同じくらい合う答えがいくつもあり, 始めの値によって
-# 違う答えに止まる. 結果には 1 組の値だけが出るので, 使う人は本当の値と受け取っ
-# てしまう
-#
-# 調べ方は, 別の答えを実際に作ってみること. 1 つの値をずらして止め, 残りの値を
-# 合わせ直す. それでも小さくする式の値が増えなければ, その値はデータから決まっ
-# ていない. ずらす値は答えの近くで式の値が一番変わりにくい向きから選ぶ
-#
-# 調べるのはデータとの差を小さくする式だけの課題. 費用を小さくする課題や条件
-# を守らせる課題では, 同じ良さの答えがいくつもあっておかしくない
+# 測ったデータから求めた値が, 1 つに決まっているかを調べる部分. 1 つの値をずらし
+# て止め, 残りの値を合わせ直しても小さくする式の値が増えなければ, その値は決まって
+# いない. 調べるのは, データとの差を小さくする式だけの課題
 import ast
 from collections import deque
 import logging
@@ -33,32 +25,23 @@ if TYPE_CHECKING:
     from ml_found.compose.composer import Composer
     from ml_found.compose.definition import Composition
 
-# 式を計算する回数の上限の, 学習の更新の回数に対する割合. 1 回の計算の重さは更
-# 新 1 回と同じなので, 時間も学習の 2 割ほどまでになる. 足りなければ, 何も伝え
-# ずに終える. 値 1 つにつき 1 回は計算するので, 値がとても多い課題は始めから調
-# べない (複素数は 2 個と数える)
+# 式を計算する回数の上限の, 学習の更新の回数に対する割合と, 調べる値の数の上限
 SHARE = 0.2
 MOST_VALUES = 500
 
-# 変わりにくい向きを探すときに, 値を 1 つずつ動かす幅 (範囲を -1 から 1 に直し
-# た値)
+# 変わりにくい向きを探すときに, 値を 1 つずつ動かす幅
 NUDGE = 0.01
 
-# 1 つの値をずらす幅. 範囲の 1 割, 2 割, 4 割, 8 割と広げ, 一番遠い答えを例に使
-# う. 0.2 が範囲の 1 割にあたる (範囲を -1 から 1 に直した値のため)
+# 1 つの値をずらす幅. 0.2 が範囲の 1 割にあたる
 SHIFTS = (0.2, 0.4, 0.8, 1.6)
 
-# 式の値の増え方が, 元の値のこの割合か, 残りの値を合わせ直さないときの増え方の
-# この割合より小さければ, 同じくらい合う答えとみなす. 後の割合は誤差の無い
-# データで元の値がほぼ 0 になる課題のため
+# 式の値の増え方が, 元の値のこの割合か, 合わせ直さないときの増え方のこの割合より
+# 小さければ, 同じくらい合う答えとみなす
 SAME = 0.01
 TINY = 1e-6
 
 # 比べる数が多い課題では, SAME の代わりに, SIGNS を数の個数で割った割合を使う.
-# 値を標準誤差の 2 倍ずらすと, 差の 2 乗の平均は 4 / 個数, 差の大きさの平均はそ
-# の半分の割合だけ増える. 測定が多ければ値は細かく決まるので, 1% 増える答えは,
-# 決まった値から大きく外れている. 単精度の丸め誤差に近い割合 (FINEST) より小さ
-# くはしない
+# FINEST は単精度の丸め誤差に近い割合で, これより小さくはしない
 SIGNS = 4
 FINEST = 1e-5
 
@@ -71,8 +54,7 @@ SHOWN = 3
 # する割合
 KEPT = 0.02
 
-# 学習の後に使う値が 2 つの答えで同じとみなす, 値の散らばりに対する差の割合. 測
-# 定の誤差に隠れる差 (SAME) は, 使う値では数 % までになる
+# 学習の後に使う値が 2 つの答えで同じとみなす, 散らばりに対する差の割合
 ALIKE = 0.05
 
 # 評価の表の kind. 結論を作る側も, この文字で行を見分ける
@@ -84,10 +66,8 @@ class Another(NamedTuple):
     """
     同じくらい合う別の答え
 
-    rows は変わった値ごとの name (名前), kind (LOOSE), value (結果の値),
-    another (別の答えの値), usable (学習の後に使う値が, どちらの答えでもほとん
-    ど同じか). 2 つの値の比や和などが決まっていれば, その行 (kind は DECIDED)
-    が続く. note は結果の読み方の文
+    - rows: 変わった値ごとに name, kind, value, another, usable を持つ行
+    - note: 結果の読み方の文
     """
 
     rows: list[dict[str, Any]]
@@ -95,8 +75,7 @@ class Another(NamedTuple):
 
 
 class Element(NamedTuple):
-    # 値 1 つの名前, 結果の値, 別の答えの値, 変わった量 (範囲を -1 から 1 に直
-    # した値. 2 つの値の比などでは, 片方だけを変えたときに対する割合)
+    # 値 1 つの名前, 結果の値, 別の答えの値, 変わった量
     name: str
     value: Any
     another: Any
@@ -104,8 +83,7 @@ class Element(NamedTuple):
 
 
 class Fitting(Finder):
-    # データとの差を小さくする式を見つけるもの. 答えの側は件ごとに変わらなく
-    # てもよい (繰り返しで計算した温度の全てと, 測った温度の列との差など)
+    # データとの差を小さくする式を見つけるもの. 答えの側は件ごとに変わらなくてよい
     def is_moving(self, tree: ast.AST) -> bool:
         """
         件ごとに変わる値か, 学習で変わる値かを返す関数
@@ -133,9 +111,7 @@ class Fitting(Finder):
         """
         大きさか 2 乗を取る差の, 答えを替えた式を作る関数
 
-        y - a * x - b のように続けて引いた式も, 答えの側と測った側に分ける. 決ま
-        った数の項があれば分けない. x + a + b - 4 の 4 は目標の数のことが多く,
-        測った側に移すと, 目標に近づける課題まで測定に合わせる課題とみなす
+        続けて引いた式も, 答えの側と測った側に分ける
 
         Parameters
         ----------
@@ -207,7 +183,7 @@ class Fitting(Finder):
         Returns
         ----------
         gaps: list[FlatTerm]
-            データとの差か, その足し算なら, 足した差の全て. ほかの式なら空
+            差の全て (ほかの式なら空)
         """
         tree = self.written(tree)
         if isinstance(tree, ast.BinOp) and isinstance(tree.op, ast.Add):
@@ -257,7 +233,7 @@ def measured_gaps(
     Returns
     ----------
     gaps: list[tuple[ast.expr, FlatTerm]]
-        小さくする式と, その中の差. 守る条件か, データとの差でない式があれば空
+        小さくする式と, その中の差 (ほかの式があれば空)
     """
     finder, gaps = Fitting(composition, composition.handed), []
     for term in composition.terms.values():
@@ -291,8 +267,7 @@ def same_share(finisher: Finisher) -> float:
             if ast.dump(gap.tree) != ast.dump(gap.square):
                 # 差の大きさの平均か, 2 乗の平均の平方根
                 signs = SIGNS / 2
-            # 1 つの数と測った列を比べる式では, 答えの側は 1 個なので, 測った列
-            # の長さで数える
+            # 答えの側が 1 個の式では, 測った列の長さで数える
             used = composition.reached(tree) & {*composition.handed}
             count += max(tensor_of(compute(gap.answer, scope)).numel(), *(
                 len(composition.fixed[name]) for name in used
@@ -313,16 +288,16 @@ def another_answer(
     Parameters
     ----------
     composer: Composer
-        学習を終えた Composer (求めた値は変えない)
+        学習を終えた Composer
     data: Iterable[str]
         小分けに渡したデータの名前
     before: Mapping[str, torch.Tensor]
-        学習を始める直前の値 (1 度も動かなかった値を見分けるため)
+        学習を始める直前の値
 
     Returns
     ----------
     another: Optional[Another]
-        別の答え (見つからないか, 調べない課題なら None)
+        別の答え (無ければ None)
     """
     if not can_finish(composer, data) or not measured_gaps(
         composer.composition
@@ -370,12 +345,12 @@ def still_line(
     finisher: Finisher
         学習を終えた値を持つもの
     marks: Mapping[str, torch.Tensor]
-        名前から, 要素ごとに, 動かなかったら True (still_marks の結果)
+        名前から, 要素ごとに, 動かなかったら True
 
     Returns
     ----------
     still: torch.Tensor
-        値ごとに, 動かなかったら True (複素数は, 実部と虚部の両方)
+        値ごとに, 動かなかったら True
     """
     parts = []
     for name, (shape, double) in finisher.line.shapes.items():
@@ -403,16 +378,15 @@ def farthest(
     Returns
     ----------
     found: Optional[tuple[torch.Tensor, int, float, float]]
-        別の答え (全ての値を並べたもの), ずらした値の番号, 式の合計の結果の値と
-        別の答えの値. 範囲の 1 割もずらせなければ None
+        別の答え, ずらした値の番号, 式の合計の結果の値と別の答えの値. 範囲の
+        1 割もずらせなければ None
 
     Raises
     ----------
     Lost
         答えを 1 つも見つけないうちに, 計算の回数の上限に届いた場合
     """
-    # まだ小さくなる途中の値では, 残りの値を合わせ直すと小さくなって当たり前な
-    # ので, 先に一番小さい所まで動かして, 結果の値と比べる
+    # まだ小さくなる途中の値と比べないように, 先に一番小さい所まで動かす
     low, high = finisher.low, finisher.high
     given, _ = finisher.slope(finisher.begin)
     base, _ = descend(finisher.slope, finisher.begin, low, high,
@@ -437,8 +411,7 @@ def sides_of(
     """
     値をずらす側を, 広く動ける順に返す関数
 
-    2 つの抵抗の和だけが決まる課題などでは, 片方を大きくすると, もう片方が範囲の
-    下の端に当たる. 一緒に動く値の余りも合わせて比べる
+    一緒に動く値が範囲の端に当たらないように, その余りも合わせて比べる
 
     Parameters
     ----------
@@ -481,7 +454,7 @@ def walked(
     base: torch.Tensor
         式の値が一番小さくなった所
     way: torch.Tensor
-        式の値が一番変わりにくい向き (一番大きく動く値が 1. その値をずらす)
+        式の値が一番変わりにくい向き
     side: float
         ずらす側 (1 か -1)
     given: float
@@ -489,12 +462,12 @@ def walked(
     least: float
         base の式の合計
     share: float
-        同じくらい合うとみなす, 式の合計の増え方の割合
+        同じくらい合うとみなす増え方の割合
 
     Returns
     ----------
     found: Optional[tuple[torch.Tensor, int, float, float]]
-        farthest と同じ. この側へ範囲の 1 割もずらせなければ None
+        farthest と同じ (ずらせなければ None)
 
     Raises
     ----------
@@ -521,7 +494,7 @@ def walked(
             if found is None:
                 raise
             break
-        # 一番小さい所に届いていなければ, 結果の値も別の答えと同じほど合わない
+        # 一番小さい所に届いていなければ, 結果の値とも比べられない
         if not abs(total - least) <= limit or given - least > max(
             limit, SAME * abs(least)
         ):
@@ -541,8 +514,7 @@ def flattest(
     答えの近くで, 式の値が一番変わりにくい向きを返す関数
 
     値を 1 つずつ少し動かしたときの勾配の変わり方から決める. 範囲の端で外へ押さ
-    れている値は動かさない. 学習で 1 度も動かなかった値と, 並べた値のうちの効かな
-    い値は unmoved.py が理由と一緒に伝えるので, その値も動かさない
+    れている値と, 学習で動かなかった値は動かさない
 
     Parameters
     ----------
@@ -555,12 +527,12 @@ def flattest(
     least: float
         その所の式の合計
     share: float
-        同じくらい合うとみなす, 式の合計の増え方の割合
+        同じくらい合うとみなす増え方の割合
 
     Returns
     ----------
     way: Optional[torch.Tensor]
-        一番大きく動く値を 1 とした向き. 動かせる値が無ければ None
+        向き (動かせる値が無ければ None)
 
     Raises
     ----------
@@ -623,12 +595,12 @@ def shifted(
     least: float
         base の式の合計
     share: float
-        同じくらい合うとみなす, 式の合計の増え方の割合
+        同じくらい合うとみなす増え方の割合
 
     Returns
     ----------
     found: tuple[torch.Tensor, float, float]
-        合わせ直した値, その式の合計, 同じくらい合うとみなす増え方の上限
+        合わせ直した値, その式の合計, 増え方の上限
 
     Raises
     ----------
@@ -662,7 +634,7 @@ def changed(
     finisher: Finisher
         結果の値を持つもの
     flat: torch.Tensor
-        別の答え (全ての値を並べたもの)
+        別の答え
     lead: int
         ずらした値の番号
 
@@ -701,21 +673,19 @@ def keeps_uses(finisher: Finisher, flat: torch.Tensor) -> bool:
     """
     学習の後に使う値が, 結果の値と別の答えでほとんど同じかを返す関数
 
-    人の特徴と物の特徴の掛け算で点を当てる課題などでは, 特徴の 1 つずつは決まら
-    ないが, 当てた点は決まる
+    値の 1 つずつは決まらなくても, そこから計算する値は決まることがある
 
     Parameters
     ----------
     finisher: Finisher
         結果の値を持つもの
     flat: torch.Tensor
-        別の答え (全ての値を並べたもの)
+        別の答え
 
     Returns
     ----------
     kept: bool
-        渡したデータで計算した使う値が全て同じなら True. 使う値が無いか, 計算で
-        きなければ False
+        使う値が全て同じなら True
     """
     composition = finisher.composer.composition
     formulas = use_formulas(composition)
@@ -751,7 +721,7 @@ def is_alike(value: torch.Tensor, another: torch.Tensor) -> bool:
     Returns
     ----------
     alike: bool
-        差が, 値の散らばり (全て同じ値なら, 値の大きさ) に比べて小さければ True
+        差が, 値の散らばりに比べて小さければ True
     """
     if value.shape != another.shape or not value.numel():
         return False
@@ -777,9 +747,9 @@ def another_text(
     finisher: Finisher
         求める値の範囲を持つもの
     elements: list[Element]
-        変わった値 (ずらした値が先頭)
+        変わった値
     kept: Optional[Element]
-        データから決まっている, 2 つの値の比や和など (無ければ None)
+        データから決まっている比や和 (無ければ None)
     value: float
         結果の値の, 小さくする式の合計
     total: float
@@ -843,7 +813,7 @@ def advice_text(count: int, usable: bool) -> str:
     else:
         advice = "この値が効く別の測定を足してください。"
 
-    # 渡したデータに無い組み合わせで同じになるかは, 確認していないので断る
+    # データに無い組み合わせで同じになるかは確認していないので断る
     text = (
         "学習の後に使う値は渡したデータではどちらの答えでもほとんど同じなの"
         "で、そのまま使えます。求めた値そのものを読み取りたいときや、渡したデー"
@@ -868,8 +838,7 @@ def kept_of(first: Element, second: Element) -> Optional[Element]:
     Returns
     ----------
     kept: Optional[Element]
-        名前が式 (a / b など) で, 値が 2 つの答えで計算したもの. どれも変わって
-        いるか, 複素数なら None
+        名前が式で, 値が 2 つの答えで計算したもの (無ければ None)
     """
     before, after = (first.value, second.value), (first.another,
                                                   second.another)

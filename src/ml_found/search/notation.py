@@ -1,5 +1,4 @@
-# 見つけた式を, 人が書くのと同じ形にそろえて文字にする部分. 式の木を, 係数と
-# 累乗の積を足し合わせた形に展開してから, 分子と分母に分けて組み立て直す
+# 見つけた式を, 人が書くのと同じ形にそろえて文字にする部分
 import math
 from collections.abc import Mapping, Sequence
 from functools import reduce
@@ -9,8 +8,7 @@ from ml_found.search.trees import (
     FUNCTIONS, Node, children_of, is_leaf, size_of, with_children
 )
 
-# 積. 部品と累乗の組を並べたもの. 部品は列の節か, 関数や 1 つの項にならない
-# 和の (名前, 中の和の印). 和は積から係数の辞書
+# 積は部品と累乗の組を並べたもの, 和は積から係数の辞書
 Product = tuple[tuple[Any, float], ...]
 Sum = dict[Product, float]
 
@@ -22,7 +20,7 @@ RANKS = {"+": 1, "-": 1, "*": 2, "/": 2, "^": 3}
 
 
 class Unwritable(ValueError):
-    # 展開した形では書けない式 (0 で割る所や, 平方根の中が負の数になる所)
+    # 展開した形では書けない式
     pass
 
 
@@ -38,7 +36,7 @@ def product_of(powers: Mapping[Any, float]) -> Product:
     Returns
     ----------
     product: Product
-        0 乗を除いて並べた積
+        並べた積
     """
     product = tuple(sorted(
         ((part, power) for part, power in powers.items() if power), key=repr
@@ -108,8 +106,7 @@ def raised(total: Sum, power: float, divides: bool) -> Sum:
     """
     和の逆数か平方根を作る関数
 
-    2 つ以上の項があれば, 全ての項に共通する部品を外に出し, 残りの和を 1 つの
-    部品として扱う (a / b + 1 の逆数は b / (a + b) になる)
+    2 つ以上の項があれば, 共通する部品を外に出し, 残りを 1 つの部品とする
 
     Parameters
     ----------
@@ -141,7 +138,7 @@ def raised(total: Sum, power: float, divides: bool) -> Sum:
         product_of({part: -count for part, count in shared.items()}): 1.0
     })
 
-    # 外に出す係数. 残りは定数の項か一番複雑な項が正になるようにする
+    # 残りは定数の項か一番複雑な項が正になるようにする
     lead = () if () in rest else max(rest, key=lambda item: (
         sum(abs(count) for _, count in item), repr(item)
     ))
@@ -177,7 +174,7 @@ def frozen(total: Sum, factor: float = 1.0) -> tuple:
     Returns
     ----------
     key: tuple
-        積と係数の並び (同じ和なら同じ並び)
+        積と係数の並び
     """
     key = tuple(sorted(((product, float(f"{value / factor:.12g}"))
                         for product, value in total.items()), key=repr))
@@ -199,7 +196,7 @@ def expanded(node: Node, divides: bool) -> Sum:
     Returns
     ----------
     total: Sum
-        展開した和 (0 なら空)
+        展開した和
 
     Raises
     ----------
@@ -264,8 +261,7 @@ def function_sum(name: str, inner: Sum, divides: bool) -> Sum:
     if name == "sqrt":
         return raised(inner, 0.5, divides)
 
-    # 半周ずれた波は符号を替えた波に, sin(-x) は -sin(x), cos(-x) は cos(x)
-    # に統一
+    # 半周ずれた波は符号を替えた波に統一
     sign = 1.0
     if name in ("sin", "cos"):
         turns = round(inner.get((), 0.0) / math.pi)
@@ -292,9 +288,9 @@ def rebuilt(total: Mapping[Product, float]) -> Node:
     Returns
     ----------
     node: Node
-        正の項を先に, 複雑な項から順に並べた式の木
+        複雑な項から順に並べた式の木
     """
-    # 引き算から始まらないように, 正の項を先にした順
+    # 引き算から始まらないよう, 正の項を先にする
     terms = sorted(total.items(), key=lambda item: (
         item[1] < 0, -sum(abs(power) for _, power in item[0]), repr(item[0])
     ))
@@ -348,12 +344,12 @@ def split_powers(powers: Mapping[Any, float]) -> tuple[list, list]:
     Parameters
     ----------
     powers: Mapping[Any, float]
-        部品から, 整数の累乗
+        部品から累乗
 
     Returns
     ----------
     sides: tuple[list, list]
-        分子の節と, 分母の節
+        分子と分母の節
     """
     sides: tuple[list, list] = [], []
     for part, power in powers.items():
@@ -375,9 +371,9 @@ def quotient(tops: Sequence[Node], bottoms: Sequence[Node]) -> Node:
     Parameters
     ----------
     tops: Sequence[Node]
-        分子に掛ける節 (1 つ以上)
+        分子に掛ける節
     bottoms: Sequence[Node]
-        分母に掛ける節 (無ければ空)
+        分母に掛ける節
 
     Returns
     ----------
@@ -435,7 +431,7 @@ def rebuilt_forms(node: Node) -> list[Node]:
     Returns
     ----------
     forms: list[Node]
-        係数を外に出さない形と, 出した形 (書けない形は除く)
+        係数を外に出さない形と, 出した形
     """
     forms = []
     for divides in (False, True):
@@ -451,8 +447,7 @@ def shortest_parts(node: Node) -> Node:
     """
     下の節から順に, その節だけを展開した形の方が短ければ置き換える関数
 
-    全体を展開すると (x - 20) * exp(…) が 2 つの項に分かれて長くなる式でも,
-    exp の中の数を 1 つにまとめられる
+    全体を展開すると長くなる式でも, 中の数を 1 つにまとめられる
 
     Parameters
     ----------
@@ -462,7 +457,7 @@ def shortest_parts(node: Node) -> Node:
     Returns
     ----------
     short: Node
-        同じ値の式の木 (長さが同じなら展開した形)
+        同じ値の式の木
     """
     if is_leaf(node):
         return node
@@ -480,7 +475,7 @@ def neat_forms(node: Node) -> list[Node]:
     Parameters
     ----------
     node: Node
-        探して見つけた式の木
+        式の木
 
     Returns
     ----------
@@ -505,7 +500,7 @@ def number_text(value: float) -> str:
     Returns
     ----------
     text: str
-        元の値に戻る, 最も短い文字 (3.0 は 3)
+        元の値に戻る, 最も短い文字
     """
     text = repr(float(value)).removesuffix(".0")
 
@@ -525,9 +520,9 @@ def written(
     names: Sequence[str]
         列の名前
     rank: int = 0
-        外側の計算の順 (これより後に計算する式は括弧で囲む)
+        外側の計算の順 (後に計算する式は括弧で囲む)
     first: bool = True
-        式か括弧の先頭か (先頭でない負の数は括弧で囲む)
+        式か括弧の先頭か
 
     Returns
     ----------

@@ -1,6 +1,4 @@
-# 測った値の表に合う式を, 形ごと探す部分 (記号回帰). 長さごとに良い式を残し,
-# それを少しずつ変えた式を試す. 式の中の数は試すたびに fitting.py で合わせる.
-# 全ての値を NumPy で計算し, PyTorch は読まない
+# 測った値の表に合う式を, 形ごと探す部分 (記号回帰)
 import math
 import random
 import time
@@ -28,39 +26,32 @@ SIZE = 16
 MAX_SIZE = 30
 MIN_ROWS = 10
 
-# 始めから探し直すまでに試す式の数. 似た式ばかりになると, 長く続けても抜け出せ
-# ないことがある
+# 始めから探し直すまでに試す式の数
 START_LENGTH = 20_000
 
-# 探す間に使う行の数. これより多い行は無作為に選び, 最後に全ての行で合わせる
+# 探す間に使う行の数
 ROWS = 500
 
 # 長さごとに残す式の数と, 探し直すたびに初めに作る無作為な式の数
 KEPT = 40
 FIRST = 300
 
-# 残した式を選ぶときに比べる数, 2 つの式を組み合わせる割合, 良い式の隣を全て
-# 試し始める割合 (隣は 1 回で 100 から 300 個あるので, 全体の半分ほどになる)
+# 残した式を選ぶときに比べる数, 組み合わせる割合, 隣を試し始める割合
 RIVALS = 3
 CROSS_RATE = 0.3
 SPREAD_RATE = 0.004
 
-# 同じ形の式を試す回数の上限. 中の数の始めの値によって違う所に落ち着くので,
-# 数のある式は何度か試す
+# 同じ形の式を試す回数の上限
 SAME_SHAPE = {"plain": 1, "numbers": 3, "wave": 12}
 
 # 新しい式を作れないことがこの回数続いたら, 試す式が尽きたとみなす
 SKIPS = 2000
 
-# 探すのを終える誤差と, 全ての行に合うとみなす誤差. 探す方を小さくするのは,
-# 値が近いだけの式を, 本当の式より先に選ばないため
+# 探すのを終える誤差と, 全ての行に合うとみなす誤差
 GOAL = 1e-9
 EXACT = 1e-6
 
-# 結果に使う式を選ぶときに, 同じとみなす誤差. これより小さい誤差の式どうしは長
-# さだけで比較する. 値から差分で求めた速さや加速度には小さい誤差があり, その誤差
-# に合わせた余分な項の付いた式を選んでしまうため. 全ての行に合うとみなす式も, 差
-# 分の誤差まで合わせた別の式のことがあるので, 優先しない
+# 結果に使う式を選ぶときに, 同じとみなす誤差
 SAME = 1e-4
 
 # 短くした式と丸めた式を選んでよい, ずれの 2 乗の増え方の割合
@@ -70,25 +61,22 @@ ROUNDED = 0.01
 # 長い式を一覧に残すのに必要な, 誤差の減り方の割合
 GAIN = 0.02
 
-# 全ての行に合う式が, 長さの上限に収まるかを整えて確かめる回数の上限. 1 回に,
-# 式を 10 個から 50 個ほど試すのと同じ時間がかかる
+# 全ての行に合う式が長さの上限に収まるかを, 整えて確かめる回数の上限
 CHECKS = 100
 
 # 途中の結果を渡す間隔の秒数の目安
 CALLBACK_SECONDS = 1.0
 
-# 続きから探すときに同じかを確認する設定と, エラーの文に出す呼び方
+# 続きから探すときに同じかを確認する設定と, エラーに出す呼び方
 SETTING_LABELS = {
     "names": "列の名前", "table": "表の値", "functions": "使う関数",
     "size": "式の長さの上限", "seed": "乱数の種"
 }
 
-# 続きから探すときに同じ表とみなす, 値の平均と標準偏差の違いの割合. 計算し直し
-# た表は計算する機械が違うと丸めの分だけずれることがある
+# 続きから探すときに同じ表とみなす, 値の平均と標準偏差の違いの割合
 SAME_TABLE = 1e-6
 
-# 行の並びの違いを見分けるために, 行の番号に掛ける数. 掛けて小数の部分だけを残
-# すと, 隣の行とも大きく違う 0 から 1 の重みになる
+# 行の並びの違いを見分けるために, 行の番号に掛ける数
 ROW_RATIO = 0.6180339887498949
 
 # 途中の状態として, そのまま保存する FormulaSearch の属性の名前
@@ -96,9 +84,7 @@ STATE_NAMES = ("tried", "starts", "made", "checks", "found", "empty")
 
 
 class FormulaChoice(NamedTuple):
-    # 式 (累乗は ^), 長さ (列, 数, 四則, 累乗, 関数の数の合計), 誤差 (ずれの 2
-    # 乗の平均の平方根を, 合わせる値の標準偏差で割った値. 0 なら全ての行に合
-    # い, 1 ならいつも平均を答えるのと同じ)
+    # 式, 長さ, 誤差 (0 は全ての行に合い, 1 はいつも平均を答えるのと同じ)
     formula: str
     size: int
     error: float
@@ -106,17 +92,15 @@ class FormulaChoice(NamedTuple):
 
 @dataclass
 class FormulaResult:
-    # 選んだ式と, その長さと誤差 (FormulaChoice と同じ)
+    # 選んだ式と, その長さと誤差
     formula: str
     size: int
     error: float
 
-    # 計算の丸めの範囲で, 全ての行に合うか. False なら, 測った値に雑音があるか,
-    # 本当の式が見つかっていない. どちらかは値だけからは分からないので, 誤差を
-    # 測るときの細かさと比べて判断する
+    # 計算の丸めの範囲で, 全ての行に合うか
     exact: bool
 
-    # 長さごとの一番良い式. 短い順で, 長い式ほど誤差が小さい
+    # 長さごとの一番良い式 (短い順)
     choices: list[FormulaChoice]
 
     # 試した式の数と, 予定の前に止めたか
@@ -125,14 +109,13 @@ class FormulaResult:
 
 
 class Written(NamedTuple):
-    # 掛ける数と足す数まで含めて上限に収まるように書いたときの誤差と, 元の式
+    # 上限に収まるように書いたときの誤差と, 元の式
     error: float
     fit: Fit
 
 
 class FormulaSearch:
-    # 測った値の表から, 合わせる値を表す式を形ごと探す. advance をどう区切って
-    # 呼んでも, 途中の状態を保存して別の所で続けても, 同じ種なら同じ結果になる
+    # 合わせる値を表す式を形ごと探す. どう区切っても同じ種なら同じ結果
     def __init__(
         self, columns: Mapping[str, Any], target: Any,
         functions: Sequence[str] = FUNCTIONS, size: int = SIZE,
@@ -159,7 +142,7 @@ class FormulaSearch:
                 f"({seed}、{budget})。"
             )
 
-        # 探す間に使う行を選び, 終える誤差を, 渡した値の細かさに合わせて決定
+        # 探す間に使う行と, 終える誤差を決定
         rows = np.arange(len(self.target))
         if len(rows) > ROWS:
             rows = np.sort(np.random.default_rng(self.seed).choice(
@@ -169,19 +152,18 @@ class FormulaSearch:
         self.part_target = self.target[rows]
         self.spread = float(self.target.std())
 
-        # まれにしか変わらない値では, 選んだ行の値が全て同じになることがある
+        # まれにしか変わらない値では, 選んだ行が全て同じになる
         self.part_spread = float(self.part_target.std()) or self.spread
         self.goal = max(GOAL, rounding)
 
         # 新しい数を作る目安にする, 列ごとの値の大きさ
         self.sizes = [size_near(column) for column in self.columns]
 
-        # 長さごとの一番良い式と, 掛ける数と足す数まで書いて上限に収まる式の中
-        # での一番良い式
+        # 長さごとの一番良い式と, 上限に収まる式の中での一番良い式
         self.best: dict[int, Fit] = {}
         self.written: dict[int, Written] = {}
 
-        # 全ての行に合う式を返せると分かったかと, それを確かめた回数
+        # 全ての行に合う式を返せるかと, 確かめた回数
         self.found = False
         self.checks = 0
 
@@ -208,7 +190,7 @@ class FormulaSearch:
         self.draws = np.random.default_rng([self.seed, self.starts])
         self.starts += 1
 
-        # 長さごとに残した式, 形ごとに試した回数, 隣を試した形, 次に試す式
+        # 残した式, 形ごとの回数, 隣を試した形, 次に試す式
         self.shelves: dict[int, dict[str, Fit]] = {}
         self.seen: dict[str, int] = {}
         self.spread_out: set[str] = set()
@@ -226,8 +208,7 @@ class FormulaSearch:
         Returns
         ----------
         settings: dict
-            列の名前, 列と合わせる値の特徴 (行の数, 平均, 標準偏差, 行ごとに
-            違う重みを掛けた平均), 使う関数, 長さの上限, 乱数の種
+            列の名前, 列と合わせる値の特徴, 使う関数, 長さの上限, 乱数の種
         """
         weights = np.arange(len(self.target)) * ROW_RATIO % 1
         settings = {
@@ -252,8 +233,7 @@ class FormulaSearch:
         Returns
         ----------
         state: dict
-            数, 文字, 真偽値と, それを並べたものだけの辞書 (そのままチェック
-            ポイントに入る)
+            数, 文字, 真偽値と, それを並べたものだけの辞書
         """
         state = {
             **{name: getattr(self, name) for name in STATE_NAMES},
@@ -276,13 +256,12 @@ class FormulaSearch:
         """
         state_dict で取得した状態を戻す関数
 
-        試す式の数の上限は保存したときと違ってもよい (増やすと, 続きから
-        その数まで探す)
+        試す式の数の上限は保存したときと違ってもよい
 
         Parameters
         ----------
         state: Mapping
-            同じ表と設定の FormulaSearch の state_dict で取得した状態
+            state_dict で取得した状態
 
         Returns
         ----------
@@ -291,7 +270,7 @@ class FormulaSearch:
         Raises
         ----------
         ValueError
-            表か設定が違う場合 (途中の式の良さが, 今の表での良さではないため)
+            表か設定が違う場合
         """
         current, saved = self.settings(), dict(state["settings"])
         same = {name: saved.get(name) == value
@@ -332,8 +311,7 @@ class FormulaSearch:
         Returns
         ----------
         done: bool
-            決めた数を試したか, 全ての行に合う式を見つけたか, 試す式が尽きて
-            いれば True
+            決めた数を試したか, 式を見つけたか, 試す式が尽きれば True
         """
         done = self.tried >= self.budget or self.empty or self.found
 
@@ -348,14 +326,14 @@ class FormulaSearch:
         Parameters
         ----------
         count: Optional[int] = None
-            試す式の数. None の場合は探し終えるまで
+            試す式の数
         seconds: Optional[float] = None
-            この秒数を過ぎたら, count の前でも戻る. None の場合は戻らない
+            この秒数を過ぎたら, count の前でも戻る
 
         Returns
         ----------
         advanced: int
-            実際に試した式の数 (探し終えていれば 0)
+            実際に試した式の数
         """
         start = self.tried
         end = self.budget if count is None else (
@@ -401,7 +379,7 @@ class FormulaSearch:
         size = size_of(node)
         self.keep(size, fit)
 
-        # 長さごとに, 次の式を作る元にする良い式を保存
+        # 次の式を作る元にする良い式を保存
         shelf = self.shelves.setdefault(size, {})
         if shape not in shelf or fit.loss < shelf[shape].loss:
             shelf[shape] = fit
@@ -412,9 +390,7 @@ class FormulaSearch:
         """
         答えの候補になる式を, 長さごとに残す関数
 
-        探す間の長さには, 全体に掛ける数と足す数が入っていない. そのまま残すと,
-        返せないほど長い式が, 少しだけ誤差の大きい返せる式を追い出すことがある
-        ので, 上限に収まる式は別に残す
+        長すぎて返せない式が返せる式を追い出すので, 収まる式は別に残す
 
         Parameters
         ----------
@@ -427,7 +403,7 @@ class FormulaSearch:
         ----------
         None
         """
-        # 平方根の中の符号が行によって違う式は, 1 つの式では書けない
+        # 符号が行によって違う式は, 1 つの式では書けない
         better = size not in self.best or fit.loss < self.best[size].loss
         error = math.sqrt(fit.loss) / self.part_spread
         least = self.written[size].error if size in self.written else math.inf
@@ -441,7 +417,7 @@ class FormulaSearch:
         if whole < least:
             self.written[size] = Written(whole, fit)
 
-        # 全ての行に合う式でも, 短く整えて上限に収まらなければ探すのを続行
+        # 上限に収まらなければ探すのを続行
         if error <= self.goal and self.checks < CHECKS:
             self.checks += 1
             choices = self.choices_of(fit, np.random.default_rng(self.seed))
@@ -478,8 +454,7 @@ class FormulaSearch:
         Returns
         ----------
         shape: Optional[str]
-            式の形. 長すぎるか, 関数の中に関数があるか, 同じ形を十分に試して
-            いれば None
+            式の形. 試さなくてよければ None
         """
         if size_of(node) > self.size or is_nested(node):
             return None
@@ -504,7 +479,7 @@ class FormulaSearch:
         Returns
         ----------
         node: Node
-            式の木 (試したことのある式かもしれない)
+            式の木
         """
         rng, count = self.rng, len(self.columns)
         self.made += 1
@@ -513,7 +488,7 @@ class FormulaSearch:
         if self.made <= FIRST or not self.shelves:
             return grown(rng, count, self.functions, 2, self.sizes)
 
-        # まだ隣を試していない, 一番良い式の隣を全て予約
+        # 一番良い式の隣を全て予約
         if rng.random() < SPREAD_RATE:
             shelf = self.shelves[rng.choice(list(self.shelves))]
             shape = min((name for name in shelf
@@ -526,7 +501,7 @@ class FormulaSearch:
                         shelf[shape].node, self.part, self.functions
                     ))
 
-        # 残した式を 1 つか 2 つ選んで変更
+        # 残した式を選んで変更
         node = self.picked()
         if rng.random() < CROSS_RATE:
             part = rng.choice(list(spots_of(self.picked())))[1]
@@ -542,8 +517,6 @@ class FormulaSearch:
     def picked(self) -> Node:
         """
         残した式の中から, 良い式を選ぶ関数
-
-        長さを先に選ぶので, 短い式も長い式も同じように使う
 
         Parameters
         ----------
@@ -573,11 +546,9 @@ class FormulaSearch:
         Returns
         ----------
         result: FormulaResult
-            選んだ式, 誤差, 長さごとの一番良い式など. 途中で呼んでも, その後の
-            探し方は変わらない
+            選んだ式, 誤差, 長さごとの一番良い式など
         """
-        # いつも平均を答える式から始め, 長くしても誤差がほとんど減らない式を
-        # 除いて, 残りを短い形に整理
+        # 誤差がほとんど減らない式を除いて, 残りを短い形に整理
         rng = np.random.default_rng(self.seed)
         middle = float(self.part_target.mean())
         flat = Fit(self.part_spread ** 2, 0.0, middle, ("c", middle))
@@ -611,15 +582,14 @@ class FormulaSearch:
         fit: Fit
             見つけた式
         rng: np.random.Generator
-            計算できない数を引き直す乱数生成器
+            数を引き直す乱数生成器
 
         Returns
         ----------
         choices: list[FormulaChoice]
-            同じ値になる, 上限より短い式 (1 つの式で書けなければ空)
+            同じ値になる, 上限より短い式
         """
-        # 短くした式と, 形をそろえてから短くした式. 半周ずれた波をまとめると,
-        # ずれを表す数が要らなくなることがある
+        # 短くした式と, 形をそろえてから短くした式
         fits = [self.shortened(fit, rng)]
         neat = fit_numbers(neat_forms(fits[0].node)[0], self.part,
                            self.part_target, rng)
@@ -633,7 +603,7 @@ class FormulaSearch:
             )
             if whole is None:
                 continue
-            # 一番正確な書き方と, 誤差が SAME より小さいままで短くなる書き方
+            # 一番正確な書き方と, 誤差を保ったまま短くなる書き方
             exact = self.whole_forms(whole)
             plain = sorted(exact, key=lambda form: self.balance(
                 max(form[0], SAME), size_of(form[1])
@@ -652,12 +622,12 @@ class FormulaSearch:
         Parameters
         ----------
         forms: Sequence[tuple[float, Node]]
-            同じ式の書き方の, 誤差と式の木. 使いたい順
+            同じ式の書き方の, 誤差と式の木
 
         Returns
         ----------
         choices: list[FormulaChoice]
-            形をそろえ, 数を丸めた式 (どれも上限より長ければ空)
+            形をそろえ, 数を丸めた式
         """
         for error, form in forms:
             neats = [self.rounded(neat, error) for neat in neat_forms(form)]
@@ -688,8 +658,7 @@ class FormulaSearch:
         Returns
         ----------
         forms: list[tuple[float, Node]]
-            数を付けないものから両方を付けたものまでのうち, 計算できるものの
-            誤差と式の木. 誤差と長さの釣り合いが良い順
+            計算できる書き方の誤差と式の木 (釣り合いが良い順)
         """
         columns, target = self.rows_of(part)
         with np.errstate(all="ignore"):
@@ -720,13 +689,13 @@ class FormulaSearch:
         Returns
         ----------
         error: float
-            誤差 (1 つの式で書けないか, どう書いても長すぎれば inf)
+            誤差, 書けなければ inf
         """
         node = upright(fit.node, self.part)
         if node is None:
             return math.inf
 
-        # 両方の数を付けても収まる長さなら, 書き方の確認は不要
+        # 収まる長さなら, 書き方の確認は不要
         if size_of(node) + 4 <= self.size:
             return math.sqrt(fit.loss) / self.part_spread
         for error, form in self.whole_forms(fit._replace(node=node), True):
@@ -772,7 +741,7 @@ class FormulaSearch:
         Returns
         ----------
         cost: float
-            小さいほど良い値. 全ての行に合う式どうしは長さだけで比較
+            小さいほど良い値
         """
         rows = len(self.part_target)
         cost = 2 * (rows * math.log(max(error, EXACT, self.goal))
@@ -792,8 +761,7 @@ class FormulaSearch:
         Returns
         ----------
         ranked: list[FormulaChoice]
-            誤差と長さの釣り合いが良い順の式. SAME より小さい誤差は同じとみな
-            す
+            誤差と長さの釣り合いが良い順の式
         """
         ranked = sorted(choices, key=lambda choice: self.balance(
             max(choice.error, SAME), choice.size
@@ -810,7 +778,7 @@ class FormulaSearch:
         fit: Fit
             見つけた式
         rng: np.random.Generator
-            計算できない数を引き直す乱数生成器
+            数を引き直す乱数生成器
 
         Returns
         ----------
@@ -850,7 +818,7 @@ class FormulaSearch:
         Returns
         ----------
         node: Optional[Node]
-            丸めた式の木 (どの桁でも誤差が増えるなら, 値の違う式なので None)
+            丸めた式の木, どの桁でも誤差が増えるなら None
         """
         limit = self.loosened(error, ROUNDED)
         for digits in range(1, 18):
@@ -895,8 +863,7 @@ class FormulaSearch:
         Returns
         ----------
         limit: float
-            誤差の上限. 全ての行に合うとみなす誤差よりずっと小さければ, その
-            10 分の 1 までは増えてもよい
+            誤差の上限
         """
         limit = max(error * math.sqrt(1 + rate), EXACT / 10, self.goal)
 
@@ -916,8 +883,7 @@ class FormulaSearch:
         Returns
         ----------
         error: float
-            ずれの 2 乗の平均の平方根を, 合わせる値の標準偏差で割った値 (計算
-            できない行があれば inf)
+            ずれの 2 乗の平均の平方根を, 標準偏差で割った値
         """
         columns, target = self.rows_of(part)
         spread = self.part_spread if part else self.spread
@@ -960,7 +926,7 @@ def plain_fit(fit: Fit) -> tuple:
     Returns
     ----------
     plain: tuple
-        ずれの 2 乗の平均, 掛ける数, 足す数, 式の木
+        ずれの 2 乗の平均と, 掛ける数と, 足す数と, 式の木
     """
     plain = (float(fit.loss), float(fit.scale), float(fit.shift),
              plain_node(fit.node))
@@ -977,9 +943,9 @@ def is_same_table(
     Parameters
     ----------
     current: Sequence[Sequence[float]]
-        今の表の, 列ごとの行の数, 平均, 標準偏差, 行ごとに違う重みを掛けた平均
+        今の表の, 列ごとの特徴
     saved: Sequence[Sequence[float]]
-        保存したときの表の値 (同じ形)
+        保存したときの表の値
 
     Returns
     ----------
@@ -1008,8 +974,7 @@ def improving(choices: Sequence[FormulaChoice]) -> list[FormulaChoice]:
     Returns
     ----------
     kept: list[FormulaChoice]
-        短い順の式. 長くしても誤差がほとんど減らない式は除き, 同じ長さなら
-        一番短く書ける式を選ぶ
+        短い順の式
     """
     kept: list[FormulaChoice] = []
     for size in sorted({choice.size for choice in choices}):
@@ -1031,7 +996,7 @@ def check_functions(functions: Any) -> tuple[str, ...]:
     Parameters
     ----------
     functions: Any
-        名前の並び (空なら四則だけを使う)
+        名前の並び
 
     Returns
     ----------
@@ -1057,16 +1022,16 @@ def read_column(value: Any, label: str) -> tuple[np.ndarray, float]:
     Parameters
     ----------
     value: Any
-        数の並び (NumPy の配列, テンソル, リスト)
+        数の並び
     label: str
-        エラーの文に出す呼び方
+        エラーに出す呼び方
 
     Returns
     ----------
     column: tuple[np.ndarray, float]
         値と, 元の型で表せる値の細かさ
     """
-    # 勾配を持つテンソルと GPU の上のテンソルは, そのままでは配列にできない
+    # 勾配を持つテンソルと GPU の上のテンソルは配列にできない
     if hasattr(value, "detach"):
         value = value.detach().cpu()
     try:
@@ -1108,7 +1073,7 @@ def read_table(
     Returns
     ----------
     table: tuple[list[str], list[np.ndarray], np.ndarray, float]
-        列の名前, 列ごとの値, 合わせる値, 値の丸めだけで出る誤差の目安
+        列の名前, 列ごとの値, 合わせる値, 丸めで出る誤差の目安
     """
     if not isinstance(columns, Mapping) or not columns:
         raise ValueError(
@@ -1165,29 +1130,25 @@ def find_formula(
     """
     測った値の表から, 合わせる値を表す式を見つける関数
 
-    見つけられる式には限りがある. 書かない場合の設定で 200 行の表を試すと,
-    雑音が無ければ長さ 11 までの式はほとんど見つかり, 13 から 15 の式は見つか
-    らないこともある. 合わせる値に 1% の雑音があると, 短い式でも, 値の近い別の
-    式を選ぶことがある. 見つからない場合もエラーにはせず, それまでの一番良い式
-    を, exact を False にして誤差と一緒に返す
+    見つけられる式には限りがある. 見つからない場合もエラーにはせず,
+    一番良い式を exact を False にして誤差と一緒に返す
 
     Parameters
     ----------
     columns: Mapping[str, Any]
-        式で使う列の名前から値 (それぞれ 1 列の数の並び)
+        式で使う列の名前から値
     target: Any
-        合わせる値 (行ごとに 1 つの数)
+        合わせる値
     functions: Sequence[str] = FUNCTIONS
-        四則のほかに使う関数 (空なら四則だけ)
+        四則のほかに使う関数
     size: int = SIZE
-        返す式の長さの上限 (列, 数, 四則, 累乗, 関数の数の合計)
+        返す式の長さの上限
     seed: int = 0
         乱数の種
     budget: int = BUDGET
         試す式の数の上限
     seconds: Optional[float] = None
-        探す時間の上限の秒数. 機械の速さで試す数が変わるので, 使うと同じ種でも
-        違う結果になることがある. None の場合は時間では止めない
+        探す時間の上限の秒数
     callback: Optional[Callable[[FormulaSearch], Any]] = None
         約 1 秒ごとに FormulaSearch を受け取る関数. 真の値を返すと止める
 
@@ -1203,7 +1164,7 @@ def find_formula(
             f"時間の上限は 0 より大きい秒数にしてください ({seconds})。"
         )
 
-    # 終わるか, 時間が来るか, 止める要求があるまで進行
+    # 終わるか, 時間が来るまで進行
     end = time.monotonic() + left
     stopped = False
     while not search.done and not stopped:

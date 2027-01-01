@@ -1,6 +1,5 @@
-# 学習の後に使う値の式から, 乱数の形を決めるためだけに使うデータを外す部分.
-# noise(動き) は動きの値を使わないので, noise(zeros(件数, 2)) と書いても同じ値に
-# なり, 動きの列を渡さなくても新しいデータで計算できる
+# 学習の後に使う値の式から, 乱数の形を決めるためだけに使うデータを外す部分 (外せ
+# ば新しいデータでも計算できる)
 import ast
 import copy
 from dataclasses import dataclass
@@ -19,8 +18,7 @@ LIKES = ("noise", "uniform_noise")
 
 
 class Likes(ast.NodeTransformer):
-    # LIKES の関数に渡した式を替えるもの. change は渡した式を受け取り, 替わりの
-    # 式を返す (None なら替えない)
+    # LIKES の関数に渡した式を替えるもの (change は None なら替えない)
     def __init__(self, change: Callable[[ast.expr], Optional[ast.expr]]):
         # 替わりの式を作る関数を保存
         self.change = change
@@ -94,7 +92,7 @@ def written_of(
     formula: Formula
         使う値の式
     change: Callable[[ast.expr], Optional[ast.expr]] = lambda tree: None
-        LIKES の関数に渡した式を替えるもの (書かなければ, 書いてあるまま)
+        LIKES の関数に渡した式を替えるもの
 
     Returns
     ----------
@@ -130,8 +128,7 @@ def without_shapes(
     """
     乱数の形を決めるためだけに使うデータを外した, 使う値の式を返す関数
 
-    使う値の式と, 途中の量と, 繰り返しの全てで, 1 か所でも値を使うデータは外さ
-    ない
+    使う値の式と途中の量と繰り返しで, 1 か所でも値を使うデータは外さない
 
     Parameters
     ----------
@@ -145,8 +142,7 @@ def without_shapes(
     Returns
     ----------
     written: Written
-        並べたもの (外せるデータが無いか, 形を件数と数で書けなければ, 書いてあ
-        るまま. 件ごとに長さが違うデータがあると, 形は数で書けない)
+        並べたもの (外せなければ書いてあるまま)
     """
     composition, plain = viewer.composition, written_of(viewer, formula)
     named = {*composition.fixed, *composition.settings["unknowns"], *given}
@@ -160,8 +156,7 @@ def without_shapes(
     left_out = given & plain.used - valued.used
 
     def sized(tree: ast.expr) -> Optional[ast.expr]:
-        # 外すデータから作る値だけを, 同じ形の 0 の表に替える. 乱数から作る値の
-        # ように, その値も形だけに使うデータで決まるなら, 中の式の方を替える
+        # 外すデータから作る値だけを, 同じ形の 0 の表に替える
         inner = written_of(viewer, Formula(
             ast.unparse(tree), composition.settings["models"], mixed=True
         ), lambda item: ast.Constant(0))
@@ -203,8 +198,7 @@ def zeros_like(viewer: Viewer, tree: ast.expr) -> ast.expr:
     composition, text = viewer.composition, ast.unparse(tree)
     formula = Formula(text, composition.settings["models"], mixed=True)
 
-    # 繰り返しの中の値は取り出して計算すると形が変わる. 乱数を引く式を替える
-    # と, 後に引く乱数が変わる
+    # 繰り返しの中の値は形が変わり, 乱数を引く式を替えると後の乱数が変わる
     if composition.uses(formula) & {STEP, *composition.book.owners, *DRAWS}:
         raise FormulaError(f"{text} の形は件数と数だけで書けません。")
     more, fewer = (viewer.value(formula, viewer.scope(

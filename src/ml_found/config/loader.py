@@ -21,8 +21,7 @@ def params_sections(cfg: Any) -> list[str]:
     """
     torch のクラスに渡す引数を持つ項目の名前を返す関数
 
-    optimizer と scheduler に加えて, optimizers に名前付きで書いた
-    Optimizer ごとの項目と, その Scheduler の項目を返す
+    optimizer と scheduler に加えて, optimizers の項目も返す
 
     Parameters
     ----------
@@ -59,9 +58,8 @@ def normalize_optimizers(cfg: DictConfig) -> None:
     ----------
     None
     """
-    # 名前付きの Optimizer ごとに, 既定値に重ねて存在しないキーを禁止
-    # 名前は記録の列 (lr_<名前>) と項目の場所 (optimizers.<名前>) に使うので,
-    # . と / を含まない文字列に限定
+    # 名前付きの Optimizer ごとに, 既定値に重ねて存在しないキーを禁止.
+    # 名前は記録の列と項目の場所に使うので . と / を含まない文字列に限定
     if not isinstance(cfg.optimizers, DictConfig):
         raise ValueError(
             "optimizers は Optimizer の名前から設定への辞書にしてください。"
@@ -163,8 +161,7 @@ def build_default(default_path: str) -> DictConfig:
     # 最上位には model や data などプロジェクト固有の項目を追加できるように設定
     OmegaConf.set_struct(schema, False)
 
-    # ML-Found が使う項目は typo を見つけられるように存在しないキーを禁止
-    # (optimizers は名前を自由に付けられるので, 中身を後で確認)
+    # ML-Found が使う項目は存在しないキーを禁止 (optimizers は後で確認)
     for key in schema.keys():
         OmegaConf.set_struct(schema[key], key != "optimizers")
     schema = unlock_params(schema)
@@ -212,7 +209,6 @@ def check_structure(
     None
     """
     # torch に渡す引数の項目は自由に書けるので確認不要
-    # (optimizer, scheduler と, 名前付きの Optimizer とその Scheduler)
     if prefix.endswith(".params"):
         parts = prefix.split(".")[:-1]
         named = parts[0] == "optimizers" and (
@@ -318,8 +314,7 @@ def merge_experiment(
     cfg: DictConfig
         学習に使う config
     """
-    # experiment と上書きを重ね, default に無い項目を追加していないかの確認
-    # 上書きでクラス名を変える場合は, experiment に書いた引数も捨てる
+    # experiment と上書きを重ねて確認. クラス名を変えるなら引数も捨てる
     experiment = load_yaml(experiment_path)
     if overrides:
         override = parse_overrides(overrides)
@@ -480,10 +475,9 @@ def load_config(
     default_path: str
         プロジェクトの default の config のパス
     experiment_path: str
-        experiment の config のパス, 差分が無い場合も空のファイルを置く
+        experiment の config のパス
     overrides: Optional[Sequence[str]] = None
-        experiment の後に重ねる「項目=値」の上書き (trainer.epochs=10 など).
-        experiment と同じく default にある項目だけを書け, 差分にも残る
+        experiment の後に重ねる「項目=値」の上書き (trainer.epochs=10 など)
 
     Returns
     ----------
@@ -501,8 +495,7 @@ def load_config(
     # default から変わった項目を取得
     diff = get_diff(default_cfg, cfg)
 
-    # 実験の出力先に起動のしかた (source.yaml) を残せるように, 使ったファイル
-    # と上書きを config に結び付けて記憶
+    # source.yaml を残せるように, 使ったファイルと上書きを config に記憶
     remember_source(cfg, default_path, experiment_path, overrides)
 
     return cfg, diff
@@ -522,8 +515,7 @@ def resolve_path(path: str, project_dir: Path) -> Path:
     Returns
     ----------
     resolved: Path
-        絶対パス, 相対パスはプロジェクトのディレクトリから辿り, 無ければ
-        実行した場所から辿る
+        絶対パス (相対パスはプロジェクトか実行した場所から辿る)
     """
     # 絶対パスの場合はそのまま使用
     given = Path(path).expanduser()
@@ -546,8 +538,7 @@ def add_config_arguments(
     """
     experiment の config のパスと「項目=値」の上書きを受け取る引数を加える関数
 
-    独自の引数を持つ学習スクリプトは, 自分の parser にこの関数で加え,
-    読み込んだ引数を load_config_from_args に渡す
+    読み込んだ引数は load_config_from_args に渡す
 
     Parameters
     ----------
@@ -591,7 +582,7 @@ def load_config_from_args(
     args: argparse.Namespace
         experiment と overrides を持つ, 読み込んだ引数
     default: str = "configs/default/train.yaml"
-        default の config のパス, 相対パスはプロジェクトのディレクトリから
+        default の config のパス
 
     Returns
     ----------
@@ -623,9 +614,7 @@ def load_project_config(
 
     `python train.py --experiment configs/experiment/examples/sgd.yaml
     trainer.epochs=10` のように, experiment の config のパスと「項目=値」の
-    上書きを受け取る. 順番は自由. experiment の相対パスはプロジェクトの
-    ディレクトリから探し, 無ければ実行した場所から探す. ノートブックの
-    中では sys.argv を読まず, 引数が無いものとして扱う
+    上書きを順番を問わず受け取る. ノートブックでは sys.argv を読まない
 
     Parameters
     ----------

@@ -33,8 +33,7 @@ def same_weight(left: torch.Tensor, right: torch.Tensor) -> bool:
     """
     2 つの重みの形, 型, 値が同じかを判定する関数
 
-    値の並びをそのまま読めない重み (疎な重みや独自の型) は, 比べずに違うと
-    みなす
+    値の並びをそのまま読めない重みは, 比べずに違うとみなす
 
     Parameters
     ----------
@@ -63,15 +62,11 @@ class SharedWeights:
         """
         学習の途中の重みを, 学習で変わるものだけ複製して持つクラス
 
-        大きなモデルの一部だけを学習するときに, 学習しない重みまで cpu の
-        メモリに複製しないようにする. 学習しない重みはモデルの重みを
-        そのまま指す. 学習しない重みは次の 2 つの場合に変わるので, 持って
-        いる重みが今の値に置き換わらないように扱う
+        学習しない重みはモデルの重みをそのまま指す. その重みが変わる場合は
+        次の 2 つで扱う
 
-        - 途中で学習する設定に変えた場合は, 最初に更新する前に複製する
-          (release_trainable)
-        - 学習しない設定のまま step などで書き換えた場合は, 中身の sha256 が
-          変わったことで気付く (changed)
+        - 途中で学習する設定に変えた場合は release_trainable で複製する
+        - step などで書き換えた場合は changed で気付く
 
         Parameters
         ----------
@@ -81,14 +76,12 @@ class SharedWeights:
         ----------
         None
         """
-        # 複製せずに済ませられる重みの名前ごとの, パラメータと中身の記録
-        # (記録は最初に使うときに計算)
+        # 複製せずに済ませられる重みごとの, パラメータと中身の記録
         self.model: Optional[nn.Module] = None
         self.parameters: dict[str, nn.Parameter] = {}
         self.records: dict[str, dict] = {}
 
-        # 持っている重みの辞書と, その中のモデルの重みを指すキーごとの名前と
-        # 中身の記録 (使い道の名前ごと)
+        # 持っている重みと, モデルの重みを指すキーごとの名前と記録
         self.held: dict[str, dict] = {}
         self.shared: dict[str, dict[str, tuple[str, dict]]] = {}
 
@@ -96,8 +89,7 @@ class SharedWeights:
         """
         今のモデルの学習しない重みを, 複製せずに済ませる対象にする関数
 
-        学習を始めるときに, モデルの重みを読み込んだ後で呼ぶ. 前の学習から
-        持っている重みはそのまま残る
+        モデルの重みを読み込んだ後で呼ぶ
 
         Parameters
         ----------
@@ -131,16 +123,14 @@ class SharedWeights:
         slot: str
             使い道の名前, 同じ名前で前に持っていた重みとは置き換え
         weights: dict
-            持つ重み (state_dict). 学習するモデルと別のモデル (EMA など) の
-            重みも可
+            持つ重み (state_dict), 別のモデルの重みも可
         prefix: str = ""
             重みの辞書のキーの前置き (EMA の module. など)
 
         Returns
         ----------
         held: dict
-            weights と同じキーの辞書. 変わらない重みはモデルの重みを指し,
-            それ以外は cpu に複製したもの
+            weights と同じキーの辞書 (複製しない重みはモデルの重みを指す)
         """
         # 学習しない重みのうち, 学習を始めてから変わっていないものを選択
         current = {} if self.model is None else self.model.state_dict()
@@ -192,9 +182,7 @@ class SharedWeights:
         if name not in self.parameters or name not in live:
             return False
 
-        # 途中で学習する設定に変えた重みは複製する (前に持った重みの扱いは
-        # release_trainable に任せるので, 対象には残す. パラメータを別のものに
-        # 置き換えた場合もあるので, 見る先を今のものに更新)
+        # 途中で学習する設定に変えた重みは複製する (見る先を今のものに更新)
         self.parameters[name] = live[name]
         if live[name].requires_grad:
             return False
@@ -231,9 +219,8 @@ class SharedWeights:
         if not names:
             return
 
-        # まだ更新していないので, 今の値を持っていたときの値として複製.
-        # 学習する前に step などで書き換えた重みは, 違う値になっているので
-        # 複製せずに残し, changed で気付けるようにする
+        # まだ更新していないので, 今の値を持っていたときの値として複製
+        # (書き換わっていた重みは残し, changed で気付けるようにする)
         for slot, shared in self.shared.items():
             self.replace(slot, {
                 key: self.held[slot][key]

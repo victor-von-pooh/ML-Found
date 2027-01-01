@@ -1,7 +1,5 @@
-# 求める式 (models の行に formula と書いたもの) を, 形ごと探す学習. 先に, 式が
-# 受け取る値と取るべき値の表を作り, その表に合う式を探す. 実験に残すもの (進み
-# 具合, エポックごとの記録, チェックポイント, 結果) は勾配で学習する場合と同
-# じ形にする. 1 エポックは試す式の数の全体をエポック数で割った分
+# 求める式 (models の行に formula と書いたもの) を, 形ごと探す学習. 式が受け取る
+# 値と取るべき値の表を作り, その表に合う式を探す
 import math
 import warnings
 from typing import TYPE_CHECKING, Any, Mapping, Optional
@@ -47,8 +45,7 @@ class Finder(Composer):
         self.search = search
         self.checked = checked
 
-        # 長さごとの一番良い式, その中から選んだ式と, 計算できない行があって選ば
-        # なかった式, 前に整理したときの探す部品の状態, 選んだ式の合計を用意
+        # 長さごとの一番良い式, 選んだ式, 選ばなかった式, 部品の状態, 合計を用意
         self.choices: list[FormulaChoice] = []
         self.chosen: Optional[FormulaChoice] = None
         self.passed: Optional[FormulaChoice] = None
@@ -159,8 +156,7 @@ class Finder(Composer):
         """
         ここまでに見つけた式を整理し, 結果に使う式を選ぶ関数
 
-        誤差と長さの釣り合いが一番良い式を選ぶ. 学習用の値では計算できても, 検
-        証の値で計算できない式 (log の中が負になるなど) は選ばない
+        誤差と長さの釣り合いが一番良い式を選ぶ (検証の値で計算できる式だけ)
 
         Parameters
         ----------

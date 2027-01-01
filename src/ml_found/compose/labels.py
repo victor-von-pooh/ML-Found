@@ -1,6 +1,5 @@
-# 求める値の行と列と, 番号が指すものに, 使う人の言葉の名前を付ける部分. 装置の
-# 配置や回る順のように求めた値そのものが答えの課題では, 何の値かが分かる表で受け
-# 取る
+# 求める値の行と列と, 番号が指すものに, 使う人の言葉の名前を付ける部分 (何の値か
+# が分かる表で受け取るため)
 from collections import Counter
 import math
 from typing import Any, Mapping, Optional
@@ -23,8 +22,7 @@ def first_number(unknowns: Mapping[str, Mapping]) -> int:
     """
     結果の表の行と列に付ける, 始めの番号を返す関数
 
-    答えが 0 から数えた番号になる課題で, 表の行を 1 から数えると, 「3」という
-    答えを 3 行目と読み違える. その課題では, 表の番号も 0 から数える
+    答えが 0 から数えた番号になる課題では, 表の番号も 0 から数える
 
     Parameters
     ----------
@@ -88,8 +86,7 @@ def table_size(item: Mapping) -> Optional[tuple[int, int]]:
     """
     名前の数に合う, 表の行と列の数を返す関数
 
-    形のどこかで軸を 2 つに分け, 前の軸を行, 後ろの軸を列に並べる. 計算を
-    そろえるために [1, 5, 2] と書いた値も, 5 行 2 列の表にできる
+    形のどこかで軸を 2 つに分け, 前の軸を行, 後ろの軸を列に並べる
 
     Parameters
     ----------
@@ -126,7 +123,7 @@ def label_errors(unknowns: Mapping[str, Mapping]) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (無ければ空)
+        直す所の文
     """
     errors = []
     for name, item in unknowns.items():
@@ -187,7 +184,7 @@ def pointed_errors(name: str, item: Mapping) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        直す所の文 (names を書いていないときと, 間違いが無いときは空)
+        直す所の文
     """
     names, kind = item.get(NAMES), kind_of(item)
     errors = []
@@ -202,8 +199,7 @@ def pointed_errors(name: str, item: Mapping) -> list[str]:
     elif isinstance(names, (list, tuple)) and names and (
         isinstance(item[kind], int) and len(names) != item[kind]
     ):
-        # 数が違うと, 番号と名前がずれたまま気付けないことがある (order と
-        # choice が整数でない間違いは, 別に伝える)
+        # 数が違うと, 番号と名前がずれたまま気付けないことがある
         errors.append(
             f"「{name}」の names は {len(names):,} 個ですが、{kind} は "
             f"{item[kind]:,} です。番号 0 から順に、{item[kind]:,} 個の名前を"
@@ -281,8 +277,7 @@ def labeled_columns(
     Returns
     ----------
     columns: dict[str, Any]
-        見出しから, 1 行目からの値. 行の名前があれば先頭の列に置き, 複素数は
-        実部と虚部に分ける. 番号の列の横には, 番号が指すものの名前を置く
+        見出しから, 1 行目からの値
     """
     rows, count = table_size(item)
     table = value.reshape(rows, count)

@@ -7,13 +7,13 @@ import uuid
 # ファイルの読み込みの 1 回の大きさ
 READ_CHUNK_BYTES = 1 << 20
 
-# ファイルを, リンクを辿らず (O_NOFOLLOW) 待たずに (O_NONBLOCK) 開く旗
+# ファイルを, リンクを辿らず待たずに開くフラグ (O_NOFOLLOW, O_NONBLOCK)
 PLAIN_FILE_FLAGS = (
     os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
 )
 
-# ディレクトリを, リンクを辿らずにディレクトリとして開く旗
+# ディレクトリを, リンクを辿らずに開くフラグ
 PLAIN_DIR_FLAGS = (
     os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
     | getattr(os, "O_NOFOLLOW", 0)
@@ -35,8 +35,7 @@ def can_use_dir_fd() -> bool:
     Returns
     ----------
     usable: bool
-        os.open と os.stat が dir_fd を, os.listdir が開いた番号を使え,
-        O_NOFOLLOW がある場合は True (Windows などは False)
+        dir_fd と O_NOFOLLOW を使える場合は True (Windows などは False)
     """
     usable = (
         hasattr(os, "O_NOFOLLOW") and os.open in os.supports_dir_fd
@@ -80,9 +79,7 @@ def open_plain_dir(folder: Path) -> tuple[bool, Optional[int]]:
     Returns
     ----------
     opened: tuple[bool, Optional[int]]
-        読めるか (無い, ディレクトリでない, リンクの場合は False) と,
-        開いたディレクトリの番号 (dir_fd を使えない環境と読めない場合は None.
-        閉じるのは呼んだ側)
+        読めるかと, 開いたディレクトリの番号 (閉じるのは呼んだ側)
     """
     # 無い場合, ディレクトリでない場合, リンクの場合は読まない
     try:
@@ -168,11 +165,9 @@ def read_checked_file(
     Returns
     ----------
     result: tuple[Optional[bytes], bool]
-        ファイルの中身 (読まなかった場合は None) と, 調べた後に別の
-        ファイルへ置き換わったか (読み直せば読めることがある)
+        ファイルの中身 (読まなかった場合は None) と, 置き換わったか
     """
-    # 開く前に, リンク, 普通でないファイル (FIFO は開くと止まる),
-    # 大きすぎるファイルを除外
+    # 開く前に, リンク, 普通でないファイル, 大きすぎるファイルを除外
     try:
         if dir_fd is not None:
             info = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
@@ -185,8 +180,7 @@ def read_checked_file(
         result = (None, False)
         return result
 
-    # 確かめた後に入れ替えられても辿らず止まらないように開き,
-    # 開いたものが確かめたものと同じ普通のファイルかを確認
+    # 入れ替えられても辿らないように開き, 同じ普通のファイルかを確認
     try:
         if dir_fd is not None:
             fd = os.open(name, PLAIN_FILE_FLAGS, dir_fd=dir_fd)
@@ -219,8 +213,7 @@ def read_plain_file(
     ファイルを, リンクでない普通のファイルで上限の大きさまでの場合だけ読む
     関数
 
-    調べた後に置き換わった場合 (書き手が一時ファイルから置き換えた瞬間)
-    は 1 回だけ読み直す
+    調べた後に置き換わった場合は 1 回だけ読み直す
 
     Parameters
     ----------
@@ -236,8 +229,7 @@ def read_plain_file(
     Returns
     ----------
     content: Optional[bytes]
-        ファイルの中身. 無いファイル, リンク, 普通でないファイル (FIFO など),
-        上限を超えるファイル, 読めないファイルは None
+        ファイルの中身. 読まなかったファイルは None
     """
     content, changed = read_checked_file(folder, name, limit, dir_fd)
     if changed:
@@ -259,7 +251,7 @@ def new_temp(path: Path) -> Path:
     ----------
     temp: Path
         同じディレクトリの空の一時ファイル (.<名前>.<乱数>.tmp).
-        umask に従う権限 (config.yaml と同じ) で, 別のユーザーの画面も読める
+        権限は umask に従う
     """
     temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     with open(temp, "x", encoding="utf-8"):

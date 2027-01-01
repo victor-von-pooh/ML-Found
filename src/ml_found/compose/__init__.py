@@ -1,7 +1,5 @@
-# config に並べた行 (範囲, データ, 求める値, モデル, 途中の量, 繰り返し) と式
-# だけで学習する部分. 式の計算には ML-ModelControl を使う. 名前は初めて使う
-# ときに読む (パッケージを読むだけでは, PyTorch も ML-ModelControl も要らない
-# ように)
+# config に並べた行 (範囲, データ, 求める値, モデル, 途中の量, 繰り返し) と式だ
+# けで学習する部分. 式の計算には ML-ModelControl を使う
 from typing import TYPE_CHECKING
 
 from ml_found.lazy import lazy_attributes

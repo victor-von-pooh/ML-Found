@@ -153,8 +153,7 @@ def pinball_loss(actual: Any, quantiles: Any, levels: Any) -> dict[str, Any]:
     Returns
     ----------
     result: dict[str, Any]
-        levels (列 level と loss. 水準ごとの loss の平均), mean (全ての行と
-        水準の loss の平均) の辞書
+        levels (水準ごとの loss), mean (全体の平均) の辞書
     """
     # 実際の値, 水準, 予測の確認
     actual = to_values(actual, "実際の値", nonnegative=True)
@@ -199,8 +198,7 @@ class PinballLoss(nn.Module):
         actual: Any
             行ごとの実際の値 (0 以上) の 1 次元の並び
         quantiles: torch.Tensor
-            行ごと水準ごとの分位点の予測の (行の数, 水準の数) の浮動小数点数
-            のテンソル
+            行ごと水準ごとの分位点の予測 (行の数, 水準の数)
 
         Returns
         ----------
@@ -321,24 +319,19 @@ def order_cost(
     demand: Any
         行ごとの実際の需要 (0 以上) の 1 次元の並び
     order: Any
-        行ごとの売れる数 (0 以上. 在庫の数と発注の数を足した数) の 1 次元の
-        並び
+        行ごとの売れる数 (0 以上) の 1 次元の並び
     shortage_cost: Any
         1 つ足りないときの損 (正の数)
     holding_cost: Any
         1 つ余ったときの損 (正の数. shortage_cost と同じお金の単位)
     baseline: Any = None
-        比べる発注の数での売れる数 (0 以上. order と同じく在庫の数を足した
-        数) の 1 次元の並び, None の場合は比べない
+        比べる発注の数での売れる数, None の場合は比べない
 
     Returns
     ----------
     result: dict[str, Any]
-        items (列 shortage, excess, cost と, 比べる場合は baseline_cost の
-        行ごとの値), total (損の和), baseline_total (比べる発注の数での
-        損の和), saving (baseline_total - total), ratio (total /
-        baseline_total. baseline_total が 0 なら nan) の辞書. 比べない
-        場合の baseline_total, saving, ratio は nan
+        items (行ごとの shortage, excess, cost, baseline_cost), total,
+        baseline_total, saving, ratio の辞書. 比べない場合は nan
     """
     # 需要, 売れる数, 損の確認
     demand = to_values(demand, "実際の需要", nonnegative=True)

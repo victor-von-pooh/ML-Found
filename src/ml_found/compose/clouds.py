@@ -1,6 +1,5 @@
-# 学習の後に使う値のうち, chamfer で比べる点の集まり (作った点群など) を, 点の位置に
-# 1 つずつ点を描いた図にして実験に残す部分. 点の順には意味が無いので, 番号を横にし
-# た線の図では形が見えない
+# 学習の後に使う値のうち, chamfer で比べる点の集まりを, 点の位置に 1 つずつ点を
+# 描いた図にして実験に残す部分
 import ast
 from typing import TYPE_CHECKING, Optional
 
@@ -45,7 +44,7 @@ def save_clouds(
     Returns
     ----------
     drawn: set[str]
-        図に描いた値の見出し (点の集まりでなければ空)
+        図に描いた値の見出し (無ければ空)
     """
     viewer = album.viewer
     rivals = None if viewer.uses[found.name].path else (
@@ -107,9 +106,7 @@ def rivals_of(viewer: Viewer, formula: Formula) -> Optional[list[Formula]]:
     """
     値を点の集まりとみなすときに, 比べる相手の式を返す関数
 
-    点を並べ替えても値が変わらない chamfer で比べる値だけを, 順番の無い点の集まり
-    とみなす. 形だけでは, 時刻の順に並ぶ座標や, 位置でない 3 つの値と見分けられな
-    い
+    点を並べ替えても値が変わらない chamfer で比べる値だけを, 点の集まりとみなす
 
     Parameters
     ----------
@@ -121,8 +118,7 @@ def rivals_of(viewer: Viewer, formula: Formula) -> Optional[list[Formula]]:
     Returns
     ----------
     rivals: Optional[list[Formula]]
-        課題の式の中で, chamfer で比べる相手 (使う値を chamfer に渡す式が無けれ
-        ば None)
+        課題の式の中で, chamfer で比べる相手 (無ければ None)
     """
     composition = viewer.composition
     rows = composition.book.rows
@@ -191,7 +187,7 @@ def rival_values(
     Returns
     ----------
     shown: list[Shown]
-        相手の値 1 つ (使う値と一緒に計算したものと, 件ごとに決まらないものは空)
+        相手の値 1 つ (無ければ空)
     """
     title = formula.text
     if any(title == item.title for item in found.shown):

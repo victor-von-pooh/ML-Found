@@ -1,10 +1,5 @@
 # 学習の後に使う値が, 学習で正解とそのまま比べた値かを見分けて, 定義に残す部分.
-# 「mse(予測, target)」を小さくした値なら, 予測と target は同じ単位の同じものなの
-# で, 新しいデータに正解があれば, 推論でも誤差を出せる. 温度から求めた流れのよう
-# に, 正解と違うものを表す値では, 比べた誤差に意味が無い
-#
-# 確認の値 (measures) だけで比べている式も含める. 学習では方程式の残差だけを小さく
-# し, 測った値との差は確認にだけ使う課題があるため
+# 同じ単位の同じものを比べていれば, 推論でも誤差を出せる
 import ast
 from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Optional
 
@@ -33,9 +28,8 @@ def add_truth(
     """
     学習で正解とそのまま比べた値なら, 比べた正解を定義の ui に足す関数
 
-    正解はデータセットの正解の配列か, 1 件に 1 つの数 (表の列など). どちらも無けれ
-    ば, 件と組にした数値の配列 (点群の点ごとの値など) を, 別の項目に残す. 前からある項
-    目を読む推論の側が, データセットの正解と取り違えないようにするため
+    正解はデータセットの正解の配列か, 1 件に 1 つの数 (表の列など). どちらも無け
+    れば, 件と組にした数値の配列を別の項目に残す
 
     Parameters
     ----------
@@ -48,8 +42,7 @@ def add_truth(
     sources: Mapping[str, Any]
         式の名前から, データセットの中の名前
     lengths: Iterable[tuple[str, str]] = ()
-        正解の元の長さのデータと, その正解の, 式の中の名前の組 (read_lengths の結
-        果)
+        元の長さのデータと, その正解の, 式の中の名前の組 (read_lengths の結果)
     paired: Iterable[str] = ()
         件と組にした数値の配列の, データセットの中の名前 (read_paired の結果)
 
@@ -62,8 +55,7 @@ def add_truth(
     for name, term in found.items():
         source, told = sources.get(name), {"data": name, "compared": term}
         if isinstance(source, str) and is_number(viewer, name):
-            # 1 件に 1 つの数は, 正解の配列でなく表の列のことが多い. 推論の側が列を
-            # 探せるように, データの中の名前も残す
+            # 1 件に 1 つの数は表の列のことが多いので, データの中の名前も残す
             told["source"] = source
         elif source not in TRUTHS:
             continue
@@ -105,8 +97,7 @@ def read_lengths(
     """
     長さをそろえた正解の, 1 件ごとの元の長さが入ったデータを探す関数
 
-    長さの違う正解はデータの分析の段階が後ろを埋めてそろえ, 元の長さを表の列に
-    残す. 列の名前はデータセットの説明に, 式の中の名前は config にある
+    長さの違う正解はデータの分析の段階が後ろを埋めてそろえ, 元の長さを列に残す
 
     Parameters
     ----------
@@ -118,8 +109,7 @@ def read_lengths(
     Returns
     ----------
     lengths: frozenset[tuple[str, str]]
-        元の長さのデータと, その正解の, 式の中の名前の組 (長さをそろえていないか,
-        説明を読めなければ空)
+        元の長さのデータと, その正解の, 式の中の名前の組 (無ければ空)
     """
     info, _ = dataset_notes(experiment)
     side = info
@@ -181,8 +171,7 @@ def compared_data(
     Returns
     ----------
     found: dict[str, str]
-        データの名前から, 比べている式の名前 (小さくする式を先に, 確認の値を後に
-        調べ, 初めに見つけたもの)
+        データの名前から, 比べている式の名前
     """
     data = {*data}
     finder = Finder(composition, data)
@@ -191,8 +180,7 @@ def compared_data(
         finder, whole, lengths
     ).items() if part is None}
 
-    # 実部と虚部を別々に比べて, つないだ値. 両方を比べていれば, 値の全体を比べた
-    # ことになる
+    # 実部と虚部を別々に比べてつないだ値 (値の全体を比べたことになる)
     if isinstance(whole, ast.Call) and whole.func.id == JOIN and (
         len(whole.args) == len(PARTS)
     ):
@@ -223,8 +211,7 @@ def sides_of(
     Returns
     ----------
     found: dict[tuple[str, Optional[str]], str]
-        データの名前と, 比べた部分 (real か imag. 全体なら None) から, 比べている
-        式の名前
+        データの名前と比べた部分 (real か imag, 全体なら None) から, 式の名前
     """
     composition = finder.composition
     wanted, found = ast.dump(finder.written(tree)), {}
@@ -239,9 +226,7 @@ def sides_of(
         if flat is None or ast.dump(finder.written(flat.answer)) != wanted:
             continue
         for target in facing(finder, flat.tree):
-            # 印や重みのデータも使う差は除く. 印の無い所の値は決まらないので, 全
-            # 体を比べた誤差には意味が無い. 長さをそろえるために埋めた所を除く印
-            # は別. 埋めた所は元の正解に無いので, 元の正解の全体と比べている
+            # 印や重みのデータも使う差は除く (値が決まらないため)
             used = finder.composition.reached(flat.tree) - {
                 ANSWER, target[0], *(name for name, truth in lengths
                                      if truth == target[0])
@@ -268,8 +253,7 @@ def facing(
     Yields
     ----------
     target: tuple[str, Optional[str]]
-        データの名前と, 比べた部分 (real か imag. 全体なら None). 計算を足した側
-        は答えと同じ単位の正解ではないので返さない
+        データの名前と, 比べた部分 (real か imag, 全体なら None)
     """
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and node.func.id in GAPS:

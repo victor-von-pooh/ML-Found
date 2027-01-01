@@ -5,7 +5,7 @@ import numpy as np
 from ml_found.rl.env import make_env
 from ml_found.rl.trajectory import Trajectory, env_id
 
-# 守りの結果の種類 (apply_guards の status. 表の列の順)
+# 守りの結果の種類 (表の列の順)
 STATUSES = ("ok", "clipped", "fallback", "stop", "handover")
 
 # 行動を返さずにエピソードを終える守りの結果
@@ -44,7 +44,7 @@ def check_optional_int(seed: Any, where: str) -> None:
     seed: Any
         確かめる値
     where: str
-        エラーメッセージに出す引数の名前
+        エラーに出す引数の名前
 
     Returns
     ----------
@@ -100,24 +100,22 @@ def run_guarded_episode(
     Parameters
     ----------
     policy: Any
-        act(観測) が action と status の辞書を返す方策 (load_policy の方策)
+        act(観測) が action と status の辞書を返す方策
     env: Any
         Gymnasium の形の環境
     seed: Optional[int]
-        reset に渡す乱数の種, None の場合は環境の乱数の続き
+        reset に渡す乱数の種
     max_steps: Optional[int]
-        1 エピソードの歩数の上限, None の場合は環境に任せる
+        1 エピソードの歩数の上限
     trajectory: Optional[Trajectory] = None
-        1 歩ごとの観測, 行動, 報酬, 終わったか, 守りの結果を記録する軌跡,
-        None の場合は記録しない
+        1 歩ごとに記録する軌跡
     episode: int = 0
         軌跡に書くエピソードの番号
 
     Returns
     ----------
     row: dict[str, Any]
-        seed, reward (報酬の和), length (環境を進めた歩数), end (終えた
-        理由), status ごとの数 (act を呼んだ回数. 止めた判断も含む)
+        seed, reward, length, end, status ごとの数
     """
     # 環境の初期化と, 守りの結果の数の用意
     observation, _ = env.reset(seed=None if seed is None else int(seed))
@@ -128,8 +126,7 @@ def run_guarded_episode(
     length = 0
     end = None
 
-    # 1 歩ごとの守りを当てた行動の決定. stop と handover は行動を返さない
-    # ので, そこでエピソードを終了 (止めたか元の制御に戻した扱い)
+    # 1 歩ごとの行動の決定. stop と handover ではエピソードを終了
     while end is None:
         result = policy.act(observation)
         status = result.get("status") if isinstance(result, dict) else None
@@ -168,8 +165,7 @@ def run_guarded_episode(
         elif limited:
             end = "max_steps"
 
-        # 軌跡には行動の前の観測を記録. 歩数の上限で切った歩も打ち切り.
-        # 方策が行動を選んだ確率 (action_prob) を返した場合はそれも記録
+        # 行動の前の観測と, 返れば action_prob も記録 (上限の歩は打ち切り)
         if trajectory is not None:
             trajectory.add(
                 observation, result["action"], value, bool(terminated),
@@ -200,29 +196,26 @@ def evaluate_policy(
     Parameters
     ----------
     policy: Any
-        load_policy の方策 (act(観測) が action, status, reasons と,
-        確率で選ぶ方策では任意で action_prob を返す)
+        load_policy の方策 (act が action, status, reasons を返す)
     env_or_id: Any
-        Gymnasium の形の環境か, Gymnasium に登録された環境の名前.
-        名前の場合は make_env で作り (追加の依存 rl が要る), 終えたら閉じる
+        Gymnasium の形の環境か, 登録された環境の名前
     episodes: int
         エピソード数
     seed: Optional[int] = None
-        最初のエピソードの乱数の種. エピソードごとに seed, seed + 1, ...
-        None の場合は環境の乱数の続き
+        最初のエピソードの乱数の種 (以降は seed + 1, seed + 2, ...)
     max_steps: Optional[int] = None
-        1 エピソードの歩数の上限, None の場合は環境に任せる
+        1 エピソードの歩数の上限
     trajectory: Optional[Trajectory] = None
-        1 歩ごとの観測, 行動, 報酬, 終わったか, 守りの結果を記録する
-        空の軌跡 (save_trajectory で書き出す), None の場合は記録しない
+        1 歩ごとに記録する空の軌跡
 
     Returns
     ----------
     rows: list[dict[str, Any]]
-        1 エピソードが 1 行の辞書. episode (0 から), seed, reward
-        (報酬の和), length (歩数), end (terminated, truncated, max_steps,
-        stop, handover), ok, clipped, fallback, stop, handover
-        (守りの結果ごとの数). save_evaluation にそのまま渡せる
+        1 エピソードが 1 行の辞書. save_evaluation にそのまま渡せる
+
+        - episode, seed, reward (報酬の和), length (歩数)
+        - end: terminated, truncated, max_steps, stop, handover のどれか
+        - ok, clipped, fallback, stop, handover: 守りの結果ごとの数
     """
     # 何も動かす前に, 回数と種の確認
     check_episodes(episodes)
@@ -234,13 +227,12 @@ def evaluate_policy(
         )
     check_trajectory(trajectory)
 
-    # 名前なら環境を作り (Gymnasium が無ければ入れ方を示して停止),
-    # 終えたら閉じる処理 (渡された環境はそのまま)
+    # 名前なら環境を作り, 終えたら閉じる (渡された環境はそのまま)
     owned = isinstance(env_or_id, str)
     env = make_env(env_or_id) if owned else env_or_id
     rows = []
     try:
-        # 軌跡の空間と出どころ (要素の数が上限を超えれば止まる)
+        # 軌跡の空間と出どころ
         if trajectory is not None:
             trajectory.set_spaces(
                 getattr(env, "observation_space", None),

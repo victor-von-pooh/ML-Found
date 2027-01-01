@@ -1,14 +1,12 @@
-# 絵にする値が, 写真か, 数値の配列から求めた場 (板が動いた量, 温度など) かを, 学習
-# に使ったデータセットの説明から見分ける部分. 値の範囲だけでは, 0.6 まで動いた量と
-# 1 色の写真を見分けられず, 少ししか動かない所の絵が真っ黒になる
+# 絵にする値が, 写真か数値の配列から求めた場かを, データセットの説明から見分ける
+# 部分 (値の範囲だけでは絵が真っ黒になることがある)
 from pathlib import Path
 from typing import Any, Iterable, Mapping, NamedTuple, Optional
 
 from ml_found.compose.portable import sources_of
 from ml_found.experiment.task import read_dataset_yaml, resolve_from
 
-# 前処理の手順を書いたファイルの名前と, 画素の値を元の数 (深度の距離など) のまま使
-# う手順の名前 (ML-EDA が書く)
+# 前処理の手順を書いたファイルの名前と, 画素の値を元の数のまま使う手順の名前
 RECIPE_FILE, RAW_STEP = "recipe.yaml", "raw_values"
 
 # 1 件の中身の名前と, 組にした正解の配列の名前 (ML-EDA が付ける)
@@ -17,7 +15,7 @@ MAIN, TARGETS = "x", ("target", "y")
 
 class Photos(NamedTuple):
     # known は式で使う名前から, 写真なら True, 数値の配列なら False. rest はほか
-    # の値 (モデルの答えなど) が数値と分かれば False, 値の範囲から決めるなら None
+    # の値が数値と分かれば False, 範囲から決めるなら None
     known: dict[str, bool]
     rest: Optional[bool]
 
@@ -28,7 +26,7 @@ class Photos(NamedTuple):
         Parameters
         ----------
         name: str
-            式の文 (データの名前だけなら, その種類から決まる)
+            式の文
 
         Returns
         ----------
@@ -67,14 +65,12 @@ def read_photos(experiment: Any) -> Photos:
     Parameters
     ----------
     experiment: Any
-        実験 (config の data に, データセットの場所と, 式の名前からデータの中の名
-        前がある)
+        実験 (config の data にデータセットの場所がある)
 
     Returns
     ----------
     photos: Photos
-        見分け方 (データセットを使わない課題や, 説明を読めないときは, 全て値の範
-        囲から決める)
+        見分け方
     """
     info, place = dataset_notes(experiment)
     if not info:
@@ -109,8 +105,7 @@ def dataset_notes(experiment: Any) -> tuple[dict, Optional[Path]]:
     Returns
     ----------
     notes: tuple[dict, Optional[Path]]
-        説明 (dataset.yaml の中身) とディレクトリ. データセットを使わない課題では,
-        空の辞書と None. 説明を読めなければ, 空の辞書とディレクトリ
+        説明 (dataset.yaml の中身) とディレクトリ
     """
     data = (getattr(experiment, "cfg", None) or {}).get("data") or {}
     written = data.get("dataset") if hasattr(data, "get") else None
@@ -136,8 +131,7 @@ def part_looks(info: Mapping, place: Path) -> dict[str, bool]:
     Returns
     ----------
     parts: dict[str, bool]
-        データセットの中の名前から, 写真なら True, 数値の配列なら False (表の列,
-        文, 音などは入れない)
+        データセットの中の名前から, 写真なら True, 数値の配列なら False
     """
     kinds = {item.get("name"): item.get("kind")
              for item in listed(info, "materials")} or {
@@ -175,7 +169,7 @@ def read_notes(path: Path) -> dict:
     Returns
     ----------
     notes: dict
-        中身 (無いか, 読めなければ空. 絵を残すことは止めない)
+        中身 (無いか, 読めなければ空)
     """
     try:
         notes = read_dataset_yaml(path)

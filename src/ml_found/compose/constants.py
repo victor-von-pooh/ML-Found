@@ -22,18 +22,16 @@ def constants_of(
     """
     決まっている値を, 書いた形に合わせて計算する関数
 
-    式の中の乱数は実験の種を変えても同じ値にする. 学習のばらつきを見るとき
-    に, 解く課題 (観測の雑音や隠した正解) まで変わらないようにするため
+    式の中の乱数は実験の種を変えても同じ値にする (解く課題を変えないため)
 
     Parameters
     ----------
     settings: Mapping[str, Any]
-        名前から, 数, 入れ子のリストの表, 式の文字 (ほかの決まっている値と,
-        渡したデータを使える)
+        名前から, 数, 入れ子のリストの表, 式の文字
     given: Optional[Mapping[str, Any]] = None
         件に依らず毎回渡すデータ
     draw: int = 0
-        乱数の番号 (乱数を変えて計算し直すときだけ, 0 でない数)
+        乱数の番号 (計算し直すときだけ 0 でない数)
 
     Returns
     ----------
@@ -81,7 +79,7 @@ def table_of(name: str, item: Any) -> Any:
     Returns
     ----------
     table: Any
-        数はそのまま, リストは tensor (整数だけなら, 番号に使える整数)
+        数はそのまま, リストは tensor
 
     Raises
     ----------
@@ -182,8 +180,7 @@ def needed_trees(name: str, book: Book) -> dict[str, list]:
     """
     途中の量か状態を計算するのに要る名前と, その式を集める関数
 
-    同じ繰り返しで進める状態でも, 計算に使わないものは含めない. 記録を足した道と,
-    求める値で進める道が, 同じ回数の 1 つの繰り返しに入ることがあるため
+    同じ繰り返しで進める状態でも, 計算に使わないものは含めない
 
     Parameters
     ----------
@@ -195,8 +192,7 @@ def needed_trees(name: str, book: Book) -> dict[str, list]:
     Returns
     ----------
     trees: dict[str, list]
-        名前から, 式の構文木 (途中の量は 1 つ, 状態は始めの値と次の値, 計算しない
-        名前とモデルは空)
+        名前から, 式の構文木
     """
     trees, waiting = {}, [name]
     while waiting:
@@ -371,7 +367,7 @@ def start_of(name: str, item: Mapping, value: torch.Tensor) -> torch.Tensor:
     Raises
     ----------
     FormulaError
-        形が合わないか, 値が欠けているか, 範囲の外の場合 (文に, 直し方を入れる)
+        形が合わないか, 値が欠けているか, 範囲の外の場合
     """
     shape = tuple(shape_of(item))
     kind = torch.complex64 if item.get("complex") else (

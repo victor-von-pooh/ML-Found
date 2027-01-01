@@ -56,7 +56,7 @@ WHOLES = [
     "std(sum_at(答え, 所属, 大きさ) / 大きさ)",
     "std(答え - max_at(答え, 所属, 大きさ)[所属])",
     "std(d(sum_at(答え[src]^2 * 道, dst, 答え), 答え))",
-    # 全件の値を番号で選び, まとめる部分. 番号は, 全ての網をつなげた後の位置
+    # 全件の値を番号で選び, まとめる部分. 番号は全ての網をつなげた後の位置
     # を指す
     "std((答え - mean(答え))[src] * 道)", "std(答え[stack(src, dst)])",
     "sum(sum_at(道 - mean(道), dst, 答え)^2)", "sum(src < dst)", "max(src)",
@@ -142,7 +142,7 @@ class Rows:
         Returns
         ----------
         chosen: torch.Tensor
-            つなげた値. 番号は, つなげた後の位置を指すようにずらす
+            つなげた値. 番号はつなげた後の位置を指すようにずらす
         """
         chosen, passed = [], 0
         for number in index.tolist():
@@ -275,7 +275,7 @@ def test_mesh_reaches_smallest_area(tmp_path: Path) -> None:
     """
     縁を止めた筒の形の膜が, 面積の最も小さい形になることを確かめる関数
 
-    答えは, 縁の間に張った石けんの膜の形 (懸垂面) の面積 5.99179. 網の目は
+    答えは縁の間に張った石けんの膜の形 (懸垂面) の面積 5.99179. 網の目は
     内側に折れた平らな面なので, 少し小さくなる. 筒のままなら 6.283
 
     Parameters
@@ -473,7 +473,7 @@ def test_measures_do_not_depend_on_how_networks_are_divided() -> None:
                 found[0][formula], rel=1e-4
             ), formula
 
-    # モデルの計算を含む部分は, 全ての網をつなげずに 1 回ごとに計算する
+    # モデルの計算を含む部分は全ての網をつなげずに 1 回ごとに計算する
     parts = composition.divisions["std(passing(答え, src, dst))"].parts
     assert list(parts) == ["passing(答え, src, dst)"]
 

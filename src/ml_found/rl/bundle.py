@@ -1065,7 +1065,7 @@ def load_policy(path: Union[str, Path], model: nn.Module) -> GuardedPolicy:
     """
     方策パッケージを読み, 守りを当てて行動を返す方策を作る関数
 
-    実機での実行はツールの外. 返す方策は, 観測から行動と守りの結果を返す
+    実機での実行はツールの外. 返す方策は観測から行動と守りの結果を返す
     だけで, 環境や機械には触れない
 
     Parameters

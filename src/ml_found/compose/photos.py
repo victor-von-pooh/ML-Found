@@ -16,7 +16,7 @@ MAIN, TARGETS = "x", ("target", "y")
 
 
 class Photos(NamedTuple):
-    # known は, 式で使う名前から, 写真なら True, 数値の配列なら False. rest は, ほか
+    # known は式で使う名前から, 写真なら True, 数値の配列なら False. rest はほか
     # の値 (モデルの答えなど) が数値と分かれば False, 値の範囲から決めるなら None
     known: dict[str, bool]
     rest: Optional[bool]
@@ -156,7 +156,7 @@ def part_looks(info: Mapping, place: Path) -> dict[str, bool]:
             in listed(steps.get(name, {}), "item_steps")
         ] for name, photo in parts.items()}
 
-    # 組にした正解の配列は, 入力データとは別に書かれている
+    # 組にした正解の配列は入力データとは別に書かれている
     if info.get("kind") == "array":
         parts = {**dict.fromkeys(TARGETS, False), **parts}
 

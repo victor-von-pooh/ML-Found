@@ -295,7 +295,7 @@ def range_difference(model: nn.Module, weights: dict) -> Optional[str]:
         重みを学習したときと今の幅と真ん中を並べた文. 同じか, 調べられなけれ
         ば None
     """
-    # 連続の行動の方策は, 対数の標準偏差を持つ
+    # 連続の行動の方策は対数の標準偏差を持つ
     state = model.state_dict()
     if LOG_STD not in map(last_name, state):
         return None
@@ -320,7 +320,7 @@ def range_difference(model: nn.Module, weights: dict) -> Optional[str]:
     if len(then) == len(now) and all(map(torch.equal, then, now)):
         return None
 
-    # 幅が無いのは, 行動を広げずに学習した方策
+    # 幅が無いのは行動を広げずに学習した方策
     texts = [
         "、".join(
             f"{name} {listed([f'{value:g}' for value in values.tolist()])}"
@@ -398,7 +398,7 @@ def load_init_weights(
             f"モデルに無いファイルの重み: {listed(unused) or '無し'})。"
         )
 
-    # ファイルが省いた重みは, 元のモデルが違ってもエラーにならずに結果だけが
+    # ファイルが省いた重みは元のモデルが違ってもエラーにならずに結果だけが
     # 変わるので確認 (一部だけを別のモデルに移す使い方もあるので警告だけ)
     records = {
         target_prefix + key[len(source_prefix):]: record
@@ -419,7 +419,7 @@ def load_init_weights(
         if logger is not None:
             logger.warning(message)
 
-    # 連続の行動の方策は, 行動を広げる範囲が違うと, 元の方策と違う行動から始ま
+    # 連続の行動の方策は行動を広げる範囲が違うと, 元の方策と違う行動から始ま
     # るので警告. 範囲は今のモデルのものを使用
     difference = range_difference(model, selected)
     if difference is not None:
@@ -753,12 +753,12 @@ def read_trained_weights(path: Union[str, Path]) -> dict:
         isinstance(content.get(key), dict) for key in ("model", "omitted")
     ):
         raise ValueError(
-            f"{path} は、学習で変わった重みだけのファイル "
+            f"{path} は学習で変わった重みだけのファイル "
             f"({TRAINED_WEIGHTS_FILE}) ではないか、途中で切れて壊れている"
             "可能性があります。"
         )
 
-    # 新しい形は, 省いた重みの扱いが変わっているかもしれないので読まない
+    # 新しい形は省いた重みの扱いが変わっているかもしれないので読まない
     version = content.get("format_version")
     if version != TRAINED_WEIGHTS_VERSION:
         raise ValueError(

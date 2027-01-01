@@ -100,8 +100,8 @@ def test_channel_brightness() -> None:
 
 @pytest.mark.parametrize(("values", "words"), [
     ([0.0, 0.9], ""), ([0.3, 0.3], ""),
-    ([-0.1, 1.1], "0 から 1 をはみ出した色の値は、0 か 1 にしています。"),
-    ([-1.0, 3.0], "赤、緑、青の値は、-1 を一番暗く、3 を一番明るく描いています。"),
+    ([-0.1, 1.1], "0 から 1 をはみ出した色の値は 0 か 1 にしています。"),
+    ([-1.0, 3.0], "赤、緑、青の値は -1 を一番暗く、3 を一番明るく描いています。"),
     ([0.0, 0.9, float("nan")],
      "値にならない所 (192 か所) は黒にしています。")
 ])
@@ -149,7 +149,7 @@ def test_photo_keeps_its_brightness() -> None:
         "image は元の明るさのままです。ほかは黒が 0、白が 5 です。"
     )
 
-    # 標準化した写真は, 写真の値の範囲で描く
+    # 標準化した写真は写真の値の範囲で描く
     picture, text = joined_picture({**rows, "image": 4 * photo - 2})
     assert float(picture[0, 0, side]) == 1
     assert text.startswith("image は黒が -1.2、白が 1.6 です。ほかは")
@@ -168,7 +168,7 @@ def test_photo_keeps_its_brightness() -> None:
 ])
 def test_field_pictures(tmp_path: Path, scales: list, count: int) -> None:
     """
-    違う量の並んだ値は, チャンネルごとの段の絵で残り, 画像の色は 1 枚の絵のまま
+    違う量の並んだ値はチャンネルごとの段の絵で残り, 画像の色は 1 枚の絵のまま
     残ることを確かめる関数
 
     Parameters
@@ -203,7 +203,7 @@ def test_field_pictures(tmp_path: Path, scales: list, count: int) -> None:
              for channel in range(len(scales))]
     assert f"上から {'、'.join(names)}。" in item["caption"]
 
-    # 一番大きい値は, どのチャンネルでも元の値の段で白, 半分の段で中ほど
+    # 一番大きい値はどのチャンネルでも元の値の段で白, 半分の段で中ほど
     for row, name in enumerate(names):
         top = drawn[row * (SIDE + GAP):][:SIDE, :SIDE].max()
         assert top == pytest.approx(1 if "流れ" in name else 0.5, abs=0.02)

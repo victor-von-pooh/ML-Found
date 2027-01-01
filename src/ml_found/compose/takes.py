@@ -157,7 +157,7 @@ def rows_of(
     rows: Optional[dict]
         座標の名前から値 (データの件なら None, どちらも使わなければ空)
     index: torch.Tensor
-        件か点の番号. データの件は, 値の順に並んでいても全体を見られるように,
+        件か点の番号. データの件は値の順に並んでいても全体を見られるように,
         同じ間隔で選ぶ
     """
     if kind == DATA:
@@ -237,7 +237,7 @@ def uneven_text(
     """
     一緒に渡す値の件の数が違うことを伝える文を作る関数
 
-    渡す値は, 使うときに 1 件ずつ組にして読むので, 件の数が違うと組にできない
+    渡す値は使うときに 1 件ずつ組にして読むので, 件の数が違うと組にできない
 
     Parameters
     ----------
@@ -256,7 +256,7 @@ def uneven_text(
     if len({len(value) for value in values.values()}) < 2:
         return ""
 
-    # データか座標から作る値と, 作る数を「件数」で書いた値は, 渡した数だけ並ぶ
+    # データか座標から作る値と, 作る数を「件数」で書いた値は渡した数だけ並ぶ
     counts = [
         f"{name} は学習で 1 回に使う件数" if (
             viewer.kind(formulas[name]) in (DATA, PLACES)
@@ -265,7 +265,7 @@ def uneven_text(
         for name, value in values.items()
     ]
     text = (
-        f"takes で一緒に渡す値は、件数をそろえてください。{'、'.join(counts)}なの"
+        f"takes で一緒に渡す値は件数をそろえてください。{'、'.join(counts)}なの"
         "で、使うときに 1 件ずつ組にして渡せません。どの件にも同じ値を使うなら、その"
         "値を values から constants に移し、takes から外してください。"
     )
@@ -301,7 +301,7 @@ def handed_values(viewer: Viewer, name: str) -> tuple[Viewer, dict]:
                        torch.Generator().manual_seed(SEEN_SEED))
     before = values.pop("")
 
-    # 1 件だけ作る値は, 学習のときと同じように, ほかの値のどの件にも同じ値を使う
+    # 1 件だけ作る値は学習のときと同じように, ほかの値のどの件にも同じ値を使う
     count = max(map(len, values.values()))
     values = {key: value.expand(count, *value.shape[1:])
               if len(value) == 1 < count else value
@@ -356,7 +356,7 @@ def check_takes(viewer: Viewer, name: str) -> None:
     wrong = [key for key in use.takes if key not in usable]
     if wrong:
         raise FormulaError(
-            f"takes の {'、'.join(wrong)} は、測った値を渡せる名前ではありませ"
+            f"takes の {'、'.join(wrong)} は測った値を渡せる名前ではありませ"
             f"ん。渡せる名前: {'、'.join(usable)}。"
         )
 
@@ -367,10 +367,10 @@ def check_takes(viewer: Viewer, name: str) -> None:
     unused = [key for key in use.takes if key not in used]
     if unused:
         raise FormulaError(
-            f"takes の {'、'.join(unused)} は、この式の計算に使いません。takes か"
+            f"takes の {'、'.join(unused)} はこの式の計算に使いません。takes か"
             "ら外してください。"
         )
-    # 同じ繰り返しの値や, 同じモデルのほかの出力は, 片方だけを渡しても計算し直せ
+    # 同じ繰り返しの値や, 同じモデルのほかの出力は片方だけを渡しても計算し直せ
     # ない
     tied = [
         (key, other) for key in use.takes for part in (book.owners,
@@ -397,7 +397,7 @@ def check_takes(viewer: Viewer, name: str) -> None:
         )
     if others and composition.remake is not None:
         raise FormulaError(
-            f"計算に使う {'、'.join(others)} は、学習のスクリプトが式に渡す前に作"
+            f"計算に使う {'、'.join(others)} は学習のスクリプトが式に渡す前に作"
             "り替えているので、新しいデータでは計算できません。"
         )
     kind = viewer.kind(use.formula)
@@ -417,7 +417,7 @@ def check_takes(viewer: Viewer, name: str) -> None:
         part = Part(key, formula, viewer.kind(formula))
         if part.kind == FIXED:
             raise FormulaError(
-                f"takes の {key} は、件ごとに変わる値ではありません。takes から外"
+                f"takes の {key} は件ごとに変わる値ではありません。takes から外"
                 "してください。"
             )
         try:
@@ -430,7 +430,7 @@ def check_takes(viewer: Viewer, name: str) -> None:
             axes = "abcdefghijklm"[:value.ndim]
             turned = axes[axis] + axes.replace(axes[axis], "")
             raise FormulaError(
-                f"takes の {key} は、{axis + 1} 番目の軸に件が並んでいます。"
+                f"takes の {key} は {axis + 1} 番目の軸に件が並んでいます。"
                 f"einsum('{axes}->{turned}', {key}) を途中の量にして、件を先頭に"
                 "並べた値を渡してください。"
             )
@@ -449,7 +449,7 @@ def check_file(
     """
     途中の名前の値を, 元のデータと同じ読み方のファイルで渡せるかを確かめる関数
 
-    チャンネルの数は, 元のデータと同じか, 1 つにまとめた数にそろえられる. 画像の
+    チャンネルの数は元のデータと同じか, 1 つにまとめた数にそろえられる. 画像の
     縦と横もそろえられる. 音の長さが違うと, 前だけを切ったのか間引いたのかが形か
     らは分からず, 違う読み方をしても気付けない
 
@@ -476,7 +476,7 @@ def check_file(
     given = sorted(viewer.given())
     if source not in given:
         raise FormulaError(
-            f"takes の {key} の {source} は、データの名前ではありません。写真や音の"
+            f"takes の {key} の {source} はデータの名前ではありません。写真や音の"
             f"データの名前 ({'、'.join(given)}) を書くか、配列で渡すなら null と書"
             "いてください。"
         )
@@ -488,10 +488,10 @@ def check_file(
     ) and not value.is_complex()
     if not fits:
         raise FormulaError(
-            f"{key} の 1 件の形 {tuple(size)} は、{source} の形 {tuple(whole)} と"
-            "同じ読み方のファイルでは渡せません。渡せるのは、チャンネルの数が 1 か "
+            f"{key} の 1 件の形 {tuple(size)} は {source} の形 {tuple(whole)} と"
+            "同じ読み方のファイルでは渡せません。渡せるのはチャンネルの数が 1 か "
             f"{source} と同じで、音なら長さも {source} と同じ値です。配列で渡すと"
-            f"きは、takes を {{{key}: null}} としてください。"
+            f"きは takes を {{{key}: null}} としてください。"
         )
 
 

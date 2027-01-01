@@ -411,7 +411,7 @@ def test_unknown_constant_is_found_with_model(tmp_path: Path) -> None:
     雑音のある観測から, 方程式の値の分からない定数を求められることを確かめる
     関数
 
-    観測は, 決まっている値の式で 1 回だけ作る
+    観測は決まっている値の式で 1 回だけ作る
 
     Parameters
     ----------
@@ -511,7 +511,7 @@ def test_saddle_and_moves(tmp_path: Path) -> None:
     assert evaluation(run_dir, "measures")["rows"][0]["ずれ"] < 0.02
     assert not composer.trainer_cfg.select_best
 
-    # 向きを書かない測る式は, 値だけを残す
+    # 向きを書かない測る式は値だけを残す
     found = evaluation(run_dir, "measures")
     assert found["rows"][0]["着いた所"] == pytest.approx(1, abs=0.02)
     assert found["better"] == {"ずれ": "lower", "ずれ_baseline": "lower"}
@@ -522,7 +522,7 @@ def test_saddle_and_moves(tmp_path: Path) -> None:
     assert composer.trainer_cfg.monitor == "valid/ずれ"
     assert composer.trainer_cfg.select_best
 
-    # 1 つの式の勾配は, 決めたものだけに届く
+    # 1 つの式の勾配は決めたものだけに届く
     composition = Composition(SADDLE)
     joint = joint_of(composition, None, 0)
     losses = composition.losses(composition.scope(joint, {}))
@@ -767,7 +767,7 @@ def test_numbers_are_given_to_models(device: str) -> None:
         assert value.shape == (len(wanted), 1), text
         assert torch.allclose(value, wanted, atol=1e-6), text
 
-    # 整数の番号は, 埋め込みにそのまま渡す
+    # 整数の番号は埋め込みにそのまま渡す
     value = compute(parse_formula("code(n[0])", networks), scope)
     assert torch.equal(value, networks["code"].weight[2])
 
@@ -1003,10 +1003,10 @@ def test_final_measure_is_taken_once(tmp_path: Path) -> None:
     ({"terms": {"差": {"formula": "mean(p)", "moves": "p"}}},
      "名前を並べて書いてください (p)"),
     ({"unknowns": {**LAYOUT["unknowns"], "q": {}}},
-     "求める値「q」は、どの式を小さくしても変わらず"),
+     "求める値「q」はどの式を小さくしても変わらず"),
     ({"unknowns": {**LAYOUT["unknowns"], "q": {}},
       "measures": {"量": {"formula": "mean(q)"}}},
-     "求める値「q」は、どの式を小さくしても変わらず"),
+     "求める値「q」はどの式を小さくしても変わらず"),
     ({"unknowns": {**LAYOUT["unknowns"], "q": {}},
       "terms": {"差": {"formula": "mean(p) + mean(q)", "moves": ["p"]}}},
      "moves にも名前を足して"),
@@ -1018,7 +1018,7 @@ def test_final_measure_is_taken_once(tmp_path: Path) -> None:
     ({"terms": {"差": {"formula": "3 * 2"}}}, "動かしても変わらない"),
     ({"terms": {"差": {"formula": "mean(log(0 * p))"}}}, "有限の数になりません"),
     ({"terms": {"差": {"formula": "mean(p)", "moves": ["q"]}}},
-     "動かすもの q は、モデルにも求める値にもありません"),
+     "動かすもの q はモデルにも求める値にもありません"),
     ({"terms": {"差": {"formula": "mean(p) + (min(p) > 0)"}}},
      "他の計算を混ぜています"),
     ({"values": {"a": "b + 1", "b": "a + 1"},
@@ -1030,9 +1030,9 @@ def test_final_measure_is_taken_once(tmp_path: Path) -> None:
     ({"constants": {"step": 1}}, "いつでも使える名前"),
     ({"constants": {"progress": 1}}, "いつでも使える名前"),
     ({"constants": {"a": "2 * progress"}},
-     "「a」の式: progress (学習の進み具合) は、決まっている値や"),
+     "「a」の式: progress (学習の進み具合) は決まっている値や"),
     ({"unknowns": {"p": {"shape": [8, 2], "start": "progress"}}},
-     "「p」の始めの値: progress (学習の進み具合) は、決まっている値や"),
+     "「p」の始めの値: progress (学習の進み具合) は決まっている値や"),
     ({"terms": {"差": {"formula": "mean(p) / progress"}}},
      "有限の数になりません (progress が 0 のとき)"),
     ({"terms": {"差": {"formula": "mean(p[int(8 * progress)])"}}},
@@ -1149,7 +1149,7 @@ INSIDE = {
 
 
 @pytest.mark.parametrize(("text", "plain"), [
-    # 1 歩分の値は, 繰り返しの中と同じ形のまま使う
+    # 1 歩分の値は繰り返しの中と同じ形のまま使う
     ("at(out, x=xv, w=w[-1])", "tanh(xv @ w[-1]) @ v"),
     ("at(fit, w=w[2])", "mean((tanh(x @ w[2]) @ v - y[:, 0])^2)"),
     ("at(out, w=0.5)", "tanh(x @ (0.5 + 0 * s)) @ v"),
@@ -1168,7 +1168,7 @@ INSIDE = {
     # 別の繰り返しの歩を選んでも, w は 1 歩分の値になる
     ("at(total[-1], w=w[-1])", "sum(w[-1]) + 2"),
     # 全ての歩の値を渡すか, w の歩の番号を選ぶ式では, 全ての歩の値になる. 番号
-    # は, w から計算した値に付けていてもよい
+    # は w から計算した値に付けていてもよい
     ("at(z, w=2 * w)", "x @ (2 * w)"), ("at(last, w=2 * w)", "2 * last"),
     ("at(last, w=s)", "x @ s"), ("at(q[-1], w=s)", "s + 2 * mean(s)"),
     ("at(z[-1], w=s)", "x @ s"), ("at(late, w=s)", "x @ s"),
@@ -1218,13 +1218,13 @@ def test_states_are_replaced_by_one_step(text: str, plain: str) -> None:
 
 @pytest.mark.parametrize(("text", "part"), [
     ("at(out, w=x)", "1 つの数か、1 × 4 の形の値を渡してください。"),
-    # 1 歩だけの並びは, 全ての歩の数だけ並べると合計が倍になる
+    # 1 歩だけの並びは全ての歩の数だけ並べると合計が倍になる
     ("at(out, w=w[-1:])",
-     "at の w= に渡した値は、1 歩だけの並び (1 × 1 × 4) です。1 歩分の値は、"
+     "at の w= に渡した値は 1 歩だけの並び (1 × 1 × 4) です。1 歩分の値は "
      "w[-1:] でなく w[-1] のように、番号を 1 つ書いて選んでください。"),
     # 歩の番号を選ぶ所と選ばない所が, 1 つの at にある. 途中の量の中も調べて,
     # at の中に書いた名前で伝える (mixed のように 1 つの量の中に両方があると
-    # きは, その量の式に書いた名前)
+    # きはその量の式に書いた名前)
     *((f"at({formula}, w={value})",
        f"at で w を 1 歩分の値に替える式に、歩の番号を選ぶ {pick} と、番号を選"
        f"ばない {plain} の両方があります。別の at に分けて書いてください。例: "
@@ -1245,7 +1245,7 @@ def test_states_are_replaced_by_one_step(text: str, plain: str) -> None:
      "のように 1 歩分の値も渡すか、w を使う所を at の外に書いてください。"),
     # 歩の番号の渡し忘れと, 番号でない値
     ("at(paced, w=w[-1])",
-     "「pace」の式: step は、繰り返しの中だけで使う歩の番号 (0 から) です。"
+     "「pace」の式: step は繰り返しの中だけで使う歩の番号 (0 から) です。"
      "繰り返しの外では、at(…, step=0) のように番号を渡してください。"),
     *((f"at(pace, step={value})",
        "at の step= には、歩の番号を 0 以上の整数 1 つで書いてください。")
@@ -1379,7 +1379,7 @@ def test_outputs_of_model_are_drawn_by_name(
               for index in range(2)]
     assert titles == [f"学んだ {first} の値", f"学んだ {second} の値"]
 
-    # 図の値は, 式の中の値と同じ
+    # 図の値は式の中の値と同じ
     rows = evaluation(run_dir, "field_flow_1")["rows"]
     composer.model.eval()
     scope = composer.composition.scope(
@@ -1539,7 +1539,7 @@ def test_strength_stays_low_after_conditions_are_met(
 
 def test_gradient_limit_follows_other_terms(tmp_path: Path) -> None:
     """
-    勾配を割る大きさと, 割った後のノルムの上限は, 条件ごとの乗数を使う課題だけ
+    勾配を割る大きさと, 割った後のノルムの上限は条件ごとの乗数を使う課題だけ
     で決め, 小さくする式に何倍を掛けても上限が同じになることを確かめる関数. 書
     いた上限と LBFGS は変えず, 決めた上限は config に残さない
 
@@ -1559,7 +1559,7 @@ def test_gradient_limit_follows_other_terms(tmp_path: Path) -> None:
         f"(1 - progress) * ({SHARING['terms']['費用']['formula']})"
     )
     free["terms"] = {"費用": SHARING["terms"]["費用"]}
-    # 費用の勾配のノルムは, 範囲を -1 から 1 に直した値で 3.12 から 3.30
+    # 費用の勾配のノルムは範囲を -1 から 1 に直した値で 3.12 から 3.30
     unit = learn(tmp_path / "基準", SHARING, epochs=1)[0].unit
     limit = pytest.approx(3.2 / unit, rel=0.03)
     cases = {
@@ -1959,8 +1959,8 @@ def test_formulas_are_tried_with_real_counts(change: dict, part: str) -> None:
       for name, text in (("norm1", "norm1(n)"), ("norm1", "norm1(n[0])"),
                          ("wide", "wide(n[0])"))),
     ({"models": {"norm1": {}}, "values": {"強さ": "norm1(0) * w"}},
-     ["「強さ」の式: 「norm1(0)」を計算できません。BatchNorm のあるモデルは、"
-      "1 件だけでは計算できません。1 か所での値は、at(u, x=0) のように書いて"
+     ["「強さ」の式: 「norm1(0)」を計算できません。BatchNorm のあるモデルは "
+      "1 件だけでは計算できません。1 か所での値は at(u, x=0) のように書いて"
       "ください。"]),
     *(({"models": {name: {}}, "values": {"強さ": f"{text} * w"}},
        [f"「強さ」の式: 「{text}」を計算できません (w の形は 4)。並び (形は "
@@ -2135,7 +2135,7 @@ def test_correct_zero_slopes_are_computed(
         if formula == text:
             errors, notes = zero_slopes(composition, [])
             assert errors == [] and len(notes) == 1
-            assert "は、0 として計算します (" in notes[0]
+            assert "は 0 として計算します (" in notes[0]
     assert found[0] == pytest.approx(found[1])
 
 
@@ -2159,7 +2159,7 @@ def test_correct_zero_slopes_are_computed(
      "「式」の式: r は t と x から計算した値なので、d(x, r) は求められません。"
      "t と x での微分を使って書いてください。"),
     ("d(u, r) + u = 1", {"r": "2 * x"}, "r は x から計算した値なので"),
-    # データの列は, 傾きが 0 とは限らない
+    # データの列は傾きが 0 とは限らない
     ("d(y, x) * d(u, x) + u = 1", {},
      "「式」の式: d(y, x) は求められません。y はデータの列なので、x によってど"
      "う変わるかが分かりません。x も y と同じデータの列にして、u(x) = y のよう"
@@ -2226,13 +2226,13 @@ def test_zero_slope_is_told_in_the_result(tmp_path: Path) -> None:
             "formula": "d(k, x) * d(u, x) + k * d(u, x, x) = -1"
         }}, "points": 16, "check_points": 16
     }
-    with pytest.warns(UserWarning, match="「つり合い」の式の d.k, x. は、0"):
+    with pytest.warns(UserWarning, match="「つり合い」の式の d.k, x. は 0"):
         composer, run_dir = learn(tmp_path, definition, rate=5e-2, epochs=20)
     peak = float(composer.model.unknowns.actual()["a"].detach())
     assert peak == pytest.approx(0.25, abs=1e-3)
     found = next(item for item in load_evaluations(run_dir)
                  if item["name"] == "terms")
-    assert "d(k, x) は、0 として計算します (k は x に依らない値です)" in (
+    assert "d(k, x) は 0 として計算します (k は x に依らない値です)" in (
         found["description"]
     )
 
@@ -2329,12 +2329,12 @@ def test_check_leaves_model_and_random_numbers() -> None:
 
 
 @pytest.mark.parametrize(("models", "moves", "part"), [
-    ({"u": {}, "w": {}}, None, "モデル「w」は、どの式を小さくしても変わらず"),
+    ({"u": {}, "w": {}}, None, "モデル「w」はどの式を小さくしても変わらず"),
     ({"u": {}, "w": {"frozen": True}}, None,
-     "モデル「w」は、どの式にも出てきません"),
+     "モデル「w」はどの式にも出てきません"),
     ({"u": {}, "w": {"follows": "u"}}, None,
-     "モデル「w」は、どの式にも出てきません"),
-    ({"u": {}, "w": {"follows": "u", "rate": 2}}, None, "rate は、0 より"),
+     "モデル「w」はどの式にも出てきません"),
+    ({"u": {}, "w": {"follows": "u", "rate": 2}}, None, "rate は 0 より"),
     ({"u": {"frozen": True}, "w": {"follows": "u"}}, None,
      "u は固定したモデルなので"),
     ({"u": {}, "w": {"frozen": True}}, ["u", "w"], "moves から消して"),
@@ -2594,7 +2594,7 @@ def test_progress_moves_from_zero_to_one(
     monkeypatch.setattr(Composition, "scope", recorded)
     composer, run_dir = learn(tmp_path / "whole", definition, epochs=4,
                               accumulate_grad_batches=2)
-    # 5 回の値を 2 回ずつ貯めるので, 1 エポックの更新は 3 回. 前の値は, 学習の
+    # 5 回の値を 2 回ずつ貯めるので, 1 エポックの更新は 3 回. 前の値は学習の
     # 前の確認で使ったもの
     training = [value for value in seen if value < 1]
     assert composer.global_step == 12

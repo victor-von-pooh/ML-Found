@@ -2951,7 +2951,7 @@ def test_eval_train(tmp_path: Path) -> None:
         for phase, training, grad in phases if phase == "train_eval"
     )
 
-    # 最後のエポックの値は, 学習後のモデルで学習用データを評価した値
+    # 最後のエポックの値は学習後のモデルで学習用データを評価した値
     trainer.model.eval()
     with torch.no_grad():
         x, y = next(iter(make_loader(batch_size=64)))

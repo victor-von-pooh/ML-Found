@@ -278,7 +278,7 @@ def test_forms_are_saved(tmp_path: Path) -> None:
         assert (f"x が -1 から 1、y が -1 から 1 の範囲を、軸 1 つにつき {cells}"
                 " に分けて") in item["caption"]
         assert note in item["caption"]
-        # 中を塗るのは, 比べる式だけ
+        # 中を塗るのは比べる式だけ
         pixels = np.asarray(Image.open(path).convert("RGB")).reshape(-1, 3)
         blue = (pixels[:, 2] > pixels[:, 0].astype(int) + 60).mean()
         assert (blue > 0.1) == (index < 4)
@@ -286,7 +286,7 @@ def test_forms_are_saved(tmp_path: Path) -> None:
 
 def test_arrays_keep_their_direction(tmp_path: Path) -> None:
     """
-    配列の形は, 画像として見たときと同じ向きで, 1 マスの大きさのとおりになること
+    配列の形は画像として見たときと同じ向きで, 1 マスの大きさのとおりになること
     を確認する関数
 
     Parameters
@@ -329,7 +329,7 @@ def test_arrays_keep_their_direction(tmp_path: Path) -> None:
             "0 から 10 です。") in caption
     item, path = sample(run_dir, "use_2_dxf")
     assert read_dxf(path).bounds() == pytest.approx([3, 4, 26, 18])
-    assert ("つながっていない 2 個の形に分かれています (一番大きな形は、面積の "
+    assert ("つながっていない 2 個の形に分かれています (一番大きな形は面積の "
             "97.9%)。") in item["caption"]
     assert read_dxf(sample(run_dir, "use_3_dxf")[1]).area() == pytest.approx(
         23.5
@@ -373,8 +373,8 @@ def test_models_make_outlines(
     assert read_dxf(path).area() == pytest.approx(12 * 20)
     assert "テスト用の 4 件目" in item["caption"]
     caption = sample(run_dir, "use_1_1")[0]["caption"]
-    assert "テスト用の 2 件目は、条件を満たすマスがありません" in caption
-    assert "テスト用の 3 件目は、全てのマスが条件を満たすので" in caption
+    assert "テスト用の 2 件目は条件を満たすマスがありません" in caption
+    assert "テスト用の 3 件目は全てのマスが条件を満たすので" in caption
 
 
 @pytest.mark.parametrize("use, words", [
@@ -453,7 +453,7 @@ def test_numbered_areas(tmp_path: Path, numbers: tuple) -> None:
         item, path = sample(run_dir, f"use_{index}_dxf")
         drawing = read_dxf(path)
         assert all(drawing.closed)
-        # 境目は, 番号の替わる 2 つの点の真ん中になる
+        # 境目は番号の替わる 2 つの点の真ん中になる
         assert drawing.area() == pytest.approx(area, abs=2 * 2 / FLAT_CELLS)
         caption = sample(run_dir, f"use_{index}")[0]["caption"]
         assert ("値が等しい所を、中を塗った形にしています" in caption) == (
@@ -516,7 +516,7 @@ def test_large_values_are_not_numbers(tmp_path: Path) -> None:
     None
     """
     # f は原点からの距離から 0.6 を引いた値. どの式も半径 0.8 の円になる. 外側を 0
-    # にした式は, 0 に変わる半径 0.9 の縁にも線が引かれる
+    # にした式は 0 に変わる半径 0.9 の縁にも線が引かれる
     run_dir = learn(tmp_path, shaped({
         "応力": "200000000000 * f(x, y) == 40000000000",
         "差の小さい応力": "100000000 + 10000 * f(x, y) == 100002000",
@@ -540,7 +540,7 @@ def test_large_values_are_not_numbers(tmp_path: Path) -> None:
 
 def test_hidden_cells() -> None:
     """
-    番号の境目のマスを先に選び, 残りは, 角が全て中か全て外のマスから選ぶことを
+    番号の境目のマスを先に選び, 残りは角が全て中か全て外のマスから選ぶことを
     確認する関数. 値にならない点の周りは選ばない
 
     Parameters

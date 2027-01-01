@@ -1,6 +1,6 @@
 # 値を直接求める課題で, 学習の後の値を LBFGS で仕上げる部分. 値ごとの効き方が大きく
 # 違う課題では, Adam は一番良い値の手前で止まり, エポックや学習率を増やしても届か
-# ないことがある. LBFGS は, 前に動いたときの勾配の変わり方から, 効き方の違いを見積
+# ないことがある. LBFGS は前に動いたときの勾配の変わり方から, 効き方の違いを見積
 # もって動く. 条件を前より破らずに良くなったときだけ, 仕上げた値を答えにする
 from collections import deque
 from functools import partial
@@ -92,8 +92,8 @@ class Finish(NamedTuple):
 
 
 class Line(NamedTuple):
-    # 名前ごとの値を 1 本の実数の並びにしたもの. shapes は, 名前から, 元の形 (複
-    # 素数は, 実部と虚部を並べた軸を最後に足した形) と, 複素数か
+    # 名前ごとの値を 1 本の実数の並びにしたもの. shapes は名前から, 元の形 (複
+    # 素数は実部と虚部を並べた軸を最後に足した形) と, 複素数か
     shapes: dict
     flat: torch.Tensor
     low: torch.Tensor
@@ -871,7 +871,7 @@ def finish_values(composer: "Composer", data: Iterable[str]) -> Finish:
 
     # 乗数を直しながら, 値がもう動かなくなるまで小さくする
     composer.logger.info(
-        "学習した値を LBFGS で仕上げています。式の計算は、多くても "
+        "学習した値を LBFGS で仕上げています。式の計算は多くても "
         f"{finisher.most:,} 回です。"
     )
     flat, pairs = finisher.begin, deque(maxlen=MEMORY)
@@ -927,6 +927,6 @@ def finish_text(before: Worth, after: Worth) -> str:
         text += "。" if after.goal < before.goal else (
             "が、守る条件を破った量は小さくなりました。"
         )
-    text += "学習の曲線は、仕上げる前の値です。"
+    text += "学習の曲線は仕上げる前の値です。"
 
     return text

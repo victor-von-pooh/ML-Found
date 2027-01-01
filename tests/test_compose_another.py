@@ -12,7 +12,7 @@ from ml_found.compose import composer as composing
 from ml_found.compose.finishing import Finisher
 
 TOLD = "渡したデータだけでは 1 つに決まりません"
-KEPT = "データから決まっているのは、"
+KEPT = "データから決まっているのは "
 
 # 測った長さと, 誤差の付いた 2.5 倍の値
 LENGTH = torch.linspace(0.2, 2, 12)
@@ -122,7 +122,7 @@ def test_undecided_pair_is_told(
     text, table = told(run_dir), evaluation(run_dir, "another")
     assert TOLD in text and KEPT in text
 
-    # 決まっている量は, 名前の順がどちらでもよい
+    # 決まっている量は名前の順がどちらでもよい
     found = float(text.split(KEPT)[1].split(" = ")[1].split(" ")[0])
     assert found == pytest.approx(value, abs=0.02) or (
         found == pytest.approx({"比": 1 / value, "差": -value}.get(name, value),
@@ -242,7 +242,7 @@ DECIDED = {
     # 測った長さから計算した費用も, 決めた数に近づけるだけなら測定ではない
     "測った長さの費用": {**problem("a", "a", "b"), "terms": {
         "費用": {"formula": "(sum(長さ) * a + sum(長さ) * b - 40)^2"}}},
-    # 順番を選ぶ課題は, 試しながら探す
+    # 順番を選ぶ課題は試しながら探す
     "番号": {
         "unknowns": {"番": {"shape": [2], "choice": 3}},
         "constants": {"倍": [1.0, 2.5, 4.0]},
@@ -297,7 +297,7 @@ def many_rows(count: int, noise: float) -> dict:
     return given
 
 
-# 件数が多ければ, 誤差が大きくても値は決まる. 重み b の標準誤差は, 誤差を件数の
+# 件数が多ければ, 誤差が大きくても値は決まる. 重み b の標準誤差は誤差を件数の
 # 平方根で割った大きさ. 200 件だけは標準誤差が 0.14 になり, 範囲の 1 割 (0.1)
 # ずらした答えもデータに合う
 @pytest.mark.parametrize("form", ["mse(a * x + b * z, y)",
@@ -484,7 +484,7 @@ def test_same_uses_are_told_as_usable(
     rows = evaluation(run_dir, "another")["rows"]
     count = len(rows)
     assert count > part.SHOWN + 1
-    assert f"など {count} 個 は、" in text
+    assert f"など {count} 個 は" in text
     assert f"残りの {count - 1} 個も合わせて変えれば" in text
     assert {(row["kind"], row["usable"]) for row in rows} == {
         (part.LOOSE, usable)

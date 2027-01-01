@@ -91,7 +91,7 @@ def held_of(
     texts = holding.hold_terms(composition, joint, loaders["train"],
                                data or {}, 0, updates)
     assert joint.holds is None or any(
-        f"守る条件の {'、'.join(joint.holds.names)} は、学習しながら、" in text
+        f"守る条件の {'、'.join(joint.holds.names)} は学習しながら、" in text
         for text in texts
     )
 
@@ -114,9 +114,9 @@ def test_ends_are_kept_beside_goal(tmp_path: Path) -> None:
     # 最後の時点を残し, 読み方を伝える
     assert not composer.trainer_cfg.select_best
     log = (run_dir / "train.log").read_text(encoding="utf-8")
-    assert "守る条件の 左、右 は、学習しながら" in log
+    assert "守る条件の 左、右 は学習しながら" in log
     described = evaluation(run_dir, "terms")["description"]
-    assert "守る条件の 左、右 は、学習しながら強さを決めました" in described
+    assert "守る条件の 左、右 は学習しながら強さを決めました" in described
     assert "学習しながら" not in evaluation(even_dir, "terms")["description"]
 
 
@@ -177,7 +177,7 @@ def test_rate_gap_is_kept_with_data(tmp_path: Path) -> None:
 def test_law_does_not_stop_fitting(tmp_path: Path) -> None:
     """
     測った温度に合わせながら, 冷め方の式も守る課題では, 条件と小さくする式が競い
-    合わない. 条件は, 両方が同じ速さで縮む強さまでしか上げず, 冷める速さが求まる
+    合わない. 条件は両方が同じ速さで縮む強さまでしか上げず, 冷める速さが求まる
     """
     times = torch.linspace(0, 5, 40)[:, None]
     noise = 0.02 * torch.sin(37 * times)
@@ -251,7 +251,7 @@ def pair_of(**sizes: float) -> dict:
 
 def test_strength_follows_own_side() -> None:
     """
-    動かすものが別の 2 つの組を一緒に書いても, 組の強さは, その組だけを書いたと
+    動かすものが別の 2 つの組を一緒に書いても, 組の強さはその組だけを書いたと
     きと同じように決まる
     """
     sizes = {"u": 1, "v": 1000}
@@ -264,7 +264,7 @@ def test_strength_follows_own_side() -> None:
         alone, = held_of(pair_of(**{name: size})).holds.parts
         assert hold.strength == alone.strength and hold.pace == alone.pace
 
-    # 設計の側の強さは, まねるモデルを学習しない課題と同じ (モデルを動かす力は入
+    # 設計の側の強さはまねるモデルを学習しない課題と同じ (モデルを動かす力は入
     # れない)
     fixed = {**DESIGN, "models": {"u": {"inputs": ["x"], "frozen": True}},
              "terms": {name: {"formula": DESIGN["terms"][name]["formula"]}
@@ -282,7 +282,7 @@ def test_goal_is_watched_by_side(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    小さくする式の値の動きは, 学習しながら組ごとに記録し, その組の条件だけに渡す
+    小さくする式の値の動きは学習しながら組ごとに記録し, その組の条件だけに渡す
     """
     spans = []
     monkeypatch.setattr(holding.Hold, "update", lambda hold, goal, span, *_:
@@ -295,7 +295,7 @@ def test_goal_is_watched_by_side(
 
 
 @pytest.mark.parametrize("terms, sides", [
-    # 設計 s がまねたモデル u を見る. 動かすものを書かない式は, 使うものを動かす
+    # 設計 s がまねたモデル u を見る. 動かすものを書かない式は使うものを動かす
     ({"まねる": ("mean((u - x)^2)", "u"), "重さ": ("s^2", "s"),
       "上限": ("at(u, x=s) <= 1", "s")},
      {"u": ["まねる"], "s": ["重さ", "上限"]}),
@@ -316,7 +316,7 @@ def test_goal_is_watched_by_side(
       "上限": ("at(u, x=s) <= 1", "s")}, {}),
     ({"一": ("mean((u - s)^2)", "u"), "二": ("mean((v - u)^2)", "v"),
       "三": ("(s - at(v, x=0))^2", "s")}, {}),
-    # 追いかけるモデル w は, 相手の u と一緒に動く
+    # 追いかけるモデル w は相手の u と一緒に動く
     ({"良さ": ("mean((u - v)^2)", "u"), "方策": ("-mean(w * v)", "v")}, {}),
     # 使うものの一部だけを動かす式は, 合計の勾配の向きに動かない
     ({"一": ("mean((u - s)^2)", "u"), "二": ("mean(u^2) + s^2", None)}, {})
@@ -452,12 +452,12 @@ def test_light_goal_does_not_need_stronger_conditions(tmp_path: Path) -> None:
     assert composer.model.holds is None
     assert solution(run_dir)["k"] == pytest.approx([0.6], abs=0.03)
     log = (run_dir / "train.log").read_text(encoding="utf-8")
-    assert "合う、冷める は、小さくする式よりずっと強く効くので" in log
+    assert "合う、冷める は小さくする式よりずっと強く効くので" in log
 
 
 def test_only_light_goal_leaves_strength() -> None:
     """
-    強さを変えないのは, 小さな係数を自分で書き, 重み 1 の条件がずっと強く効く課
+    強さを変えないのは小さな係数を自分で書き, 重み 1 の条件がずっと強く効く課
     題だけ. 条件の値の単位が大きいだけの課題や, 係数が小さくても条件と競う課題,
     測った値に合わせる式のある課題では, 強さを決める
     """
@@ -552,7 +552,7 @@ def test_short_learning_keeps_weight(tmp_path: Path) -> None:
 def test_limit_of_each_row_is_kept(tmp_path: Path, added: float) -> None:
     """
     データの件ごとの不等式が守られる. 小さくする式に決まった数を足しても変わらな
-    い. 作る量は, 必要な量をどの件でも下回らない中で一番小さくなる
+    い. 作る量は必要な量をどの件でも下回らない中で一番小さくなる
     """
     x = torch.linspace(0, 1, 200)[:, None]
     data = {"x": x, "必要": 0.5 + x}
@@ -591,7 +591,7 @@ def test_limit_is_kept_beside_measured_values(tmp_path: Path) -> None:
     row, = evaluation(run_dir, "measures")["rows"]
     assert row["平均の値"] == pytest.approx(1, abs=0.05)
     log = (run_dir / "train.log").read_text(encoding="utf-8")
-    assert "合わせる は、1 件ごとにデータと等しくする式なので" in log
+    assert "合わせる は 1 件ごとにデータと等しくする式なので" in log
 
 
 def test_kinds_of_conditions() -> None:
@@ -646,7 +646,7 @@ def test_measuring_changes_nothing() -> None:
 
 def test_start_is_ratio_of_pulls() -> None:
     """
-    始めの強さは, 比べる値の大きさだけ破ったときの力が, 小さくする式の力の決め
+    始めの強さは比べる値の大きさだけ破ったときの力が, 小さくする式の力の決め
     た割合になる強さ. 直線 u = w x + b では手で計算できる
     """
     line = nn.Linear(1, 1)
@@ -659,7 +659,7 @@ def test_start_is_ratio_of_pulls() -> None:
                   "端": {"formula": "u(2) = -3"},
                   "無し": {"formula": "0 * u(0) = 0"}}, "points": 8
     }, {"u": line})
-    # 小さくする式の勾配は 3. 条件は, 左の 5 と右の 3 の大きさの合計が 8, 勾配
+    # 小さくする式の勾配は 3. 条件は左の 5 と右の 3 の大きさの合計が 8, 勾配
     # のノルムが (2, 1) の長さ
     held, plain = joint.holds.parts
     assert float(held.strength) == pytest.approx(
@@ -805,7 +805,7 @@ def test_fixed_part_of_goal_does_not_matter(added: float) -> None:
 def test_start_is_not_replaced(tmp_path: Path) -> None:
     """
     引き直す乱数を使う条件の強さを学習しながら決める課題では, 無作為に試した中
-    で最も良い解から始めない. その解は, 条件を余裕を持って守る所に偏る
+    で最も良い解から始めない. その解は条件を余裕を持って守る所に偏る
     """
     composer, run_dir = learn(tmp_path, {
         "unknowns": {"x": {"low": 0, "high": 10}},
@@ -821,7 +821,7 @@ def test_start_is_not_replaced(tmp_path: Path) -> None:
 
 def test_waves_follow_smooth_pull() -> None:
     """
-    範囲の点ごとの条件の乗数は, 1 回ごとに違う点で計算しても, 座標の滑らかな関
+    範囲の点ごとの条件の乗数は 1 回ごとに違う点で計算しても, 座標の滑らかな関
     数に落ち着く. <= の条件では負にならない
     """
     waves = holding.Waves({"x": {"low": 1, "high": 3, "size": 1}})
@@ -844,7 +844,7 @@ def test_waves_follow_smooth_pull() -> None:
 
 def test_waves_start_from_gentle_ones() -> None:
     """
-    足し合わせる余弦は, 緩やかな波から順に, 決めた数だけ並べる
+    足し合わせる余弦は緩やかな波から順に, 決めた数だけ並べる
     """
     assert holding.gentle_waves(2)[:6] == [
         [0, 0], [1, 0], [0, 1], [2, 0], [1, 1], [0, 2]

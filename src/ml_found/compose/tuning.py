@@ -402,7 +402,7 @@ def merged_lora(name: str, network: nn.Module) -> nn.Module:
     if any(param.dtype in HALVES for layer in lora_layers(network)
            for param in layer.get_base_layer().parameters()):
         raise FormulaError(
-            f"モデル {name} の重みは、半分の精度 (float16 か bfloat16) で配られて"
+            f"モデル {name} の重みは半分の精度 (float16 か bfloat16) で配られて"
             "います。LoRA で学習した分を元の重みに足し込むと、丸めで値が変わるの"
             "で、新しいデータでは計算できません。"
         )
@@ -488,7 +488,7 @@ def save_memory(name: str, network: nn.Module) -> None:
         )
     except ValueError as error:
         raise FormulaError(
-            f"モデル {name} は、gradient checkpointing に対応していません。"
+            f"モデル {name} は gradient checkpointing に対応していません。"
             "models の行から checkpointing を消してください。"
         ) from error
 
@@ -581,7 +581,7 @@ def tuning_errors(models: Mapping[str, Optional[Mapping]]) -> list[str]:
         if lora_given(leader):
             errors.append(
                 f"モデル {name} が追いかける {item['follows']} には、lora を"
-                "書けません。追いかけるモデルは、全ての重みの形が同じでないと"
+                "書けません。追いかけるモデルは全ての重みの形が同じでないと"
                 "いけないためです。"
             )
         clash = [key for key in ("frozen", "follows") if item.get(key)]
@@ -611,7 +611,7 @@ def tuning_errors(models: Mapping[str, Optional[Mapping]]) -> list[str]:
             )
         elif not turned_off(item.get("lora")) or extra:
             errors.append(
-                f"モデル {name} は、{owner} を調整の前の状態で呼ぶものです。"
+                f"モデル {name} は {owner} を調整の前の状態で呼ぶものです。"
                 f"{{of: {owner}, lora: off}} と書いてください (ほかに書けるのは "
                 "inputs と outputs です)。"
             )

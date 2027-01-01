@@ -205,7 +205,7 @@ class Composer(Trainer):
             self.logger.info("再開元は条件ごとの重みを自動で決めていないので、"
                              "重み 1 のまま続けます。")
         elif weights != now:
-            self.logger.info("条件ごとの重みは、測り直さずに再開元の値を使いま"
+            self.logger.info("条件ごとの重みは測り直さずに再開元の値を使いま"
                              f"す: {weights_text(weights)}")
 
     def resume_model(self, weights: dict) -> None:
@@ -232,7 +232,7 @@ class Composer(Trainer):
                and key.removesuffix("value") + "base" not in weights
                for key in weights):
             raise ValueError(
-                "再開元は、守る条件の強さの決め方が今と違う、前の ML-Found で"
+                "再開元は守る条件の強さの決め方が今と違う、前の ML-Found で"
                 "保存したものなので、続きから学習できません。"
                 "trainer.resume_from を外して、始めから学習してください。"
             )
@@ -344,7 +344,7 @@ class Composer(Trainer):
             self.logger.info(
                 "更新のたびに乱数を引き直す課題なので、検証の値がたまたま良かった"
                 "途中の時点ではなく、最後の時点を答えにします。途中の時点を使うと"
-                "きは、config の trainer.monitor に valid/loss と書いてください。"
+                "きは config の trainer.monitor に valid/loss と書いてください。"
             )
         super(Composer, self).finish(elapsed_time)
 
@@ -722,7 +722,7 @@ def totals_of(
     """
     1 つの分割で, 式の値と, 破った量の最大を計算する関数
 
-    小さくする式と満たす式の値は, 学習と同じ件数ずつ計算した値の平均. 測る式
+    小さくする式と満たす式の値は学習と同じ件数ずつ計算した値の平均. 測る式
     は全件で計算
 
     Parameters
@@ -849,7 +849,7 @@ def best_trial(
                 cost += term.weight * float(found[name].detach())
             else:
                 broken += float(found[name].detach())
-        # 計算できない値は, どの解よりも悪いとみなす
+        # 計算できない値はどの解よりも悪いとみなす
         if math.isnan(broken) or math.isnan(cost):
             broken, cost = math.inf, math.inf
         if best is None or (broken, cost) < best:
@@ -925,7 +925,7 @@ def begin_from(
         始めの値を替えたか. 始めの値を書いた課題では, 書いた所から始める. 動か
         すものを式ごとに分けた課題と stop を使う課題では, 式の合計で選んだ解が
         良いとは限らないので替えない. 条件ごとの乗数を使う課題と, 条件の強さを
-        学習しながら決める課題でも替えない. 選んだ解は, 条件を余裕を持って守る
+        学習しながら決める課題でも替えない. 選んだ解は条件を余裕を持って守る
         所に偏り, 条件の境目にある答えと別の谷に入りやすい
     """
     unknowns = joint.unknowns
@@ -964,7 +964,7 @@ def begin_text(composition: Composition, count: int) -> str:
     """
     starts = int(composition.settings["starts"])
     whose = f"{starts:,} 組のうち 1 組" if composition.several else "学習"
-    text = f"{whose}は、無作為に {count:,} 回試した中で最も良い解から"
+    text = f"{whose}は無作為に {count:,} 回試した中で最も良い解から"
 
     return text
 
@@ -1034,7 +1034,7 @@ def train_composition(
         名前ごとのモデル (求める値だけの課題では無し)
     tensors: Optional[Mapping[str, Mapping]] = None
         分割の名前から, 名前を付けたデータ (tensor か, Batches に書いた入れ
-        物. sequences の行で使う列は, 長さの違う並びのリストでよい)
+        物. sequences の行で使う列は長さの違う並びのリストでよい)
     given: Optional[Mapping] = None
         件に依らず毎回渡すデータ (距離の表, 観測した点など)
     remake: Optional[Remake] = None
@@ -1045,7 +1045,7 @@ def train_composition(
         使う値の表に並べる, 行の名前. uses の rows に書く種類 (頂点, 辺など)
         から, 列の見出しと, 上の行から順の名前の並び. tensors を渡す課題では,
         その外側に分割の名前を付ける. 例: {"test": {"頂点": {"交差点の名前":
-        ["駅前", "市役所前"]}}}. 1 件が何行かになるデータの名前は, 件の順につ
+        ["駅前", "市役所前"]}}}. 1 件が何行かになるデータの名前は件の順につ
         なげた 1 つの並びで渡す
     sample_rates: Optional[Mapping[str, int]] = None
         音のデータの名前から, サンプリング周波数. 渡すと, 使う値のうち, サンプル数が音
@@ -1073,7 +1073,7 @@ def train_composition(
     if errors:
         raise ValueError("\n".join(errors))
 
-    # 学ぶものの無い課題は, 書いた計算をそのまま行う
+    # 学ぶものの無い課題は書いた計算をそのまま行う
     if composition.calculated:
         from ml_found.compose.calculator import calculate_composition
 
@@ -1087,13 +1087,13 @@ def train_composition(
     # きの決まりは渡されたままのものから決める
     source = Source(definition, networks, tensors, given, remake)
 
-    # 0 として進める微分は, 学習の記録と結果の説明に残す
+    # 0 として進める微分は学習の記録と結果の説明に残す
     notes = zero_slopes(composition, data_names(tensors))[1]
     for note in notes:
         experiment.logger.warning(note)
         warnings.warn(note, stacklevel=2)
 
-    # 式を求める課題, 順番や整数を求める課題, search を書いた課題は, 勾配を使わ
+    # 式を求める課題, 順番や整数を求める課題, search を書いた課題は勾配を使わ
     # ずに探す
     if composition.law is not None:
         from ml_found.compose.finder import find_composition
@@ -1125,8 +1125,8 @@ def train_composition(
     # を作る前に行う. 再開元か始めに読む重みに, 前に測った平均と幅が入っていれば,
     # 後で読むときに置き換わる
     #
-    # 条件を守らせる強さは, モデルの値が入る残りの式の散らばりから決めるので, そろえ
-    # た後のモデルで測る (even_scales). 求める値を動かす大きさは, モデルを使わない条
+    # 条件を守らせる強さはモデルの値が入る残りの式の散らばりから決めるので, そろえ
+    # た後のモデルで測る (even_scales). 求める値を動かす大きさはモデルを使わない条
     # 件だけから決めるので, 順番を替えても同じになる
     decided = standardize(composition, joint, loaders["train"],
                           data_names(tensors), seed)
@@ -1154,12 +1154,12 @@ def train_composition(
                               seed)
         experiment.logger.info(
             "条件ごとの重みを、学習の前に測った縮む速さがそろうように決めまし"
-            f"た: {weights_text(weights)}。学習の記録の loss は、この重みを掛"
+            f"た: {weights_text(weights)}。学習の記録の loss はこの重みを掛"
             "けた合計です。自分で決めるときは、terms の weight に書いてくださ"
             "い。"
         )
 
-    # 求める値だけの課題は, 更新と同じ回数だけ無作為に試す. 最も良い解は比べる
+    # 求める値だけの課題は更新と同じ回数だけ無作為に試す. 最も良い解は比べる
     # 相手にする. 始めの値を替えてよい課題 (begin_from) では, 学習もそこから始
     # める. 途中からの再開と, 保存した重みから始める課題では, その重みを使う
     split = "test" if "test" in loaders else "valid"
@@ -1259,7 +1259,7 @@ def train_composition(
         experiment.logger.info(note)
     else:
         note = ""
-    # 1 つに決まらない値は, 長く学習しても決まらない. 動き続けていても, 途中で終
+    # 1 つに決まらない値は長く学習しても決まらない. 動き続けていても, 途中で終
     # わったことは伝えない
     another = None if returned else another_answer(composer, names, began)
     if another is not None:
@@ -1522,7 +1522,7 @@ def units_of(unknowns: Unknowns) -> dict[str, float]:
     ----------
     units: dict[str, float]
         求める値の名前から, 1 として動かす大きさ (整数や順番を試しながら探す課題
-        の値は, 大きさを持たないので空)
+        の値は大きさを持たないので空)
     """
     units = {name: float(f"{size:.6g}") for name, size
              in zip(unknowns.settings, unknowns.sizes.tolist()) if size != 1}
@@ -1549,7 +1549,7 @@ def weights_note(composer: Composer) -> str:
     weights = {name: composer.composition.terms[name].weight
                for name in composer.balanced}
     note = (f"条件ごとの重みは自動で決めました ({weights_text(weights)})。"
-            "学習の記録の loss は、この重みを掛けた合計です。")
+            "学習の記録の loss はこの重みを掛けた合計です。")
 
     return note
 
@@ -1571,9 +1571,9 @@ def held_note(composer: Composer) -> str:
     holds = composer.model.holds
     if holds is None:
         return ""
-    note = (f"守る条件の {'、'.join(holds.names)} は、学習しながら強さを決めま"
-            "した。守れたかは、破った量を見てください。途中の時点では条件を守れ"
-            "ていないので、最後の時点を残しています。学習の記録の loss は、条件"
+    note = (f"守る条件の {'、'.join(holds.names)} は学習しながら強さを決めま"
+            "した。守れたかは破った量を見てください。途中の時点では条件を守れ"
+            "ていないので、最後の時点を残しています。学習の記録の loss は条件"
             "を守らせるために足した値を含む合計です。")
 
     return note
@@ -1591,7 +1591,7 @@ def weights_text(weights: Mapping[str, float]) -> str:
     Returns
     ----------
     text: str
-        並べた文. 数は, そのまま config の weight に写せるように, 3 桁ごとに区
+        並べた文. 数はそのまま config の weight に写せるように, 3 桁ごとに区
         切らない (12000 や 1.3e-22)
     """
     text = "、".join(f"{name} {weight:.10g}"
@@ -1645,7 +1645,7 @@ def limit_gradients(composer: Composer, scales: Optional[Scales]) -> None:
 
     条件を大きく破っている間の勾配は, 残りの式の勾配の何千倍にもなることがあ
     る. Adam は勾配の大きさを長く覚えていて, その分だけ歩幅を小さくする. 上限
-    が無いと, 条件を満たした後に残りの式が小さくならないまま止まる. 上限は, 残
+    が無いと, 条件を満たした後に残りの式が小さくならないまま止まる. 上限は残
     りの式だけの勾配のノルムの中央値にする. 範囲の中で無作為に選んだ値で測る
     (始めの値で測ると, たまたま一番小さい所から始めたときに 0 になる)
 
@@ -1684,7 +1684,7 @@ def heavy_note(composition: Composition, joint: Joint) -> str:
     """
     守る条件に大きな重みを書いた課題で, 重みが要らないことを伝える文を返す関数
 
-    書いた重みは, 学習の前にそろえた強さにさらに掛かる. 条件だけが強くなり過ぎ
+    書いた重みは学習の前にそろえた強さにさらに掛かる. 条件だけが強くなり過ぎ
     ると, 残りの式が小さくならない
 
     Parameters
@@ -1717,7 +1717,7 @@ def stopped_note(composition: Composition, joint: Joint) -> str:
     """
     stop を使う課題で, 範囲を書くとよいことを伝える文を返す関数
 
-    範囲の無い値の大きさは, 式の合計が小さくなるものを選ぶ. stop を使う式の合
+    範囲の無い値の大きさは式の合計が小さくなるものを選ぶ. stop を使う式の合
     計は良し悪しを表さないので, 条件の破れで決まらなければ選べない
 
     Parameters
@@ -1739,7 +1739,7 @@ def stopped_note(composition: Composition, joint: Joint) -> str:
     if not names or not composition.stopped(terms):
         return ""
     note = (
-        "stop(…) を使う式は、足した値で良し悪しを比べられません。そのため、low "
+        "stop(…) を使う式は足した値で良し悪しを比べられません。そのため、low "
         f"と high の両方を書いていない {'、'.join(names)} は、大きさを自動で選"
         "ばず、1 くらいの値として動かします。答えの入りそうな範囲を low と high"
         " に書くと、答えに届きやすくなります。"
@@ -1752,7 +1752,7 @@ def rival_note(composition: Composition, joint: Joint) -> str:
     """
     無作為に試した解と比べても, 良し悪しが分からないことを伝える文を返す関数
 
-    比べる相手は, 小さくする式の合計で選ぶ. stop を使う式の合計は良し悪しを表さ
+    比べる相手は小さくする式の合計で選ぶ. stop を使う式の合計は良し悪しを表さ
     ない
 
     Parameters
@@ -1772,7 +1772,7 @@ def rival_note(composition: Composition, joint: Joint) -> str:
     if not composition.stopped(terms):
         return ""
     note = (
-        "比べる相手は、小さくする式の値の合計で選んだ解です。stop(…) を使う式の"
+        "比べる相手は小さくする式の値の合計で選んだ解です。stop(…) を使う式の"
         "合計は良し悪しを表さないので、良し悪しの目安にはなりません。"
     )
 
@@ -1804,7 +1804,7 @@ def unsettled_ending(
     if not names:
         return Ending()
     ending = Ending(
-        f"求める値の {'、'.join(names)} は、動いている途中で学習が終わったの"
+        f"求める値の {'、'.join(names)} は動いている途中で学習が終わったの"
         "で、答えに届いていないかもしれません。範囲を書かない値の大きさが互い"
         "に大きく違うと、届かないことがあります。答えの入りそうな範囲を low "
         "と high に書いてください。",

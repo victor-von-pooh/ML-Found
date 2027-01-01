@@ -13,7 +13,7 @@ from ml_found.search.variables import (
     Variable, check_variables, random_batch, to_integer, to_number, to_values
 )
 
-# 探し方の名前. auto は, 連続の値だけなら cma_es, 他は annealing
+# 探し方の名前. auto は連続の値だけなら cma_es, 他は annealing
 METHODS = ("auto", "annealing", "cma_es", "random")
 
 # auto が CMA-ES を選ぶ, 連続の値の数の上限. これより多いと, 共分散行列を
@@ -23,7 +23,7 @@ CMA_LIMIT = 300
 # 無作為に試すときに, 1 回に作る組の数
 RANDOM_BLOCK = 64
 
-# 試す回数を決めない場合の, 回数の下限と上限. 下限は, 配送 8 か所や 8 人の
+# 試す回数を決めない場合の, 回数の下限と上限. 下限は配送 8 か所や 8 人の
 # 割り当てのような小さい課題で, 乱数の種を変えても最良に届いた回数
 BUDGET_LIMITS = (8000, 300_000)
 
@@ -135,7 +135,7 @@ def convert_arrays(value: Any, to_tensor: bool) -> Any:
     """
     状態の中の NumPy の配列とテンソルを変換する関数
 
-    チェックポイントは, テンソルと基本の型だけを読む決まり (weights_only)
+    チェックポイントはテンソルと基本の型だけを読む決まり (weights_only)
     なので, 保存するときは配列をテンソルにする
 
     Parameters
@@ -466,7 +466,7 @@ class Search:
             破った量, tolerance 以下は 0, 計算できない組は無限大
         """
         # 費用だけの場合は, 守る条件が無いものとして計算. まとめて渡した場合の
-        # リストは, 2 組の費用と区別できないので, 組ごとの費用として読む
+        # リストは 2 組の費用と区別できないので, 組ごとの費用として読む
         kinds = (tuple, list) if count is None else tuple
         if isinstance(returned, kinds) and len(returned) == 2:
             costs = read_numbers(returned[0], count, "費用")
@@ -544,7 +544,7 @@ class Search:
         ----------
         None
         """
-        # 設定の違う状態は, 途中から同じ結果にならないのでエラー
+        # 設定の違う状態は途中から同じ結果にならないのでエラー
         current = describe_settings(self)
         saved = state["settings"]
         different = [
@@ -630,9 +630,9 @@ def choose_method(variables: dict[str, Variable], method: str) -> str:
         )
     real = all(item.kind == "real" for item in variables.values())
     if method == "cma_es" and not real:
-        raise ValueError("cma_es で探せるのは、連続の値だけです。")
+        raise ValueError("cma_es で探せるのは連続の値だけです。")
 
-    # auto は, 連続の値だけで, 数が多すぎなければ CMA-ES
+    # auto は連続の値だけで, 数が多すぎなければ CMA-ES
     chosen = method
     if method == "auto":
         total = sum(item.count for item in variables.values())
@@ -705,7 +705,7 @@ def run_search(
         探す側が試す回数の合計, None の場合は決めるものの数から決める
     callback: Optional[Callable[[Search], Any]] = None
         約 1 秒ごとと, 探し終えたときに, Search を受け取る関数. 真の値を返すと
-        止める. 全体の進み具合は, Search の tried (試した回数) を budget
+        止める. 全体の進み具合は Search の tried (試した回数) を budget
         (試す回数の合計) で割った値になる
     compare: bool = True
         同じ回数だけ無作為に試すかどうか. 探す側と交互に試すので, 途中で

@@ -9,8 +9,8 @@
 #   d(k, x) * d(u, x) + k * d(u, x, x) を, k を決まった数や, 別の向きだけに変わ
 #   る式にして解くときに出てくる
 # - 止める: 0 が, 求めたかった傾きではない見込みの高い値
-#   - モデルの出力と at: d(u(0), x) は, x = 0 での傾きのつもりで書くことが多
-#     い. 入力に無い座標での微分は, 入力の書き忘れと見分けられない
+#   - モデルの出力と at: d(u(0), x) は x = 0 での傾きのつもりで書くことが多
+#     い. 入力に無い座標での微分は入力の書き忘れと見分けられない
 #   - 2 つ以上の数の並び: 格子の上の値のつもりでも, どの x の値かを持たない
 #   - 繰り返しの状態: 時刻とともに進む値でも, 時刻の座標とはつながっていない
 #   - データの列: x と一緒に変わる測った値でも, 変わり方が分からない. 本当の
@@ -89,7 +89,7 @@ class Slopes:
                     continue
                 zeros[ast.unparse(node)] = node
                 notes.append(
-                    f"「{name}」の式の {written(node)} は、0 として計算します "
+                    f"「{name}」の式の {written(node)} は 0 として計算します "
                     f"({written(node.args[0])} は {still[0]} に依らない値です)"
                     f"。{varied(node.args[0], still[0])}"
                 )
@@ -570,7 +570,7 @@ def slope_advice(node: ast.Call, place: str, book: Book) -> str:
     fixed = {key: written(item) for key, item in given}
     if place not in fixed:
         return (
-            f"{place} から計算した値を微分してください。決めた場所での傾きは、"
+            f"{place} から計算した値を微分してください。決めた場所での傾きは "
             f"at(d(u, {place}), {place}=0) のように書けます。"
         )
     slope = ", ".join([inner, *map(written, node.args[1:])])

@@ -9,8 +9,8 @@ from ml_found.search.trees import (
     FUNCTIONS, Node, children_of, is_leaf, size_of, with_children
 )
 
-# 積. 部品と累乗の組を並べたもの. 部品は, 列の節か, 関数や 1 つの項にならない
-# 和の (名前, 中の和の印). 和は, 積から係数の辞書
+# 積. 部品と累乗の組を並べたもの. 部品は列の節か, 関数や 1 つの項にならない
+# 和の (名前, 中の和の印). 和は積から係数の辞書
 Product = tuple[tuple[Any, float], ...]
 Sum = dict[Product, float]
 
@@ -141,7 +141,7 @@ def raised(total: Sum, power: float, divides: bool) -> Sum:
         product_of({part: -count for part, count in shared.items()}): 1.0
     })
 
-    # 外に出す係数. 残りは, 定数の項か一番複雑な項が正になるようにする
+    # 外に出す係数. 残りは定数の項か一番複雑な項が正になるようにする
     lead = () if () in rest else max(rest, key=lambda item: (
         sum(abs(count) for _, count in item), repr(item)
     ))
@@ -324,7 +324,7 @@ def term_node(product: Product, value: float) -> Node:
     node: Node
         式の木
     """
-    # 2 で割り切れない累乗は, 平方根の中にまとめる
+    # 2 で割り切れない累乗は平方根の中にまとめる
     whole = {part: power for part, power in product if power % 1 == 0}
     half = {part: power * 2 for part, power in product if power % 1}
     tops, bottoms = split_powers(whole)

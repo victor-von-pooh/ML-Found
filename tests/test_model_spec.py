@@ -278,7 +278,7 @@ def test_build_from_copy(
     assert hashlib.sha256(content).hexdigest() == record["sha256"]
     assert content != spec.read_bytes()
 
-    # 元のファイルの場所は, 定義の中の相対の参照 (外部の重みなど) を辿る
+    # 元のファイルの場所は定義の中の相対の参照 (外部の重みなど) を辿る
     # 起点. コピーのディレクトリからは辿れない
     assert experiment.model_spec_source == (
         project.resolve() / "models" / "model.yaml"
@@ -630,7 +630,7 @@ def test_dotdot_after_link(tmp_path: Path) -> None:
     record = copy_spec("nosuch/../m.yaml", run_dir, project)
     assert record == {"path": "m.yaml", "status": "missing", "sha256": None}
     message = describe_spec("nosuch/../m.yaml", project)
-    assert "'nosuch/../m.yaml' は、.. の直前の部分が無いか" in message
+    assert "'nosuch/../m.yaml' は.. の直前の部分が無いか" in message
     assert "定義のファイルが無かった" not in message
     for value in ("m.yaml/", "m.yaml/."):
         assert copy_spec(value, run_dir, project)["status"] == "not_file"

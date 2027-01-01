@@ -210,7 +210,7 @@ def test_data_uses(tmp_path: Path) -> None:
         "use_1", "use_2", *(f"use_3_{index}" for index in range(1, 5)),
         "use_4"
     }
-    # 画面の見出しは, 使う人が付けた名前
+    # 画面の見出しは使う人が付けた名前
     assert {(item["name"][:5], item["title"]) for item
             in (*load_evaluations(run_dir), *load_samples(run_dir))
             if item["name"].startswith("use_")} == {
@@ -237,7 +237,7 @@ def test_data_uses(tmp_path: Path) -> None:
         drawn, restored[0, 0].numpy(), atol=0.01
     )
 
-    # 表は, テスト用の全ての件
+    # 表はテスト用の全ての件
     head, rows = table(run_dir, "use_2")
     assert head == ["件", "mean(E(image), dim=1)", "縮めた数 1", "縮めた数 2",
                     "縮めた数 3"]
@@ -398,7 +398,7 @@ def test_place_uses(tmp_path: Path) -> None:
     assert "縦が x (上ほど大きい)、横が t" in caption
     assert "左から 答え、値" in caption
 
-    # 答えの x * t は, 右上が一番大きく, 左と下の端が一番小さい
+    # 答えの x * t は右上が一番大きく, 左と下の端が一番小さい
     pixels = np.asarray(Image.open(path).convert("L")).astype(int)
     assert pixels.shape == (128, 2 * 128 + 4)
     assert (pixels[:, 128:132] == 255).all()
@@ -471,7 +471,7 @@ def test_unknown_uses(tmp_path: Path) -> None:
     np.testing.assert_allclose(rows[:, 1:], 100 * found["p"].detach().numpy(),
                                rtol=1e-5)
 
-    # 行の数が同じ値は, 1 つの図と表に並べる
+    # 行の数が同じ値は 1 つの図と表に並べる
     head, rows = table(run_dir, "use_2")
     assert head == ["番号", "力", "速さ"] and len(rows) == 20
     np.testing.assert_allclose(rows[:, 1].cumsum(), rows[:, 2], atol=1e-5)
@@ -583,7 +583,7 @@ def test_answers_beside_data(tmp_path: Path) -> None:
         item["caption"]
     )
 
-    # 全体で 1 つになる値は, 決まった 1 つの値として残す
+    # 全体で 1 つになる値は決まった 1 つの値として残す
     total = table(run_dir, "use_1_beside_1")[1]
     np.testing.assert_allclose(total, [[0, (weight * kept).sum()]])
     np.testing.assert_allclose(table(run_dir, "use_3")[1],
@@ -602,7 +602,7 @@ def test_answers_beside_data(tmp_path: Path) -> None:
     assert head == ["番号 (0 から)", "重さ[順番]", "回る順"]
     np.testing.assert_allclose(rows[:, 1:], np.stack([weight[order], order],
                                                      1))
-    assert "重さ[順番]は、テスト用の 6 件を" in (
+    assert "重さ[順番]はテスト用の 6 件を" in (
         sample(run_dir, "use_5")[0]["caption"]
     )
     assert table(run_dir, "use_6")[0] == ["番号 (0 から)", "並べた値段"]
@@ -822,7 +822,7 @@ def test_rows_of_items(
     if matched:
         assert ("1〜6 件目" if first else "全 6 件") in caption, caption
 
-    # 表の値は, 答えとデータから直に計算した値と同じ
+    # 表の値は答えとデータから直に計算した値と同じ
     answer = {name: value.numpy() for name, value
               in composer.model.unknowns.actual().items()}
     data = {name: value.numpy() for name, value in PLACED.items()}
@@ -945,7 +945,7 @@ def test_reordered_rows(
 @pytest.mark.parametrize("way", ["tensors", "given"])
 @pytest.mark.parametrize("formula, beside, matched", [
     ("割合", "利回り", True), ("割合 * 利回り", None, True),
-    # 期ごとの上限は, 銘柄と同じ 6 つでも, 銘柄の順の値ではない
+    # 期ごとの上限は銘柄と同じ 6 つでも, 銘柄の順の値ではない
     ("上限", "利回り", False), ("cumsum(割合)", "利回り", False)
 ])
 def test_rows_of_solved_items(
@@ -1040,7 +1040,7 @@ def test_other_handed_values(
     tmp_path: Path, given: dict, places: dict
 ) -> None:
     """
-    件とみなせない毎回渡す値は, 件の番号を付けずに残すことを確かめる関数
+    件とみなせない毎回渡す値は件の番号を付けずに残すことを確かめる関数
 
     Parameters
     ----------
@@ -1529,12 +1529,12 @@ def test_vertex_uses(tmp_path: Path) -> None:
                                    atol=1e-4)
     assert (start, passed) == (len(rows), len(ends[1]))
     assert table(run_dir, "use_3")[0][2:] == ["組 1", "組 2"]
-    # 辺の両端の番号は, 線の図には入れない
+    # 辺の両端の番号は線の図には入れない
     assert evaluation(run_dir, "use_4_1")["columns"] == [head[1], "道"]
     assert evaluation(run_dir, "use_5_1")["columns"] == [
         head[1], "波 (実部)", "波 (虚部)"
     ]
-    # 辺の両端は, 何枚目のグラフでも, その中の頂点の番号
+    # 辺の両端は何枚目のグラフでも, その中の頂点の番号
     np.testing.assert_array_equal(table(run_dir, "use_4")[1][:, 3],
                                   torch.cat(test["dst"].values))
 
@@ -1998,7 +1998,7 @@ def test_followed_model_in_uses() -> None:
         **IMAGES["models"], "平均": {"follows": "G", "rate": 0.9}
     }}
     errors = definition_errors(definition, nets, image_tensors())
-    assert len(errors) == 1 and "「平均」は、どの式にも出てきません" in errors[0]
+    assert len(errors) == 1 and "「平均」はどの式にも出てきません" in errors[0]
     definition["uses"] = {"絵": {"formula": "平均(E(image))"}}
     assert definition_errors(definition, nets, image_tensors()) == []
 
@@ -2192,7 +2192,7 @@ def test_number_text() -> None:
 
 def test_long_wave_is_drawn_whole(tmp_path: Path) -> None:
     """
-    長い波形の図は, 始めだけにせず, 始めから終わりまでの高さが分かる行に減らすことを
+    長い波形の図は始めだけにせず, 始めから終わりまでの高さが分かる行に減らすことを
     確かめる関数
 
     Parameters
@@ -2233,7 +2233,7 @@ def test_long_wave_is_drawn_whole(tmp_path: Path) -> None:
         "ます。"
     )
 
-    # 上限までの波は, そのまま
+    # 上限までの波はそのまま
     curve = evaluation(run_dir, "use_2_1")
     assert [row["短い波"] for row in curve["rows"]] == pytest.approx(
         (2 * short[0, 0]).tolist()

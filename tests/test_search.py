@@ -93,7 +93,7 @@ def narrow_cost(values: dict) -> torch.Tensor:
     cost: torch.Tensor
         関数の値, 範囲の外では nan
     """
-    # 計算できる範囲は, 0 から 1 までのうち 0.58 から 0.82 まで
+    # 計算できる範囲は 0 から 1 までのうち 0.58 から 0.82 まで
     x = values["x"]
     cost = ((x - 0.73) ** 2).sum()
     cost = torch.where((x - 0.7).abs().max() > 0.12, math.nan, cost)
@@ -318,7 +318,7 @@ def test_evolution_keeps_conditions() -> None:
     ----------
     None
     """
-    # 2 乗の和の最小は, 合計が 1 以上でも 1 に等しくても, 全てが 1 / 5 の点
+    # 2 乗の和の最小は合計が 1 以上でも 1 に等しくても, 全てが 1 / 5 の点
     settings = {"x": {"kind": "real", "shape": [5], "low": -3, "high": 3}}
     conditions = {
         "above": lambda x: (1 - x.sum()).clamp(min=0),

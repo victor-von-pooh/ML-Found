@@ -34,7 +34,7 @@ MAX_ELEMENTS = 100_000
 @dataclass(frozen=True)
 class Variable:
     # 名前, 種類, 並びの形, 下限, 上限 (order と choice は 0 から size - 1).
-    # 下限と上限は, 要素ごとに違えば, 要素の順に並べた数
+    # 下限と上限は要素ごとに違えば, 要素の順に並べた数
     name: str
     kind: str
     shape: tuple[int, ...]
@@ -237,7 +237,7 @@ def check_limits(spec: Mapping, kind: str, name: str) -> tuple:
     if kind == "binary":
         return 0, 1
 
-    # 整数と連続の値は, 書いた下限と上限
+    # 整数と連続の値は書いた下限と上限
     shape = check_shape(spec.get("shape") or (), name)
     low, high = (check_limit(spec[key], kind, shape, f"{name} の {key}")
                  for key in ("low", "high"))
@@ -246,12 +246,12 @@ def check_limits(spec: Mapping, kind: str, name: str) -> tuple:
         if bottom >= top:
             raise ValueError(
                 f"{name} の low は high より小さくしてください "
-                f"({bottom} と {top})。決まっている値は、決めるものに入れませ"
+                f"({bottom} と {top})。決まっている値は決めるものに入れませ"
                 "ん。"
             )
         if kind == "integer" and max(abs(bottom), abs(top)) > MAX_INTEGER:
             raise ValueError(
-                f"{name} の整数の範囲は、-{MAX_INTEGER} から {MAX_INTEGER} ま"
+                f"{name} の整数の範囲は-{MAX_INTEGER} から {MAX_INTEGER} ま"
                 "でにしてください。円を千円にするなど、単位を大きくすると収ま"
                 "ります。"
             )

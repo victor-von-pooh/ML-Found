@@ -511,7 +511,7 @@ def read_requires(cfg: DictConfig) -> list[str]:
     if len(set(value)) != len(value):
         raise ValueError(f"requires に同じ名前が 2 回以上あります: {value!r}")
 
-    # 登録簿に無い名前は, 登録済みの名前を添えてエラー
+    # 登録簿に無い名前は登録済みの名前を添えてエラー
     unknown = [name for name in value if name not in REQUIREMENTS]
     if unknown:
         raise ValueError(
@@ -549,7 +549,7 @@ def start_experiment(
     実験を開始する関数
 
     config に data.dataset があれば, データセットの場所と中身の sha256 を
-    source.yaml に記録する. sha256 は, ディレクトリなら中の dataset.yaml
+    source.yaml に記録する. sha256 はディレクトリなら中の dataset.yaml
     から, ファイルならそのファイルから求める. model.spec があれば, 定義の
     場所を記録する. 定義がプロジェクトの中の通常のファイルなら, 実験の
     ディレクトリに model_spec.yaml としてコピーし, sha256 も記録する.

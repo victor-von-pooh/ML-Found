@@ -203,17 +203,17 @@ def zeros_like(viewer: Viewer, tree: ast.expr) -> ast.expr:
     composition, text = viewer.composition, ast.unparse(tree)
     formula = Formula(text, composition.settings["models"], mixed=True)
 
-    # 繰り返しの中の値は, 取り出して計算すると形が変わる. 乱数を引く式を替える
+    # 繰り返しの中の値は取り出して計算すると形が変わる. 乱数を引く式を替える
     # と, 後に引く乱数が変わる
     if composition.uses(formula) & {STEP, *composition.book.owners, *DRAWS}:
-        raise FormulaError(f"{text} の形は、件数と数だけで書けません。")
+        raise FormulaError(f"{text} の形は件数と数だけで書けません。")
     more, fewer = (viewer.value(formula, viewer.scope(
         viewer.picked(None, torch.zeros(count, dtype=torch.long)), count,
         torch.Generator().manual_seed(0)
     )) for count in (3, 2))
     axes = changed_axes(more.shape, fewer.shape, count=3)
     if axes is None or not more.ndim or more.dtype != torch.float32:
-        raise FormulaError(f"{text} の形は、件数と数だけで書けません。")
+        raise FormulaError(f"{text} の形は件数と数だけで書けません。")
     zeros = ast.Call(ast.Name("zeros", ast.Load()), [
         ast.Name(COUNT, ast.Load()) if axis in axes else ast.Constant(size)
         for axis, size in enumerate(more.shape)

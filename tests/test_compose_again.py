@@ -179,7 +179,7 @@ def test_code_of_part_is_left(tmp_path: Path) -> None:
     }]
     assert index["parted"] and not index["whole"]
 
-    # 使わない列は, 渡す測定に入れない
+    # 使わない列は渡す測定に入れない
     assert [*index["inputs"]] == ["部品", "x", "値"]
     assert settings["compose"]["models"] == {"f": {"frozen": True}}
     assert settings["data"] == {"batch_size": 16}
@@ -427,7 +427,7 @@ REFUSED = {
                   "方程式": {"formula": "D * d(u(s), s) == 1"}},
         "uses": {"係数": {"formula": "D"}}
     }, {"u": network({"x": 1}, 1)}, TABLE, {},
-        "式「記録」は、測ったデータにモデル u を合わせる式"),
+        "式「記録」は測ったデータにモデル u を合わせる式"),
     # 使う値に書いても求め直せないので, 書くことは勧めない
     "分布の使う値": ({
         "places": {"s": [0, 1]}, "unknowns": {"D": {"low": 0, "high": 2}},
@@ -444,25 +444,25 @@ REFUSED = {
                            " == k"},
                   "終わり": {"formula": "u(cat(ones(1), k)) == 目標"}}
     }, {"u": network({"x": 2}, 1)}, None, {},
-        "求めた値 k は、モデルと一緒に働くように決めた値"),
+        "求めた値 k はモデルと一緒に働くように決めた値"),
     "モデルの一部": ({
         **code_problem("f(cat(x, x, x, dim=1) * w)"),
         "unknowns": {"w": {}}, "terms": {
             "差": {"formula": "mse(f(cat(x, x, x, dim=1) * w), 値)"}}
     }, {"f": network({"x": 3}, 1)}, TABLE, {},
-        "求めた値 w は、モデルと一緒に働くように決めた値"),
+        "求めた値 w はモデルと一緒に働くように決めた値"),
     # モデルの答えから選ぶ記号の表
     "記号の表": ({
         "unknowns": {"表": {"shape": [4, 3]}},
         "models": {"f": {"frozen": True}, "g": {}},
         "terms": {"差": {"formula": "mse(g(表[argmax(f(x), dim=1)]), 値)"}}
     }, {"f": network({"x": 1}, 4), "g": network({"x": 3}, 1)}, TABLE, {},
-        "求めた値 表 は、モデルと一緒に働くように決めた値"),
+        "求めた値 表 はモデルと一緒に働くように決めた値"),
     "ほかの表": ({
         **code_problem("f(cat(z[部品[:, 0]], x, dim=1)) * 倍[部品[:, 0]]"),
         "constants": {"倍": [[1.0], [2.0], [3.0], [4.0], [5.0], [6.0]]}
     }, {"f": network({"x": 3}, 1)}, TABLE, {},
-        "番号のデータ 部品 は、求める値 z の行を選ぶほかにも"),
+        "番号のデータ 部品 は求める値 z の行を選ぶほかにも"),
     "渡すもの無し": ({
         "unknowns": {"a": {"low": 0, "high": 5}},
         "terms": {"差": {"formula": "(a - 3)^2"}}
@@ -470,7 +470,7 @@ REFUSED = {
     "作り替え": (code_problem(), {"f": network({"x": 3}, 1)}, TABLE,
              {"remake": remade}, "式に渡す前にデータを作り替えています"),
     "定義の無いモデル": (code_problem(), {"f": Plain()}, TABLE, {},
-                 "モデル f は、部品をつないだ定義から組み立てたものではない"),
+                 "モデル f は部品をつないだ定義から組み立てたものではない"),
     "グラフ": (code_problem(), {"f": network({"x": 3}, 1)}, TABLE,
             {"written": {"tables": {"x": {"table": "nodes"}}}},
             "1 件ごとに行の数が違うデータ")

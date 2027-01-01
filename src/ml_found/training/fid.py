@@ -134,7 +134,7 @@ def frechet_distance(
     2 つの正規分布の間のフレシェ距離 (2 乗) を求める関数
 
     |mean1 - mean2|^2 + tr(cov1) + tr(cov2) - 2 tr((cov1 cov2)^(1/2)).
-    行列の平方根は, 対称な cov1^(1/2) cov2 cov1^(1/2) の固有値から求める
+    行列の平方根は対称な cov1^(1/2) cov2 cov1^(1/2) の固有値から求める
 
     Parameters
     ----------

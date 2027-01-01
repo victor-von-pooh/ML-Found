@@ -36,7 +36,7 @@ def number_conversations(
     """
     会話を, モデルの対話の書き方で番号の並びにする関数
 
-    正解の印は, 全ての assistant の発言と, その終わりの印に付ける. 終わりの印
+    正解の印は全ての assistant の発言と, その終わりの印に付ける. 終わりの印
     も学ばせないと, 書き終える所が分からないモデルになる. 対話の書き方が発言
     のすぐ前に足す文字 (空の考えた過程など) も, 書かせるときはモデルが自分で書
     くので, 正解に含める
@@ -128,7 +128,7 @@ def number_conversation(
     numbered: NumberedConversation
         番号の並びと, 正解の印
     """
-    # 発言の中の同じ文字は, 区切りそのものの番号になってしまう
+    # 発言の中の同じ文字は区切りそのものの番号になってしまう
     if any(marks.search(message["content"]) for message in messages):
         return NumberedConversation([], [], [], "mark", False)
     try:

@@ -199,7 +199,7 @@ def test_mean_answer_is_measured(
     formula: str, values: dict, expected: Optional[torch.Tensor]
 ) -> None:
     """
-    いつも平均を答えたときの値は, 場所ごとの平均から手で計算した値と合う. 1 回に
+    いつも平均を答えたときの値は場所ごとの平均から手で計算した値と合う. 1 回に
     渡す件数を変えても変わらない
     """
     if expected is None:
@@ -367,7 +367,7 @@ def definition(formula: str = "mse(f(x), y)", **rest: object) -> dict:
 
 def test_table_has_every_split(tmp_path: Path) -> None:
     """
-    検証, テスト, 学習の行を並べる. 学習した後の値は, ほかの表と記録の値と同じ
+    検証, テスト, 学習の行を並べる. 学習した後の値はほかの表と記録の値と同じ
     """
     tensors = {"train": rows(40, 1), "valid": rows(24, 2), "test": rows(20, 3)}
     composer, run_dir = learn(tmp_path, definition(), {"f": Net(3, (2,))},

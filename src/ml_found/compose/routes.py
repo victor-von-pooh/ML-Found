@@ -33,7 +33,7 @@ COLORS = {"tab:blue": "青", "tab:orange": "橙", "tab:green": "緑",
 
 class Route(NamedTuple):
     # 図に描く点の並び 1 つ. 見出し, (点の数, 列の数) の値, 線でつなぐか. 使う値を
-    # 線でつながない図は, 順番の無い点の集まり (clouds.py)
+    # 線でつながない図は順番の無い点の集まり (clouds.py)
     title: str
     points: np.ndarray
     lined: bool
@@ -98,7 +98,7 @@ def routes_at(
     ----------
     routes: list[Route]
         使う値と, 列の数が同じ並べる値. 点の数が使う値と違う値 (障害物の位置な
-        ど) は, 道とは限らないので線でつながない
+        ど) は道とは限らないので線でつながない
     """
     routes = [Route(found.name, numbers_of(piece), True)]
     for item in found.shown[:-1]:

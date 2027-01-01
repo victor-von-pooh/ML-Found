@@ -193,7 +193,7 @@ def test_sounds_beside(tmp_path: Path) -> None:
     # 数の少ない値の横の音も聞ける
     ({"formula": "mean(S(mix), dim=2)", "beside": ["mix"]}, rates("mix"),
      ["もとの音「mix」"]),
-    # もとの音と数の違う音は, 左右の音にせず 1 つずつに分ける
+    # もとの音と数の違う音は左右の音にせず 1 つずつに分ける
     ({"formula": "S(mix)", "beside": ["mix"]}, rates("mix"),
      ["もとの音「mix」", "求めた音「値 1」", "求めた音「値 2」"]),
     ({"formula": "S(mix)", "sound": RATE}, {},
@@ -264,7 +264,7 @@ def test_stereo_sounds(tmp_path: Path) -> None:
 
 def test_same_loudness(tmp_path: Path) -> None:
     """
-    大きい値の音は, 同じ件の音を全て同じ倍率で小さくし, 説明に書くことを確かめる
+    大きい値の音は同じ件の音を全て同じ倍率で小さくし, 説明に書くことを確かめる
     関数
 
     Parameters
@@ -306,7 +306,7 @@ def test_long_sounds(
     seconds: float
 ) -> None:
     """
-    長い音は, どの音も始めの同じ秒数だけを残し, 切ったと書くことを確かめる関数
+    長い音はどの音も始めの同じ秒数だけを残し, 切ったと書くことを確かめる関数
 
     Parameters
     ----------
@@ -503,7 +503,7 @@ def test_unknown_sounds(tmp_path: Path, shape: list, formula: str) -> None:
 
 
 @pytest.mark.parametrize("definition, nets, starts", [
-    # 雑音から作る音は, 作った件とデータの件を分けて書く
+    # 雑音から作る音は作った件とデータの件を分けて書く
     ({"models": {"S": {}}, "terms": {"差": {
         "formula": "(mean(S(normal(16, 1, 400))^2) - mean(mix^2))^2"
     }}, "uses": {"音": {
@@ -556,11 +556,11 @@ def test_items_of_sounds(
     ({"formula": "x^2 + y^2 < 1", "sound": RATE, "outline": True},
      "sound (音) と outline (平面の形の輪郭) は、どちらか 1 つだけ"),
     ({"formula": "mean(S(mix), dim=2)", "sound": RATE},
-     "この値は、1 件が 2 です。"),
+     "この値は 1 件が 2 です。"),
     ({"formula": "mean(mean(S(mix), dim=2), dim=1)", "sound": RATE},
-     "この値は、1 件が 1 つの数 です。"),
+     "この値は 1 件が 1 つの数 です。"),
     ({"formula": "reshape(S(mix), -1, 2, 20, 20)", "sound": RATE},
-     "この値は、1 件が 2 × 20 × 20 です。"),
+     "この値は 1 件が 2 × 20 × 20 です。"),
     ({"formula": "x + y", "sound": RATE}, "動かす座標を時刻の 1 つだけ"),
     ({"formula": "0.1 * z", "sound": 1000}, "時刻の範囲が短すぎます")
 ])
@@ -588,7 +588,7 @@ def test_sound_errors(item: dict, words: str) -> None:
 
 
 @pytest.mark.parametrize("item, given, sound, known", [
-    # もとの音と数の違う音は, 別々の音
+    # もとの音と数の違う音は別々の音
     ({"formula": "S(mix)"}, rates("mix", "high"),
      {"rate": RATE, "axis": 1, "apart": True}, rates("mix")),
     ({"formula": "S(mix)[:, 0:1]"}, rates("mix"),
@@ -598,13 +598,13 @@ def test_sound_errors(item: dict, words: str) -> None:
      {"rate": RATE, "axis": 0, "apart": True}, rates("mix")),
     ({"formula": "S(mix)[:, 0]"}, rates("mix"),
      {"rate": RATE, "axis": 0, "apart": False}, rates("mix")),
-    # 書いた数は, 長さの違う値にも使う
+    # 書いた数は長さの違う値にも使う
     ({"formula": "S(mix)[:, 0:1, 0:100]", "sound": 16000}, rates("mix"),
      {"rate": 16000, "axis": 1, "apart": False}, rates("mix")),
     # 音とみなさない値
     ({"formula": "S(mix)[:, 0:1, 0:100]"}, rates("mix"), None, rates("mix")),
     ({"formula": "S(mix)[:, 0:1]"}, {}, None, None),
-    # 雑音から作る音は, データの音を使わない
+    # 雑音から作る音はデータの音を使わない
     ({"formula": f"S(normal(件数, 1, {SAMPLES}))[:, 0:1]"}, rates("mix"),
      {"rate": RATE, "axis": 1, "apart": False}, None)
 ])

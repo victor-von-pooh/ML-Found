@@ -1216,7 +1216,7 @@ def write_sample_file(
         write_point_cloud(temp, value)
     else:
         raise ValueError(
-            "kind が file の見本は、ファイルのパス (pathlib.Path) を渡してください。"
+            "kind が file の見本はファイルのパス (pathlib.Path) を渡してください。"
         )
 
 
@@ -1472,7 +1472,7 @@ def save_sample(
     if decided == "mask":
         if isinstance(value, os.PathLike):
             raise ValueError(
-                "kind が mask の見本は、番号の配列を渡してください "
+                "kind が mask の見本は番号の配列を渡してください "
                 "(色分けは ML-Found が行う)。"
             )
         mask = mask_array(value)
@@ -1483,7 +1483,7 @@ def save_sample(
         raise ValueError("classes は kind が mask の場合だけ渡せます。")
 
     # 一覧の読み書きは同じプロセスのスレッドの間で 1 つずつ.
-    # 一覧を先に読むのは, samples/ がリンクの場合に外へディレクトリを
+    # 一覧を先に読むのは samples/ がリンクの場合に外へディレクトリを
     # 作る前に止めるため
     root = run_dir / SAMPLES_DIR
     index_path = root / SAMPLES_INDEX
@@ -1493,7 +1493,7 @@ def save_sample(
         path = folder / f"{stem}{suffix}"
         if version > SAMPLES_FORMAT_VERSION:
             raise ValueError(
-                f"{index_path} のバージョン {version} は、この ML-Found が知っている"
+                f"{index_path} のバージョン {version} はこの ML-Found が知っている"
                 f"バージョン {SAMPLES_FORMAT_VERSION} より新しいです。ML-Found を"
                 "新しくしてください。"
             )

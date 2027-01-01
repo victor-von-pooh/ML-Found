@@ -98,7 +98,7 @@ class CmaEs:
             / ((dim + 2) ** 2 + effective)
         )
 
-        # 重み (50) から (53). 良い半分の和は 1, 悪い半分は, 共分散行列が
+        # 重み (50) から (53). 良い半分の和は 1, 悪い半分は共分散行列が
         # 正定値のままになる大きさの負の値
         limit = min(
             1 + self.rate_one / self.rate_many,
@@ -201,7 +201,7 @@ class CmaEs:
         ----------
         None
         """
-        # 負の重みは, 動きの長さによらず行列が正定値のままになる大きさに調整
+        # 負の重みは動きの長さによらず行列が正定値のままになる大きさに調整
         lengths = (((steps @ self.basis) / self.scales) ** 2).sum(axis=1)
         weights = np.where(
             self.weights >= 0, self.weights,
@@ -441,7 +441,7 @@ class Evolution:
         if self.weight is None and not bad.any():
             return np.where(known, costs, np.inf)
 
-        # 初めの重みは, 破った量の差が, 費用の差と同じくらいに効く大きさ
+        # 初めの重みは破った量の差が, 費用の差と同じくらいに効く大きさ
         if self.weight is None:
             spread = float(np.ptp(costs[known]))
             self.weight = (spread or 1.0) / float(np.median(broken[bad]))

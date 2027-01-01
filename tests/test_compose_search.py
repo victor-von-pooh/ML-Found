@@ -177,7 +177,7 @@ def test_delivery_order(tmp_path: Path) -> None:
     assert row["回る距離"] == pytest.approx(best, abs=1e-4)
     assert row["回る距離_baseline"] >= row["回る距離"]
 
-    # 求めた順番は, 0 から 7 までの整数の並べ替え
+    # 求めた順番は 0 から 7 までの整数の並べ替え
     route = solution(run_dir)["route"]
     assert sorted(route) == list(range(8))
     assert all(type(place) is int for place in route)
@@ -223,7 +223,7 @@ def test_pack_within_limit(tmp_path: Path) -> None:
     take = solution(run_dir)["take"]
     assert set(map(type, take)) == {int} and set(take) == {0, 1}
 
-    # 容量を超えた量は, 小数の丸めのずれだけ
+    # 容量を超えた量は小数の丸めのずれだけ
     worst = evaluation(run_dir, "terms")["rows"][1]["worst"]
     assert 0 <= worst < 1e-4
 
@@ -252,7 +252,7 @@ def test_duty_assignment(tmp_path: Path) -> None:
     assert row["合計の費用"] == best <= row["合計の費用_baseline"]
     assert evaluation(run_dir, "terms")["rows"][0]["value"] == best
 
-    # 画面が読む記録は, 勾配で学習する場合と同じ列
+    # 画面が読む記録は勾配で学習する場合と同じ列
     lines = (run_dir / "history.csv").read_text().splitlines()
     assert lines[0].split(",") == [
         "epoch", "train/loss", "train/費用", "valid/loss", "valid/費用",
@@ -820,9 +820,9 @@ ROUTE = {
     ({"terms": {"差": {"formula": "sum(cost[x] * r)"}}},
      "整数か、番号の並び"),
     ({"terms": {"差": {"formula": "sum(cost[r])"}}},
-     "求める値「x」は、どの式を小さくしても変わらず"),
+     "求める値「x」はどの式を小さくしても変わらず"),
     ({"measures": {"和": {"formula": "sum(x)"}}, "best": "和"},
-     "best は、試しながら探す課題では使えません"),
+     "best は試しながら探す課題では使えません"),
     ({"terms": {"差": {"formula": "sum(cost[r] * x)"},
                 "上限": {"formula": "x <= 1", "weight": 0}}},
      "重みを 0 より大きい数に"),
@@ -831,7 +831,7 @@ ROUTE = {
     ({"search": {"times": 300}}, "search に times という項目はありません"),
     ({"search": {"budget": 0}}, "budget には、試す回数を 1 以上"),
     ({"search": {"budget": True}}, "budget には、試す回数を 1 以上"),
-    ({"search": {"method": "random"}}, "method は、auto、annealing、cma_es"),
+    ({"search": {"method": "random"}}, "method は auto、annealing、cma_es"),
     ({"search": {"method": "cma_es"}}, "連続の値だけです"),
 ])
 def test_mistakes_are_told_before_search(change: dict, part: str) -> None:

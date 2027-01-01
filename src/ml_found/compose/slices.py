@@ -28,7 +28,7 @@ def is_layered(shape: tuple[int, ...]) -> bool:
     ----------
     layered: bool
         (奥行き, 縦, 横) か, 先頭にチャンネルの軸のある形なら True. 縦か横の短
-        い値 (回, 点, 座標 と並ぶ動きの記録など) は, 絵にしても読めない
+        い値 (回, 点, 座標 と並ぶ動きの記録など) は絵にしても読めない
     """
     layered = len(shape) in (3, 4) and min(shape[-2:]) >= SHEET_SIDE and (
         len(shape) == 3 or shape[0] <= CHANNELS

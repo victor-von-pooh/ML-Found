@@ -648,7 +648,7 @@ class Trajectory:
         types: dict[str, str]
             列の名前から integer, number, boolean, string
         """
-        # 観測と行動は, 番号の空間 (Discrete) なら整数, 他は小数
+        # 観測と行動は番号の空間 (Discrete) なら整数, 他は小数
         observation_type = "integer" if is_discrete(
             self.observation_space
         ) else "number"

@@ -15,7 +15,7 @@ from ml_found.compose.definition import joint_of, loaders_of, pair_rows
 
 from test_compose import evaluation, learn, solution
 
-# 5 銘柄の利回り. 答えの割合は, この 10 倍
+# 5 銘柄の利回り. 答えの割合はこの 10 倍
 RETURNS = {"利回り": torch.tensor([0.02, 0.09, 0.03, 0.05, 0.01])}
 SHARES = {
     "unknowns": {"割合": {"shape": [5], "low": 0, "high": 1}},
@@ -158,7 +158,7 @@ def test_shares_match_rows(tmp_path: Path, batch_size: int) -> None:
                               rate=0.05, batch_size=batch_size)
     assert composer.composition.paired == ["割合"]
 
-    # 更新の回数は, 小分けに渡すときと同じ (2 件ずつなら, 1 件余る回を除く 2 回)
+    # 更新の回数は小分けに渡すときと同じ (2 件ずつなら, 1 件余る回を除く 2 回)
     turns = {64: 1, 5: 1, 2: 2, 1: 5}[batch_size]
     assert composer.global_step == 400 * turns
     assert solution(run_dir)["割合"] == pytest.approx(
@@ -198,7 +198,7 @@ def test_codes_match_images(tmp_path: Path, count: int, held: int) -> None:
                            epochs=400, rate=0.01)
     found = evaluation(run_dir, "measures")
     assert found["rows"][0]["平均の画像との比"] < 0.5
-    assert "z は、学習用の件と 1 つずつ対応します" in found["description"]
+    assert "z は学習用の件と 1 つずつ対応します" in found["description"]
     assert "初めて見る件での良さではありません" in found["description"]
 
     # 使う値の見出しも, 測った件のとおりに書く
@@ -289,7 +289,7 @@ def test_ends_of_edges_point_to_rows(tmp_path: Path) -> None:
     ({"unknowns": {"W": {"shape": [9, 20]}}, "terms": {"差": {
         "formula": "mean((sum(reshape(image, -1, 9) @ W, dim=1) - 1)^2)"
     }}}, 20, 8),
-    # 種類の番号の並びは, 行を指していない
+    # 種類の番号の並びは行を指していない
     ({"unknowns": {"表": {"shape": [30]}}, "constants": {"種類": [0, 3, 12]},
       "terms": {"差": {"formula": "mean((mean(image) - 表[種類])^2)"}}},
      20, 64)

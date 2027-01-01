@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 # 音にする件の数 (波の図と同じ) と, 1 つの値から分ける音の数の上限
 HEARD, TRACKS = 4, 4
 
-# 1 つの音に残す長さ (秒) とファイルの大きさ (バイト) の上限. 大きさは, 48 kHz の
+# 1 つの音に残す長さ (秒) とファイルの大きさ (バイト) の上限. 大きさは 48 kHz の
 # 2 チャンネルの音の 30 秒が収まる数
 SECONDS, MOST_BYTES = 30, 6_000_000
 
@@ -57,7 +57,7 @@ def save_sounds(album: "Album", name: str, label: str) -> None:
     """
     使う値と並べる値のうち, 音になるものを件ごとに WAV にして残す関数
 
-    音とみなすのは, サンプリング周波数が分かる値だけ. 使う値の設定の sound に書いた
+    音とみなすのはサンプリング周波数が分かる値だけ. 使う値の設定の sound に書いた
     数か, サンプル数が同じ音のデータの数を使う
 
     Parameters
@@ -121,7 +121,7 @@ def place_text(
         return f"{found.axes[0][0]} の 1 を 1 秒とみなした音"
     if index is None:
         return album.source_text(found, [title], 1)
-    # 件ごとに求める値は, 横に並べたデータと同じ件
+    # 件ごとに求める値は横に並べたデータと同じ件
     single, titles = found._replace(total=0), [item.title for item
                                                in found.shown]
     text = album.source_text(single, [title], 1, index) or (
@@ -250,7 +250,7 @@ def tracks_of(
             continue
         same = alike(known, wave)
         rate = shared_rate(same)
-        # 設定に書いた数は, 使う値とサンプル数が同じ値にだけ使う
+        # 設定に書いた数は使う値とサンプル数が同じ値にだけ使う
         if use.rate and made is not None and (
             wave.shape[1] == made.shape[1]
         ):
@@ -343,7 +343,7 @@ def sound_form(
     """
     使う値を新しいデータで計算したときに, 音として書くための決まりを返す関数
 
-    音とみなす値は, 学習の後に WAV にして残す値と同じ
+    音とみなす値は学習の後に WAV にして残す値と同じ
 
     Parameters
     ----------
@@ -413,7 +413,7 @@ def save_tracks(
     if not tracks:
         return
 
-    # 長い音は, 比べる音と終わりがずれないように, 全て同じ秒数で切る
+    # 長い音は比べる音と終わりがずれないように, 全て同じ秒数で切る
     seconds = min(SECONDS, *(
         MOST_BYTES / (SAMPLE_BYTES * len(track.wave) * track.rate)
         for track in tracks
@@ -542,7 +542,7 @@ def check_sound(viewer: Viewer, found: Found) -> None:
             names = "、".join(name for name, _ in found.axes)
             raise FormulaError(
                 f"音にするには、動かす座標を時刻の 1 つだけにしてください (今は "
-                f"{names})。ほかの座標は、at(u, x=0.3) のように場所を決めます。"
+                f"{names})。ほかの座標は at(u, x=0.3) のように場所を決めます。"
             )
         if round(width * rate) < LEAST_SAMPLES:
             raise FormulaError(
@@ -558,7 +558,7 @@ def check_sound(viewer: Viewer, found: Found) -> None:
     if any(wave is None for wave in waves):
         shape = " × ".join(map(str, value.shape[1:])) or "1 つの数"
         raise FormulaError(
-            f"音にできるのは、1 件が 長さ か チャンネル × 長さ の実数の値だけです"
+            f"音にできるのは 1 件が 長さ か チャンネル × 長さ の実数の値だけです"
             f" (長さは {LEAST_SAMPLES} 以上、チャンネルは {MOST_CHANNELS} まで)。"
-            f"この値は、1 件が {shape} です。"
+            f"この値は 1 件が {shape} です。"
         )

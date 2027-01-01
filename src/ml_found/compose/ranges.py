@@ -1,5 +1,5 @@
 # 求める値の範囲 (low と high) を読む部分. 全ての要素に使う 1 つの数でも, 要素
-# ごとに違う数の並びでも書ける. 並びは, 式の計算と同じように後ろの軸から合わせ
+# ごとに違う数の並びでも書ける. 並びは式の計算と同じように後ろの軸から合わせ
 # るので, 24 時間 × 3 つの発電所の値に, 発電所ごとの 3 つの数だけを書ける
 from typing import Any, Iterable, Mapping, Optional, Sequence, Union
 
@@ -209,14 +209,14 @@ def order_errors(
                      for key in ("low", "high"))
         wrong = (~(low < high)).nonzero().tolist()
         if wrong and not listed:
-            errors.append(f"{name} の範囲は、下限を上限より小さくしてください "
+            errors.append(f"{name} の範囲は下限を上限より小さくしてください "
                           f"({item['low']} と {item['high']})。")
         elif wrong:
             places = places_text([
                 f"{place_text(name, place)} は {float(low[tuple(place)]):g} "
                 f"と {float(high[tuple(place)]):g}" for place in wrong
             ])
-            errors.append(f"{name} の範囲は、下限を上限より小さくしてください "
+            errors.append(f"{name} の範囲は下限を上限より小さくしてください "
                           f"({places})。")
 
     if item.get("log"):

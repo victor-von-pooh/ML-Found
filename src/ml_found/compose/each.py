@@ -24,7 +24,7 @@ def fill_rows(
     Returns
     ----------
     result: tuple[dict, list[str]]
-        形を補った定義と, 直す所の文 (無ければ空). 補った値の each は, true の代
+        形を補った定義と, 直す所の文 (無ければ空). 補った値の each は true の代
         わりに件の数にする
     """
     unknowns = dict(definition.get("unknowns") or {})
@@ -34,7 +34,7 @@ def fill_rows(
         return dict(definition), []
     count, reason = row_count(tensors, given)
     if count is None:
-        errors = [f"「{name}」の each は、件の数だけ値を求める印です。{reason}"
+        errors = [f"「{name}」の each は件の数だけ値を求める印です。{reason}"
                   for name in names]
         return dict(definition), errors
     for name in names:

@@ -1,5 +1,5 @@
 # 学習の後に使う値の見本を, 今の画面で見られる図と表にして実験に残す部分. 図に
-# するか表にするかは, 1 件分の形から決める (画像は絵, 立体の格子は断面の絵, 信号
+# するか表にするかは 1 件分の形から決める (画像は絵, 立体の格子は断面の絵, 信号
 # と波形は線の図, 数値が少ないものは表)
 import csv
 from functools import cached_property
@@ -203,7 +203,7 @@ class Album:
         ----------
         names: Optional[list]
             使う値の columns に書いた名前か, 求める値そのものなら, その columns
-            (どちらも無ければ None). 横に並べる値は, 列の意味が違うことがある.
+            (どちらも無ければ None). 横に並べる値は列の意味が違うことがある.
             道の図に重ねる値にだけ, 使う値と同じ名前を付ける
         """
         use, own = self.viewer.uses[found.name], self.unknown_of(
@@ -620,7 +620,7 @@ class Album:
         count = len(found.shown[-1].value)
         text = formula_text(found)
 
-        # 番号は, 辺の両端に書く頂点の番号と同じく 0 から数える
+        # 番号は辺の両端に書く頂点の番号と同じく 0 から数える
         sizes = found.sizes
         order = titled(counted("番号", 0), columns)
         places = torch.cat([torch.arange(size) for size in sizes])
@@ -634,7 +634,7 @@ class Album:
                  order: places[:count], **names, **columns}
         place = self.source_text(found, titles, len(sizes))
         notes = [f"1 件 (1 枚のグラフなど) が何行かになります ({place})。"
-                 "番号は、件の中の上からの順です。"]
+                 "番号は件の中の上からの順です。"]
         if not whole:
             notes.append(CUT.format(total=self.viewer.data.count))
         if count < sum(sizes):
@@ -644,7 +644,7 @@ class Album:
                         not whole or count < sum(sizes))
 
         # 点か線の図. 列が多ければ, 使う値を含む後ろの何列か. 辺の両端のような頂点
-        # の番号は, ほかの値と縦の軸がそろわないので並べない
+        # の番号はほかの値と縦の軸がそろわないので並べない
         *others, last = found.shown
         lined: dict = {}
         for item in (*(item for item in others
@@ -953,7 +953,7 @@ class Album:
         """
         列の並びを, 始めの列を横軸にした線か点の図にして残す関数
 
-        長い並びは, 始めから終わりまで見えるように行を減らす
+        長い並びは始めから終わりまで見えるように行を減らす
 
         Parameters
         ----------
@@ -1104,7 +1104,7 @@ class Album:
         if found.total and not self.is_matched(found, count):
             # 1 行が 1 件でない表では, どの値にデータを使ったかを書く
             names = "" if len(given) == len(titles) else (
-                f"{'、'.join(given)}は、"
+                f"{'、'.join(given)}は"
             )
             used = joined(split, f"{found.total:,} 件")
             text = f"{names}{used}を全て使って計算した値" if given else ""
@@ -1323,7 +1323,7 @@ def way_of(value: torch.Tensor) -> tuple:
         1 つの図か表に並べられる
     """
     shape = tuple(value.shape)
-    # 複素数は, 1 つを実部と虚部の 2 つの列に書く
+    # 複素数は 1 つを実部と虚部の 2 つの列に書く
     size = math.prod(shape) * (1 + value.is_complex())
     longest = max(shape, default=1) * (1 + value.is_complex())
     if len(shape) in (2, 3) and min(shape[-2:]) >= IMAGE_SIDE and (
@@ -1529,7 +1529,7 @@ def shortened(columns: Mapping[str, list], parts: int) -> dict:
     Returns
     ----------
     table: dict
-        1 つの区間を 2 行にした並び. 横軸は区間の両端で, ほかの列は, 最小と最大を元の
+        1 つの区間を 2 行にした並び. 横軸は区間の両端で, ほかの列は最小と最大を元の
         順に並べる
     """
     axis, *names = columns
@@ -1684,11 +1684,11 @@ def joined_picture(
     rows: Mapping[str, torch.Tensor]
         名前から (件, チャンネル, 縦, 横) の値. 1 つが 1 段になる
     parts: Optional[Mapping[str, str]] = None
-        段の名前から, 明るさをそろえる組の名前 (チャンネルの番号). 無い段は, 残
-        りの全ての段とそろえる. ただし, 色の付いた段と 1 色の段は, 値の範囲が違
+        段の名前から, 明るさをそろえる組の名前 (チャンネルの番号). 無い段は残
+        りの全ての段とそろえる. ただし, 色の付いた段と 1 色の段は値の範囲が違
         えば別に決める
     looks: Optional[Mapping[str, Optional[bool]]] = None
-        段の名前から, 写真なら True, 数値の場なら False. 無い段は, 値の範囲から
+        段の名前から, 写真なら True, 数値の場なら False. 無い段は値の範囲から
         決める
 
     Returns
@@ -1750,11 +1750,11 @@ def joined_picture(
         # た絵には, 伝えることが無い
         low, high = ends[""]
         text = "" if (low, high) == (0.0, 1.0) else (
-            f"赤、緑、青の値は、{low:.3g} を一番暗く、{high:.3g} を一番明るく描い"
+            f"赤、緑、青の値は {low:.3g} を一番暗く、{high:.3g} を一番明るく描い"
             "ています。"
         )
         if over:
-            text = "0 から 1 をはみ出した色の値は、0 か 1 にしています。"
+            text = "0 から 1 をはみ出した色の値は 0 か 1 にしています。"
     else:
         text = "、".join(
             ("" if not shared and COLORED not in ends

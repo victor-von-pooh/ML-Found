@@ -1,6 +1,6 @@
 # 学ぶものの無い課題 (最短経路, 価値反復, 乱数で値段を出すなど) で, 書いた計算を
 # そのまま行い, 結果を実験に残す部分. 実験に残すもの (進み具合, 記録, 評価, 見本)
-# は, 学習する場合と同じ形にする. 1 エポックが, 1 回の計算にあたる
+# は学習する場合と同じ形にする. 1 エポックが, 1 回の計算にあたる
 import math
 from typing import (
     TYPE_CHECKING, Any, Container, Iterable, Mapping, Optional
@@ -216,7 +216,7 @@ def save_calculation(
     loader: Iterable
         点とデータを 1 回で渡すもの
     values: list[Mapping]
-        計算した回ごとの, 測る式の名前から値. 使う値と見本は, 始めの回のもの
+        計算した回ごとの, 測る式の名前から値. 使う値と見本は始めの回のもの
 
     Returns
     ----------
@@ -228,12 +228,12 @@ def save_calculation(
     note = "学ぶものが無いので、書いた計算を 1 回だけ行いました。"
     if lost:
         note += (
-            f"「{'」「'.join(lost)}」は、NaN か無限大になりました。0 で割る所"
+            f"「{'」「'.join(lost)}」は NaN か無限大になりました。0 で割る所"
             "や、log と sqrt に 0 以下の値が入る所が無いかを確認してください。"
         )
     rows = calculated_rows(composition, values)
     drawn = [row for row in rows if row.get("lowest") != row.get("highest")]
-    text = "書いた式と、計算した値 (図や表にする値は、見本に残します)"
+    text = "書いた式と、計算した値 (図や表にする値は見本に残します)"
     if len(values) > 1:
         note = note.replace(" 1 回だけ行いました。", (
             f"行いました。乱数を使うので、乱数を変えて {len(values)} 回計算し、"

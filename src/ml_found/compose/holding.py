@@ -102,7 +102,7 @@ UNTIL = 0.6
 # 強さの上限 (始めの強さの何倍か)
 LIMIT = 1e6
 
-# 始めの値の違う組ごとに, 始めの強さを測る組の数の上限. 残りの組は, 測った組の中
+# 始めの値の違う組ごとに, 始めの強さを測る組の数の上限. 残りの組は測った組の中
 # 央値から始める
 MEASURED_GROUPS = 16
 
@@ -180,7 +180,7 @@ class Hold(nn.Module):
         # る値, 条件に書いた決まった値の大きさ, 学習を通して一番大きく破った量,
         # 前の見直しで破った量, 前に強くしたときの力, 前の見直しで強くしたかを
         # 定義 (再開できるように一緒に保存する). 始めの値の違う組を同時に解くと
-        # きは, 強さを組ごとに渡し, どれも組ごとに持つ
+        # きは強さを組ごとに渡し, どれも組ごとに持つ
         begin = torch.tensor(strength, dtype=torch.float64)
         rows = self.rows = list(begin.shape)
         self.register_buffer("strength", begin.float())
@@ -261,7 +261,7 @@ class Hold(nn.Module):
         ----------
         value: torch.Tensor
             要素ごとの値か, 余弦の係数 (乗数を持たない条件では 0). 組を並べたと
-            きは, 1 つ目の軸が組
+            きは 1 つ目の軸が組
         """
         held = self.single or self.waves is not None
         value = self.value if held else torch.zeros_like(self.strength)
@@ -636,10 +636,10 @@ class Holds(nn.Module):
         ----------
         None
         """
-        # 計算できない値は, 最小と最大に入れない (fmin と fmax は NaN を除く)
+        # 計算できない値は最小と最大に入れない (fmin と fmax は NaN を除く)
         goal = torch.where(goal.isfinite(), goal, math.nan)
 
-        # 1 回目の値は, まだ何も学んでいないときの値なので, そのまま比べる
+        # 1 回目の値はまだ何も学んでいないときの値なので, そのまま比べる
         first = torch.isinf(self.least)
         self.least.copy_(torch.where(first, goal, self.least))
         self.most.copy_(torch.where(first, goal, self.most))
@@ -778,7 +778,7 @@ def lone_sides(composition: Composition) -> list[tuple[list[str], list[str]]]:
     models = composition.settings["models"]
     learned = {*learned_models(models), *composition.settings["unknowns"]}
 
-    # 追いかけるモデルは, 相手のモデルと一緒に動く
+    # 追いかけるモデルは相手のモデルと一緒に動く
     leaders = {name: item["follows"] for name, item in models.items()
                if (item or {}).get("follows")}
     used, moved = {}, {}
@@ -913,7 +913,7 @@ def hold_terms(
     texts = []
     if light:
         texts.append(
-            f"守る条件の {'、'.join(light)} は、小さくする式よりずっと強く効くの"
+            f"守る条件の {'、'.join(light)} は小さくする式よりずっと強く効くの"
             "で、学習しながら強くはしません。守れていなければ、terms の weight "
             "に大きな値を書いてください。"
         )
@@ -921,16 +921,16 @@ def hold_terms(
         joint.holds = Holds(kept)
         whose = "始めの値の組ごとに、" if composition.several else ""
         texts.append(
-            f"守る条件の {'、'.join(joint.holds.names)} は、学習しながら、{whose}"
+            f"守る条件の {'、'.join(joint.holds.names)} は学習しながら、{whose}"
             "守れていない分だけ強さを上げます。途中の時点では条件を守れていないの"
             "で、最良の時点は選ばず、最後の時点を残します。強さを自分で決めるとき"
             "は、terms の weight に書いてください。"
         )
     if fitted:
         texts.append(
-            f"{'、'.join(fitted)} は、1 件ごとにデータと等しくする式なので、測っ"
+            f"{'、'.join(fitted)} は 1 件ごとにデータと等しくする式なので、測っ"
             "た値に合わせる式とみなして、重み 1 のまま学習します。必ず守らせると"
-            "きは、terms の weight に大きな値を書いてください。"
+            "きは terms の weight に大きな値を書いてください。"
         )
 
     return texts
@@ -982,7 +982,7 @@ def by_group(
     Returns
     ----------
     values: Union[float, list[float]]
-        組の順に並べた数. 測っていない組は, 測った組の中央値にする. 組を並べない
+        組の順に並べた数. 測っていない組は測った組の中央値にする. 組を並べない
         課題では 1 つの数
     """
     if not composition.several:
@@ -1241,7 +1241,7 @@ def added_parts(node: ast.AST, composition: Composition) -> list[ast.AST]:
     Returns
     ----------
     parts: list[ast.AST]
-        足した値の構文木 (符号は付けない). 途中の量は, 元の式に替える. 足し引き
+        足した値の構文木 (符号は付けない). 途中の量は元の式に替える. 足し引き
         でなければ空
     """
     rows, parts = composition.book.rows, []
@@ -1315,9 +1315,9 @@ def even_pace(force: float, pull: float) -> float:
     """
     条件が小さくする式と同じ速さで縮む強さに, 式の動く幅を掛けた値を返す関数
 
-    ずれの 2 乗の平均は, 勾配のノルムの 2 乗を値で割った速さで縮む. 条件の, 強さ
+    ずれの 2 乗の平均は勾配のノルムの 2 乗を値で割った速さで縮む. 条件の, 強さ
     の半分を掛けた差の 2 乗の平均も, 同じ割り算で比べられる. 小さくする式の値
-    は, 決まった数を足した式や負になる式では縮む量を表さないので, 学習しながら
+    は決まった数を足した式や負になる式では縮む量を表さないので, 学習しながら
     測った動いた幅を使う
 
     Parameters
@@ -1399,10 +1399,10 @@ def is_single(
     moving = bool(used & {*composition.places, *data})
     values = dict(batch)
     if moving:
-        # つなげたグラフは, 頂点や辺の数が 1 回ごとに違う
+        # つなげたグラフは頂点や辺の数が 1 回ごとに違う
         if count < 2 or getattr(batch, "numbered", None):
             return False
-        # 点とデータは, 数が違うことがある
+        # 点とデータは数が違うことがある
         values = {
             key: value[:len(value) // 2] if isinstance(value, torch.Tensor)
             and value.dim() > 0 else value for key, value in batch.items()
@@ -1423,7 +1423,7 @@ def is_single(
             return False
     single = len(shapes) == 1
 
-    # 乱数で引いた値の条件は, 値の数が同じでも, 1 回ごとに違うものを比べる
+    # 乱数で引いた値の条件は値の数が同じでも, 1 回ごとに違うものを比べる
     if used & {*DRAWS}:
         single = single and shapes.pop().numel() == 1
 

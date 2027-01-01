@@ -357,7 +357,7 @@ def paired_note(composition: "Composition") -> str:
     names = "、".join(composition.paired)
     places = "と".join(map(place_name, composition.replaced))
     note = (
-        f"{names} は、学習用の件と 1 つずつ対応します。ほかの件に対応する値は無い"
+        f"{names} は学習用の件と 1 つずつ対応します。ほかの件に対応する値は無い"
         f"ので、{places}も学習用の件で測りました。初めて見る件での良さではありま"
         "せん。"
     )

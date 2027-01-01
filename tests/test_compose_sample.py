@@ -128,7 +128,7 @@ def test_rows_without_data_are_told() -> None:
                   "terms": {"a": {"formula": "mean(c ^ 2)"}}}
     with pytest.raises(FormulaError) as error:
         sample_value(definition, "c")
-    assert "「c」の each は、件の数だけ値を求める印です。" in str(error.value)
+    assert "「c」の each は件の数だけ値を求める印です。" in str(error.value)
 
 
 @pytest.mark.parametrize(("formula", "words"), [
@@ -138,7 +138,7 @@ def test_rows_without_data_are_told() -> None:
 ])
 def test_reason_is_told(formula: str, words: str) -> None:
     """
-    まだ無いモデルを使う式と, 計算できない式は, 理由を伝えて止める
+    まだ無いモデルを使う式と, 計算できない式は理由を伝えて止める
     """
     with pytest.raises(FormulaError) as error:
         sample_value(DEFINITION, formula, {"E": Patches()}, TENSORS)

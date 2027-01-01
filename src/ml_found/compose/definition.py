@@ -77,7 +77,7 @@ DEFAULTS = {
 }
 
 # それぞれの行に必ず書く項目と, 書いてもよい項目. measures の better を書かない
-# 値 (使ったお金, 着いた位置など) は, 良し悪しを決めずに値だけを残す. terms の
+# 値 (使ったお金, 着いた位置など) は良し悪しを決めずに値だけを残す. terms の
 # weight を書かないと 1. ただし, 次の 2 つの課題では自動で決める
 # - 範囲から引いた点で, 微分方程式と境界などの条件だけを守らせる課題. 条件ごと
 #   の重みを学習の前に決める (balance.py)
@@ -123,7 +123,7 @@ FLAT_ROOM = 1e-4
 # CPU で計算することがあるので少なくする
 TRIAL_SEQUENCES = 2
 
-# 1 歩分の値を, 式の計算の前に作り替える関数. 渡すのは, 値, 名前ごとのモデル,
+# 1 歩分の値を, 式の計算の前に作り替える関数. 渡すのは値, 名前ごとのモデル,
 # 乱数生成器 (検証とテストで毎回同じ値にするため. 学習では None)
 Remake = Callable[[dict, dict, Optional[torch.Generator]], Mapping]
 
@@ -176,7 +176,7 @@ class Composition:
             name: definition.get(name) or default
             for name, default in DEFAULTS.items()
         }
-        # search は, 中身が空でも探すと書いた印なので, そのまま残す
+        # search は中身が空でも探すと書いた印なので, そのまま残す
         self.settings["search"] = definition.get("search")
         models = self.settings["models"]
         self.places = {name: place_of(item)
@@ -377,7 +377,7 @@ class Composition:
         """
         決めた式のうち, stop を使うものを返す関数
 
-        stop は, ほかの式で動かすものを決まった数として扱うときに使う. 式ごとに
+        stop はほかの式で動かすものを決まった数として扱うときに使う. 式ごとに
         別のものを良くするので, 足した値は良し悪しを表さない
 
         Parameters
@@ -531,7 +531,7 @@ class Composition:
 
         モデル, 範囲の点, データ, 乱数のどれも使わない式がこれに当たる. 条件
         ごとに乗数を持てるので, 重みを大きくしなくても条件を満たせる. ほかの
-        満たす式は, 破った量の 2 乗に重みを掛けて小さくするだけになる. 学習の
+        満たす式は破った量の 2 乗に重みを掛けて小さくするだけになる. 学習の
         進み具合を使う式も, 値が少しずつしか変わらず乗数で追えるので, これに含
         める
 
@@ -652,7 +652,7 @@ class Composition:
         if index is None:
             return Scope(known, *options, skips=skips)
 
-        # 件と対応する値は, 渡した件の行だけを選ぶ
+        # 件と対応する値は渡した件の行だけを選ぶ
         picked = {name: known[name][index.to(known[name].device)]
                   for name in self.followed}
         whole = Scope(known, *options, skips=skips) if self.apart else None
@@ -837,7 +837,7 @@ class Composition:
                 ) from error
             if value.numel() != 1 or value.is_complex():
                 raise FormulaError(
-                    f"「{name}」の既知の値は、1 つの実数にしてください。"
+                    f"「{name}」の既知の値は 1 つの実数にしてください。"
                 )
             values[name] = float(value)
 
@@ -1086,7 +1086,7 @@ def loaders_of(
         並べた行
     tensors: Optional[Mapping[str, Mapping]] = None
         分割の名前 (train, valid, test) から, 名前を付けたデータ (sequences
-        の行で使う列は, 長さの違う並びのリストでよい)
+        の行で使う列は長さの違う並びのリストでよい)
     batch_size: int = 64
         データを 1 回に渡す件数
 
@@ -1255,7 +1255,7 @@ def joint_of(
     ----------
     joint: Joint
         まとめたもの (lora などを書いたモデルは, 渡したモデル自身を加工する.
-        始めの値の違う組を同時に解くときは, 求める値が Team. 1 組目は, 1 組だ
+        始めの値の違う組を同時に解くときは, 求める値が Team. 1 組目は 1 組だ
         けのときに初めに引く値と同じ. 学習の前に, 1 組だけのときはその値を, 組
         を並べたときは最後の組を, 無作為に試した中で最も良い解に替えることがあ
         る)
@@ -1298,7 +1298,7 @@ def joint_of(
             or lora_layers(networks[owner])
         ):
             raise FormulaError(
-                f"モデル {name} は、LoRA を切った {owner} を呼びますが、"
+                f"モデル {name} は LoRA を切った {owner} を呼びますが、"
                 f"{owner} に LoRA が付いていません。{owner} の行に lora: 8 の"
                 "ように書いてください。"
             )
@@ -1355,7 +1355,7 @@ def definition_errors(
     if errors:
         return errors
 
-    # 決まっている値を求め, モデルを加工して計算した後は, 元のモデルに戻す
+    # 決まっている値を求め, モデルを加工して計算した後は元のモデルに戻す
     try:
         composition = Composition(definition, given, remake)
         composition.known()
@@ -1530,7 +1530,7 @@ def passing_errors(
                     if length > limit]
             if long:
                 errors.append(
-                    f"{split} の {part} の {len(long)} 件は、モデル {name} に渡"
+                    f"{split} の {part} の {len(long)} 件はモデル {name} に渡"
                     f"す長さが上限の {limit} を超えます (例: 0 から数えて "
                     f"{long[0]} 件目の長さは {lengths[long[0]]})。短くするか、"
                     "除いてください。"
@@ -1819,7 +1819,7 @@ def trial_errors(
     lost = composition.several and not lead_usable(composition, joint, first)
 
     # 小さくする式が学習の進み具合を使うなら, 途中で長さや番号が合わなくならな
-    # いかも確かめる. 測る式は, いつも進み具合が 1 の値で計算するので 1 だけ
+    # いかも確かめる. 測る式はいつも進み具合が 1 の値で計算するので 1 だけ
     *early, last = STAGES if composition.staged else (None,)
     for stage in early:
         errors = errors or batch_errors(composition, joint, first, "", False,
@@ -1850,7 +1850,7 @@ def trial_errors(
         joint.train(split == "train")
         measured = split in CHECKS and split not in parted
 
-        # 長さの違う列は, 件数ではなく長さが毎回違うので, 始めの回だけを見る
+        # 長さの違う列は件数ではなく長さが毎回違うので, 始めの回だけを見る
         samples = loader.samples()[:1 if (
             composition.settings["sequences"]
         ) else None]
@@ -1915,7 +1915,7 @@ def lead_usable(
                     joint, made, generator, scaled
                 ), final=False).values()
             except FormulaError:
-                # 書き間違いは, どの組でも同じように止まる. 直す所は, 後の確認
+                # 書き間違いは, どの組でも同じように止まる. 直す所は後の確認
                 # が伝える
                 values = ()
         if all(bool(value.isfinite().all()) for value in values):
@@ -2253,7 +2253,7 @@ def still_errors(
             *composition.settings["unknowns"]
         ]
         errors.append(
-            f"「{name}」の式の値は、学ぶもの ({'、'.join(learned)}) を動かして"
+            f"「{name}」の式の値は学ぶもの ({'、'.join(learned)}) を動かして"
             "も変わらないので、小さくできません。"
         )
 
@@ -2312,7 +2312,7 @@ def idle_errors(
         composition.grouped
     ) else ""
     errors = [
-        f"{'モデル' if name in models else '求める値'}「{name}」は、どの式を"
+        f"{'モデル' if name in models else '求める値'}「{name}」はどの式を"
         "小さくしても変わらず、始めの状態のまま終わります。小さくする式か"
         f"満たす式の中で使うか、使わないなら消してください。{advice}"
         for name in names if name not in moved
@@ -2348,7 +2348,7 @@ def unused_errors(
                            in use_formulas(composition)))
     leaders = {item.get("follows") for item in models.values()}
     errors = [
-        f"モデル「{name}」は、どの式にも出てきません。式の中で使うか、使わ"
+        f"モデル「{name}」はどの式にも出てきません。式の中で使うか、使わ"
         "ないなら消してください。" for name, item in models.items()
         if name not in learned_models(models)
         and name not in used and name not in leaders
@@ -2398,7 +2398,7 @@ def flat_errors(
         scope = composition.scope(
             joint, batch, generator_of("trial"), values, progress
         )
-        # 満たす式は, 守れている所では破った量が 0 のままなので, 左右の差を見る
+        # 満たす式は守れている所では破った量が 0 のままなので, 左右の差を見る
         value = formula.value(scope) if formula.relation is None else (
             weighted_sum(formula.gap(scope))
         )
@@ -2411,7 +2411,7 @@ def flat_errors(
             return []
         found.add(float(value.detach()))
 
-    # どこでも同じ値の式は, ほかの式と合わせて後で確認. 差が小さいときは, 足した
+    # どこでも同じ値の式はほかの式と合わせて後で確認. 差が小さいときは, 足した
     # 値が丸めの分だけ違うこともあるので, 倍精度で確かめる
     spread = max(found) - min(found)
     room = FLAT_ROOM * largest({**composition.fixed, **batch})
@@ -2421,7 +2421,7 @@ def flat_errors(
     ):
         return []
     errors = [
-        f"「{name}」の式は、個数や四捨五入のように値がとびとびに変わるので、"
+        f"「{name}」の式は個数や四捨五入のように値がとびとびに変わるので、"
         "勾配で少しずつ小さくすることができません。compose に search: true を"
         "書くと、値を試しながら探せます。"
     ]
@@ -2553,7 +2553,7 @@ def row_errors(definition: Mapping) -> list[str]:
             errors.extend(key_errors(state, row, ("start", "next"), ()))
     for name, item in (definition.get("measures") or {}).items():
         if item.get("better") not in (None, "lower", "higher"):
-            errors.append(f"「{name}」の better は、lower (小さいほど良い) か "
+            errors.append(f"「{name}」の better は lower (小さいほど良い) か "
                           "higher (大きいほど良い) にしてください "
                           f"({item['better']})。")
     errors += value_errors(definition)
@@ -2623,7 +2623,7 @@ def setting_errors(
     ):
         errors.append(
             f"best には、最良の時点を選ぶ測る式の名前を書いてください ({best} "
-            "は、測る式に無いか、学習の後だけに測る式です)。"
+            "は測る式に無いか、学習の後だけに測る式です)。"
         )
     if parts["models"] or parts["unknowns"]:
         if not parts["terms"]:
@@ -2655,7 +2655,7 @@ def setting_errors(
             name in FUNCTIONS and name in parts["models"]
         ):
             errors.append(
-                f"「{name}」は、式の関数などで使っている名前です。別の名前に"
+                f"「{name}」は式の関数などで使っている名前です。別の名前に"
                 "してください。"
             )
     for name, item in parts["terms"].items():
@@ -2664,7 +2664,7 @@ def setting_errors(
                 target not in parts["unknowns"]
             ):
                 errors.append(
-                    f"「{name}」で動かすもの {target} は、モデルにも求める値"
+                    f"「{name}」で動かすもの {target} はモデルにも求める値"
                     "にもありません。"
                 )
 
@@ -2673,7 +2673,7 @@ def setting_errors(
         place = place_of(item)
         if not place["low"] < place["high"]:
             errors.append(
-                f"{name} の範囲は、下限を上限より小さくしてください "
+                f"{name} の範囲は下限を上限より小さくしてください "
                 f"({place['low']:g} と {place['high']:g})。"
             )
     errors.extend(range_errors(parts["unknowns"]))
@@ -2725,7 +2725,7 @@ def name_errors(names: Iterable[str]) -> list[str]:
             )
         elif name in (*CONSTANTS, STEP, PROGRESS):
             errors.append(
-                f"「{name}」は、いつでも使える名前として決まっています。別の"
+                f"「{name}」はいつでも使える名前として決まっています。別の"
                 "名前にしてください。"
             )
         elif name in seen:

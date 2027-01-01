@@ -15,7 +15,7 @@ from ml_modelcontrol.formula.syntax import (
     parse_formula
 )
 
-# environment に書かなかった項目の値. observation は, 書かなければ状態の全て
+# environment に書かなかった項目の値. observation は書かなければ状態の全て
 DEFAULTS = {
     "constants": {}, "state": {}, "action": {}, "values": {}, "loops": {},
     "observation": None, "reward": None, "success": None, "failure": None,
@@ -85,7 +85,7 @@ class Rules:
 
         # 報酬と終わりの式が使う名前のうち, 進む前の値を指すもの (元の名前へ
         # の対応) と, 1 歩の間に 1 つに決まる量を保存. 行動か乱数を使う途中の
-        # 量は, 進んだ後の状態から計算し直すと, その歩で起きたこととは別の値に
+        # 量は進んだ後の状態から計算し直すと, その歩で起きたこととは別の値に
         # なるので, 次の状態を決めたときの値をそのまま使う
         names = dict.fromkeys(name for tree in self.outcomes.values()
                               for name in formula_names(tree))
@@ -165,7 +165,7 @@ def read(text: Any) -> ast.expr:
     Returns
     ----------
     tree: ast.expr
-        構文木 (条件は, 0 か 1 の値として計算に混ぜられる)
+        構文木 (条件は 0 か 1 の値として計算に混ぜられる)
     """
     tree = parse_formula(str(text), mixed=True)
 
@@ -338,7 +338,7 @@ def item_errors(definition: Mapping) -> list[str]:
         )}
     }
     errors.extend(
-        f"{label}は、1 つの式で書いてください ({text})。"
+        f"{label}は 1 つの式で書いてください ({text})。"
         for label, text in texts.items()
         if text is not None and (
             isinstance(text, bool) or not isinstance(text, (str, int, float))
@@ -397,7 +397,7 @@ def action_errors(actions: Mapping[str, Any]) -> list[str]:
             )
         elif ends[0] >= ends[1]:
             errors.append(
-                f"行動「{name}」の範囲は、low を high より小さくしてください "
+                f"行動「{name}」の範囲は low を high より小さくしてください "
                 f"({ends[0]} と {ends[1]})。"
             )
         shape = item.get("shape")
@@ -435,7 +435,7 @@ def naming_errors(settings: Mapping, given: Iterable[str]) -> list[str]:
     ]
     errors = name_errors(names)
     errors += [
-        f"「{name}」は名前に使えません。{PREVIOUS} で始まる名前は、報酬と終わり"
+        f"「{name}」は名前に使えません。{PREVIOUS} で始まる名前は報酬と終わり"
         "の式で、進む前の値を指すのに使います。"
         for name in names if str(name).startswith(PREVIOUS)
     ]
@@ -493,7 +493,7 @@ def text_errors(settings: Mapping, given: Iterable[str]) -> list[str]:
             name.startswith(PREVIOUS) for name in names_of(text)
         )
         errors.append(
-            f"{label}: {PREVIOUS} を付けた進む前の値は、報酬と終わりの式だけで"
+            f"{label}: {PREVIOUS} を付けた進む前の値は報酬と終わりの式だけで"
             "使えます。ほかの式で前の値を使うときは、状態に残してください。"
             if early else f"{label}: {message}"
         )
@@ -539,7 +539,7 @@ def timing_errors(rules: Rules) -> list[str]:
     """
     errors, actions = [], set(rules.actions)
 
-    # 始めの値は, 行動の前に決まる
+    # 始めの値は行動の前に決まる
     for name in rules.nexts:
         try:
             used = rules.opening.reach(name) & actions
@@ -550,7 +550,7 @@ def timing_errors(rules: Rules) -> list[str]:
             errors.append(f"「{name}」の始めの値の式では、行動 "
                           f"{'、'.join(sorted(used))} を使えません。")
 
-    # 観測は, 次の行動を選ぶ前の状態から決まる
+    # 観測は次の行動を選ぶ前の状態から決まる
     shown = names_reached(rules, rules.observed)
     used = sorted(shown & actions)
     if used:
@@ -569,7 +569,7 @@ def timing_errors(rules: Rules) -> list[str]:
             f"など、next を {name} にして、観測にはその状態を書いてください。"
         )
 
-    # 進む前の値を使えるのは, 状態と, 状態から決まる量だけ
+    # 進む前の値を使えるのは状態と, 状態から決まる量だけ
     for name, source in rules.previous.items():
         if source in rules.book and rules.moving(source):
             errors.append(
@@ -596,7 +596,7 @@ def names_reached(rules: Rules, trees: Iterable[ast.expr]) -> frozenset:
     Returns
     ----------
     names: frozenset
-        名前 (進む前の値は, 元の名前にする)
+        名前 (進む前の値は元の名前にする)
     """
     previous = rules.previous
     names = frozenset().union(*(

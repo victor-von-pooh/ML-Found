@@ -1,5 +1,5 @@
 # 測った値の表に合う式を, 形ごと探す部分 (記号回帰). 長さごとに良い式を残し,
-# それを少しずつ変えた式を試す. 式の中の数は, 試すたびに fitting.py で合わせる.
+# それを少しずつ変えた式を試す. 式の中の数は試すたびに fitting.py で合わせる.
 # 全ての値を NumPy で計算し, PyTorch は読まない
 import math
 import random
@@ -57,7 +57,7 @@ SKIPS = 2000
 GOAL = 1e-9
 EXACT = 1e-6
 
-# 結果に使う式を選ぶときに, 同じとみなす誤差. これより小さい誤差の式どうしは, 長
+# 結果に使う式を選ぶときに, 同じとみなす誤差. これより小さい誤差の式どうしは長
 # さだけで比較する. 値から差分で求めた速さや加速度には小さい誤差があり, その誤差
 # に合わせた余分な項の付いた式を選んでしまうため. 全ての行に合うとみなす式も, 差
 # 分の誤差まで合わせた別の式のことがあるので, 優先しない
@@ -84,7 +84,7 @@ SETTING_LABELS = {
 }
 
 # 続きから探すときに同じ表とみなす, 値の平均と標準偏差の違いの割合. 計算し直し
-# た表は, 計算する機械が違うと丸めの分だけずれることがある
+# た表は計算する機械が違うと丸めの分だけずれることがある
 SAME_TABLE = 1e-6
 
 # 行の並びの違いを見分けるために, 行の番号に掛ける数. 掛けて小数の部分だけを残
@@ -276,7 +276,7 @@ class FormulaSearch:
         """
         state_dict で取得した状態を戻す関数
 
-        試す式の数の上限は, 保存したときと違ってもよい (増やすと, 続きから
+        試す式の数の上限は保存したときと違ってもよい (増やすと, 続きから
         その数まで探す)
 
         Parameters
@@ -772,7 +772,7 @@ class FormulaSearch:
         Returns
         ----------
         cost: float
-            小さいほど良い値. 全ての行に合う式どうしは, 長さだけで比較
+            小さいほど良い値. 全ての行に合う式どうしは長さだけで比較
         """
         rows = len(self.part_target)
         cost = 2 * (rows * math.log(max(error, EXACT, self.goal))
@@ -1112,14 +1112,14 @@ def read_table(
     """
     if not isinstance(columns, Mapping) or not columns:
         raise ValueError(
-            "式で使う列は、名前から値の辞書にして、1 つ以上渡してください。"
+            "式で使う列は名前から値の辞書にして、1 つ以上渡してください。"
         )
     names = list(columns)
     wrong = [str(name) for name in names
              if not isinstance(name, str) or not name.isidentifier()]
     if wrong:
         raise ValueError(
-            "列の名前は、文字と数字と _ だけにし、数字で始めないでください "
+            "列の名前は文字と数字と _ だけにし、数字で始めないでください "
             f"({'、'.join(wrong)})。"
         )
     taken = [name for name in names if name in FUNCTIONS]
@@ -1148,7 +1148,7 @@ def read_table(
             "せん。"
         )
 
-    # 単精度の値は, 正しい式でも丸めの分だけずれる
+    # 単精度の値は正しい式でも丸めの分だけずれる
     finest = max(fine, *(eps for _, eps in read))
     rounding = 10 * finest * float(np.sqrt((goal ** 2).mean()) / goal.std())
     table = names, [column for column, _ in read], goal, rounding

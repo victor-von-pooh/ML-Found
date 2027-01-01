@@ -209,7 +209,7 @@ def test_graph_rows_have_names(
 
 def test_graph_figures_are_named_points(tmp_path: Path) -> None:
     """
-    頂点や辺ごとの値の図は, 番号の隣どうしがつながっているとは限らないので, 線で
+    頂点や辺ごとの値の図は番号の隣どうしがつながっているとは限らないので, 線で
     結ばずに点で描くと記録し, 説明に表と同じ網の名前を書くことを確かめる関数. 1
     行の意味を書いていない値の図は, 今までどおり線で結ぶ
 
@@ -249,7 +249,7 @@ def test_graph_figures_are_named_points(tmp_path: Path) -> None:
         assert (spots["draw"], roads["draw"]) == ("points", "points")
         assert "「" not in plain["description"] and "draw" not in plain
 
-        # 図の値は, 表の同じ名前の行の値
+        # 図の値は表の同じ名前の行の値
         head, rows = lines_of(run_dir, "use_1")
         wanted = [float(row[-1]) for row in rows if row[2] == towns[index]]
         assert [row["交差点"] for row in spots["rows"]] == pytest.approx(
@@ -289,7 +289,7 @@ def test_figures_without_item_names(tmp_path: Path) -> None:
 def test_figure_of_one_graph_is_points(tmp_path: Path) -> None:
     """
     1 枚のグラフで求めた頂点ごとの値も点で描き, 工場の名前のように求める値に付け
-    た名前だけの図と, 名前の無い値の図は, 今までどおり線で結ぶことを確かめる関数
+    た名前だけの図と, 名前の無い値の図は今までどおり線で結ぶことを確かめる関数
 
     Parameters
     ----------

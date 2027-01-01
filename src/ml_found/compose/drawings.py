@@ -123,7 +123,7 @@ def split_text(amounts: np.ndarray, part: str, amount: str) -> str:
     share = amounts[0] / amounts.sum()
     said = f"{share:.1%}" if share < 0.9995 else "99.9% 以上"
     text = (f"つながっていない {len(amounts):,} 個の{part}に分かれています (一番"
-            f"大きな{part}は、{amount}の {said})。")
+            f"大きな{part}は{amount}の {said})。")
 
     return text
 

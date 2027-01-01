@@ -1,5 +1,5 @@
 """
-chamfer で比べる点の集まりを, 点の位置の図にする部分のテスト. 図は, 描いた点の位置
+chamfer で比べる点の集まりを, 点の位置の図にする部分のテスト. 図は描いた点の位置
 と, 線でつながないことを見る
 """
 from pathlib import Path
@@ -71,7 +71,7 @@ def clouds_run(folder: Path, definition: dict, points: int = 20) -> tuple:
 @pytest.mark.parametrize("formula", ["形", "f(幅)"])
 def test_clouds_of_each_item_are_drawn(tmp_path: Path, formula: str) -> None:
     """
-    chamfer に渡す値は, 途中の量の名前で書いても式で書いても, 始めの 4 件までの点
+    chamfer に渡す値は途中の量の名前で書いても式で書いても, 始めの 4 件までの点
     の図になる. 点の数の違う相手も同じ件どうしで重ね, 番号を横にした線の図は残さ
     ない
 
@@ -152,7 +152,7 @@ def test_one_shape_is_drawn_with_all_points(tmp_path: Path) -> None:
 
 def test_cloud_figure_has_no_lines() -> None:
     """
-    点の集まりは, 線でつながず, 始めと終わりの印も付けずに, 3 つの向きから描く. 点
+    点の集まりは線でつながず, 始めと終わりの印も付けずに, 3 つの向きから描く. 点
     が多いほど小さい点にする
 
     Parameters

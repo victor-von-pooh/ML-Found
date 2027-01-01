@@ -164,7 +164,7 @@ def test_solved_table_is_saved(tmp_path: Path) -> None:
 
 def test_models_make_solids(tmp_path: Path) -> None:
     """
-    モデルが出す配列は, 始めの何件かを 1 件ずつ残し, 形の無い件を伝えることを確
+    モデルが出す配列は始めの何件かを 1 件ずつ残し, 形の無い件を伝えることを確
     認する関数
 
     Parameters
@@ -193,7 +193,7 @@ def test_models_make_solids(tmp_path: Path) -> None:
         assert read_stl(path)[0] == pytest.approx(size * 10 * 12, rel=0.02)
         assert f"テスト用の {item} 件目" in found["caption"]
     caption = sample(run_dir, "use_1_1")[0]["caption"]
-    assert "テスト用の 2 件目は、条件を満たすマスがありません" in caption
+    assert "テスト用の 2 件目は条件を満たすマスがありません" in caption
     assert "2 件目は" not in sample(run_dir, "use_1_3")[0]["caption"]
 
 
@@ -303,9 +303,9 @@ def test_items_keep_their_range(tmp_path: Path) -> None:
             [-radius, 1 - radius], abs=0.02
         )
 
-    # 範囲の全てが中になる件は, 理由を伝えてファイルを作らない
+    # 範囲の全てが中になる件は理由を伝えてファイルを作らない
     assert "use_1_3" not in use_names_in(run_dir)
-    assert "3 件目は、範囲の全ての点が条件を満たすので、形が決まりません" in (
+    assert "3 件目は範囲の全ての点が条件を満たすので、形が決まりません" in (
         sample(run_dir, "use_1_1")[0]["caption"]
     )
 
@@ -440,7 +440,7 @@ def test_large_values_make_a_surface(tmp_path: Path, scale: float) -> None:
         "球": ball, "円": disc, "部品": disc * (disc <= 0.7 * scale)
     }, epochs=1)[1]
 
-    # 半径は 0.6 x 15.5 マス. 部品の線は, 0 に変わる外側の縁にも引かれる
+    # 半径は 0.6 x 15.5 マス. 部品の線は 0 に変わる外側の縁にも引かれる
     radius = 0.6 * 15.5
     volumes = [read_stl(sample(run_dir, f"use_{index}_stl")[1])[0]
                for index in (1, 2)]
@@ -555,7 +555,7 @@ def test_missing_solid(tmp_path: Path, text: str, words: str) -> None:
 
 @pytest.mark.parametrize("use, words", [
     ({"formula": "b >= 0.5", "surface": 64},
-     "細かさは、配列の大きさで決まります。surface には true"),
+     "細かさは配列の大きさで決まります。surface には true"),
     ({"formula": "b >= 0.5", "cell": 2}, "立体なら surface: true、平面の形の輪郭なら"),
     ({"formula": "b >= 0.5", "surface": True, "cell": 0},
      "0 より大きい数で書いてください"),
@@ -641,4 +641,4 @@ def test_cell_of_coordinates() -> None:
         name: [-1, 1] for name in ("x", "y", "z")
     }, terms={"差": {"formula": "mean((k - x)^2)"}})
     error, = definition_errors(definition)
-    assert "大きさは、座標の範囲で決まるので、cell を消してください" in error
+    assert "大きさは座標の範囲で決まるので、cell を消してください" in error

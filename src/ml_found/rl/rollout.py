@@ -505,12 +505,12 @@ def action_kind(env: Any) -> str:
     if isinstance(getattr(space, "n", None), (int, np.integer)):
         if shape != ():
             raise ValueError(
-                "強化学習の補助は、行動を番号で選ぶ環境 (Discrete) か連続の"
+                "強化学習の補助は行動を番号で選ぶ環境 (Discrete) か連続の"
                 f"行動の環境 (Box) だけに対応します: {space!r}"
             )
         if int(getattr(space, "start", 0)) != 0:
             raise ValueError(
-                "強化学習の補助は、行動の番号が 0 から始まる環境だけに"
+                "強化学習の補助は行動の番号が 0 から始まる環境だけに"
                 f"対応します: {space!r}"
             )
         kind = "discrete"
@@ -519,7 +519,7 @@ def action_kind(env: Any) -> str:
     # 下限と上限と形を持つ Box (形が () の Box は未対応)
     if not (hasattr(space, "low") and hasattr(space, "high")):
         raise ValueError(
-            "強化学習の補助は、行動を番号で選ぶ環境 (Discrete) か連続の"
+            "強化学習の補助は行動を番号で選ぶ環境 (Discrete) か連続の"
             f"行動の環境 (Box) だけに対応します: {space!r}"
         )
     if not shape:
@@ -568,7 +568,7 @@ def check_box_model(model: nn.Module, exploration: Exploration) -> None:
         (torch.isfinite(scale) & (scale > 0.0)).all()
     ):
         raise ValueError(
-            f"{ACTION_SCALE} は、行動の要素ごとの範囲の半分の幅 (0 より大きい"
+            f"{ACTION_SCALE} は行動の要素ごとの範囲の半分の幅 (0 より大きい"
             f"有限の数) のテンソルにしてください: {scale!r}"
         )
     keys, state = action_range_keys(model), model.state_dict()
@@ -576,7 +576,7 @@ def check_box_model(model: nn.Module, exploration: Exploration) -> None:
         keys[0] in state
     ):
         raise ValueError(
-            f"{ACTION_SCALE} は、学習では変わらず、重みのファイルに残る値にして"
+            f"{ACTION_SCALE} は学習では変わらず、重みのファイルに残る値にして"
             "ください (nn.Parameter ではなく、state_dict に入るバッファ)。"
         )
     if keys[1] not in state or not bool(torch.isfinite(state[keys[1]]).all()):
@@ -633,7 +633,7 @@ def range_messages(
         )
 
     # 範囲の半分の幅が標準偏差の何倍かと, 平均が範囲の外に大きく離れているか
-    # の確認. 幅は両側に端がある要素だけで比べ, 上と下の端が同じ要素は, どの
+    # の確認. 幅は両側に端がある要素だけで比べ, 上と下の端が同じ要素はどの
     # 行動を選んでも変わらないので調べない. 範囲に広げるモデルの始めの倍率は
     # ちょうど 1 なので, 計算の誤差は見逃す
     reach = (high - low) / 2
@@ -758,7 +758,7 @@ def widen_advice(closed: bool) -> str:
     )
     if not closed:
         advice += (
-            "どちらかの端が無い要素と、上と下の端が同じ要素は、"
+            "どちらかの端が無い要素と、上と下の端が同じ要素は "
             f"{ACTION_SCALE} を 1、{ACTION_CENTER} を範囲の中の値にしてくださ"
             "い。"
         )
@@ -993,7 +993,7 @@ def running_stats(layer: Any) -> Optional[dict]:
                 "count": float(rms.count)
             }
 
-    # 報酬の正規化は, エピソードを越えて続く割引の和も持つ
+    # 報酬の正規化はエピソードを越えて続く割引の和も持つ
     discounted = attributes.get("discounted_reward")
     if state and isinstance(discounted, np.ndarray):
         state["discounted_reward"] = discounted.copy()
@@ -1346,7 +1346,7 @@ class RolloutLoader:
                 "unwrapped で中の環境を返してください。"
             )
 
-        # 探索の設定は, 登録した関数で差し替えた値も続くように再開元のもの
+        # 探索の設定は登録した関数で差し替えた値も続くように再開元のもの
         saved = state.get("exploration")
         if saved is not None:
             exploration = Exploration(

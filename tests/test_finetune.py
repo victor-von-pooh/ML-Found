@@ -912,7 +912,7 @@ def test_final_trainable_only(tmp_path: Path, ema: bool) -> None:
     assert set(content["model"]) == set(final) - FROZEN
     assert {"head.weight", "backbone.1.running_mean"} <= set(content["model"])
 
-    # ベストモデルの重みは, 軽くした best.pt (EMA では checkpoint の中) とも同じ
+    # ベストモデルの重みは軽くした best.pt (EMA では checkpoint の中) とも同じ
     best = read_weights(run_dir / "best.pt")
     stored = best["checkpoint"]["best_model"] if ema else best["model"]
     assert light.final_weights == "best"

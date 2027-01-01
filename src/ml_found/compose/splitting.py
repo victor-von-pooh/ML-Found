@@ -54,8 +54,8 @@ def is_splittable(composition: "Composition", cfg: Any) -> bool:
     """
     件と対応する値を, 小分けに渡して学べる課題かを返す関数
 
-    1 件ごとの値の勾配は, その件を渡した回にしか計算しないので, 小分けにすると学び
-    が遅れる. 学習率を上げて補える設定だけで使う. モデルの無い課題は, 全ての件を一
+    1 件ごとの値の勾配はその件を渡した回にしか計算しないので, 小分けにすると学び
+    が遅れる. 学習率を上げて補える設定だけで使う. モデルの無い課題は全ての件を一
     度に渡してもデータと同じほどのメモリしか使わず, その方が正確に解ける
 
     Parameters
@@ -90,7 +90,7 @@ def row_optimizer(
     """
     求める値と, 小分けに渡す値の学習率を, モデルと分けた Optimizer を作る関数
 
-    求める値は, 範囲の真ん中が 0, 端が 1 と -1 になる数で持つ. モデルの重みに合う
+    求める値は範囲の真ん中が 0, 端が 1 と -1 になる数で持つ. モデルの重みに合う
     学習率では, 学習の間に範囲の端まで動けないことがあるので, compose に
     unknown_lr を書いた課題では, 求める値だけをその学習率で動かす.
 
@@ -114,7 +114,7 @@ def row_optimizer(
     ----------
     result: tuple[Optional[optim.Optimizer], dict]
         Optimizer (学習率を変えない課題では None) と, 途中の状態に残す決め方. SGD
-        は, 1 回に渡す件数が少ないほど 1 件の勾配が大きいので, 学習率を変えなくても
+        は 1 回に渡す件数が少ないほど 1 件の勾配が大きいので, 学習率を変えなくても
         同じだけ動く
     """
     scaled = joint.unknowns.scaled
@@ -126,7 +126,7 @@ def row_optimizer(
     if not raises and written is None:
         return None, plan
 
-    # モデル, 求める値, 小分けに渡す値に分ける. 小分けに渡す値は, 1 エポックの更新
+    # モデル, 求める値, 小分けに渡す値に分ける. 小分けに渡す値は 1 エポックの更新
     # の回数から決めた学習率で動かす
     rows = [scaled[name] for name in names] if raises else []
     chosen = {id(row) for row in rows}
@@ -170,7 +170,7 @@ def way_note(
     note: str
         文
     """
-    note = f"{'、'.join(composition.paired)} は、学習用の件と 1 つずつ対応します。"
+    note = f"{'、'.join(composition.paired)} は学習用の件と 1 つずつ対応します。"
     if not composition.followed:
         return note + (
             "行がずれないように、学習用の全ての件を、いつも同じ順で一度に渡します"
@@ -189,7 +189,7 @@ def way_note(
         kept = "config のまま" if own is None else (
             f"compose の unknown_lr に書いた {own:g} "
         )
-        return note + f"{names} の学習率は、{kept}です。"
+        return note + f"{names} の学習率は {kept}です。"
     times = GAIN * plan["updates"]
     way = (
         f"config の {rate:g} の {times:,} 倍の {raised:g} に上げます (1 エポック"
@@ -198,7 +198,7 @@ def way_note(
         f"config の {rate:g} から、上限の {raised:g} に上げます。"
     )
     note += (
-        f"{names} の 1 件ごとの値は、勾配を 1 エポックに 1 回しか計算しないので、"
+        f"{names} の 1 件ごとの値は勾配を 1 エポックに 1 回しか計算しないので、"
         f"{names} の学習率だけを、{way}上げずに学習するには、data.batch_size を "
         f"{math.ceil(count / FULL_TURNS):,} 以上にしてください (全ての件を一度に"
         "渡します)。"
@@ -315,17 +315,17 @@ def check_unknown_rate(
         return ""
     if wanted is None:
         raise ValueError(
-            f"再開元は、求める値を学習率 {given:g} で動かした学習です。続きから学"
+            f"再開元は求める値を学習率 {given:g} で動かした学習です。続きから学"
             f"習するには、compose に unknown_lr: {given:g} を書いてください。"
         )
     if given is None:
         raise ValueError(
-            "再開元は、求める値の学習率をモデルと分けていない学習です。続きから学"
+            "再開元は求める値の学習率をモデルと分けていない学習です。続きから学"
             "習するには、compose の unknown_lr を消してください。unknown_lr を使う"
             "には、始めから学習してください。"
         )
     note = (
-        f"compose の unknown_lr ({wanted:g}) が再開元と違います。求める値は、再開元"
+        f"compose の unknown_lr ({wanted:g}) が再開元と違います。求める値は再開元"
         f"の {given:g} から続けます。"
     )
 
@@ -354,7 +354,7 @@ def choose_rows(
     composition.follow()
     values = {**composition.fixed, **joint.unknowns.actual()}
 
-    # 行を選べる値. 件の番号を並べた値は, 小分けにすると別の件を指す
+    # 行を選べる値. 件の番号を並べた値は小分けにすると別の件を指す
     names = [
         name for name in composition.paired
         if values[name].ndim and len(values[name]) == batches.count
@@ -387,7 +387,7 @@ class Trial:
         self.joint = joint
         self.batches = batches
 
-        # 範囲から引く点は, 件の選び方で変わらないように 1 回だけ引く
+        # 範囲から引く点は件の選び方で変わらないように 1 回だけ引く
         self.points = Points(
             composition.places, int(composition.settings["points"]), 1
         ).samples()[0] if composition.places else {}
@@ -436,7 +436,7 @@ class Trial:
             return False
         composition.follow(names, apart)
 
-        # 測る式は, 小分けにした値から全ての件の値を計算する
+        # 測る式は小分けにした値から全ての件の値を計算する
         errors = gauge_errors(
             composition, self.joint, [self.batch(item.index) for item
                                       in self.batches.samples()],
@@ -559,7 +559,7 @@ class Trial:
         data = {*made} - {*composition.places}
         reader = reader_of(scope, data | followed, made.numbered)
 
-        # 条件ごとの乗数は, 求める値の全ての行に付く
+        # 条件ごとの乗数は求める値の全ての行に付く
         steady = composition.steady_terms(data)
         folds, apart = [], set()
         for name, term in composition.terms.items():
@@ -600,7 +600,7 @@ class Trial:
         with Draws() as many:
             whole = [folded(tree, scope)[0] for tree in folds]
 
-        # 式が引く乱数は, 一度に計算したときのその件の値を使う
+        # 式が引く乱数は一度に計算したときのその件の値を使う
         parts, count, start = [], len(self.order), 0
         for piece in self.pieces:
             stop = start + len(piece)
@@ -640,7 +640,7 @@ def average_parts(
     if formula.relation is None:
         return averages_in(formula.tree, reader)
 
-    # 満たす式は, 破った量の 2 乗の平均. 破っていない所は 0 になって違いが分から
+    # 満たす式は破った量の 2 乗の平均. 破っていない所は 0 になって違いが分から
     # ないので, 左と右の差のままで比べる
     tree = ast.BinOp(formula.tree.left, ast.Sub(), formula.tree.comparators[0])
     side = reader.side(tree)

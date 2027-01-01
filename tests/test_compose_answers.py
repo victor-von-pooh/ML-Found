@@ -187,7 +187,7 @@ def test_small_answers_are_left(
     formula: str, moved: bool, divided: bool
 ) -> None:
     """
-    答えの列は, 幅が SMALL から WIDE の間なら幅で割らない. 平均が 0 から離れてい
+    答えの列は幅が SMALL から WIDE の間なら幅で割らない. 平均が 0 から離れてい
     れば, 平均だけをそろえる
     """
     unit, decided = exits(f"mse(f(x), {formula})")
@@ -240,7 +240,7 @@ def test_images_and_complex_waves_are_evened() -> None:
     for name, known in (("f", data["image"]), ("g", data["wave"])):
         model = joint.networks[name]
         unit = model.nodes[exit_of(model)]
-        # 複素数は, 向きが変わらないように, 平均を足さない
+        # 複素数は向きが変わらないように, 平均を足さない
         mean = known.mean() if name == "f" else torch.zeros(())
         assert torch.allclose(unit.mean.squeeze(), mean, atol=1e-6)
         spread = (known - mean).abs().square().mean().sqrt()

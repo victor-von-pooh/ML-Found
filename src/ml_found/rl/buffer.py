@@ -152,7 +152,7 @@ class ExperienceBuffer:
         終了 (terminated) と打ち切り (truncated. TimeLimit や
         max_episode_steps) を区別せず, 最後の歩の後の報酬を 0 として
         求める (モンテカルロの REINFORCE). 打ち切りの後の価値を見積もって
-        足す方法は, 価値の関数を持つ方法 (ActorCriticStep) で行うので,
+        足す方法は価値の関数を持つ方法 (ActorCriticStep) で行うので,
         終了か打ち切りかと最後の歩の後の観測も残す. 打ち切りでは最後の歩の
         後の観測が要る (無いと行動の前の観測で見積もるため)
 

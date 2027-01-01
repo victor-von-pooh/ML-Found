@@ -1,6 +1,6 @@
 # 測る式の値を, 分割の全件で計算する部分. 何件かずつに分けて計算した値から,
 # 1 件ごとに決まる部分だけをつなげ, 全件が必要な計算 (相関や中央の値など) に
-# 渡す. 平均, 合計, 最大, 最小は, 分けて計算した値から求められるのでつなげない
+# 渡す. 平均, 合計, 最大, 最小は分けて計算した値から求められるのでつなげない
 # (言語モデルの出力のような大きな値を, 全件分は持てないため)
 import ast
 import copy
@@ -348,7 +348,7 @@ class Gauge:
                 values[name] = self.value(division).detach()
             except FormulaError as error:
                 raise FormulaError(
-                    f"「{name}」の式: {error}測る式は、検証とテストのデータを"
+                    f"「{name}」の式: {error}測る式は検証とテストのデータを"
                     "全件まとめて計算します。大きすぎるときは、データの件数を"
                     "減らしてください。"
                 ) from error
@@ -491,13 +491,13 @@ def is_foldable(tree: ast.expr, reader: Reader) -> bool:
     ----------
     foldable: bool
         1 件ごとに決まる値の, 全ての平均, 合計, 最大, 最小なら True. 点の集ま
-        りどうしの距離は, 件ごとの点の集まりを比べるときだけ
+        りどうしの距離は件ごとの点の集まりを比べるときだけ
     """
     foldable = (
         isinstance(tree, ast.Call) and tree.func.id in FOLDS
         and not tree.keywords
         and all(reader.side(part) not in (WHOLE, PLACE) for part in tree.args)
-        # max(a, b) は, 2 つの値の位置ごとの大きい方なので除く
+        # max(a, b) は 2 つの値の位置ごとの大きい方なので除く
         and not (tree.func.id in ("max", "min") and len(tree.args) > 1)
         and not (tree.func.id in CLOUDS and reader.cloud_back(tree) is None)
     )
@@ -580,7 +580,7 @@ def total(found: list, way: str) -> torch.Tensor:
         全件で計算した値
     """
     sample = found[0][0]
-    # 数える位置の無かった回は, 平均に入れない (値が NaN になるため)
+    # 数える位置の無かった回は平均に入れない (値が NaN になるため)
     counted = [pair for pair in found if pair[1] or way != "average"] or found
     values = torch.stack([value for value, _ in counted]).cpu()
     values = values.to(torch.promote_types(values.dtype, torch.float64))

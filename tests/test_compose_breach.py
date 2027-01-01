@@ -58,7 +58,7 @@ def share_of(
     ("x >= 850", {"x": 849.9}, {}, 0.1 / 850),
     ("w >= 0.0001", {"w": 0.00004}, {}, 0.6),
     ("x >= 850", {"x": 900.0}, {}, 0.0),
-    # 並べた上限は, 要素ごとの割合の最大. 番号で選んだ値も, 選んだ値で見る
+    # 並べた上限は要素ごとの割合の最大. 番号で選んだ値も, 選んだ値で見る
     ("v <= top", {"v": [51.0, 1e9]}, {"top": [50.0, 1e9]}, 1 / 51),
     ("v[0] <= 50", {"v": [51.0, 1e9]}, {}, 1 / 51),
     ("v[0] = 50", {"v": [51.0, 1e9]}, {}, 1 / 51),
@@ -112,7 +112,7 @@ def test_share_is_relative_to_compared_values(
     # 要素ごとに違う量と, 量を書いていない所
     ("p <= 上限", [600, 400, math.inf]),
     ("cat(x, y) = 上限[:2]", [600, 400]),
-    # 差の中に書いた量は, 求める値の大きさで決まり, 条件の量にはならない
+    # 差の中に書いた量は求める値の大きさで決まり, 条件の量にはならない
     ("(x - 3)^2 = 0", math.inf), ("x = y", math.inf), ("x = 0", math.inf),
     ("500 / x = y", math.inf), ("x = sin(pi)", math.inf),
     ("x * y = 500 * t", math.inf)
@@ -151,7 +151,7 @@ def test_written_amount_is_read(formula: str, wanted: Any) -> None:
 ])
 def test_moved_terms_keep_the_share(formula: str, values: dict) -> None:
     """
-    同じ等式は, 片側へ寄せても, 数を掛けても, 割合がほぼ変わらない (2 倍まで)
+    同じ等式は片側へ寄せても, 数を掛けても, 割合がほぼ変わらない (2 倍まで)
     ことを確かめる関数
 
     Parameters
@@ -197,7 +197,7 @@ def test_balance_is_kept_with_small_errors(
     formula: str, found: dict, known: dict
 ) -> None:
     """
-    右が 0 の釣り合いの式は, 打ち消し合う前の値の大きさで割ることを確かめる関
+    右が 0 の釣り合いの式は打ち消し合う前の値の大きさで割ることを確かめる関
     数. 少しのずれでは割合が小さく, 大きくずれると割合も大きい
 
     Parameters
@@ -481,7 +481,7 @@ def test_weight_is_saved_in_the_result(
     assert len(lines) == 1
     assert "間隔: " in lines[0] and f"重み {weight:g} を掛ける前" in lines[0]
 
-    # 表の値は, 破った量の 2 乗の平均のまま
+    # 表の値は破った量の 2 乗の平均のまま
     place = composer.model.unknowns.actual()["p"].detach()
     short = (1 - torch.pdist(place)).clamp_min(0)
     assert rows["間隔"]["value"] == pytest.approx(

@@ -176,7 +176,7 @@ def test_random_calculation_shows_its_spread(
     tmp_path: Path, definition: dict
 ) -> None:
     """
-    乱数を使う計算は, 乱数を変えて計算した値の幅も残すことを確かめる関数
+    乱数を使う計算は乱数を変えて計算した値の幅も残すことを確かめる関数
 
     Parameters
     ----------
@@ -263,7 +263,7 @@ def test_lost_value_is_told_in_the_result(tmp_path: Path) -> None:
     table = next(item for item in load_evaluations(run_dir)
                  if item["name"] == "measures")
     assert table["rows"] == [{"割合": None, "合計": 1.0}]
-    assert "「割合」は、NaN か無限大になりました。" in table["description"]
+    assert "「割合」は NaN か無限大になりました。" in table["description"]
 
 
 @pytest.mark.parametrize(("formula", "steps", "part"), [

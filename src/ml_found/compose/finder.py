@@ -1,7 +1,7 @@
 # 求める式 (models の行に formula と書いたもの) を, 形ごと探す学習. 先に, 式が
 # 受け取る値と取るべき値の表を作り, その表に合う式を探す. 実験に残すもの (進み
-# 具合, エポックごとの記録, チェックポイント, 結果) は, 勾配で学習する場合と同
-# じ形にする. 1 エポックは, 試す式の数の全体をエポック数で割った分
+# 具合, エポックごとの記録, チェックポイント, 結果) は勾配で学習する場合と同
+# じ形にする. 1 エポックは試す式の数の全体をエポック数で割った分
 import math
 import warnings
 from typing import TYPE_CHECKING, Any, Mapping, Optional
@@ -243,7 +243,7 @@ class Finder(Composer):
         self.renew()
         if self.search.done:
             message = (
-                f"再開元は、式を {self.search.tried:,} 個試して探し終えていま"
+                f"再開元は式を {self.search.tried:,} 個試して探し終えていま"
                 "す。" + (
                     "続けても、結果は変わりません。"
                     if self.search.found or self.search.empty else
@@ -268,10 +268,10 @@ class Finder(Composer):
             全ての行に合ったか, 予定の数まで探したか
         """
         search, error = self.search, self.chosen.error
-        note = "見つけた式は、計算の丸めの範囲で全ての行に合います。" if (
+        note = "見つけた式は計算の丸めの範囲で全ての行に合います。" if (
             search.is_exact(error)
         ) else (
-            "見つけた式の値は、取るべき値から、その標準偏差の "
+            "見つけた式の値は取るべき値から、その標準偏差の "
             f"{percent_text(error)} ほどずれています。測った値に雑音や差分の誤差が"
             "入っているか、元の式が見つかっていないかのどちらかです。測るときの"
             "誤差の大きさと比べて判断してください。"
@@ -291,7 +291,7 @@ class Finder(Composer):
             )
         if search.empty and not search.found:
             note += (
-                "この長さと関数で作れる式は、ほぼ全て試しました。ほかの式も探す"
+                "この長さと関数で作れる式はほぼ全て試しました。ほかの式も探す"
                 "ときは、size を大きくするか、functions を足してください。"
             )
         if not search.done:
@@ -381,7 +381,7 @@ def report_law(
     after = totals_of(composition, finder.model, loaders[split], split,
                       finder.device)
 
-    # 比べる相手は, 学習用の値の平均をいつも答える式
+    # 比べる相手は学習用の値の平均をいつも答える式
     finder.law.hold(repr(float(search.target.mean())))
     before = totals_of(composition, finder.model, loaders[split], split,
                        finder.device)
@@ -411,11 +411,11 @@ def report_law(
                     f"{name} の式を並べた表。{note}chosen は結果に使った式で"
                     f"す。誤差が {SAME} より小さい式どうしでは、短い方を選びま"
                     "す。size は長さ (列、数、四則、累乗、関数の数の合計) です。"
-                    "error は、ずれの 2 乗の平均の平方根を、学習用の値の標準偏差"
+                    "error はずれの 2 乗の平均の平方根を、学習用の値の標準偏差"
                     "で割った誤差です。0 なら全ての行に合い、1 ならいつも平均を"
                     "答えるのと同じくらいずれています。計算できない行がある式で"
                     "は空にします。"
-                    "error_train は、式を探すのに使った値での誤差です。exact は、"
+                    "error_train は式を探すのに使った値での誤差です。exact は"
                     "その値の全ての行に、計算の丸めの範囲で合ったかです。"
     )
     save_results(finder, loaders[split], split, after, before, RIVAL, note)

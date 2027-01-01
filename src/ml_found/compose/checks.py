@@ -81,7 +81,7 @@ def leaves(value: Any) -> list:
     Returns
     ----------
     found: list
-        並びの中の値 (並びでなければ, その値だけ. 空の並びは, その並びだけ)
+        並びの中の値 (並びでなければ, その値だけ. 空の並びはその並びだけ)
     """
     if not isinstance(value, (list, tuple)) or not value:
         return [value]
@@ -297,7 +297,7 @@ def model_errors(
               for name, item in models.items()
               if name not in networks and item.get("of") is None
               and item.get("formula") in (None, False)]
-    errors += [f"{name} は、formula を書いた求める式です。式はデータから探すの"
+    errors += [f"{name} は formula を書いた求める式です。式はデータから探すの"
                "で、モデルは渡さないでください。"
                for name, item in models.items()
                if name in networks
@@ -326,7 +326,7 @@ def model_errors(
             )
         if not 0 < rate <= 1:
             errors.append(
-                f"モデル {name} の rate は、0 より大きく 1 以下の数にして"
+                f"モデル {name} の rate は 0 より大きく 1 以下の数にして"
                 f"ください ({item['rate']})。"
             )
     for name, item in terms.items():
@@ -334,7 +334,7 @@ def model_errors(
             row = models.get(target, {})
             if row.get("frozen") or row.get("follows") or row.get("of"):
                 errors.append(
-                    f"「{name}」で動かすもの {target} は、固定したモデルか、"
+                    f"「{name}」で動かすもの {target} は固定したモデルか、"
                     "ほかのモデルを追いかけるモデルか、調整の前のモデルなので、"
                     "式では動かせません。moves から消してください。"
                 )
@@ -382,7 +382,7 @@ def tensor_errors(tensors: Optional[Mapping[str, Mapping]]) -> list[str]:
     errors = []
     if "train" not in tensors or not {"valid", "test"} & set(tensors):
         errors.append(
-            "データは、train と、valid か test に分けて渡してください "
+            "データは train と、valid か test に分けて渡してください "
             f"(今は {'、'.join(map(str, tensors))})。"
         )
     for split, values in tensors.items():
@@ -396,7 +396,7 @@ def tensor_errors(tensors: Optional[Mapping[str, Mapping]]) -> list[str]:
             errors.append(
                 f"{place_name(split)}のデータの件数がそろっていません "
                 f"({listed})。1 枚のグラフの頂点と辺のように、分けずに毎回全て"
-                "使う値は、分割のデータから外して、毎回渡すデータ (given) に"
+                "使う値は分割のデータから外して、毎回渡すデータ (given) に"
                 "してください。"
             )
 
@@ -484,7 +484,7 @@ def growth_text(
         if not isinstance(path, torch.Tensor):
             continue
 
-        # 先頭の軸は, 始めの値と, 1 回ごとの値
+        # 先頭の軸は始めの値と, 1 回ごとの値
         path = path.detach().abs().reshape(len(path), -1)
         broken = (~torch.isfinite(path)).any(1).nonzero()
         first = int(broken[0]) if len(broken) else 0
@@ -554,7 +554,7 @@ def count_texts(batch: Mapping, split: str, placed: bool) -> tuple[str, str]:
         "と書くと、x と同じ件数になります。"
     )
     if placed:
-        advice += ("範囲から引く点の数は、学習が points、検証とテストが "
+        advice += ("範囲から引く点の数は学習が points、検証とテストが "
                    "check_points です。")
     texts = f" ({place_name(split)}の {count:,} 件)", advice
 
@@ -639,7 +639,7 @@ def config_errors(
         "better"
     ):
         errors.append(
-            f"best に書いた「{best}」は、大きいほど良いか小さいほど良いかが決ま"
+            f"best に書いた「{best}」は大きいほど良いか小さいほど良いかが決ま"
             f"っていません。「{best}」の better に、lower (小さいほど良い) か "
             "higher (大きいほど良い) を書いてください。どちらが良いと決められな"
             "い値なら、best を消すか、別の測る値を書いてください。"
@@ -665,13 +665,13 @@ def config_errors(
     if staged and cfg.optimizer.name == "LBFGS":
         errors.append(
             f"progress で変わる式 ({listed}) がある課題では、optimizer に "
-            "LBFGS を使えません。LBFGS は、前の歩との勾配の差から次に動かす向"
+            "LBFGS を使えません。LBFGS は前の歩との勾配の差から次に動かす向"
             "きを決めるので、途中で式が変わると正しく動きません。Adam などにし"
             "てください。"
         )
     if composition.grouped and cfg.optimizer.name == "LBFGS":
         errors.append(
-            "moves を書いた課題では、optimizer に LBFGS を使えません。LBFGS は"
+            "moves を書いた課題では、optimizer に LBFGS を使えません。LBFGS は "
             "1 つの合計だけを小さくする方法なので、式ごとに動かすものを分けられ"
             "ません。Adam などにしてください。"
         )
@@ -703,20 +703,20 @@ def rate_errors(cfg: Any) -> list[str]:
     if uses_named_optimizers(cfg):
         return [
             "optimizers に名前付きで書いた学習では、unknown_lr を使えません。求め"
-            "る値の学習率は、optimizers に unknowns を動かす行を足して、そこに書い"
+            "る値の学習率は optimizers に unknowns を動かす行を足して、そこに書い"
             "てください。unknown_lr は消してください。"
         ]
     errors, scheduler = [], cfg.scheduler.name
     if cfg.optimizer.name == "LBFGS":
         errors.append(
-            "optimizer が LBFGS の学習では、unknown_lr を使えません。LBFGS は、全て"
+            "optimizer が LBFGS の学習では、unknown_lr を使えません。LBFGS は全て"
             "の値を 1 つの学習率で動かします。Adam などにするか、unknown_lr を消し"
             "てください。"
         )
     if scheduler in LEVELING:
         errors.append(
             f"scheduler が {scheduler} の学習では、unknown_lr を使えません。"
-            f"{scheduler} は、どの値の学習率も同じにします。CosineAnnealingLR など"
+            f"{scheduler} はどの値の学習率も同じにします。CosineAnnealingLR など"
             "にするか、unknown_lr を消してください。"
         )
 
@@ -747,7 +747,7 @@ def start_errors(
         return []
     if composition.settings["models"] or tensors:
         return [
-            "starts は、求める値だけで決まる課題で使えます。モデルやデータの"
+            "starts は求める値だけで決まる課題で使えます。モデルやデータの"
             "ある課題では starts を消し、実験の種 (experiment.seed) を変えて"
             "学習し直して比べてください。"
         ]
@@ -790,7 +790,7 @@ def nonfinite_text(
     Returns
     ----------
     text: str
-        エラーの文に添える文. データの欠損は, 値を計算できなくなった式がデー
+        エラーの文に添える文. データの欠損は値を計算できなくなった式がデー
         タを使うときだけ疑う
     """
     lost = [name for name in composition.terms if name in outputs
@@ -809,7 +809,7 @@ def nonfinite_text(
 
     place = f"「{'」「'.join(lost)}」の式" if lost else "式の合計"
     text = (
-        f"{place}の値を計算できません。よくある原因は、0 で割る所、0 以下の値"
+        f"{place}の値を計算できません。よくある原因は 0 で割る所、0 以下の値"
         "が入る log と sqrt、大きい数が入る exp と、学習率が大きすぎることで"
         "す。"
     )

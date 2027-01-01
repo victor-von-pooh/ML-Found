@@ -811,7 +811,7 @@ def test_added_weights_are_merged(monkeypatch: pytest.MonkeyPatch) -> None:
 
     half = copy.deepcopy(plain).half()
     add_lora("net", half, settings, 0)
-    with pytest.raises(ValueError, match="net の重みは、半分の精度"):
+    with pytest.raises(ValueError, match="net の重みは半分の精度"):
         merged_lora("net", half)
     monkeypatch.setattr(type(lora_layers(network)[0]), "merge",
                         Mock(side_effect=NotImplementedError))
@@ -931,14 +931,14 @@ def test_answers_written_during_training_are_used(tmp_path: Path) -> None:
     ({"terms": {"正解": {"formula": "ce(policy(text_mask, text), text_labels)",
                       "moves": ["still"]}},
       "models": {"policy": {}, "still": {"frozen": True}}},
-     "動かすもの still は、固定したモデルか"),
+     "動かすもの still は固定したモデルか"),
     ({"sequences": {"text": {"prompt": "ask", "answer": "said"}}},
      "書いた列 said が、train のデータにありません。使える列: ask、say"),
     ({"sequences": {"text": {"prompt": "ask"}}}, "どちらか 1 つを書いて"),
     ({"sequences": {"text": {"column": "ask", "answer": "say"}}},
      "どちらか 1 つを書いて"),
     ({"sequences": {"text": {"column": "ask", "prompt": "say"}}},
-     "「text」の prompt は、answer と一緒に書く項目です"),
+     "「text」の prompt は answer と一緒に書く項目です"),
     ({"sequences": {"text": {"column": "say"}}},
      "列 ask を使う行が sequences にありません。行を足すか (例: text: "
      "{column: ask})"),
@@ -981,7 +981,7 @@ def test_mistakes_of_tuning_are_told(change: dict, part: str) -> None:
      "予測するトークンがありません"),
     ({"ask": [[1], [2]], "say": [[1], "二"]},
      "train の say の 1 件目 (0 から数える) が、整数を 1 列に並べたものではあり"
-     "ません。文は、tokenizer でトークンの番号の並びにしてから渡してください。"),
+     "ません。文は tokenizer でトークンの番号の並びにしてから渡してください。"),
     ({"ask": [[1], [2.5]], "say": [[1], [2]]}, "ask の 1 件目"),
     ({"ask": [[1], [2]], "say": [[[1]], [[2]]]}, "say の 0 件目"),
     ({"ask": [[1], [2]], "say": [[1], [[1], [2, 3]]]}, "say の 1 件目"),
@@ -1074,7 +1074,7 @@ def test_other_shape_in_records_is_told(
     second: list, part: Optional[str]
 ) -> None:
     """
-    動きの記録のような列は, 件ごとに長さが違ってよく, ほかの軸の大きさが違う
+    動きの記録のような列は件ごとに長さが違ってよく, ほかの軸の大きさが違う
     件と, 数でない件だけを伝えることを確かめる関数
 
     Parameters
@@ -1147,7 +1147,7 @@ def test_rows_over_length_limit_are_told() -> None:
     fits = {"ask": [[1] * 6] * 9, "say": [[2, 3, 4]] * 9}
     long = {"ask": [[1] * 6] * 8 + [[1] * 7], "say": [[2, 3, 4]] * 9}
 
-    # 問い 6 と答え 3 は, 次の無い最後の 1 つを渡さないので 8
+    # 問い 6 と答え 3 は次の無い最後の 1 つを渡さないので 8
     network = reader(8)
     assert definition_errors(
         definition, {"policy": network}, {"train": fits, "valid": fits}
@@ -1156,7 +1156,7 @@ def test_rows_over_length_limit_are_told() -> None:
         definition, {"policy": network}, {"train": fits, "valid": long}
     )
     assert errors == [
-        "valid の text の 1 件は、モデル policy に渡す長さが上限の 8 を超えます "
+        "valid の text の 1 件はモデル policy に渡す長さが上限の 8 を超えます "
         "(例: 0 から数えて 8 件目の長さは 9)。短くするか、除いてください。"
     ]
 
@@ -1168,7 +1168,7 @@ def test_rows_over_length_limit_are_told() -> None:
     errors = definition_errors(definition, {"policy": network}, {
         split: {**fits, "extra": [[1] * 9] * 9} for split in ("train", "valid")
     })
-    assert len(errors) == 2 and "more の 9 件は、モデル base" in errors[0]
+    assert len(errors) == 2 and "more の 9 件はモデル base" in errors[0]
 
 
 def test_length_limit_of_models() -> None:
@@ -1225,7 +1225,7 @@ def test_mask_given_to_other_input_is_told() -> None:
     definition["terms"]["正解"]["formula"] = "ce(policy, text_labels)"
     assert definition_errors(definition, {"policy": reader(8)}, tensors) == []
 
-    # 列だけを渡すときと, 印を受け取る順が合うモデルは, そのまま使える
+    # 列だけを渡すときと, 印を受け取る順が合うモデルはそのまま使える
     definition["models"]["policy"] = {}
     definition["terms"]["正解"]["formula"] = "ce(policy(text), text_labels)"
     assert definition_errors(definition, {"policy": reader(8)}, tensors) == []

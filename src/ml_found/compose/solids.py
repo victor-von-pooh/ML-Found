@@ -378,7 +378,7 @@ class Field(Body):
             for title, span in zip(titles, self.spans)
         ])
         if self.viewer.kind(self.use.formula) == DATA:
-            text += ("範囲は、データの最小から最大に、両側へ 1 割ずつ足したもの"
+            text += ("範囲はデータの最小から最大に、両側へ 1 割ずつ足したもの"
                      "です。")
         if self.alike:
             text += f"値が等しい所を、{self.filling}にしています。"
@@ -658,7 +658,7 @@ def picture_of(surface: Surface) -> torch.Tensor:
     from matplotlib.figure import Figure
     from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
-    # 面の向きと光の向きから明るさを決める. 開いた面の裏側は, 見る側を向いた面
+    # 面の向きと光の向きから明るさを決める. 開いた面の裏側は見る側を向いた面
     # とみなす
     elevation, turn = np.radians(ANGLES)
     toward = np.array([np.cos(elevation) * np.cos(turn),

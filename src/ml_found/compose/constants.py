@@ -22,7 +22,7 @@ def constants_of(
     """
     決まっている値を, 書いた形に合わせて計算する関数
 
-    式の中の乱数は, 実験の種を変えても同じ値にする. 学習のばらつきを見るとき
+    式の中の乱数は実験の種を変えても同じ値にする. 学習のばらつきを見るとき
     に, 解く課題 (観測の雑音や隠した正解) まで変わらないようにするため
 
     Parameters
@@ -294,17 +294,17 @@ def moving_reason(name: str, book: Book, fixed: Mapping[str, Any]) -> str:
         what = f"モデル {moving}" if moving in book.models else moving
         reason = (
             f"{name} の計算には、学習の前に決まらない {what} が要るので、使え"
-            "ません。使えるのは、決まっている値と、件に依らず毎回渡すデータと、"
+            "ません。使えるのは決まっている値と、件に依らず毎回渡すデータと、"
             "それだけから計算する値です。"
         )
     elif STEP in kept_book(book, needed).reach(name):
         reason = (
-            f"{name} は、今の回数の {STEP} を使うので、繰り返しの中でだけ計算す"
+            f"{name} は今の回数の {STEP} を使うので、繰り返しの中でだけ計算す"
             "る値です。始めの値には使えません。"
         )
     elif draws_any(tree for trees in needed.values() for tree in trees):
         reason = (
-            f"{name} は、計算のたびに引き直す乱数を使うので使えません。乱数を足"
+            f"{name} は計算のたびに引き直す乱数を使うので使えません。乱数を足"
             "すなら、始めの値の式に直接書いてください。"
         )
 
@@ -389,7 +389,7 @@ def start_of(name: str, item: Mapping, value: torch.Tensor) -> torch.Tensor:
             value = value.reshape(shape)
         value = value.expand(shape).clone()
     except RuntimeError as error:
-        # 表の列 1 つは, 1 行に 1 つの値でも (件数 × 1) で渡る
+        # 表の列 1 つは 1 行に 1 つの値でも (件数 × 1) で渡る
         fix = "始めの値の最後に [:, 0] を付けて" if (
             shape and tuple(value.shape) == (*shape[:1], 1)
         ) else "始めの値か、求める値の形を直して"

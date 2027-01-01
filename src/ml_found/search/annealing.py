@@ -68,7 +68,7 @@ class Annealing:
         self.best_state = self.state
         self.best = UNKNOWN
 
-        # 試した回数, 温度, 守る条件の重み, 最近の採用した割合. 温度は, 費用の
+        # 試した回数, 温度, 守る条件の重み, 最近の採用した割合. 温度は費用の
         # 変化の大きさが分かるまで無限大 (計算できる組への動きを全て採用)
         self.tried = 0
         self.start_temperature = math.inf
@@ -99,7 +99,7 @@ class Annealing:
         batch: dict[str, np.ndarray]
             名前ごとの値, 1 つ目の次元が組
         """
-        # 初めの 1 回は, 今の組そのもの
+        # 初めの 1 回は今の組そのもの
         if self.tried == 0:
             self.asked, self.moved = [self.state], []
         else:

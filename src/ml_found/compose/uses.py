@@ -66,7 +66,7 @@ LAYOUTS, GUESSES, DRAWN_GUESSES = 64, 2, 20
 CLOSE, ROUNDED = 1e-9, 1e-6
 
 # 順番の求める値が, データの件の番号を並べたものになる並び方の印 (ほかの並び方
-# は, 件の順に並ぶ軸で表す)
+# は件の順に並ぶ軸で表す)
 NUMBERS_OF_ITEMS = "numbers"
 
 # 立体の表面を取り出すときに, 軸 1 つを分ける数の決まった値, 下限, 上限. 上限は,
@@ -87,8 +87,8 @@ WIDTHS = (2, 3)
 # では式の値が当てにならないので, 広げすぎない
 MARGIN = 0.1
 
-# 音として聞く値に書ける, サンプリング周波数の下限と上限. 下限は, kHz の数をそのまま
-# 書いた間違いを見つけられる数. 上限は, ブラウザが鳴らせる数
+# 音として聞く値に書ける, サンプリング周波数の下限と上限. 下限は kHz の数をそのまま
+# 書いた間違いを見つけられる数. 上限はブラウザが鳴らせる数
 LEAST_RATE, MOST_RATE = 1_000, 384_000
 
 # 値が何から決まるか. データの件, 範囲の座標, 乱数, どれも使わない (決まって
@@ -116,14 +116,14 @@ UNPAIRED = (
 )
 DRAWING = (
     "モデルの中で乱数を引いているので、1 件だけで計算しても同じ値になるかを確かめ"
-    "られません。乱数は、normal(件数, 4) のように式で引いてモデルに渡してください。"
+    "られません。乱数は normal(件数, 4) のように式で引いてモデルに渡してください。"
 )
 MISCOUNTED = (
     "「{name}」は {size:,} 行、これは {count:,} 行で、行の数が違うので並べられま"
     "せん。行の数が同じ値を並べるか、別の使う値として書いてください。"
 )
 REORDERED = (
-    "データの件の順の値と、順番の求める値 ({orders}) の並びの値は、行の意味が違う"
+    "データの件の順の値と、順番の求める値 ({orders}) の並びの値は行の意味が違う"
     "ので並べられません。並べた順の値は {data}[{order}]、件ごとの順位は argsort("
     "{order}) のように書いて、行の意味をそろえてください。"
 )
@@ -154,7 +154,7 @@ OUTLINE = Shape("outline", 2, FLAT_CELLS, MOST_FLAT_CELLS, "平面の形の輪�
 
 
 class Shown(NamedTuple):
-    # 計算した値. value は, 先頭の軸に件か点が並ぶ (FIXED だけは式のまま)
+    # 計算した値. value は先頭の軸に件か点が並ぶ (FIXED だけは式のまま)
     title: str
     value: torch.Tensor
 
@@ -266,7 +266,7 @@ class Use:
         self.axes = axes_of(item)
 
         # 立体の表面か平面の形の輪郭を取り出すなら, 書き方と, 軸 1 つを分ける数
-        # を保存 (取り出さなければ None と 0). 式は, 条件を満たす側で負になる差
+        # を保存 (取り出さなければ None と 0). 式は条件を満たす側で負になる差
         # に替える
         self.shape = shape_of(item)
         self.cells = cells_of(item, self.shape)
@@ -325,7 +325,7 @@ class Viewer:
         self.split = split
 
         # 分割のデータ (無ければ None) と, 表に残せる件数を保存. 長さの違う列
-        # は, 何件ずつ渡しても形が変わらないように, 残す件の中で先にそろえるの
+        # は何件ずつ渡しても形が変わらないように, 残す件の中で先にそろえるの
         # で, 始めの何件かだけにする. 分割に分けずに毎回渡す表も, 1 行を 1 件と
         # みなす
         loaded = data_of(loader)
@@ -378,7 +378,7 @@ class Viewer:
         composition = self.composition
         places = {name: torch.full((1, item["size"]), float(item["low"]))
                   for name, item in composition.places.items()}
-        # 毎回渡す表は, 決まっている値として全ての行が入っている
+        # 毎回渡す表は決まっている値として全ての行が入っている
         made = {} if self.data is None or self.handed is not None else (
             self.prepared(self.data.picked(torch.arange(1)),
                           composition.generator(self.split))
@@ -820,7 +820,7 @@ class Viewer:
         1 件の値が, ほかの件を替えると変わるかを返す関数
 
         1 件だけの計算は軽いので先に比べ, 違うときだけ, 全てを同じ件にして件の数
-        をそろえて比べる (件の数を使う式と, モデルの中で乱数を引く式は, 1 件だけ
+        をそろえて比べる (件の数を使う式と, モデルの中で乱数を引く式は 1 件だけ
         にすると値が変わる)
 
         Parameters
@@ -867,7 +867,7 @@ class Viewer:
         件と小さくした件を後ろに足して返す関数
 
         公開のモデルや学習した後のモデルでは, 組になる 2 つの値 (画像と説明など)
-        は, どの件でも自分の組が一番近い. 組をずらすと, ほかの件の方が近くなる. 同
+        はどの件でも自分の組が一番近い. 組をずらすと, ほかの件の方が近くなる. 同
         じ値どうしを比べる式では, 大きくした件が一番大きく, 小さくした件が一番小
         さくなる
 
@@ -996,7 +996,7 @@ class Viewer:
                 unit="件"
             ))
 
-        # データの名前だけの式は, その件のデータそのもの. 辺の両端の番号は, 何
+        # データの名前だけの式は, その件のデータそのもの. 辺の両端の番号は何
         # 件かをつなげると後の件の分がずれるが, 1 件だけで渡せば元の番号になる
         if not alone or count == 1 or part.formula.text in self.data.tensors:
             return axis
@@ -1192,7 +1192,7 @@ class Viewer:
         else:
             shown, sizes = self.batched(parts, lines, rows, size), None
 
-        # 使う値を最後に並べる. 省いた beside は, 使う値と同じ形のものだけ
+        # 使う値を最後に並べる. 省いた beside は使う値と同じ形のものだけ
         first, *others = shown
         if use.beside is None:
             others = [item for item in others
@@ -1215,8 +1215,8 @@ class Viewer:
         Returns
         ----------
         listed: int
-            件の数. データから決まる値は, 1 つの表に残す数の上限を超えない限り,
-            全ての件. 乱数から作る値は, 何件でも作れるので決まった数
+            件の数. データから決まる値は 1 つの表に残す数の上限を超えない限り,
+            全ての件. 乱数から作る値は何件でも作れるので決まった数
         """
         if DATA not in found.sources.values():
             return LISTED
@@ -1310,7 +1310,7 @@ class Viewer:
                 elif aligned[-1] and part.kind == DATA:
                     plain.append(part.formula.text)
 
-        # 件の順の値と, 順番の求める値の並びの値は, 同じ行に並べない
+        # 件の順の値と, 順番の求める値の並びの値は同じ行に並べない
         if orders and plain:
             names = list(dict.fromkeys(orders))
             data = plain[0] if plain[0].isidentifier() else f"({plain[0]})"
@@ -1352,7 +1352,7 @@ class Viewer:
         値の行が, データの件と 1 対 1 で対応するかを返す関数
 
         データの件と求める値を 1 つずつずらして計算すると, 対応する値だけが同じ
-        だけずれる. 今の答えは, 何も選ばないときのように全ての行が同じ値になり,
+        だけずれる. 今の答えは何も選ばないときのように全ての行が同じ値になり,
         見分けられないことがあるので, 無作為に引いた求める値で確かめる
 
         Parameters
@@ -1502,7 +1502,7 @@ class Viewer:
         Returns
         ----------
         choices: dict
-            名前から, 件の順に並ぶ軸の候補 (最後は, 同じ長さの軸の全て). データの
+            名前から, 件の順に並ぶ軸の候補 (最後は同じ長さの軸の全て). データの
             先頭の軸はいつも件の順なので, 残りの軸だけを書く
         """
         composition, count = self.composition, self.full.count
@@ -1730,8 +1730,8 @@ class Viewer:
         shown: list[Shown]
             計算した値
         """
-        # データの件は, 学習と同じ件数ずつ計算 (1 回に渡せる件数はモデルの
-        # 大きさで決まるため). 座標の点と乱数から作る件は, 途中で画像などを作
+        # データの件は学習と同じ件数ずつ計算 (1 回に渡せる件数はモデルの
+        # 大きさで決まるため). 座標の点と乱数から作る件は途中で画像などを作
         # る式のときだけ分ける. 並べる値は使う値と同じ Scope で計算し, 途中の
         # 量に使った乱数をそろえる
         step, draws = (self.data.size, []) if parts[0].kind == DATA else (
@@ -2121,7 +2121,7 @@ class Viewer:
         Returns
         ----------
         voxels: bool
-            配列なら True. 座標がデータの列の式は, 1 件が 1 つの値になる
+            配列なら True. 座標がデータの列の式は 1 件が 1 つの値になる
         """
         use, value = self.uses[found.name], found.shown[-1].value
         kind = self.kind(use.formula)
@@ -2150,7 +2150,7 @@ class Viewer:
         Returns
         ----------
         spans: list[Span]
-            軸. 範囲は, データの最小から最大に両側の余裕を足したもの
+            軸. 範囲はデータの最小から最大に両側の余裕を足したもの
 
         Raises
         ----------
@@ -2507,7 +2507,7 @@ def resized(value: torch.Tensor, factor: float) -> torch.Tensor:
     Returns
     ----------
     made: torch.Tensor
-        何倍かにした値 (種類や行を選ぶ番号と, 真偽の値は, 計算できなくなるのでそ
+        何倍かにした値 (種類や行を選ぶ番号と, 真偽の値は計算できなくなるのでそ
         のまま)
     """
     numeric = value.is_complex() or value.is_floating_point() and not bool(
@@ -2689,7 +2689,7 @@ def widths_of(
         return None
     if shape is None:
         raise FormulaError(
-            "cell は、形を取り出す値の 1 マスの大きさです。立体なら surface: true"
+            "cell は形を取り出す値の 1 マスの大きさです。立体なら surface: true"
             "、平面の形の輪郭なら outline: true も書いてください。"
         )
     widths = tuple(cell) if isinstance(cell, (list, tuple)) else (
@@ -3002,7 +3002,7 @@ def gap_of(formula: Formula, shape: Shape) -> ast.expr:
             shape is SURFACE
         ) else ("線だけ", "中を塗った形")
         raise FormulaError(
-            f"{shape.taken}を取り出す式は、{shape.call} == 0 ({only}) か "
+            f"{shape.taken}を取り出す式は {shape.call} == 0 ({only}) か "
             f"{shape.call} <= 0 ({full}) のように、比べる形で書いてください。"
         )
     left, right = formula.tree.left, formula.tree.comparators[0]
@@ -3039,15 +3039,15 @@ def check_shape(viewer: Viewer, found: Found) -> None:
         voxels_of(found, shape)
         if use.counted:
             raise FormulaError(
-                f"配列から取り出す{shape.whole}の細かさは、配列の大きさで決まりま"
+                f"配列から取り出す{shape.whole}の細かさは配列の大きさで決まりま"
                 f"す。{shape.key} には true を書いてください。"
             )
     else:
         viewer.spans(found.name)
         if use.widths is not None:
             raise FormulaError(
-                f"cell は、{shape.size} つの軸を持つ配列の 1 マスの大きさです。こ"
-                f"の式の{shape.whole}の大きさは、座標の範囲で決まるので、cell を消"
+                f"cell は {shape.size} つの軸を持つ配列の 1 マスの大きさです。こ"
+                f"の式の{shape.whole}の大きさは座標の範囲で決まるので、cell を消"
                 "してください。"
             )
     size = 1 if voxels else math.prod(value.shape[1:])
@@ -3116,7 +3116,7 @@ def check_route(found: Found) -> None:
         size = value[0].numel()
         if len(found.axes) != 1:
             raise FormulaError(
-                "点の順が決まらないので、道の図にできません。範囲から引く座標は、"
+                "点の順が決まらないので、道の図にできません。範囲から引く座標は"
                 "時刻などの 1 つだけを使ってください。"
             )
         if value.ndim != 2 or size not in WIDTHS:
@@ -3189,7 +3189,7 @@ def use_errors(
         if not isinstance(item.get("rows") or "", str):
             errors.append(
                 f"使う値「{name}」の rows には、行の名前の種類を 1 つだけ書いてく"
-                "ださい。名前の並びは、学習のスクリプトから渡します。"
+                "ださい。名前の並びは学習のスクリプトから渡します。"
             )
             continue
         if not isinstance(item.get("table") or "", str):
@@ -3211,7 +3211,7 @@ def use_errors(
                for name in ("test", "valid", "train") if name in loaders]
     viewer = max(viewers, key=lambda item: min(item.count, TRIED))
     errors = [
-        f"使う値の名前「{name}」は、課題の式で使っている名前と同じです。図や表で"
+        f"使う値の名前「{name}」は課題の式で使っている名前と同じです。図や表で"
         "見分けられるように、別の名前にしてください。"
         for name, use in viewer.uses.items()
         if normal_name(name) in viewer.taken()
@@ -3219,7 +3219,7 @@ def use_errors(
     ]
     if errors:
         return errors
-    # 音にする部品と, 測った値を渡す部品は, この部品を使う側なので使うときに読む
+    # 音にする部品と, 測った値を渡す部品はこの部品を使う側なので使うときに読む
     from ml_found.compose.sounds import check_sound
     from ml_found.compose.takes import check_takes
 
@@ -3266,7 +3266,7 @@ def lost_text(viewer: Viewer, found: Found) -> str:
     ----------
     text: str
         直す所の文. 直す所が無ければ空. 0 で割る点がある場のように, 一部だけが
-        値にならないものは, 図や表で分かるので止めない (繰り返しで値が大きくな
+        値にならないものは図や表で分かるので止めない (繰り返しで値が大きくな
         りすぎたときだけは, 残りの値も正しくないので止める)
     """
     fine = found.shown[-1].value.isfinite()

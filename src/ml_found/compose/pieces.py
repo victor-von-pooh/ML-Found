@@ -13,8 +13,8 @@ from ml_modelcontrol.formula.syntax import (
 )
 
 # 件に依らない値, 全件が必要な値, 1 回に渡した中での位置を指す番号の印. 1 件
-# ごとに決まる値は, 件が並ぶ軸の番号で表す. 位置を指す番号 (つなげたグラフの
-# 辺の両端など) は, 1 回ごとの値をつなげると別の所を指すので分ける
+# ごとに決まる値は件が並ぶ軸の番号で表す. 位置を指す番号 (つなげたグラフの
+# 辺の両端など) は 1 回ごとの値をつなげると別の所を指すので分ける
 FIXED, WHOLE, PLACE = "fixed", "whole", "place"
 
 # 位置ごとに計算する関数
@@ -31,7 +31,7 @@ REDUCERS = ("mean", "sum", "prod", "max", "min", "var", "std", "norm",
             "logsumexp", "count", "argmax", "argmin")
 
 # 1 つの軸に沿って計算し, 軸の数は変えない関数 (書かなければ最後の軸. blur だけ
-# は, 書かなければ最後の 2 つか 3 つの軸)
+# は書かなければ最後の 2 つか 3 つの軸)
 ALONG = ("softmax", "log_softmax", "roll", "diff", "cumsum", "cumprod",
          "sort", "argsort", "fft", "ifft", "blur")
 
@@ -61,7 +61,7 @@ class Coupled(Exception):
 
 class Reader:
     # 式のそれぞれの部分が, 件に依らないか, 1 件ごとに決まるか, 全件が必要か
-    # を, 1 回分の値で計算しながら調べる部分. 上に無い関数は, 全件が必要と
+    # を, 1 回分の値で計算しながら調べる部分. 上に無い関数は全件が必要と
     # みなす (つなげる値は増えるが, 間違った値にはならない)
     def __init__(
         self, scope: Scope, rows: Iterable[str],
@@ -307,7 +307,7 @@ class Reader:
         needed = {found for name in formula_names(tree.args[0])
                   for found in book.reach(name, self.held)}
         # 状態を 1 歩分の値に替えると軸の数が変わり, 替える前の値では件の並ぶ
-        # 軸を調べられない. 歩の番号は, 替える前の値が無い
+        # 軸を調べられない. 歩の番号は替える前の値が無い
         if needed & self.moving and any(
             (item.arg in book.owners or item.arg == STEP)
             and item.arg not in self.scope.values
@@ -432,7 +432,7 @@ class Reader:
             # モデルの 2 つ以上の出力から, 1 つを選ぶ
             return side
 
-        # 件の軸は, 全て残すか番号の並びで選ぶ. 番号は 1 回に渡した中での
+        # 件の軸は全て残すか番号の並びで選ぶ. 番号は 1 回に渡した中での
         # 位置なので, 件に並ぶ番号で選んだ値も 1 回ごとに決まる
         here = items[side] if side < len(items) else ast.Slice()
         full = isinstance(here, ast.Slice) and ast.unparse(here) == ":"
@@ -495,7 +495,7 @@ class Reader:
         Returns
         ----------
         found: bool
-            データから計算した番号なら True. argsort などの番号は, 全件を
+            データから計算した番号なら True. argsort などの番号は全件を
             つなげてから数えるので False. つなげた後の位置に取り直せる番号も
             False
         """
@@ -895,7 +895,7 @@ def number_error(tree: ast.Subscript) -> FormulaError:
         理由と直し方の文を持つエラー
     """
     error = FormulaError(
-        f"「{ast.unparse(tree)}」は、件をデータの番号で選んでいます。データの"
+        f"「{ast.unparse(tree)}」は件をデータの番号で選んでいます。データの"
         "番号は 1 回に渡した中での位置なので、全件の中のどの件か決められませ"
         "ん。h[head] - mean(h, dim=0) のように、番号で選ぶのを先に書き、その"
         "後に全件の計算をしてください。"

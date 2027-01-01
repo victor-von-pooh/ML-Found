@@ -380,7 +380,7 @@ def test_scale_of_std() -> None:
     ----------
     None
     """
-    # 対数の標準偏差の上限は, 幅を掛ける前の値に適用
+    # 対数の標準偏差の上限は幅を掛ける前の値に適用
     model = RangeNet(*MIXED)
     assert torch.allclose(
         gaussian_std(model, 2), torch.tensor([0.005, 500.0])

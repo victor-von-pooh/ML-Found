@@ -388,7 +388,7 @@ def test_resume_without_parameters(tmp_path: Path) -> None:
 
 def test_model_with_parameters_unchanged(tmp_path: Path) -> None:
     """
-    パラメータを持つモデルは, 今までどおり Optimizer を作って学習することを
+    パラメータを持つモデルは今までどおり Optimizer を作って学習することを
     確かめる関数
 
     Parameters

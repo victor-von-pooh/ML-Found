@@ -81,7 +81,7 @@ def model_of() -> nn.Module:
 @pytest.mark.parametrize("size", [1, 2, 7])
 def test_blank_rows_do_not_stop_training(tmp_path: Path, size: int) -> None:
     """
-    1 回に渡す件が全て数えない所でも学習が進み, 測る式は, 数える所だけを全件で計算
+    1 回に渡す件が全て数えない所でも学習が進み, 測る式は数える所だけを全件で計算
     した値になることを確かめる関数
 
     Parameters
@@ -116,7 +116,7 @@ def test_blank_rows_do_not_stop_training(tmp_path: Path, size: int) -> None:
 
 def test_values_do_not_depend_on_batch_size() -> None:
     """
-    数える所の無い回は, 全件で測る式の平均に入らず, 値は 1 度に計算したときと同じこ
+    数える所の無い回は全件で測る式の平均に入らず, 値は 1 度に計算したときと同じこ
     とを確かめる関数
 
     Parameters
@@ -143,7 +143,7 @@ def test_values_do_not_depend_on_batch_size() -> None:
 
 def test_blank_rows_lower_every_loss_by_the_same_share() -> None:
     """
-    回ごとに平均する式の値は, 数える所の無い回の分だけ小さくなる. その割合がモデルに
+    回ごとに平均する式の値は数える所の無い回の分だけ小さくなる. その割合がモデルに
     よらず同じで, 良い時点を選ぶ順が変わらないことを確かめる関数
 
     Parameters
@@ -392,7 +392,7 @@ def test_formulas_are_tried_on_counted_rows() -> None:
     networks, cfg = {"f": model_of()}, {"data": {"batch_size": 4}}
     assert definition_errors(DEFINITION, networks, tensors, cfg=cfg) == []
 
-    # 種類の数を超える番号は, 数える所のある件でだけ見つかる
+    # 種類の数を超える番号は数える所のある件でだけ見つかる
     tensors["train"]["y"][-1, -1] = KINDS
     errors = definition_errors(DEFINITION, networks, tensors, cfg=cfg)
     assert any("クラスの数の範囲" in error for error in errors)

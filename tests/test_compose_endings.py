@@ -372,7 +372,7 @@ def wave(epoch: int, size: float) -> float:
 
 
 @pytest.mark.parametrize(("value", "side", "known"), [
-    # ゆっくり減る誤差と, 1 に近い割合. 割合は, 値の大きさとの比では 3% も良く
+    # ゆっくり減る誤差と, 1 に近い割合. 割合は値の大きさとの比では 3% も良く
     # ならないが, 始めから良くなった量の 2 割ほどが, 残りの 6 割にある
     (lambda e: 0.3 + 0.3 * math.exp(-e / 60), "lower", None),
     (lambda e: 0.99 - 0.1 * math.exp(-e / 40), "higher", None),
@@ -457,7 +457,7 @@ def test_settled_value_is_not_growing(value: Callable[[int], float]) -> None:
 def test_unclear_growth_is_not_found() -> None:
     """
     たまたま良くなったように見える値, 記録の少ない値, 良い向きの分からない値で
-    は, 良くなり続けているとはみなさないことを確認する関数
+    は良くなり続けているとはみなさないことを確認する関数
 
     Parameters
     ----------
@@ -587,7 +587,7 @@ SHAKEN = {
         },
         "terms": {"選ぶ": {"formula": "ce(近さ, (湿度[:, 0] > 0.5) * 1)"}}
     },
-    # 縮めた数の並びの平均. 1 つずつの数の意味は, 学習の中で決まる
+    # 縮めた数の並びの平均. 1 つずつの数の意味は学習の中で決まる
     "真ん中": {
         "models": {"f": {"inputs": ["湿度"]}},
         "unknowns": {"真ん中": {"shape": [1, 4]}},
@@ -863,7 +863,7 @@ def test_wandering_value_is_not_drifting(steps: int) -> None:
 
 def test_complex_value_is_watched(tmp_path: Path) -> None:
     """
-    複素数の値は, 実部と虚部に分けて見る. 実部だけが届いていなくても伝えることを
+    複素数の値は実部と虚部に分けて見る. 実部だけが届いていなくても伝えることを
     確認する関数
 
     Parameters

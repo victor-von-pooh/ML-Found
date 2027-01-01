@@ -314,7 +314,7 @@ def test_noisy_values_are_reported() -> None:
     result = find_formula(columns, target, budget=2000)
     assert not result.exact and 0.005 < result.error < 0.015
 
-    # 雑音を足す前の値との差は, 足した雑音よりずっと小さい
+    # 雑音を足す前の値との差は足した雑音よりずっと小さい
     clean = made_table("2.1 * x^2 / z")[1]
     gap = computed(result.formula, columns) - clean
     assert gap.std() < 0.003 * clean.std()
@@ -376,7 +376,7 @@ def test_found_formula_is_returned(size: int) -> None:
     assert result.exact == (size == 7)
     assert result.exact or search.empty or search.tried == 1500
 
-    # 上限に収まるとした式は, 残した誤差のとおりに返せる
+    # 上限に収まるとした式は残した誤差のとおりに返せる
     kept = min(item.error for item in search.written.values())
     assert result.choices[-1].error < kept * 1.05 + 1e-6
 
@@ -505,7 +505,7 @@ def test_search_is_stopped() -> None:
     result = find_formula(columns, target, callback=watch)
     assert result.stopped and result.tried == seen[1] > seen[0] > 0
 
-    # 予定の数を試し終えた後は, 止めたことにはならない
+    # 予定の数を試し終えた後は止めたことにはならない
     result = find_formula(columns, target, budget=5, callback=watch)
     assert not result.stopped and result.tried == 5
 

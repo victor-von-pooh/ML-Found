@@ -1,5 +1,5 @@
 """
-点の並びを道の形の図にする部分と, 使う値の列に付ける名前のテスト. 図は, 描いた点
+点の並びを道の形の図にする部分と, 使う値の列に付ける名前のテスト. 図は描いた点
 の位置, 枠の範囲, 印を見る
 """
 from pathlib import Path
@@ -18,7 +18,7 @@ from ml_found.compose.routes import Route, figure_of, told_text
 from test_compose import learn
 from test_compose_calculator import calculate
 
-# ハンドルを切りながら進む台車. 棚は, よけて通る物の位置
+# ハンドルを切りながら進む台車. 棚はよけて通る物の位置
 CART = {
     "constants": {"棚": [[0.5, 0.4], [2, 1.5]]},
     "loops": {"20 回": {"steps": 20, "state": {

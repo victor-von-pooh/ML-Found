@@ -19,7 +19,7 @@ TRIAL_STEPS = 300
 SLOW_EPISODES = 2
 SLOW_STEPS = 50
 
-# 1 歩目で必ず終わるかを確かめるときの, 試す行動の数 (番号で選ぶ行動は, 通りの
+# 1 歩目で必ず終わるかを確かめるときの, 試す行動の数 (番号で選ぶ行動は通りの
 # 数が多ければ上限まで増やす)
 FIRST_ACTIONS = 17
 MAX_FIRST_ACTIONS = 256
@@ -248,7 +248,7 @@ def equality_errors(
         trial = Dynamics({**plain(definition), "violation": gap}, given)
         if try_steps(trial) > WHOLE_GAP:
             errors.append(
-                f"{label}の式の「{text}」は、小数の値がぴったり同じになるのを"
+                f"{label}の式の「{text}」は小数の値がぴったり同じになるのを"
                 "待つので、ほとんど成り立ちません。"
                 f"「abs({left} - {right}) < 0.01」のように、近さで書いて"
                 "ください。"

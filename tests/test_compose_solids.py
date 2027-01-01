@@ -271,7 +271,7 @@ def test_pieces_are_told(tmp_path: Path) -> None:
         "2 枚の面": "abs(z) == 0.5"
     }), {"f": Ball()}, epochs=1)[1]
     told = [
-        "つながっていない 2 個の塊に分かれています (一番大きな塊は、体積の 50."
+        "つながっていない 2 個の塊に分かれています (一番大きな塊は体積の 50."
         "0%)。", "外からふさがった空洞が、中に 1 個あります。", "",
         "面が 2 枚に分かれています。"
     ]
@@ -301,7 +301,7 @@ def test_small_grains_are_told() -> None:
     for size, words in ((3, "99.3%"), (0.6, "99.9% 以上")):
         grain = np.sqrt((x - 4) ** 2 + (y - 4) ** 2 + (z - 4) ** 2) - size
         surface = surface_of(np.minimum(block, grain), axes, solid=True)
-        assert f"2 個の塊に分かれています (一番大きな塊は、体積の {words})。" in (
+        assert f"2 個の塊に分かれています (一番大きな塊は体積の {words})。" in (
             piece_text(surface))
 
 
@@ -448,7 +448,7 @@ def test_number_of_places() -> None:
 
 def test_surface_is_off_by_default() -> None:
     """
-    surface を書かない比べる式と, false を書いた式は, 今までどおり点ごとの 0 と 1
+    surface を書かない比べる式と, false を書いた式は今までどおり点ごとの 0 と 1
     になることを確認する関数
 
     Parameters

@@ -351,7 +351,7 @@ def test_samples_index_not_read(
     monkeypatch.setattr(results, "MAX_SAMPLES_INDEX_BYTES", len(content))
     assert len(read_samples_index(index)[0]) == 1
 
-    # 読まない一覧は, load_samples では一覧が無いもの, save_sample ではエラー
+    # 読まない一覧は load_samples では一覧が無いもの, save_sample ではエラー
     index.unlink()
     if kind == "large":
         index.write_bytes(content + b" ")

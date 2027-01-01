@@ -171,7 +171,7 @@ def test_can_is_found_in_wide_range(
     assert "始めの値からやり直します。" in text
     assert "範囲の端に着いた値を少し内側に戻して続けます。" in text
 
-    # 強さの上限に着いた後は, やり直すたびには書かない
+    # 強さの上限に着いた後はやり直すたびには書かない
     assert ("強さの上限に着いた" in text) == (high == 1000)
     assert told(run_dir) <= 10 * starts
 
@@ -311,7 +311,7 @@ def test_retry_gives_up_at_the_limit(tmp_path: Path) -> None:
 
 def test_written_amount_does_not_change_strength() -> None:
     """
-    条件に書いた量は, 破っているかを決めるときだけに使い, 強さの上げ方は変えな
+    条件に書いた量は破っているかを決めるときだけに使い, 強さの上げ方は変えな
     いことを確かめる関数. 上げ方も変えると, 大きい値が打ち消し合う条件で, 丸め
     に合わせて強さが上がり続ける
 
@@ -386,7 +386,7 @@ def test_other_conditions_are_kept_beside_impossible_one(
 ) -> None:
     """
     守れない条件の組が何回もやり直しても, 関係の無い条件は守れることを確かめる
-    関数. x と y は, 積を 600 以上, 和を 1 以下にはできない. z の答えは 4
+    関数. x と y は積を 600 以上, 和を 1 以下にはできない. z の答えは 4
 
     Parameters
     ----------

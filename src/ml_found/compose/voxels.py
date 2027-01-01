@@ -2,7 +2,7 @@
 # 立体の表面を, 縦と横の 2 つの軸を持つ配列から平面の形の輪郭を取り出して残す部分
 #
 # 値は 1 マスの真ん中のものとみなし, 端のマスは外側の面まで同じ値が続くとみなす.
-# 立体では, 配列の軸を並びの順に x, y, z にする. 平面の形は, 画像として見たとき
+# 立体では, 配列の軸を並びの順に x, y, z にする. 平面の形は画像として見たとき
 # と同じ向きになるように, 横を x, 縦を下からの y にする
 from typing import TYPE_CHECKING, Union
 
@@ -213,8 +213,8 @@ def save_voxels(
     if all(missing):
         raise FormulaError(missing[0])
 
-    # 形が決まらなかった件は, 残した始めの図で伝える
-    note = "".join(f"{place}は、{text}" for place, text in zip(places, missing)
+    # 形が決まらなかった件は残した始めの図で伝える
+    note = "".join(f"{place}は{text}" for place, text in zip(places, missing)
                    if text)
     for index, (place, text) in enumerate(zip(places, missing)):
         if text:

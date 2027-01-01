@@ -5,9 +5,9 @@
 #
 # 調べ方は, 別の答えを実際に作ってみること. 1 つの値をずらして止め, 残りの値を
 # 合わせ直す. それでも小さくする式の値が増えなければ, その値はデータから決まっ
-# ていない. ずらす値は, 答えの近くで式の値が一番変わりにくい向きから選ぶ
+# ていない. ずらす値は答えの近くで式の値が一番変わりにくい向きから選ぶ
 #
-# 調べるのは, データとの差を小さくする式だけの課題. 費用を小さくする課題や条件
+# 調べるのはデータとの差を小さくする式だけの課題. 費用を小さくする課題や条件
 # を守らせる課題では, 同じ良さの答えがいくつもあっておかしくない
 import ast
 from collections import deque
@@ -49,7 +49,7 @@ NUDGE = 0.01
 SHIFTS = (0.2, 0.4, 0.8, 1.6)
 
 # 式の値の増え方が, 元の値のこの割合か, 残りの値を合わせ直さないときの増え方の
-# この割合より小さければ, 同じくらい合う答えとみなす. 後の割合は, 誤差の無い
+# この割合より小さければ, 同じくらい合う答えとみなす. 後の割合は誤差の無い
 # データで元の値がほぼ 0 になる課題のため
 SAME = 0.01
 TINY = 1e-6
@@ -84,10 +84,10 @@ class Another(NamedTuple):
     """
     同じくらい合う別の答え
 
-    rows は, 変わった値ごとの name (名前), kind (LOOSE), value (結果の値),
+    rows は変わった値ごとの name (名前), kind (LOOSE), value (結果の値),
     another (別の答えの値), usable (学習の後に使う値が, どちらの答えでもほとん
     ど同じか). 2 つの値の比や和などが決まっていれば, その行 (kind は DECIDED)
-    が続く. note は, 結果の読み方の文
+    が続く. note は結果の読み方の文
     """
 
     rows: list[dict[str, Any]]
@@ -104,7 +104,7 @@ class Element(NamedTuple):
 
 
 class Fitting(Finder):
-    # データとの差を小さくする式を見つけるもの. 答えの側は, 件ごとに変わらなく
+    # データとの差を小さくする式を見つけるもの. 答えの側は件ごとに変わらなく
     # てもよい (繰り返しで計算した温度の全てと, 測った温度の列との差など)
     def is_moving(self, tree: ast.AST) -> bool:
         """
@@ -542,7 +542,7 @@ def flattest(
 
     値を 1 つずつ少し動かしたときの勾配の変わり方から決める. 範囲の端で外へ押さ
     れている値は動かさない. 学習で 1 度も動かなかった値と, 並べた値のうちの効かな
-    い値は, unmoved.py が理由と一緒に伝えるので, その値も動かさない
+    い値は unmoved.py が理由と一緒に伝えるので, その値も動かさない
 
     Parameters
     ----------
@@ -800,16 +800,16 @@ def another_text(
         f"{number_text(item.another)} に" for item in others
     )
     if len(others) > SHOWN:
-        # 1 つずつの値は, 評価の表に並べる
+        # 1 つずつの値は評価の表に並べる
         names = f"{lead.name} など {len(elements):,} 個"
         changes = f"残りの {len(others):,} 個も合わせて"
     rest = f"、{changes}変えれば" if others else ""
     decided = "" if kept is None else (
-        f"データから決まっているのは、{kept.name} = {number_text(kept.value)} だ"
+        f"データから決まっているのは {kept.name} = {number_text(kept.value)} だ"
         "けです。"
     )
     text = (
-        f"求める値の {names} は、渡したデータだけでは 1 つに決まりませ"
+        f"求める値の {names} は渡したデータだけでは 1 つに決まりませ"
         f"ん。例えば、{lead.name} を {number_text(lead.value)} から "
         f"{number_text(lead.another)}{share} に変えても{rest}、小さくする式の値"
         f"はほとんど変わりません ({value:.4g} と {total:.4g})。{decided}"
@@ -845,7 +845,7 @@ def advice_text(count: int, usable: bool) -> str:
 
     # 渡したデータに無い組み合わせで同じになるかは, 確認していないので断る
     text = (
-        "学習の後に使う値は、渡したデータではどちらの答えでもほとんど同じなの"
+        "学習の後に使う値は渡したデータではどちらの答えでもほとんど同じなの"
         "で、そのまま使えます。求めた値そのものを読み取りたいときや、渡したデー"
         f"タに無い組み合わせに使うときは、{advice}"
         if usable else advice

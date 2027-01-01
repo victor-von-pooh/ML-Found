@@ -20,7 +20,7 @@ from ml_modelcontrol.formula.syntax import FormulaError
 SLACK = 1e-4
 
 # 学習しながら強さを決める条件で, 守ったとみなす破った量の, 比べる値の大きさに対
-# する割合. 範囲の点ごとの条件は, 乗数で満たす条件ほど細かくは守れない. わずかに破
+# する割合. 範囲の点ごとの条件は乗数で満たす条件ほど細かくは守れない. わずかに破
 # ると小さくする値も同じくらい良くなるので, 差がこの割合より小さい組は同じ良さとみ
 # なし, 破った量の小さい方を選ぶ
 HELD_SLACK = 0.01
@@ -64,7 +64,7 @@ class Starts:
         Returns
         ----------
         results: dict
-            名前から, 組の順に並べた値 (乱数は, どの組も同じ値を引く)
+            名前から, 組の順に並べた値 (乱数はどの組も同じ値を引く)
         """
         if self.together:
             results = torch.vmap(function, randomness="same")(*inputs)
@@ -94,7 +94,7 @@ class Starts:
         """
         全ての組を同時に小さくする loss と, 記録に使う値を計算する関数
 
-        値を計算できない組は, ほかの組を止めないように loss から除く
+        値を計算できない組はほかの組を止めないように loss から除く
 
         Parameters
         ----------
@@ -428,7 +428,7 @@ class Starts:
         Returns
         ----------
         slack: torch.Tensor
-            量. 片側が 0 の所は, 条件に書いた量か, 学習の前の値の大きさから
+            量. 片側が 0 の所は条件に書いた量か, 学習の前の値の大きさから
             決める
         """
         left, right = self.composition.terms[name].formula.sizes(scope)

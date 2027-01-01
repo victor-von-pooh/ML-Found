@@ -64,7 +64,7 @@ def test_named_table(tmp_path: Path) -> None:
     _, run_dir = learn(tmp_path, definition, epochs=2)
     found, answer = tables(run_dir), solution(run_dir)
     assert set(found) == {"solution_p", "solution_2"}
-    # 画面の見出しは, 求める値の名前
+    # 画面の見出しは求める値の名前
     assert [item["title"] for item in load_samples(run_dir)] == ["p", "出力"]
     head, rows, caption = found["solution_p"]
     assert head == ["名前", "横 (m)", "縦 (m)"] and "求めた値 p。" in caption
@@ -233,7 +233,7 @@ def test_named_numbers(tmp_path: Path) -> None:
     assert head == ["番号 (0 から)", "道順", "道順 (名前)"]
     assert rows == [["0", "2", "店 2"], ["1", "0", "倉庫"], ["2", "1", "店 1"]]
     assert caption.startswith(
-        "求めた値 道順。値は、0 から数えた番号です。その番号が指すものの名前を、"
+        "求めた値 道順。値は 0 から数えた番号です。その番号が指すものの名前を、"
         "すぐ右の列に書いています。"
     )
     head, rows, _ = found["solution_2"]
@@ -293,7 +293,7 @@ def test_label_errors(item: dict, words: str) -> None:
     ({"order": 3, "names": "店"}, "[東, 西] のように並べて"),
     ({"order": 3, "names": []}, "[東, 西] のように並べて"),
     ({"binary": True, "names": ["しない", "する"]},
-     "names は、順番 (order) か番号 (choice) の求める値だけに書けます。"),
+     "names は順番 (order) か番号 (choice) の求める値だけに書けます。"),
     ({"names": ["東", "西"]},
      "行の名前は rows に、列の名前は columns に書いてください。")
 ])

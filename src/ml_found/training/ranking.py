@@ -103,7 +103,7 @@ def user_pairs(top: Any, relevant: Any) -> list[tuple[Any, Any]]:
         return pairs
     if top_map or relevant_map:
         raise ValueError(
-            "並べたアイテムと正解は、両方とも辞書か、両方とも並びにしてください。"
+            "並べたアイテムと正解は両方とも辞書か、両方とも並びにしてください。"
         )
 
     # 並びどうしの, 同じ位置のユーザーでの組

@@ -296,7 +296,7 @@ def test_unusable_talks_have_reasons(
 
 def test_long_talks_keep_whole_turns() -> None:
     """
-    上限より長い会話は, 入る所までの往復を使い, 最後を assistant の発言で終え
+    上限より長い会話は入る所までの往復を使い, 最後を assistant の発言で終え
     ることを確かめる関数
 
     Parameters
@@ -378,7 +378,7 @@ def test_marks_become_labels() -> None:
      "talk の 1 件目 (0 から数える) に、予測するトークンがありません。marks "
      "に 1 が無いか"),
     ({"column": "talk", "scored": "marks"}, [[0, 1], [0, 1]],
-     "「text」の scored は、answer と一緒に書く項目です"),
+     "「text」の scored は answer と一緒に書く項目です"),
     ({"answer": "talk", "scored": "lost"}, [[0, 1], [0, 1]],
      "書いた列 lost が、train のデータにありません")
 ])

@@ -114,7 +114,7 @@ def test_pitch_is_found_with_any_seed(tmp_path: Path, seed: int) -> None:
     found = solution(run_dir)
     assert found["f"][0] == pytest.approx(220, abs=0.1)
     assert found["a"][0] == pytest.approx(0.7, abs=0.01)
-    assert "学習は、無作為に 1,000 回試した中で最も良い解から始めました。" in (
+    assert "学習は無作為に 1,000 回試した中で最も良い解から始めました。" in (
         evaluation(run_dir, "terms")["description"]
     )
     assert "無作為に 1,000 回試した中で最も良い解から始めます。" in (
@@ -157,7 +157,7 @@ def test_slow_trials_are_fewer(
     _, run_dir = learn(tmp_path, {**PITCH, **written}, epochs=50)
     table = evaluation(run_dir, "terms")
     assert table["baseline"] == f"無作為に {count:,} 回試した中で最も良い解"
-    assert f"学習は、無作為に {count:,} 回試した中で" in table["description"]
+    assert f"学習は無作為に {count:,} 回試した中で" in table["description"]
     log = (run_dir / "train.log").read_text(encoding="utf-8")
     for text in (log, table["description"]):
         assert (f"1,000 回から {count:,} 回に減らしました。" in text) == (
@@ -288,7 +288,7 @@ def test_solutions_without_value_are_not_used() -> None:
 def test_conditions_keep_drawn_start(tmp_path: Path) -> None:
     """
     守る条件のある課題では, 試した解に替えないことを確かめる関数. 試した中で最
-    も良い解は, 条件を余裕を持って守る所に偏る
+    も良い解は条件を余裕を持って守る所に偏る
 
     Parameters
     ----------
@@ -347,7 +347,7 @@ def test_answer_is_not_worse_than_tried(
         assert [item["chosen"] for item in rows] == [False, False, True]
         assert rows[-1]["total"] == pytest.approx(row["value"])
     count = f"{400 * starts:,}"
-    assert f"{whose}、無作為に {count} 回試した中で最も良い解から" in text
+    assert f"{whose}無作為に {count} 回試した中で最も良い解から" in text
     assert RETURNED in text and text.endswith(advice)
 
     # 保存した重みと, 書き出した答えが同じ

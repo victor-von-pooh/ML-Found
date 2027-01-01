@@ -1,6 +1,6 @@
 # 学習の後に使う値 (compose.uses) を, 学習のコードが無くても計算できる形で実験
 # に残す部分. 使う値ごとの定義 (ML-ModelControl の定義のバージョン 4) と, 全体
-# で 1 つの重みを書く. 書けない値は, 後で画面が伝えられるように理由を残す
+# で 1 つの重みを書く. 書けない値は後で画面が伝えられるように理由を残す
 import ast
 from functools import partial
 from logging import Logger
@@ -53,7 +53,7 @@ CHECK_SEED, CLOSE = 0, 1e-5
 # 書き出さない理由 (画面に出る文)
 REASONS = {
     "fixed": (
-        "新しいデータや座標から計算する値ではありません。答えは、"
+        "新しいデータや座標から計算する値ではありません。答えは"
         "学習の結果で見られます。"
     ),
     "remade": (
@@ -63,11 +63,11 @@ REASONS = {
     ),
     "rows": (
         "1 件ごとに行の数が違うデータ (グラフの頂点や、"
-        "長さの違う列など) を使う式は、"
+        "長さの違う列など) を使う式は"
         "まだ新しいデータで計算できません。"
     ),
     "paired": (
-        "求める値 {name} は、学習用の件と 1 つずつ対応しているので、"
+        "求める値 {name} は学習用の件と 1 つずつ対応しているので、"
         "新しいデータでは計算できません。"
     ),
     "whole": (
@@ -75,7 +75,7 @@ REASONS = {
         "新しいデータでは計算できません。"
     ),
     "model": (
-        "モデル {name} は、"
+        "モデル {name} は"
         "部品をつないだ定義から組み立てたものではないので、"
         "定義を残せません。"
     ),
@@ -117,7 +117,7 @@ def save_formulas(viewer: Viewer, composer: "Composer") -> None:
         write_formulas(viewer, composer, place)
     except Exception as error:
         # ディスクの空きが足りないときなども, 終わった学習の結果は残す. 途中ま
-        # で書いたものは, 読む側が間違えないように消す
+        # で書いたものは読む側が間違えないように消す
         shutil.rmtree(place, ignore_errors=True)
         composer.logger.warning(
             "使う値を、新しいデータで計算できる形に残せませんでした: "
@@ -169,17 +169,17 @@ def write_formulas(viewer: Viewer, composer: "Composer", place: Path) -> None:
                 )
         except Exception as error:
             # 書けなくても, 終わった学習の結果は残す. 理由の分からないエラー
-            # は, 起きた場所もログに書く
+            # は起きた場所もログに書く
             known = isinstance(error, FormulaError)
             item["reason"] = str(error) if known else (
                 f"{type(error).__name__}: {error}"
             )
             if item["reason"] == REASONS["fixed"]:
                 # 1 つに決まった答えは, 残せなくても困らないので注意にしない
-                composer.logger.info(f"使う値「{name}」は、{item['reason']}")
+                composer.logger.info(f"使う値「{name}」は{item['reason']}")
             else:
                 composer.logger.warning(
-                    f"使う値「{name}」は、新しいデータで計算できる形に残せま"
+                    f"使う値「{name}」は新しいデータで計算できる形に残せま"
                     f"せんでした: {item['reason']}", exc_info=not known
                 )
         else:
@@ -348,7 +348,7 @@ def add_columns(
     配列か表で渡す名前のうち, データの値をそのまま使うものの, データセットの中の名
     前を定義の ui に足す関数
 
-    文字の列は, 種類に付けた番号で学習する. 推論パッケージを作る側が, 列の種類の名
+    文字の列は種類に付けた番号で学習する. 推論パッケージを作る側が, 列の種類の名
     前を探して, 番号の代わりに名前でも渡せるようにするために使う
 
     Parameters
@@ -494,13 +494,13 @@ def portable(
     scope = viewer.scope(viewer.picked(rows, torch.arange(count)), count,
                          torch.Generator().manual_seed(CHECK_SEED))
     # 乱数の形だけに使うデータは, 受け取らない式に書き換える. 測った値を渡すと書
-    # いた名前は, 書いたとおりに受け取る
+    # いた名前は書いたとおりに受け取る
     written = without_shapes(viewer, formula, viewer.given()) if (
         kind == DATA and not tables and not seen
     ) else written_of(viewer, formula)
     used = written.used
 
-    # 件に依らず毎回渡す表は, 1 行を 1 件とみなす式でだけ, 新しいデータにする. 入
+    # 件に依らず毎回渡す表は 1 行を 1 件とみなす式でだけ, 新しいデータにする. 入
     # 力はデータの並びの順に書く
     names = sorted(viewer.given(), key=[
         *map(normal_name, viewer.data.tensors)
@@ -530,14 +530,14 @@ def portable(
         notes.append((
             f"{formula.text} の左右の差. 条件を満たす側 ({shape.whole}の中) で"
             "負になる",
-            "答えは、条件の左右の差です。負の所が、条件を満たす側 "
+            "答えは条件の左右の差です。負の所が、条件を満たす側 "
             f"({shape.whole}の中) です。"
         ))
     if written.left_out:
         notes.append((
-            f"{', '.join(written.left_out)} は, 乱数の形を決めるためだけに使う"
+            f"{', '.join(written.left_out)} は乱数の形を決めるためだけに使う"
             "ので, 受け取らない",
-            f"{'、'.join(written.left_out)} は、乱数の形を決めるためだけに式に"
+            f"{'、'.join(written.left_out)} は乱数の形を決めるためだけに式に"
             "あるので、値は使いません。"
         ))
     value = viewer.value(formula, scope)
@@ -997,8 +997,8 @@ def left_network(
     Returns
     ----------
     network: nn.Module
-        定義 (spec) を持つモデル. LoRA で調整したモデルは, 足した重みを元の重み
-        に足し込んだ写しで, LoRA を切って呼ぶモデルは, LoRA を付ける前の写し
+        定義 (spec) を持つモデル. LoRA で調整したモデルは足した重みを元の重み
+        に足し込んだ写しで, LoRA を切って呼ぶモデルは LoRA を付ける前の写し
 
     Raises
     ----------

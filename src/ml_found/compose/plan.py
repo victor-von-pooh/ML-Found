@@ -214,8 +214,8 @@ def search_settings(unknowns: Mapping[str, Mapping]) -> dict:
     """
     求める値の設定を, 探す部品 (Search) の書き方に直す関数
 
-    連続の値は, 勾配で学習する場合と同じく, 範囲を -1 から 1 に直した値を
-    探す. 複素数は, 実部と虚部の 2 つの値にする
+    連続の値は勾配で学習する場合と同じく, 範囲を -1 から 1 に直した値を
+    探す. 複素数は実部と虚部の 2 つの値にする
 
     Parameters
     ----------
@@ -230,7 +230,7 @@ def search_settings(unknowns: Mapping[str, Mapping]) -> dict:
     settings = {}
     for name, item in unknowns.items():
         kind = kind_of(item)
-        # order の形は並べ替えの本数だけ. 他は, 書かなければ 1 個の並び
+        # order の形は並べ替えの本数だけ. 他は書かなければ 1 個の並び
         shape = list(item.get("shape") or []) if kind == "order" else (
             shape_of(item)
         )
@@ -404,22 +404,22 @@ def search_errors(definition: Mapping) -> list[str]:
     if definition.get("models"):
         errors.append(
             "モデルの学習と、試しながら探す求める値 (order、choice、binary、"
-            "integer、search) は、一緒には使えません。どちらかにしてください。"
+            "integer、search) は一緒には使えません。どちらかにしてください。"
         )
     if definition.get("best") is not None:
         errors.append(
-            "best は、試しながら探す課題では使えません。いつも、探した中で最も"
+            "best は試しながら探す課題では使えません。いつも、探した中で最も"
             "良い解を使うので、消してください。"
         )
     if definition.get("starts") not in (None, 1):
         errors.append(
-            "starts は、試しながら探す課題では使えません。探す間に、いつも多く"
+            "starts は試しながら探す課題では使えません。探す間に、いつも多く"
             "の解を比べているので、消してください。"
         )
     for name, item in (definition.get("terms") or {}).items():
         if item.get("moves") is not None:
             errors.append(
-                f"「{name}」の moves は、試しながら探す課題では使えません。全て"
+                f"「{name}」の moves は試しながら探す課題では使えません。全て"
                 "の式の合計を小さくするので、消してください。"
             )
     errors.extend(option_errors(definition, all(
@@ -466,7 +466,7 @@ def kind_errors(name: str, item: Mapping, searching: bool) -> list[str]:
             errors.append(f"「{name}」を試しながら探すには、low と high に"
                           "範囲を書いてください。")
         if searching and item.get("start") is not None:
-            errors.append(f"「{name}」の start は、試しながら探す課題では使え"
+            errors.append(f"「{name}」の start は試しながら探す課題では使え"
                           "ません。範囲の全体から探すので、消してください。")
         return errors
 
@@ -525,7 +525,7 @@ def option_errors(definition: Mapping, continuous: bool) -> list[str]:
                       f"ください ({budget})。")
     method = options.get("method")
     if method is not None and method not in SEARCH_METHODS:
-        errors.append(f"search の method は、{'、'.join(SEARCH_METHODS)} の"
+        errors.append(f"search の method は {'、'.join(SEARCH_METHODS)} の"
                       f"どれかにしてください ({method})。")
     elif method == "cma_es" and not continuous:
         errors.append("search の method の cma_es で探せるのは、連続の値だけ"
@@ -564,7 +564,7 @@ def sample_errors(
     unknowns = list(composition.settings["unknowns"])
     formulas = {name: term.formula for name, term in composition.terms.items()}
     errors = [
-        f"「{name}」の式の値は、求める値 ({'、'.join(unknowns)}) を変えても"
+        f"「{name}」の式の値は求める値 ({'、'.join(unknowns)}) を変えても"
         "変わらないので、小さくできません。"
         for name, formula in formulas.items()
         if not composition.names_in(formula) & set(unknowns)

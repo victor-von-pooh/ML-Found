@@ -14,7 +14,7 @@ from ml_found.compose.finishing import Finisher, can_finish, descend
 
 TOLD = "学習の後に LBFGS で仕上げました。小さくする式の合計は "
 
-# 進んだ量の記録を少しずつ直して, 40 歩で 30 進んだことに合わせる. 直した量は, ど
+# 進んだ量の記録を少しずつ直して, 40 歩で 30 進んだことに合わせる. 直した量はど
 # の歩でも同じになる
 STEPS = {
     "unknowns": {"直し": {"shape": [40], "low": -1, "high": 1, "start": 0}},
@@ -228,7 +228,7 @@ def test_conditions_are_kept_with_starts(tmp_path: Path, starts: int) -> None:
 
 def test_unmet_condition_is_finished(tmp_path: Path) -> None:
     """
-    条件だけの課題は, 守れていないときだけ仕上げることを確かめる関数
+    条件だけの課題は守れていないときだけ仕上げることを確かめる関数
 
     Parameters
     ----------

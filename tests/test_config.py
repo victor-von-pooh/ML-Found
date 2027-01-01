@@ -375,7 +375,7 @@ def test_overrides(default_path: str, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="項目=値"):
         load_config(default_path, experiment, ["trainer.epochs"])
 
-    # クラスを変える上書きは, experiment と同じく default の引数を捨てる
+    # クラスを変える上書きは experiment と同じく default の引数を捨てる
     cfg, _ = load_config(
         default_path, experiment,
         ["scheduler.name=ExponentialLR", "scheduler.params.gamma=0.9"]

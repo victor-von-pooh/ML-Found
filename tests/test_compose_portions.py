@@ -239,7 +239,7 @@ def load_with(calculate: Callable, sloped: bool = False) -> Load:
 
 def test_load_counts_what_calculations_hold() -> None:
     """
-    1 点ごとに増える大きさは, 立体の畳み込みでは計算に使う場所も数え, 微分する式では途
+    1 点ごとに増える大きさは立体の畳み込みでは計算に使う場所も数え, 微分する式では途
     中の値を足し合わせ, 点の数に依らない表は数えないことを確かめる関数
 
     Returns
@@ -262,5 +262,5 @@ def test_load_counts_what_calculations_hold() -> None:
     )[:, :2]), sloped=True)
     assert load == (size, size // 2 * 2 + 2 * size)
 
-    # 点の数に依らない表は, 点を分けても減らない
+    # 点の数に依らない表は点を分けても減らない
     assert load_with(lambda count: torch.ones(1000, 1000) + 1) == (1, 1)

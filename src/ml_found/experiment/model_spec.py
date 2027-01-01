@@ -57,7 +57,7 @@ TRAILING_TEXT = (
     "書いたパス {value!r} は末尾が区切り文字で、ディレクトリを指しています。"
 )
 CLIMB_TEXT = (
-    "書いたパス {value!r} は、.. の直前の部分が無いか、"
+    "書いたパス {value!r} は.. の直前の部分が無いか、"
     "ディレクトリではありません。"
 )
 
@@ -463,7 +463,7 @@ def read_model_spec(cfg: DictConfig, project_dir: Path) -> ModelSpecRead:
         spec = ModelSpecRead(record=record, content=None, notice=None)
         return spec
 
-    # リンクの後の .. で link にした場所は, 別のファイルを指して見えない
+    # リンクの後の .. で link にした場所は別のファイルを指して見えない
     # ように書いた文字のまま記録. 末尾の区切り (m.yaml/ と m.yaml/.) は
     # ディレクトリの書き方. 場所の確認の missing は .. の直前のエラー
     detail: Optional[str] = None

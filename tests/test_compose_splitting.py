@@ -220,7 +220,7 @@ def averages(
     (task(CODES, "mean(重み * mean((G(z) - x)^2, dim=1))", constants={
         "重み": [1.0 + number for number in range(COUNT)]
     }), None, ["z", "重み"], []),
-    # データを使わない式は, 小分けにしても求める値の全てで計算する
+    # データを使わない式は小分けにしても求める値の全てで計算する
     (task(CODES, "mse(G(z), x)", "0.01 * sum(z^2)"), None, ["z"], ["式2"]),
     (task(SHARE, "mean((w - y)^2)", "sum(w) == 1"), None, ["w"], ["式2"]),
     (task(SHARE, "mean((w - y)^2)", "mean(diff(w)^2)"), None, ["w"],
@@ -444,7 +444,7 @@ def test_values_without_models_use_all_rows() -> None:
 @pytest.mark.parametrize(("optimizer", "rate", "raised"), [
     # 1 エポックに 5 回更新するので 20 倍. 上限は 0.3
     ("Adam", 1e-3, 0.02), ("AdamW", 0.1, 0.3), ("RMSprop", 0.5, 0.5),
-    # SGD は, 1 回に渡す件数が少ないほど 1 件の勾配が大きいので変えない
+    # SGD は 1 回に渡す件数が少ないほど 1 件の勾配が大きいので変えない
     ("SGD", 1e-2, 1e-2)
 ])
 def test_only_rows_learn_faster(
@@ -479,12 +479,12 @@ def test_only_rows_learn_faster(
     assert len(rates) == 4 and set(rates.values()) == {rate}
 
     log = (run_dir / "train.log").read_text(encoding="utf-8")
-    assert "z は、学習用の件と 1 つずつ対応します。全ての件を一度に渡す" in log
+    assert "z は学習用の件と 1 つずつ対応します。全ての件を一度に渡す" in log
     assert "小分けに渡し、渡した件の行だけを選んで計算します。" in log
     told = f"学習率を config の {rate:g} から {raised:g} に上げて学習しました"
     found = evaluation(run_dir, "measures")["description"]
     if raised == rate:
-        assert "z の学習率は、config のままです。" in log
+        assert "z の学習率は config のままです。" in log
         assert "学習率" not in found
         return
     assert told in found
@@ -550,7 +550,7 @@ def test_rows_that_are_not_passed(
     """
     渡していない件の値の動きを確かめる関数
 
-    まだ 1 度も渡していない件の値は動かない. 前に渡した件の値は, Adam では前の勢
+    まだ 1 度も渡していない件の値は動かない. 前に渡した件の値は Adam では前の勢
     いの分だけ動き, SGD では動かない
 
     Parameters
@@ -726,7 +726,7 @@ def test_codes_match_their_images(
     assert composer.composition.followed == ("z",)
     assert max(passed) <= SIZE
 
-    # 測った値は, 全ての画像を一度に計算した値と同じ. 行がずれていれば 1 に近い
+    # 測った値は全ての画像を一度に計算した値と同じ. 行がずれていれば 1 に近い
     images = images_of(count)["image"]
     joint = composer.model.cpu().eval()
     with torch.no_grad():

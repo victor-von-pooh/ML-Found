@@ -196,7 +196,7 @@ def test_slope_and_unknown_are_left(tmp_path: Path) -> None:
     # 1 つに決まった答えは困ることではないので, ログでは注意にしない
     line, = [text for text in (run_dir / "train.log").read_text(
         encoding="utf-8"
-    ).splitlines() if "使う値「広がりやすさ」は、" in text]
+    ).splitlines() if "使う値「広がりやすさ」は" in text]
     assert " INFO " in line and line.endswith(reasons["広がりやすさ"])
     assert "残せませんでした" not in line
 
@@ -351,7 +351,7 @@ def test_loop_and_complex_are_left(tmp_path: Path) -> None:
 @pytest.mark.parametrize("size", [1, 4, 20])
 def test_rows_behind_other_axes_come_first(tmp_path: Path, size: int) -> None:
     """
-    件が先頭に並ばない値は, 件を先頭に移して残すことを確かめる関数
+    件が先頭に並ばない値は件を先頭に移して残すことを確かめる関数
 
     繰り返しの全ての回の値では, 確かめに使う件の数や学習の件の数が, 回の数と同じ
     でも取り違えない. 1 件だけで学習しても, 新しい何件かを渡せる
@@ -474,7 +474,7 @@ def test_data_only_for_shapes_is_left_out(tmp_path: Path) -> None:
     乱数の形を決めるためだけに使うデータは, 受け取らない定義にして残すことを確
     かめる関数
 
-    1 か所でも値を使うデータは, 外さない
+    1 か所でも値を使うデータは外さない
 
     Parameters
     ----------
@@ -526,9 +526,9 @@ def test_data_only_for_shapes_is_left_out(tmp_path: Path) -> None:
     assert spec["loops"]["戻す"]["state"]["s"]["start"] == "始め"
     assert spec["needs"] == ["generator", "count"]
     assert spec["description"] == (
-        "動き は, 乱数の形を決めるためだけに使うので, 受け取らない"
+        "動き は乱数の形を決めるためだけに使うので, 受け取らない"
     )
-    told = "動き は、乱数の形を決めるためだけに式にあるので、値は使いません。"
+    told = "動き は乱数の形を決めるためだけに式にあるので、値は使いません。"
     assert spec["ui"] == {"notes": [told]}
     assert models["横"].spec["ui"] == {
         "formula": definition["uses"]["横"]["formula"], "notes": [told]
@@ -555,7 +555,7 @@ def test_data_only_for_shapes_is_left_out(tmp_path: Path) -> None:
 
 def test_given_rows_are_left(tmp_path: Path) -> None:
     """
-    件に依らず毎回渡す表は, 1 行を 1 件とみなす式では受け取るデータに, 雑音から
+    件に依らず毎回渡す表は 1 行を 1 件とみなす式では受け取るデータに, 雑音から
     作る式では決まった値にして残すことを確かめる関数
 
     Parameters
@@ -620,17 +620,17 @@ def remade(values: dict, networks: dict, generator: Any) -> dict:
 
 
 @pytest.mark.parametrize("case, words", [
-    ("plain", "モデル E は、部品をつないだ定義から組み立てたものではない"),
+    ("plain", "モデル E は部品をつないだ定義から組み立てたものではない"),
     ("remade", "データを作り替えています"),
     ("graphs", "1 件ごとに行の数が違うデータ"),
-    ("paired", "求める値 z は、学習用の件と 1 つずつ対応している"),
-    ("followed", "求める値 z は、学習用の件と 1 つずつ対応している"),
+    ("paired", "求める値 z は学習用の件と 1 つずつ対応している"),
+    ("followed", "求める値 z は学習用の件と 1 つずつ対応している"),
 ])
 def test_reason_is_left(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, words: str
 ) -> None:
     """
-    定義に残せない値は, 理由を残し, 学習は最後まで終えることを確かめる関数
+    定義に残せない値は理由を残し, 学習は最後まで終えることを確かめる関数
 
     Parameters
     ----------
@@ -898,8 +898,8 @@ def test_hub_model_is_left(tmp_path: Path) -> None:
 
 def test_tuned_model_is_left(tmp_path: Path) -> None:
     """
-    LoRA を足したモデルは, 足した重みを元の重みに足し込んで残し, 学習したモデル
-    は LoRA を足したままにすることを確かめる関数. LoRA を切って呼ぶモデルは, 元の
+    LoRA を足したモデルは足した重みを元の重みに足し込んで残し, 学習したモデル
+    は LoRA を足したままにすることを確かめる関数. LoRA を切って呼ぶモデルは元の
     重みで残す
 
     Parameters
@@ -962,7 +962,7 @@ def test_unmerged_model_is_told(
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
         ふつうの精度の重みを, 半分の精度とみなすために使う (画像の特徴のモデル
-        は, 読み込むときにふつうの精度に直るため)
+        は読み込むときにふつうの精度に直るため)
 
     Returns
     ----------
@@ -983,7 +983,7 @@ def test_unmerged_model_is_told(
     )
     models, reasons = left(run_dir)
     assert not models
-    assert "E の重みは、半分の精度" in reasons["特徴"]
+    assert "E の重みは半分の精度" in reasons["特徴"]
 
 
 def test_shared_weight_is_written_once(tmp_path: Path) -> None:
@@ -1020,7 +1020,7 @@ def test_source_is_left(tmp_path: Path) -> None:
     """
     式の名前と違うデータの中の名前を, 定義の入力に残すことを確かめる関数. 前後
     の何行かの値を並べた名前では, 列の並びのまま残す. 写真などの前後の行の値で
-    は, 元の値と, 並べる行がどの件かの列を, 辞書のまま残す
+    は元の値と, 並べる行がどの件かの列を, 辞書のまま残す
 
     Parameters
     ----------

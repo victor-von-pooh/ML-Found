@@ -131,7 +131,7 @@ def test_written_formula_and_axes_are_told(tmp_path: Path) -> None:
     }, {"u": network({"x": 5}, 1), "v": network({"x": 4}, 1),
         "w": network({"x": 6}, 1)}, tensors=tensors, epochs=1)
 
-    # 線の図は, 横軸が座標になる
+    # 線の図は横軸が座標になる
     lines = [item for item in load_evaluations(run_dir)
              if item["name"].startswith("use_1_")]
     assert len(lines) == 4
@@ -142,7 +142,7 @@ def test_written_formula_and_axes_are_told(tmp_path: Path) -> None:
         found = [row["t"] for row in item["rows"]]
         assert found == pytest.approx(torch.linspace(0, 2, 20).tolist())
 
-    # 絵と断面の絵と配列は, 説明に軸の座標と範囲を書く
+    # 絵と断面の絵と配列は説明に軸の座標と範囲を書く
     captions = {item["name"]: item["caption"]
                 for item in load_samples(run_dir)}
     assert not any("linspace" in text for text in captions.values())
@@ -157,7 +157,7 @@ def test_written_formula_and_axes_are_told(tmp_path: Path) -> None:
             "目の軸で t が 0 から 2 まで動きます。") in captions["use_3"]
     assert {"use_2", "use_3", "use_3_picture"} <= use_names_in(run_dir)
 
-    # 書き出した定義は, 長い式で計算し, 書き換える前の式と軸も持つ
+    # 書き出した定義は長い式で計算し, 書き換える前の式と軸も持つ
     models, reasons = left(run_dir)
     path = run_dir / "formulas" / "index.json"
     rows = json.loads(path.read_text("utf-8"))["formulas"]

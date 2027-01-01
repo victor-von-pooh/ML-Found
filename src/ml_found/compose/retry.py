@@ -26,7 +26,7 @@ WIDTH = 2.0
 
 # 端に着いた値を, 更新で動く量 (学習率) の何回分だけ内側に戻すか. 学習率が下が
 # るほど端の近くから始めるので, 答えが範囲に比べてずっと小さい課題でも, いつか
-# 届く. 戻す幅は, 端から端までの MOST_BACK 倍までにする
+# 届く. 戻す幅は端から端までの MOST_BACK 倍までにする
 UPDATES_BACK = 5
 MOST_BACK = 0.05
 
@@ -36,7 +36,7 @@ def retry_stuck(composer: "Composer", due: Mapping[str, Multiplier]) -> None:
     破った条件が直らない所で止まっていれば, 条件を強くしてやり直す関数
 
     始めの値の違う組を同時に解くときは, 止まった組だけをやり直す. 始めの値でも
-    同じように止まっている条件は, やり直しても変わらないので, そのまま続ける
+    同じように止まっている条件はやり直しても変わらないので, そのまま続ける
 
     Parameters
     ----------
@@ -60,7 +60,7 @@ def retry_stuck(composer: "Composer", due: Mapping[str, Multiplier]) -> None:
 
     dead = {name: here[name] & ~there[name] for name in broken}
 
-    # 一度やり直した組は, 端に着いた値を内側に戻して続ける. 戻した所でも値を動
+    # 一度やり直した組は端に着いた値を内側に戻して続ける. 戻した所でも値を動
     # かせなければ, 続けても同じなので, 始めの値からやり直す. 強さの上限に着い
     # た後も, 学習率が下がれば届くことがあるので, 強くせずに続ける
     pressures = composer.model.pressures
@@ -114,7 +114,7 @@ def retry_text(
         組の順に並べた, 端に着いた値を内側に戻すか (戻さなければ, 始めの値から
         やり直す)
     spent: bool
-        強さの上限に着いたか. この後のやり直しは, 何回も続くのでログに書かない
+        強さの上限に着いたか. この後のやり直しは何回も続くのでログに書かない
 
     Returns
     ----------
@@ -128,7 +128,7 @@ def retry_text(
         "始めの値からやり直します": rows & ~inside,
         "範囲の端に着いた値を少し内側に戻して続けます": rows & inside
     }
-    how = "。残りの組は、".join(text for text, each in hows.items()
+    how = "。残りの組は".join(text for text, each in hows.items()
                               if bool(each.any()))
     text = (
         f"{groups}守る条件の {'、'.join(names)} を破ったまま、どの値を動かして"
@@ -256,7 +256,7 @@ def put_values(
         return
     states = composer.optimizer.state
     if composer.use_closure:
-        # LBFGS は, 全ての値の記憶を 1 つ目の値の所にまとめて持つ
+        # LBFGS は全ての値の記憶を 1 つ目の値の所にまとめて持つ
         states.clear()
     for name, value in composer.model.unknowns.scaled.items():
         if composer.starts is None:

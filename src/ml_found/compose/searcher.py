@@ -1,6 +1,6 @@
 # 勾配を使わずに, 値を試しながら式の合計を小さくする学習. 実験に残すもの
-# (進み具合, エポックごとの記録, チェックポイント, 結果) は, 勾配で学習する
-# 場合と同じ形にする. 1 エポックは, 試す回数の全体をエポック数で割った分
+# (進み具合, エポックごとの記録, チェックポイント, 結果) は勾配で学習する
+# 場合と同じ形にする. 1 エポックは試す回数の全体をエポック数で割った分
 import ast
 import hashlib
 import json
@@ -181,7 +181,7 @@ class Searcher(Composer):
         Returns
         ----------
         scope: Scope
-            式に渡す Scope. 式の中の乱数は, どの組でも同じ値にする
+            式に渡す Scope. 式の中の乱数はどの組でも同じ値にする
         """
         random = self.composition.book.random
         scope = self.composition.scope(
@@ -592,7 +592,7 @@ def settle_trainer(
     if unused:
         message = (
             f"試しながら探す課題なので、trainer の {'、'.join(unused)} は使い"
-            f"ません。試す回数は、{place} で決めます。"
+            f"ません。試す回数は {place} で決めます。"
         )
         experiment.logger.warning(message)
         warnings.warn(message, stacklevel=2)
@@ -619,7 +619,7 @@ def settle_device(experiment: "Experiment") -> None:
         experiment.device = torch.device("cpu")
     elif torch.device(experiment.device).type == "mps":
         experiment.device = torch.device("cpu")
-        message = "試しながら探す課題は、mps では計算できないので、CPU を使います。"
+        message = "試しながら探す課題は mps では計算できないので、CPU を使います。"
         experiment.logger.warning(message)
         warnings.warn(message, stacklevel=2)
 
@@ -666,7 +666,7 @@ def problem_of(composition: Composition, given: Mapping[str, Any]) -> dict:
     ----------
     problem: dict
         呼び方と名前 (「式「距離」」など) から, 中身が同じなら同じになる文字.
-        測る式は, 探す向きに関わらないので入れない
+        測る式は探す向きに関わらないので入れない
     """
     problem = {
         f"{label}「{name}」": digest_of(item)
@@ -720,7 +720,7 @@ def search_composition(
         searcher.fit(Points({}, 1, int(composition.settings["steps"])),
                      loaders.get("valid"))
 
-        # 書き出す値は, 必ず探す部品が選んだ最も良い組 (1 組も試さずに止め
+        # 書き出す値は必ず探す部品が選んだ最も良い組 (1 組も試さずに止め
         # た場合は, 始めの値のまま)
         best = searcher.searches["found"].best
         if best is not None:
@@ -751,7 +751,7 @@ def report_search(searcher: Searcher, loaders: Mapping[str, Any]) -> None:
     after = totals_of(composition, searcher.model, loaders[split], split,
                       searcher.device)
 
-    # 比べる相手は, 同じ回数だけ無作為に試した中で最も良い組
+    # 比べる相手は同じ回数だけ無作為に試した中で最も良い組
     other = joint_of(composition, None,
                      int(experiment.cfg.experiment.seed)).to(searcher.device)
     if rival.best is not None:

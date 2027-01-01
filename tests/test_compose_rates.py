@@ -154,7 +154,7 @@ def test_unknown_rate_falls_with_the_model(tmp_path: Path) -> None:
     # 1 エポックに 5 回更新するので 4 × 5 倍
     ("Adam", 1e-3 * 20, "config の 0.001 の 20 倍の 0.02 に上げます"),
     # SGD では, 小分けに渡す値の学習率を上げない
-    ("SGD", 0.05, "z の学習率は、compose の unknown_lr に書いた 0.05 です。")
+    ("SGD", 0.05, "z の学習率は compose の unknown_lr に書いた 0.05 です。")
 ])
 def test_passed_rows_keep_their_raised_rate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, optimizer: str,
@@ -303,7 +303,7 @@ def test_resume_gives_the_same_values(tmp_path: Path) -> None:
         assert torch.equal(state[name], value), name
 
     # 値を変えても, 再開元の学習率で続ける. そのことを伝える
-    with pytest.warns(UserWarning, match="求める値は、再開元の 0.02 から続けま"):
+    with pytest.warns(UserWarning, match="求める値は再開元の 0.02 から続けま"):
         changed, _ = fitted(tmp_path / "changed", 0.05, epochs=3,
                             resume_from=path)
     assert rates_of(changed) == ({1e-3}, {0.02})
@@ -337,7 +337,7 @@ def test_resume_stops_when_only_one_is_divided(
     None
     """
     _, half = fitted(tmp_path / "half", first, epochs=1)
-    with pytest.raises(ValueError, match="再開元は、求める値") as told:
+    with pytest.raises(ValueError, match="再開元は求める値") as told:
         fitted(tmp_path / "again", second, epochs=2,
                resume_from=str(half / "last.pt"))
     assert words in str(told.value)

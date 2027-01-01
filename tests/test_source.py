@@ -148,7 +148,7 @@ def test_source_unknown_and_outside(
     assert source["experiment"] == outside.resolve().as_posix()
     assert source["overrides"] == []
 
-    # 写した config は, どのファイルから作ったか分からないので null
+    # 写した config はどのファイルから作ったか分からないので null
     # ノートブックの中ではスクリプトも null
     monkeypatch.setitem(sys.modules, "ipykernel", object())
     copied = OmegaConf.merge(cfg)

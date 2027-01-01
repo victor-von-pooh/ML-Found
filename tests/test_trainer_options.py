@@ -248,7 +248,7 @@ def test_lbfgs_closure(tmp_path: Path) -> None:
     adam = torch.optim.Adam([nn.Parameter(torch.ones(1))])
     assert not requires_closure(adam)
 
-    # 自作のクラスは, closure に既定値があってもクラスの属性で宣言できる
+    # 自作のクラスは closure に既定値があってもクラスの属性で宣言できる
     class DeclaredOptimizer(torch.optim.SGD):
         # closure が必要と宣言した Optimizer
         requires_closure = True
@@ -999,7 +999,7 @@ def test_tiebreak_tolerance_and_min_delta() -> None:
         0.905, 0.9, "max", 0.01, None, 0.6, "min"
     )
 
-    # 明らかに悪い値は, 比べる指標が良くても改善なし
+    # 明らかに悪い値は比べる指標が良くても改善なし
     assert not is_improved_with_tiebreak(
         0.8, 0.9, "max", 0.0, 0.1, 0.6, "min"
     )

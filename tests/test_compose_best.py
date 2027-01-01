@@ -9,7 +9,7 @@ from test_compose import Net, evaluation, learn, solution
 from ml_found.compose import composer as composing
 
 # 2 社が, 相手の量を決まったものとして, 自分の利益を大きくする量を決める. 答えは
-# どちらも 30. 2 社の利益の合計は, 揃って量を減らした所の方が大きい
+# どちらも 30. 2 社の利益の合計は揃って量を減らした所の方が大きい
 OWN = "-(90 - {own} - {other}) * {own}"
 WAYS = {
     # 式に直接書く
@@ -195,7 +195,7 @@ def test_config_keeps_only_written_choice(
     config.yaml には使う人が書いた選び方だけを残し, 自動で決めた選び方は
     run.json にだけ残すことを確認する関数
 
-    config.yaml は, Scheduler の引数を補ったときに書き直す. 自動で決めた値が入る
+    config.yaml は Scheduler の引数を補ったときに書き直す. 自動で決めた値が入る
     と, 設定を引き継いだ別の課題でも使われる
 
     Parameters

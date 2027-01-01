@@ -75,7 +75,7 @@ class Unknowns(nn.Module):
         self.settings = {name: dict(item) for name, item in settings.items()}
 
         # 範囲の片側か両側が無い値の大きさ (1 として動かす量) と, 始めの値を
-        # 書いた名前を定義. 大きさは, 学習の前に fit_sizes が決め直す. 1 のまま
+        # 書いた名前を定義. 大きさは学習の前に fit_sizes が決め直す. 1 のまま
         # の課題では, 保存する重みの項目を増やさない (_save_to_state_dict)
         self.register_buffer("sizes", torch.ones(len(self.settings)),
                              persistent=False)
@@ -654,7 +654,7 @@ class Multiplier(nn.Module):
             torch.relu(raised)
         ))
 
-        # 破った量の最大があまり減らず, 乗数も少ししか動いていない組は, 強くす
+        # 破った量の最大があまり減らず, 乗数も少ししか動いていない組は強くす
         # る. 満たした後の破った量は丸め誤差で増減するだけなので, 比べない. 強
         # くし過ぎると, 条件を破ったり満たしたりを繰り返し, 残りの式が小さくな
         # らない
@@ -705,7 +705,7 @@ class Multiplier(nn.Module):
         """
         破った量が小さいか大きいかを決めるときに, 比べる大きさを返す関数
 
-        ふだんは, 学習を通して一番大きく破った量と, 値の散らばりの小さい方. 無
+        ふだんは学習を通して一番大きく破った量と, 値の散らばりの小さい方. 無
         作為に引いた値が打ち消し合う式 (たくさんの力を足した位置など) では, 散
         らばりが, 実際に縮める差よりずっと小さく出る. その散らばりで比べると,
         満たした後の揺れでも強さが上がり続けるので, 一番大きく破った量を使う
@@ -827,7 +827,7 @@ class Joint(nn.Module):
             for name, item in settings.items() if item.get("follows")
         }
 
-        # 固定したモデルは, 学習で変わらないので保存と更新の対象にしない
+        # 固定したモデルは学習で変わらないので保存と更新の対象にしない
         self.fixed = {name: network.requires_grad_(False).eval()
                       for name, network in networks.items()
                       if settings[name].get("frozen")}
@@ -1156,7 +1156,7 @@ def points_inside(value: Any) -> bool:
     """
     1 回に渡した中での位置を指す番号の入れ物かを返す関数
 
-    つなげたグラフの辺の両端は, 選んだグラフをつなげた後の頂点の位置を指す.
+    つなげたグラフの辺の両端は選んだグラフをつなげた後の頂点の位置を指す.
     何回かに分けて選ぶと, 1 度に選んだときと違う番号になるので見分けられる
 
     Parameters
@@ -1183,9 +1183,9 @@ def points_inside(value: Any) -> bool:
 
 
 class Batches:
-    # データを 1 回分ずつ渡すもの. 値は, 件ごとに並べた tensor か, len() で
+    # データを 1 回分ずつ渡すもの. 値は件ごとに並べた tensor か, len() で
     # 件数を返し, 番号の tensor で選んだ件をつなげて返す入れ物. 大きさの違う
-    # グラフは, 頂点と辺の表をつなげたまま入れ物で渡す
+    # グラフは頂点と辺の表をつなげたまま入れ物で渡す
     def __init__(
         self, tensors: Mapping[str, Any], size: int, shuffle: bool,
         turns: int = 1
@@ -1368,7 +1368,7 @@ class Batches:
         Returns
         ----------
         batches: Iterator[Batch]
-            件を分けた値. 最後の回は, 件数がそろうように前の回と重ねる
+            件を分けた値. 最後の回は件数がそろうように前の回と重ねる
         """
         size = min(size or self.size, self.count)
         for start in range(0, self.count, size):

@@ -69,7 +69,7 @@ def solved(
         return None
     value = np.broadcast_to(value, target.shape)
 
-    # 掛ける数と足す数は, 平均からの差の比で計算
+    # 掛ける数と足す数は平均からの差の比で計算
     middle, level = value.mean(), target.mean()
     spread = value - middle
     power = (spread ** 2).mean()

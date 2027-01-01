@@ -492,7 +492,7 @@ def test_param_values_out_of_range(tmp_path: Path) -> None:
         )
     assert not (tmp_path / "negative" / "outputs").exists()
 
-    # 端を含まない範囲は, 端の値もエラー
+    # 端を含まない範囲は端の値もエラー
     with pytest.raises(ValueError, match="factor は 0.0 以上 1.0 未満"):
         make_experiment(
             tmp_path / "factor",

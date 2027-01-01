@@ -109,7 +109,7 @@ SPRING = {
     "reward": "-abs(x - 0.5)", "steps": 20
 }
 
-# 次の日の天気を当てる. 天気は, 今日の天気ごとに決まった確率で移る
+# 次の日の天気を当てる. 天気は今日の天気ごとに決まった確率で移る
 CHANCES = [[0.7, 0.3, 0.0], [0.2, 0.5, 0.3], [0.1, 0.3, 0.6]]
 WEATHER = {
     "constants": {"chances": CHANCES},
@@ -725,7 +725,7 @@ def test_previous_values_and_step_numbers() -> None:
 @pytest.mark.filterwarnings("error")
 def test_slopes_run_one_by_one() -> None:
     """
-    式の中に微分のある環境は, まとめずに 1 つずつ進めて同じ結果になることを
+    式の中に微分のある環境はまとめずに 1 つずつ進めて同じ結果になることを
     確かめる関数
 
     Parameters

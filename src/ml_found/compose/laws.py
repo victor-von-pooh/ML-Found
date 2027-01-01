@@ -29,10 +29,10 @@ ROW_KEYS = ("formula", "inputs")
 
 # 求める式と一緒には使えない compose の項目と, 使えない理由
 UNUSABLE = {
-    "unknowns": "求める値は、式と同時には決められません。値が分かっているなら "
+    "unknowns": "求める値は式と同時には決められません。値が分かっているなら "
                 "constants に書いてください",
-    "sequences": "求める式は、数を 1 つずつ受け取ります。文章の並びは渡せません",
-    "search": "探す回数は、formula: {budget: 100000} のように、求める式の行に書"
+    "sequences": "求める式は数を 1 つずつ受け取ります。文章の並びは渡せません",
+    "search": "探す回数は formula: {budget: 100000} のように、求める式の行に書"
               "いてください",
     "best": "いつも、探した中で最も良い式を使うので、消してください",
     "starts": "探す間に、いつも多くの式を比べているので、消してください"
@@ -219,7 +219,7 @@ def law_errors(definition: Mapping) -> list[str]:
     if not isinstance(inputs, (list, tuple)) or not inputs:
         errors.append(
             f"求める式 {name} の inputs に、式が受け取る値の名前を [x, z] のよ"
-            "うに並べて書いてください。見つけた式は、この名前で書きます。"
+            "うに並べて書いてください。見つけた式はこの名前で書きます。"
         )
     extra = [key for key in item if key not in ROW_KEYS
              and is_written(item[key])]
@@ -244,7 +244,7 @@ def law_errors(definition: Mapping) -> list[str]:
     errors += [f"求める式 {name} がある課題では、{key} を使えません。"
                f"{UNUSABLE[key]}。" for key in used]
     errors += [
-        f"「{term}」の moves は、求める式 {name} がある課題では使えません。消し"
+        f"「{term}」の moves は求める式 {name} がある課題では使えません。消し"
         "てください。" for term, row in (definition.get("terms") or {}).items()
         if row.get("moves") is not None
     ]

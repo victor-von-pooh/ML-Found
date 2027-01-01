@@ -115,7 +115,7 @@ def test_law_is_found_from_table(tmp_path: Path, double: bool) -> None:
     x, z = torch.tensor([20.0, 0.1]), torch.tensor([0.5, 30.0])
     torch.testing.assert_close(law(x=x, z=z), 2.1 * x ** 2 / z)
 
-    # 式ごとの値と測る式は, 見つけた式での値. 比べる相手は平均を答える式
+    # 式ごとの値と測る式は見つけた式での値. 比べる相手は平均を答える式
     terms = evaluation(run_dir, "terms")
     assert terms["baseline"] == "いつも平均を答える式"
     assert terms["rows"][0]["value"] < 1e-10
@@ -123,7 +123,7 @@ def test_law_is_found_from_table(tmp_path: Path, double: bool) -> None:
     assert evaluation(run_dir, "measures")["rows"][0]["傾き"] < 1e-5
     assert "全ての行に合います" in evaluation(run_dir, "laws")["description"]
 
-    # 式の文は, 学習を終えたモデルのファイルからも読める
+    # 式の文は学習を終えたモデルのファイルからも読める
     state = torch.load(run_dir / "final_model.pt", weights_only=True)
     assert state["networks.f._extra_state"] == {"formula": row["formula"]}
     assert torch.get_default_dtype() == torch.float32
@@ -685,7 +685,7 @@ def test_law_is_chosen_with_single_row(
     assert not re.search("選びませんでした|評価に使った値には",
                          found["description"])
 
-    # 合わない式の誤差は, どの分割でも同じ物差しで測る
+    # 合わない式の誤差はどの分割でも同じ物差しで測る
     first = found["rows"][0]
     assert 0.01 < first["error"] < 10 and 0.5 < first["error_train"] < 1.5
 

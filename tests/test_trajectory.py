@@ -442,7 +442,7 @@ def test_values_and_shapes() -> None:
     ----------
     None
     """
-    # 空間の分からない軌跡は, 最初の値の形から列を決める
+    # 空間の分からない軌跡は最初の値の形から列を決める
     trajectory = Trajectory()
     trajectory.start_episode(0, None)
     trajectory.add(
@@ -496,7 +496,7 @@ def test_wide_observation_is_rejected() -> None:
             record_trajectory=True
         )
 
-    # 空間の分からない値は, 最初の歩で止まる
+    # 空間の分からない値は最初の歩で止まる
     trajectory = Trajectory()
     with pytest.raises(ValueError, match="上限"):
         trajectory.add(np.zeros(MAX_ELEMENTS + 1), 0, 1.0, False, False)

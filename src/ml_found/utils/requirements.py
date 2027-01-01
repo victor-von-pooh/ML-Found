@@ -180,12 +180,12 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "url": "https://huggingface.co/docs/transformers/installation"
         },
         "note": (
-            "モデルの重みは、初めて使うときに Hugging Face から取り、"
+            "モデルの重みは初めて使うときに Hugging Face から取り、"
             "Hugging Face のキャッシュ (HF_HOME) に置く。ネットワークの無い"
             "計算機では先に取っておく"
         )
     },
-    # 下限は, LoRA を付けない層を選べる (exclude_modules) ようになったバージョン
+    # 下限は LoRA を付けない層を選べる (exclude_modules) ようになったバージョン
     "peft": {
         "description": (
             "学習済みのモデルの調整 (peft の LoRA などで、少しの重みだけを足して"
@@ -222,7 +222,7 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "url": "https://huggingface.co/docs/diffusers/installation"
         },
         "note": (
-            "VAE の重みは、初めて使うときに Hugging Face から取り、"
+            "VAE の重みは初めて使うときに Hugging Face から取り、"
             "Hugging Face のキャッシュ (HF_HOME) に置く。ネットワークの無い"
             "計算機では先に取っておく"
         )

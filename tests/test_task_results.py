@@ -729,7 +729,7 @@ def test_better_does_not_depend_on_order(tmp_path: Path) -> None:
         assert "acc: higher" in str(error.value)
         assert "広げた列 無し" in str(error.value)
 
-    # 読む側は, 2 つの向きが届く書いていない列を埋めない
+    # 読む側は 2 つの向きが届く書いていない列を埋めない
     folder = experiment.run_dir / "evaluations"
     folder.mkdir(exist_ok=True)
     for index, better in enumerate((
@@ -1499,7 +1499,7 @@ def test_evaluation_text_arguments(tmp_path: Path) -> None:
         save_evaluation(experiment, "a", {"x": 1}, "test", baseline=2.0)
     assert load_evaluations(experiment.run_dir) == []
 
-    # 複数の要素を持つ値は, 0 次元でない 1 要素のテンソルなら数として可
+    # 複数の要素を持つ値は 0 次元でない 1 要素のテンソルなら数として可
     save_evaluation(
         experiment, "b", {"x": [torch.tensor([0.5])]}, "test"
     )

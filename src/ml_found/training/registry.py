@@ -8,7 +8,7 @@ from typing import Any, Optional, Union, get_args, get_origin
 from omegaconf import DictConfig, ListConfig
 from torch import optim
 
-# 説明と範囲の表は, PyTorch を読まない notes.py が持つ (今までどおり
+# 説明と範囲の表は PyTorch を読まない notes.py が持つ (今までどおり
 # このモジュールからも読める)
 from ml_found.training.notes import (
     ADVANCED, CLASS_PARAM_NOTES, OPTIMIZER_NOTES, PARAM_NOTES,
@@ -500,7 +500,7 @@ def describe_range(spec: ParamSpec) -> str:
     text: str
         「0 以上 1 未満」「0 より大きく 1 以下」のような範囲の説明
     """
-    # 端を含まない下限は, 上限が続く場合だけ「より大きく」とつなげる
+    # 端を含まない下限は上限が続く場合だけ「より大きく」とつなげる
     parts = []
     if spec.minimum is not None:
         lower = "以上"
@@ -715,7 +715,7 @@ def check_params(cls: type, names: set[str]) -> None:
 
     # 必須の引数の確認
     # OneCycleLR の総ステップ数 (total_steps, または epochs と steps_per_epoch)
-    # は, 書かなければ Trainer が学習用データのバッチ数から補うので対象外
+    # は書かなければ Trainer が学習用データのバッチ数から補うので対象外
     missing = [
         spec.name for spec in specs
         if spec.required and spec.name not in names

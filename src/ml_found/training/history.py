@@ -328,7 +328,7 @@ class LrSteps:
     def __init__(self, columns: Sequence[str] = ("lr",)):
         # 更新ごとの通しの番号, エポック, 学習率を, 長い学習でも軽くなるように
         # 数の配列で保存
-        # 学習率の列は, 名前付きの Optimizer を使う場合は Optimizer ごと
+        # 学習率の列は名前付きの Optimizer を使う場合は Optimizer ごと
         # (lr_<名前>)
         self.columns = list(columns)
         self.steps = array("q")

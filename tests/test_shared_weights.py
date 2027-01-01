@@ -322,7 +322,7 @@ def test_same_as_copying_all(
     assert after.checkpoint.best_epoch == 2
     assert same_weights(before.model.state_dict(), after.model.state_dict())
 
-    # 途中で手を加えた重みは, 最後のエポックでは最良のときと違う値
+    # 途中で手を加えた重みは最後のエポックでは最良のときと違う値
     states = [
         torch.load(
             trainer.experiment.run_dir / "last.pt", weights_only=True
@@ -412,7 +412,7 @@ def test_copies_only_trained_weights(tmp_path: Path, ema: bool) -> None:
             "n_averaged"
         }
 
-    # 始めた時点の状態は, 最初のエポックを終えたら持たない
+    # 始めた時点の状態は最初のエポックを終えたら持たない
     assert seen["later"] is None
 
 

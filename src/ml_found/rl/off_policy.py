@@ -339,7 +339,7 @@ def group_episodes(
                 raise ValueError(
                     "軌跡の表に、行動の無い行があります "
                     f"(episode {row['episode']}, step {row['step']})。"
-                    "行動を省けるのは、安全上の制約で止めた判断の行だけです。"
+                    "行動を省けるのは安全上の制約で止めた判断の行だけです。"
                 )
             skipped += 1
             continue
@@ -618,7 +618,7 @@ def unscaled_mean(
         mean = float(np.mean(values)) * math.exp(shift)
     if not math.isfinite(mean):
         notes.append(
-            f"{what}の見積もりは、重みが大きすぎて有限の数にならないので"
+            f"{what}の見積もりは重みが大きすぎて有限の数にならないので"
             "決まりません (記録した方策の確率が非常に小さいステップが続い"
             "ています)。"
         )
@@ -724,7 +724,7 @@ def summarize_weights(
         )
     if underflow:
         notes.append(
-            f"{underflow} エピソードの重みは、最も大きい重みより非常に小さい"
+            f"{underflow} エピソードの重みは最も大きい重みより非常に小さい"
             "ので 0 として計算しました (見積もる方策の確率は 0 ではありま"
             "せん)。"
         )
@@ -774,7 +774,7 @@ def estimate_policy_value(
         選んだ確率の列 action_prob が要る
     target_prob: Callable
         target_prob(観測, 行動) が, 見積もる方策がその観測でその行動を
-        選ぶ確率 (0 以上 1 以下) を返す関数. 観測と行動は, 1 つの値の列は
+        選ぶ確率 (0 以上 1 以下) を返す関数. 観測と行動は 1 つの値の列は
         数 (番号の空間は整数), 番号の列は配列 (観測は空間の形)
     gamma: float = 1.0
         割引率 (0 以上 1 以下)

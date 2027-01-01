@@ -130,7 +130,7 @@ def test_rows_follow_images_of_fixed_model(
             tmp_path / name, definition, networks, tensors=tensors, epochs=4,
             batch_size=8
         )
-        # 固定したモデルは, 値を残した後は持たない
+        # 固定したモデルは値を残した後は持たない
         assert "E" not in composer.model.fixed
         assert composer.composition.followed == (("c",) if split else ())
         found[name] = solution(run_dir)["c"]

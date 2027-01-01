@@ -749,5 +749,5 @@ def test_run_status_names() -> None:
         "running", "completed", "stopped", "failed"
     }
     assert RUN_STATUS_NAMES["completed"] == "完了"
-    # 表に無い状態の名前は, どの状態の名前とも違う
+    # 表に無い状態の名前はどの状態の名前とも違う
     assert UNKNOWN_RUN_STATUS_NAME not in RUN_STATUS_NAMES.values()

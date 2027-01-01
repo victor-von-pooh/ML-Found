@@ -13,7 +13,7 @@ from ml_found.compose.parts import GENTLE, RAISES, Multiplier, Unknowns
 from ml_found.compose.scales import fit_sizes, scales_of, spread_of
 from ml_found.compose.streams import generator_of
 
-# 3 つの発電所で 850 の電気を作る, 燃料の費用の最も小さい分け方. 答えは, どの
+# 3 つの発電所で 850 の電気を作る, 燃料の費用の最も小さい分け方. 答えはどの
 # 発電所でも 1 増やすときの費用が同じになる分け方で, 連立方程式で計算できる
 POWER = [388.029, 339.919, 122.051]
 
@@ -163,7 +163,7 @@ def test_far_answer_is_reached_without_conditions(tmp_path: Path) -> None:
 def test_sizes_are_measured_over_all_rows(tmp_path: Path, order: int) -> None:
     """
     時刻の順に並んだデータを小分けに渡しても, 始めの回の件だけで大きさを決めな
-    いことを確かめる関数. 始めの回の件の高さは, 時刻の順では全て 0
+    いことを確かめる関数. 始めの回の件の高さは時刻の順では全て 0
 
     Parameters
     ----------
@@ -323,7 +323,7 @@ def test_written_start_is_kept() -> None:
     assert torch.allclose(after["c"], 100 * before["c"])
     assert torch.equal(after["d"], before["d"])
 
-    # 範囲の外に出た値は, 元の単位の下限に戻す
+    # 範囲の外に出た値は元の単位の下限に戻す
     with torch.no_grad():
         unknowns.scaled["b"].fill_(-1)
     unknowns.settle()
@@ -662,7 +662,7 @@ def test_small_limit_in_wide_range_is_reached(
 def test_small_spread_does_not_raise_strength_forever(tmp_path: Path) -> None:
     """
     決めた所で止まる, 一番小さい力の並びに届くことを確かめる関数. 無作為に引い
-    た力は打ち消し合うので, 行き先の散らばりは, 縮める差よりずっと小さい. その
+    た力は打ち消し合うので, 行き先の散らばりは縮める差よりずっと小さい. その
     散らばりで比べると, 満たした後も強さが上がり続ける. 答えは連立方程式で計算
     した
 

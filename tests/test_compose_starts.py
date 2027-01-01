@@ -129,7 +129,7 @@ def test_circles_are_packed_with_any_seed(tmp_path: Path, seed: int) -> None:
     assert chosen["半径"] == row["半径"]
     assert min(row["半径"] for row in rows) < 0.148
 
-    # 破った量は, 守ったとみなす量より小さくても 0 に丸めない
+    # 破った量は守ったとみなす量より小さくても 0 に丸めない
     terms = evaluation(run_dir, "terms")["rows"]
     worst = max(row["worst"] for row in terms if row["worst"] is not None)
     gaps = composer.starts.gaps(composer.model, ["重ならない"])["重ならない"]
@@ -286,7 +286,7 @@ def test_lost_first_start_is_skipped(
 def test_usable_first_start_is_kept(tmp_path: Path) -> None:
     """
     1 組目の始めの値で計算できれば 1 組目のまま確かめ, 全ての組を計算できると
-    きは, 飛ばした組のことを何も伝えないことを確かめる関数
+    きは飛ばした組のことを何も伝えないことを確かめる関数
 
     Parameters
     ----------
@@ -793,7 +793,7 @@ def test_unsolvable_start_does_not_stop_others(
         "近さ": {"formula": "mean(dist(p))", "moves": ["p"]},
         "間隔": {"formula": "dist(p) >= 1"}
     }}, "moves と満たす式の両方がある課題"),
-    ({"search": True}, "starts は、試しながら探す課題では使えません")
+    ({"search": True}, "starts は試しながら探す課題では使えません")
 ])
 def test_mistakes_of_starts_are_told(change: dict, part: str) -> None:
     """
@@ -879,7 +879,7 @@ def test_joined_optimizer_is_refused(tmp_path: Path) -> None:
 
 
 # 山にかけて両端を留めたひも. 山に触れる所まではまっすぐに張り, 伸びは 4.42 にな
-# る. 傾きは, まとめて計算できるように, 微分した式で書く. 山の高さは毎回渡すデー
+# る. 傾きはまとめて計算できるように, 微分した式で書く. 山の高さは毎回渡すデー
 # タから読む
 ROPE = {
     "places": {"t": [0, 1]}, "unknowns": {"c": {"shape": [5]}},
@@ -935,7 +935,7 @@ def test_point_conditions_are_kept_for_every_start(
     hold, = composer.model.holds.parts
     assert len(set(hold.strength.tolist())) == 3
     log = (run_dir / "train.log").read_text(encoding="utf-8")
-    assert "越える は、学習しながら、始めの値の組ごとに、守れていない分" in log
+    assert "越える は学習しながら、始めの値の組ごとに、守れていない分" in log
     assert "満たす式を守った組は 3 組です。" in log
 
 
@@ -992,7 +992,7 @@ def test_strengths_are_updated_for_each_start(
 ) -> None:
     """
     強さと乗数を, 組ごとに 1 組だけのときと同じように直し, 計算できない値の出た
-    組は, 乗数を変えず, 次の見直しから元に戻ることを確かめる関数
+    組は乗数を変えず, 次の見直しから元に戻ることを確かめる関数
 
     Parameters
     ----------
@@ -1084,7 +1084,7 @@ def test_more_starts_than_measured_share_strength() -> None:
 def test_small_breach_does_not_decide_the_start(tmp_path: Path) -> None:
     """
     範囲の点ごとの条件をわずかに破った組は守ったとみなし, 良さで選ぶ. 大きく破
-    った組は, どれだけ良くても選ばない
+    った組はどれだけ良くても選ばない
 
     Parameters
     ----------

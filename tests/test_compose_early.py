@@ -135,14 +135,14 @@ def test_many_starts_share_the_calculated_row() -> None:
         "b": {"start": 0, "next": "b + q[0]"}
     }}}, "unknowns": {"q": {"shape": [2]}}}, "a の計算には、学習の前に決まらない q "),
     ("path + part", {"values": {"part": "turn[step, 0]"}},
-     "part は、今の回数の step を使うので、繰り返しの中でだけ計算する値です。"),
+     "part は今の回数の step を使うので、繰り返しの中でだけ計算する値です。"),
     ("path + shake", {"values": {"shake": "0.1 * normal(31, 2)"}},
-     "shake は、計算のたびに引き直す乱数を使うので使えません。乱数を足すなら、"
+     "shake は計算のたびに引き直す乱数を使うので使えません。乱数を足すなら、"
      "始めの値の式に直接書いてください。"),
     ("z[-1]", {"loops": {"wander": {"steps": 5, "state": {
         "z": {"start": "zeros(31, 2)", "next": "z + normal(31, 2)"}
-    }}}}, "z は、計算のたびに引き直す乱数を使うので使えません。"),
-    # 式の間違いは, 起きた行の名前で伝える
+    }}}}, "z は計算のたびに引き直す乱数を使うので使えません。"),
+    # 式の間違いは起きた行の名前で伝える
     ("wrong", {"values": {"wrong": "x + zeros(3)"}}, "「wrong」の式")
 ])
 def test_rows_that_change_are_refused(
@@ -221,7 +221,7 @@ def test_other_states_of_the_loop_are_left_out() -> None:
 def test_answer_is_found_from_a_calculated_path(tmp_path: Path) -> None:
     """
     計算した道から始めた学習が終わり, 終わりの点が出発した点に戻ることを確かめる
-    関数. 途中の点は, 記録の道のまま動かない
+    関数. 途中の点は記録の道のまま動かない
 
     Parameters
     ----------

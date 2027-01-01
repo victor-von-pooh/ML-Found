@@ -95,7 +95,7 @@ def test_other_values_are_left_out(term: str) -> None:
 
 def test_mask_made_from_lengths_is_still_compared() -> None:
     """
-    正解の元の長さから作った印を掛けて, 埋めた所を除いた差は, 正解と比べた値とみな
+    正解の元の長さから作った印を掛けて, 埋めた所を除いた差は正解と比べた値とみな
     す. 元の長さと分かっていなければ, ほかの印と同じように除く
     """
     for term in ("mean(印 * (F(x) - y)**2)", "norm(印 * (F(x) - y)) / norm(y)"):
@@ -329,7 +329,7 @@ def test_lengths_are_read_from_dataset(
     tmp_path: Path, column: Optional[str], weight: str, told: bool
 ) -> None:
     """
-    正解の元の長さの列は, データセットの説明から見分ける
+    正解の元の長さの列はデータセットの説明から見分ける
     """
     _, run_dir = learn_padded(tmp_path, fitted_notes(column), weight)
     [path] = (run_dir / "formulas").glob("*.yaml")
@@ -341,7 +341,7 @@ def test_lengths_are_read_from_dataset(
 def test_results_stay_without_fitted_lengths(tmp_path: Path) -> None:
     """
     長さをそろえた記録があっても無くても, 学習の結果と残す定義は変わらない. 違うの
-    は, 比べた正解の名前を残すことだけ
+    は比べた正解の名前を残すことだけ
     """
     kept = []
     for index, notes in enumerate((None, fitted_notes(None),
@@ -382,7 +382,7 @@ def measured(run_dir: Path, name: str) -> list[dict]:
 
 def test_measured_part_is_the_original_length(tmp_path: Path) -> None:
     """
-    印を掛けて測った値は, 件ごとに元の長さだけを取り出して計算した値と同じ
+    印を掛けて測った値は件ごとに元の長さだけを取り出して計算した値と同じ
     """
     composer, run_dir = learn_padded(tmp_path, fitted_notes("length"), "印")
     data, gaps, sizes = padded_rows(2), 0.0, 0.0

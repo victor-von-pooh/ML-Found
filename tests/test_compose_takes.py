@@ -29,7 +29,7 @@ WAVES = {
     "terms": {"差": {"formula": "mean((A(特徴) - 向き)^2)"}}, "points": 32
 }
 
-# 2 つの音を重ねて, 分ける課題. 渡すのは, 重なった 1 チャンネルの音
+# 2 つの音を重ねて, 分ける課題. 渡すのは重なった 1 チャンネルの音
 SOUNDS = {
     "models": {"S": {}}, "values": {"重なった音": "音[:, :1] + 音[:, 1:]"},
     "terms": {"差": {"formula": "mean((S(重なった音[:, 0]) - 音[:, 0])^2)"}},
@@ -400,7 +400,7 @@ def test_uneven_values_are_told(
     values: dict, formula: str, takes: list, words: str
 ) -> None:
     """
-    件の数が違う値は, 使うときに 1 件ずつ組にして渡せないことを, 学習の前に伝える
+    件の数が違う値は使うときに 1 件ずつ組にして渡せないことを, 学習の前に伝える
     ことを確かめる関数
 
     Parameters
@@ -424,7 +424,7 @@ def test_uneven_values_are_told(
         "uses": {"答え": {"formula": formula, "takes": dict.fromkeys(takes)}}
     }
     error, = definition_errors(definition, {"K": network({"x": 1}, 3)})
-    assert "一緒に渡す値は、件数をそろえてください" in error and words in error
+    assert "一緒に渡す値は件数をそろえてください" in error and words in error
 
     # どの件にも同じ値として constants に移すと, 残りの値だけで使える
     kept, _ = takes
@@ -479,7 +479,7 @@ def test_a_single_value_is_given_with_every_item(
         torch.testing.assert_close(model(点=point, 条件=condition),
                                    network_of(point + condition))
 
-    # 条件の範囲は, 学習のときと同じように何回か引き直した値で測る
+    # 条件の範囲は学習のときと同じように何回か引き直した値で測る
     seen = model.spec["inputs"]["条件"]["seen"]
     assert seen["count"] == 16
     assert not compare_seen(seen, torch.ones(1, 1)).outside.any()
@@ -493,15 +493,15 @@ def test_a_single_value_is_given_with_every_item(
     ({"formula": "A(特徴) <= 0", "takes": {"波": None}, "outline": True},
      "どちらか 1 つだけ"),
     ({"takes": {"電波": None}},
-     "takes の 電波 は、測った値を渡せる名前ではありません。渡せる名前: 向き、"
+     "takes の 電波 は測った値を渡せる名前ではありません。渡せる名前: 向き、"
      "きれいな波、波、特徴。"),
-    ({"takes": {"並び": None}}, "takes の 並び は、測った値を渡せる名前では"),
+    ({"takes": {"並び": None}}, "takes の 並び は測った値を渡せる名前では"),
     ({"takes": {"波": None, "向き": None}},
-     "takes の 向き は、この式の計算に使いません"),
+     "takes の 向き はこの式の計算に使いません"),
     ({"formula": "A(特徴) - 向き", "takes": {"波": None}},
      "波 を渡しても、計算には 向き も要ります。測った値を一緒に渡すなら、takes を "
      "{波: null, 向き: null} としてください"),
-    ({"takes": {"波": "音"}}, "音 は、データの名前ではありません"),
+    ({"takes": {"波": "音"}}, "音 はデータの名前ではありません"),
 ])
 def test_wrong_takes_are_told(use: dict, words: str) -> None:
     """
@@ -529,11 +529,11 @@ def test_wrong_takes_are_told(use: dict, words: str) -> None:
     ({"重なった音": "音 - mean(音, dim=0)"}, "音",
      "ほかの件の値も使って計算しているので"),
     ({"重なった音": "einsum('abc->cab', 音)"}, None,
-     "takes の 重なった音 は、2 番目の軸に件が並んでいます。einsum('abc->bac', "
+     "takes の 重なった音 は 2 番目の軸に件が並んでいます。einsum('abc->bac', "
      "重なった音) を途中の量にして"),
     ({"重なった音": "mean(音)"}, None, "件ごとの値になりません"),
     ({"重なった音": "音[:, :1, ::2]"}, "音",
-     "重なった音 の 1 件の形 (1, 8) は、音 の形 (2, 16) と同じ読み方のファイルで"
+     "重なった音 の 1 件の形 (1, 8) は 音 の形 (2, 16) と同じ読み方のファイルで"
      "は渡せません"),
     ({"重なった音": "音 * (1 + 0j)"}, "音", "ファイルでは渡せません"),
 ])

@@ -203,7 +203,7 @@ class Dynamics:
         scope: DrawnScope
             式に渡す Scope
         """
-        # 歩の番号は, 状態と同じように歩ごとに変わる値として渡す. ただの整数だと,
+        # 歩の番号は状態と同じように歩ごとに変わる値として渡す. ただの整数だと,
         # 乱数の上限と数が, 試しに進めた始めの歩の番号で決まったままになる
         values = {**self.fixed, **values, STEP: torch.tensor(values[STEP])}
         scope = DrawnScope(values, book, generator=draws,
@@ -277,7 +277,7 @@ class Dynamics:
         }
         self.check_last(state, following)
 
-        # 報酬と終わりは, 進んだ後の状態から計算. 行動か乱数で決まる量は,
+        # 報酬と終わりは進んだ後の状態から計算. 行動か乱数で決まる量は,
         # この歩で起きたことの値をそのまま渡す
         after = scope.child({
             **following,
@@ -296,7 +296,7 @@ class Dynamics:
                     "か、[0] のように 1 つを選んでください。"
                     + "".join(map(last_advice, self.rules.lists(tree)[:1]))
                     + "".join(
-                        f"「{name}」は、始めの値が 1 つの数なのに、次の値が並"
+                        f"「{name}」は始めの値が 1 つの数なのに、次の値が並"
                         f"び (形は {shape_text(item)}) になっています。"
                         for name, item in following.items()
                         if item.ndim and not state[name].ndim
@@ -504,7 +504,7 @@ class Dynamics:
         Returns
         ----------
         batched: bool
-            できれば True. 微分 (d) と at を使う式は, まとめて計算できないので
+            できれば True. 微分 (d) と at を使う式はまとめて計算できないので
             1 つずつ計算する
         """
         actions = torch.zeros(2, dtype=torch.long) if self.kind == (
@@ -617,7 +617,7 @@ class Dynamics:
             画面に出す文 (全て有限の数なら None)
         """
         # 毎歩確かめるので, 初めに合計だけを見る. 観測にも報酬にも使わない
-        # 状態は, NaN だけを見る (NaN との大小は常に偽で, 終わりの条件が成り
+        # 状態は NaN だけを見る (NaN との大小は常に偽で, 終わりの条件が成り
         # 立たないまま進むため)
         total = sum(value.sum() for value in found.values())
         lost = any(bool(value.isnan().any()) for value in state.values())
@@ -735,7 +735,7 @@ class Group:
 def valued(label: str, function: Callable, *inputs: Any) -> Any:
     """
     式を計算し, エラーの文に, どの式かを添える関数 (途中の量で起きたエラー
-    は, その行の名前が付いているのでそのまま)
+    はその行の名前が付いているのでそのまま)
 
     Parameters
     ----------
@@ -781,7 +781,7 @@ def last_advice(name: str) -> str:
         画面に出す文
     """
     advice = (
-        f"{name} は、始めの値と、繰り返しの 1 回ごとの値を並べたものです。"
+        f"{name} は始めの値と、繰り返しの 1 回ごとの値を並べたものです。"
         f"最後の値は {name}[-1] と書いてください。"
     )
 

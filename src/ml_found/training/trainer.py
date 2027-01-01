@@ -163,7 +163,7 @@ SCHEDULER_GROUP_KEYS = ("max_lr", "min_lr", "base_momentum", "max_momentum")
 # loss が nan か無限大になったときの, よくある原因と確かめること (エラーの
 # 文は学習の画面に出る)
 NONFINITE_LOSS_HINT = (
-    "よくある原因は、データセットに欠損 (nan) か無限大が残っていることと、"
+    "よくある原因はデータセットに欠損 (nan) か無限大が残っていることと、"
     "学習率が大きすぎることです。"
     "データセットを作った前処理で欠損と無限大が残っていないかを確かめ、"
     "残っていなければ学習率を下げて学習し直してください。"
@@ -785,7 +785,7 @@ class Trainer:
                 "trainer.grad_clip_norm と log_grad_norm は使えません。"
             )
 
-        # 勾配の蓄積は, ML-Found が逆伝播して 1 つの Optimizer で更新する場合
+        # 勾配の蓄積は ML-Found が逆伝播して 1 つの Optimizer で更新する場合
         # だけ (自分で作って渡した Optimizer も同じ確認)
         self.accumulate_grad_batches = int(
             self.trainer_cfg.accumulate_grad_batches
@@ -1627,7 +1627,7 @@ class Trainer:
             raise ValueError("optimizers の loss が取り出されていません。")
 
         # loss ごとに, 担当するパラメータだけの勾配を計算
-        # 計算グラフは, 最後の loss の勾配を求めるまで保持
+        # 計算グラフは最後の loss の勾配を求めるまで保持
         names = list(self.optimizer)
         grads = {}
         for index, name in enumerate(names):
@@ -1738,7 +1738,7 @@ class Trainer:
         ----------
         None
         """
-        # 端数は, loss を割った数と貯めた数の比で勾配を補正
+        # 端数は loss を割った数と貯めた数の比で勾配を補正
         count = self.accumulated
         self.accumulated = 0
         if count < self.accumulate_grad_batches:
@@ -1813,7 +1813,7 @@ class Trainer:
         tracker = MetricTracker()
         self.on_epoch_start(phase)
 
-        # 勾配を貯める数は, 学習のエポックごとに数え直し
+        # 勾配を貯める数は学習のエポックごとに数え直し
         if train:
             self.accumulated = 0
 
@@ -2555,7 +2555,7 @@ class Trainer:
             message = (
                 f"再開元と検証の間隔が違います: 再開元は {old_every}、"
                 f"今回は {new_every}。Early Stopping と ReduceLROnPlateau で"
-                "待つ回数は、判定の回数として数え続けます。"
+                "待つ回数は判定の回数として数え続けます。"
             )
             warnings.warn(message, stacklevel=2)
             self.logger.warning(message)
@@ -3033,7 +3033,7 @@ class Trainer:
                 f"{listed(sorted(found))}"
             )
 
-        # 残っていない値は, 今の値のままになることを通知
+        # 残っていない値は今の値のままになることを通知
         lost = [key for key in keys if key not in found]
         if lost:
             held = self.shared_weights.held["best"]
@@ -3418,7 +3418,7 @@ class Trainer:
         }
         if isinstance(self.scheduler, optim.lr_scheduler.CyclicLR):
             compared.add("base_lrs")
-        # 内部の値は, 元の引数の名前で表示 (中身は長いので省略)
+        # 内部の値は元の引数の名前で表示 (中身は長いので省略)
         diffs = []
         for key in sorted(compared):
             loaded = loaded_state.get(key)
@@ -3660,7 +3660,7 @@ class Trainer:
         plot_history(self.history.records, str(run_dir))
 
         # step ごとに学習率を変えた場合は, 更新ごとの学習率も保存
-        # 画像の名前は, 指標の学習曲線 (<指標>_curve.png) と重ならない形
+        # 画像の名前は指標の学習曲線 (<指標>_curve.png) と重ならない形
         if self.scheduler_interval == "step" and len(self.lr_steps) > 0:
             self.lr_steps.save_csv(str(run_dir / "lr_steps.csv"))
             plot_lr_steps(
@@ -4213,7 +4213,7 @@ class Trainer:
                 return
         total = self.end_epoch * per_epoch
 
-        # 続きの学習は, 前の fit までに進めた回数にこの fit の分を足した数
+        # 続きの学習は前の fit までに進めた回数にこの fit の分を足した数
         # (前の fit とバッチ数が違っても合うように, 進めた回数から計算)
         if continuing:
             done = (
@@ -4547,7 +4547,7 @@ class Trainer:
                 )
             )
 
-        # 続きの学習は, 確認を全て通ってからモデルの重みなどを変更
+        # 続きの学習は確認を全て通ってからモデルの重みなどを変更
         # (前の fit のベストモデルの重みは, 学習しない設定が変わったものを複製)
         if continuing:
             self.shared_weights.release_trainable()

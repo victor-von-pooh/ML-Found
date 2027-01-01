@@ -51,7 +51,7 @@ def test_volume_uses(tmp_path: Path) -> None:
     ):
         assert words in item["caption"]
 
-    # 一番上の段は, 元の立体の断面. 左ほど暗い
+    # 一番上の段は元の立体の断面. 左ほど暗い
     picture = np.asarray(Image.open(path).convert("L"))
     width = (picture.shape[1] + 4) // 8
     first = picture[20, width // 2::width]

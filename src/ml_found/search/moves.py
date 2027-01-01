@@ -9,7 +9,7 @@ from ml_found.search.variables import Variable
 STEP_START = 0.2
 STEP_LIMITS = (1e-9, 0.5)
 
-# 動かす幅は, 採用した割合がこの値に近づくように 1 回ごとに変える
+# 動かす幅は採用した割合がこの値に近づくように 1 回ごとに変える
 STEP_TARGET = 0.3
 STEP_RATE = 0.2
 
@@ -17,7 +17,7 @@ STEP_RATE = 0.2
 RESET_RATE = 0.05
 
 # 動かし方を選ぶ割合のうち, 全ての動かし方に同じだけ配る分の合計.
-# 残りは, 最近の採用した割合に比例して配る
+# 残りは最近の採用した割合に比例して配る
 EVEN_SHARE = 0.3
 
 # 動かし方ごとの採用した割合を数えるときに, 1 回ごとに昔の回を薄める割合
@@ -284,7 +284,7 @@ class Mover:
             array[index] = other + (other >= array[index])
             return []
 
-        # 連続の値と整数は, 普段は今の値から動かし, ときどき選び直す
+        # 連続の値と整数は普段は今の値から動かし, ときどき選び直す
         low, high = variable.ends(index)
         if self.rng.random() >= RESET_RATE:
             value = float(array[index]) + self.draw_shift(0, index, variable)
@@ -351,7 +351,7 @@ class Mover:
         count[0] = MEMORY * count[0] + (accepted and changed)
         count[1] = MEMORY * count[1] + 1
 
-        # 動かす幅は, 採用すれば広げ, 採用しなければ狭める
+        # 動かす幅は採用すれば広げ, 採用しなければ狭める
         factor = math.exp(STEP_RATE * (accepted - STEP_TARGET))
         row = int(self.moves[name][move] == "transfer")
         for index in stepped:

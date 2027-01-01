@@ -64,7 +64,7 @@ def normalize_optimizers(cfg: DictConfig) -> None:
     # . と / を含まない文字列に限定
     if not isinstance(cfg.optimizers, DictConfig):
         raise ValueError(
-            "optimizers は、Optimizer の名前から設定への辞書にしてください。"
+            "optimizers は Optimizer の名前から設定への辞書にしてください。"
         )
     for name in list(cfg.optimizers.keys()):
         if not isinstance(name, str) or not name or any(
@@ -279,7 +279,7 @@ def parse_overrides(overrides: Sequence[str]) -> DictConfig:
     cfg: DictConfig
         上書きする項目と値
     """
-    # = の無いものは, 何を書き間違えたか分かるようにエラー
+    # = の無いものは何を書き間違えたか分かるようにエラー
     for item in overrides:
         if "=" not in item:
             raise ValueError(

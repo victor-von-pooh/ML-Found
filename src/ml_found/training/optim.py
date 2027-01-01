@@ -397,7 +397,7 @@ def check_named_optimizers(cfg: DictConfig) -> None:
         ) or entry.scheduler.get("warmup_ratio"):
             intervals.add(entry.scheduler.interval)
 
-    # 学習率を更新する間隔は, Scheduler を付けた全ての Optimizer で同じ
+    # 学習率を更新する間隔は Scheduler を付けた全ての Optimizer で同じ
     if len(intervals) > 1:
         raise ValueError(
             "optimizers の Scheduler の interval は全て同じにしてください: "

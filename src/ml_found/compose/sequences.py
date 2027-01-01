@@ -12,7 +12,7 @@ IGNORED = -100
 # 行の名前の後ろに付けて, 式で使えるようにする名前
 MASK, LABELS = "_mask", "_labels"
 
-# 行に書く, データの列の名前の項目. scored は, 答えの番号ごとに, 正解にするな
+# 行に書く, データの列の名前の項目. scored は答えの番号ごとに, 正解にするな
 # ら 1, しないなら 0 を並べた列 (何往復もある会話で, assistant の発言だけを正
 # 解にするときなど)
 COLUMNS = ("column", "prompt", "answer", "scored")
@@ -318,14 +318,14 @@ def kind_errors(
                 kind = "整数を 1 列に並べたものではありません"
             else:
                 kind = ("数の並びではないか、ほかの件と形が違います。違ってよい"
-                        "のは、先頭の軸の長さだけです")
+                        "のは先頭の軸の長さだけです")
                 if not wrong and len(value):
                     shape = value.shape[1:] if shape is None else shape
                     wrong = value.shape[1:] != shape
             if wrong:
                 errors.append(
                     f"{split} の {item[key]} の {index} 件目 (0 から数える) が、"
-                    f"{kind}。文は、tokenizer でトークンの番号の並びにしてから"
+                    f"{kind}。文は tokenizer でトークンの番号の並びにしてから"
                     "渡してください。"
                 )
                 break
@@ -481,7 +481,7 @@ def shape_errors(sequences: Mapping[str, Mapping]) -> list[str]:
             )
         elif item.get("column") is not None and extras:
             errors.append(
-                f"「{name}」の {' と '.join(extras)} は、answer と一緒に書く項"
+                f"「{name}」の {' と '.join(extras)} は answer と一緒に書く項"
                 "目です。column の行からは消してください。"
             )
 

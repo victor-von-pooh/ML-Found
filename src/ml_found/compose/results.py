@@ -41,7 +41,7 @@ FIELD_COLUMNS = 4
 PATH_COLUMNS = 6
 
 # 重みのある課題で, 式ごとの値の表の説明に足す文
-WEIGHED = ("。weight は、式に書いたか、自動で決めた重み。value と "
+WEIGHED = ("。weight は式に書いたか、自動で決めた重み。value と "
            "value_baseline と worst は、重みを掛ける前の値")
 
 
@@ -102,7 +102,7 @@ def save_results(
     composition, experiment = composer.composition, composer.experiment
     epoch = measured_epoch(composer, epoch)
 
-    # 式ごとの値. scale は, 学習の前に測った条件の値の散らばり
+    # 式ごとの値. scale は学習の前に測った条件の値の散らばり
     scales = {name: float(multiplier.spread) for name, multiplier
               in getattr(composer.model, "pressures", {}).items()}
     rows = [
@@ -122,9 +122,9 @@ def save_results(
         rows = [{**row, "weight": weights[row["name"]]} for row in rows]
     save_evaluation(
         experiment, "terms", rows, split, baseline=rival, epoch=epoch,
-        description=noted("式ごとの値。満たす式は、破った量の 2 乗の平均と、"
+        description=noted("式ごとの値。満たす式は破った量の 2 乗の平均と、"
                           "最も大きく破った量 (worst) と、破った量を比べる値の"
-                          "大きさで割った割合の最大 (worst_share)。scale は、"
+                          "大きさで割った割合の最大 (worst_share)。scale は"
                           "守らせる強さを決めるために学習の前に測った、条件の"
                           "値の散らばり" + (WEIGHED if weighed else ""),
                           note + rates),
@@ -279,8 +279,8 @@ def save_another(
         epoch=composer.history.records[-1]["epoch"],
         description="渡したデータだけでは 1 つに決まらない値。value が結果の値"
                     "、another がデータに同じくらい合う別の答えの値。kind が「決"
-                    "まっている値」の行は、求める値ではなく、データから決まって"
-                    "いる比や和など。この表に無い求める値は、どちらの答えでもほ"
+                    "まっている値」の行は求める値ではなく、データから決まって"
+                    "いる比や和など。この表に無い求める値はどちらの答えでもほ"
                     "とんど同じ。usable が true なら、学習の後に使う値もほとんど"
                     "同じ",
         title="同じくらい合う別の答え"
@@ -311,8 +311,8 @@ def save_unmoved(
         epoch=composer.history.records[-1]["epoch"],
         description="学習の間に 1 度も動かず、始めの値のままの値。part が動かなか"
                     "った要素 (空なら全て)、reason が動かなかった理由、start が書"
-                    "いた始めの値。works は、その値から始めれば動き出すことを確か"
-                    "めた値。led が true の値は、ほかの動かなかった値を直すと動く",
+                    "いた始めの値。works はその値から始めれば動き出すことを確か"
+                    "めた値。led が true の値はほかの動かなかった値を直すと動く",
         title="学習の間に動かなかった値"
     )
 
@@ -368,14 +368,14 @@ def save_starts(
     text = f"始めの値の違う {count:,} 組から、{leader} 番の組を選びました。"
     kept = [index for index in range(count) if found["broken"][index] == 0]
     if found["lost"]:
-        text += f"{found['lost']:,} 組は、式の値を計算できないので除きました。"
+        text += f"{found['lost']:,} 組は式の値を計算できないので除きました。"
     if any(terms):
         text += f"満たす式を守った組は {len(kept):,} 組です。"
     goals = [found["goal"][index] for index in kept
              if math.isfinite(found["goal"][index])]
     if goals and (best is not None or None in terms):
         text += (
-            f"{'小さくする式の合計' if best is None else f'「{best}」の値'}は、"
+            f"{'小さくする式の合計' if best is None else f'「{best}」の値'}は "
             f"{min(goals):.6g} から {max(goals):.6g} (中央値 "
             f"{median(goals):.6g}) です。"
         )
@@ -407,7 +407,7 @@ def save_solution(
     first = first_number(unknowns.settings)
     for name, value in unknowns.actual().items():
         value = value.detach().cpu()
-        # 整数と, するかしないかは, 式では小数で計算するので整数に直す
+        # 整数と, するかしないかは式では小数で計算するので整数に直す
         if kind_of(unknowns.settings[name]) in ("integer", "binary"):
             value = value.long()
         parts = (
@@ -419,7 +419,7 @@ def save_solution(
              for key, part in parts.items()} if value.is_complex()
             else value.tolist()
         )
-        # 行か列か, 番号が指すものに名前を付けた値は, その名前の表にする
+        # 行か列か, 番号が指すものに名前を付けた値はその名前の表にする
         if is_labeled(unknowns.settings[name]):
             tables[name] = labeled_columns(name, unknowns.settings[name],
                                            value, first)
@@ -447,7 +447,7 @@ def save_solution(
         for name, table in tables.items() for title, values in table.items()
     }
 
-    # 長さの違う変数は, 足りない行を空にする
+    # 長さの違う変数は足りない行を空にする
     length = max(len(values) for values in columns.values())
     rows = [
         {"index": index, **{key: values[index] if index < len(values)
@@ -517,7 +517,7 @@ def save_labeled(
                              first)
         text = f"求めた値 {name}。"
         if kind_of(item) in NUMBERED:
-            text += "値は、0 から数えた番号です。"
+            text += "値は 0 から数えた番号です。"
         if item.get(NAMES) is not None:
             text += "その番号が指すものの名前を、すぐ右の列に書いています。"
         with tempfile.TemporaryDirectory() as folder:
@@ -533,8 +533,8 @@ def file_labels(names: Iterable[str]) -> dict[str, str]:
     モデルと状態の名前を, 結果のファイルの名前に使える字にする関数
 
     ファイルの名前は英数字と記号だけで, 日本語などの名前は使えない. 大文字と
-    小文字だけが違う名前は, Mac と Windows では同じファイルになる. 元の名前
-    は, 評価と見本の説明に書く
+    小文字だけが違う名前は Mac と Windows では同じファイルになる. 元の名前
+    は評価と見本の説明に書く
 
     Parameters
     ----------
@@ -677,7 +677,7 @@ def named_outputs(
     Returns
     ----------
     outputs: dict[str, torch.Tensor]
-        名前から出力. 式の側で付けた名前が無い出力は, モデルの定義の名前か, 番
+        名前から出力. 式の側で付けた名前が無い出力はモデルの定義の名前か, 番
         号で呼ぶ形 (u[1] など)
     """
     value = scope[name]

@@ -164,7 +164,7 @@ def test_slow_condition_is_learned(tmp_path: Path) -> None:
         ]
     assert even.balanced == []
 
-    # 記録する loss は, 決めた重みを掛けた合計
+    # 記録する loss は決めた重みを掛けた合計
     with open(run_dir / "history.csv", encoding="utf-8") as handle:
         row = next(csv.DictReader(handle))
     total = sum(weights[name] * float(row[f"train/{name}"])
@@ -324,7 +324,7 @@ def speeds_of(definition: dict, network: nn.Module) -> dict[str, float]:
 
 def test_speeds_are_mean_squared_slopes() -> None:
     """
-    縮む速さは, 差のパラメータに対する勾配のノルムの 2 乗の平均. 直線 u = w x +
+    縮む速さは差のパラメータに対する勾配のノルムの 2 乗の平均. 直線 u = w x +
     b では手で計算でき, x = 3 の値は 3^2 + 1, 傾き w は 1 になる
     """
     speeds = speeds_of({
@@ -338,7 +338,7 @@ def test_speeds_are_mean_squared_slopes() -> None:
     assert speeds["値"] == pytest.approx(10)
     assert speeds["傾き"] == pytest.approx(1)
 
-    # 複素数の差は, 実部の 10 と虚部の 40 の合計
+    # 複素数の差は実部の 10 と虚部の 40 の合計
     assert speeds["波"] == pytest.approx(50)
     assert speeds["無し"] == 0
     assert balance.balance_weights(speeds) == {
@@ -349,7 +349,7 @@ def test_speeds_are_mean_squared_slopes() -> None:
 def test_weights_keep_their_ratio() -> None:
     """
     重みは上から 3 桁に丸める. 一番大きい重みが上限を超えるときは, 比を保って全
-    てを小さくする. 速さが数にならない式は, 一番速く縮む式と同じ重みにする
+    てを小さくする. 速さが数にならない式は一番速く縮む式と同じ重みにする
     """
     speeds = {"a": 1.0, "b": 1 / 1234.5, "c": 0.0, "d": float("nan")}
     assert balance.balance_weights(speeds) == {
@@ -365,7 +365,7 @@ def test_weights_keep_their_ratio() -> None:
 
 def test_logged_weights_can_be_copied() -> None:
     """
-    ログに書いた重みは, とても小さい数でも, config に写すと同じ数になる
+    ログに書いた重みはとても小さい数でも, config に写すと同じ数になる
     """
     weights = {"a": 1.3e-22, "b": 2e-7, "c": 12300.0, "d": 1e6, "e": 0.00012}
     text = weights_text(weights)
@@ -376,7 +376,7 @@ def test_logged_weights_can_be_copied() -> None:
 
 def test_many_points_are_reduced() -> None:
     """
-    点が多い課題は, 点を減らして測る. 点と同じ長さの決まった値があれば, 組にし
+    点が多い課題は点を減らして測る. 点と同じ長さの決まった値があれば, 組にし
     て計算できるように減らさない
     """
     many = {**COOLING, "points": 5000}
@@ -393,7 +393,7 @@ def test_measured_data_and_unknown_are_learned(
 ) -> None:
     """
     測ったデータの式があり, 係数も一緒に求める課題でも, 重みを決めて解ける. デ
-    ータは, 毎回全て渡しても, 小分けに渡してもよい
+    ータは毎回全て渡しても, 小分けに渡してもよい
     """
     times = torch.linspace(0, 100, 40)[:, None]
     data = {"時刻": times, "温度": torch.exp(-0.02 * times)}

@@ -74,7 +74,7 @@ def shape_of(item: Mapping) -> tuple:
     Returns
     ----------
     shape: tuple
-        形 (順番は, 並べる数が最後の軸になる)
+        形 (順番は並べる数が最後の軸になる)
     """
     if kind_of(item) == "order":
         shape = (*(item.get("shape") or ()), item["order"])
@@ -195,7 +195,7 @@ def pointed_errors(name: str, item: Mapping) -> list[str]:
         return errors
     if kind not in NUMBERED:
         errors.append(
-            f"「{name}」の names は、順番 (order) か番号 (choice) の求める値"
+            f"「{name}」の names は順番 (order) か番号 (choice) の求める値"
             "だけに書けます。行の名前は rows に、列の名前は columns に書いて"
             "ください。"
         )

@@ -1,6 +1,6 @@
 # 式の形を探すときに使う, 式の木. 節を入れ子にした組 (tuple) で表す. 列は
 # ("x", 番号), 数は ("c", 値), 四則は ("+", 左, 右), 関数は ("sin", 中).
-# 累乗 ("^", 中, 整数) は, 見つけた式を書くときだけに使用
+# 累乗 ("^", 中, 整数) は見つけた式を書くときだけに使用
 import math
 import random
 from collections.abc import Iterator, Sequence
@@ -11,7 +11,7 @@ import numpy as np
 # 式の木の 1 つの節
 Node = tuple[Any, ...]
 
-# 四則と, 使える関数. 平方根と対数は, 探す間だけ中の絶対値で計算する
+# 四則と, 使える関数. 平方根と対数は探す間だけ中の絶対値で計算する
 # (中が負になる定数で計算が止まると, そこから先の良い式に届かないため)
 OPERATORS = ("+", "-", "*", "/")
 FUNCTIONS = ("sqrt", "sin", "cos", "exp", "log")
@@ -428,7 +428,7 @@ def neighbors_of(
     """
     names = [("x", index) for index in range(len(columns))]
     for path, spot in spots_of(node):
-        # 足し引きする数は, 横の値と同じ大きさから始める (列の単位が違っても,
+        # 足し引きする数は横の値と同じ大きさから始める (列の単位が違っても,
         # 数を合わせられるように)
         near = ("c", size_near(values_of(spot, columns)[0]))
         leaves = [*names, ("c", 1.0)]
@@ -459,7 +459,7 @@ def values_of(
     """
     式の値と, 式の中の数を動かしたときの値の傾きを計算する関数
 
-    計算できない所は, エラーにせず nan か inf になる. 警告は呼ぶ側で止める
+    計算できない所はエラーにせず nan か inf になる. 警告は呼ぶ側で止める
 
     Parameters
     ----------
@@ -624,7 +624,7 @@ def is_wave(node: Node) -> bool:
     """
     sin か cos の中に数がある式かを返す関数
 
-    振動の速さは, 始めの値によって違う所に落ち着くので, 同じ形の式を何度か
+    振動の速さは始めの値によって違う所に落ち着くので, 同じ形の式を何度か
     試す
 
     Parameters

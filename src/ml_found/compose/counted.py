@@ -146,7 +146,7 @@ def uncounted_errors(
     blank: Iterable[tuple[str, ast.expr]]
         数える所の無い式の名前と, 番号の式
     split: str
-        分割の名前. テストは, 検証のデータが無いときだけ渡す (あれば, テストのデー
+        分割の名前. テストは検証のデータが無いときだけ渡す (あれば, テストのデー
         タを除いて学習する)
 
     Returns
@@ -233,7 +233,7 @@ def counted_places(
     Returns
     ----------
     found: set[int]
-        数える所のある式の, 並びの中の番号. 計算できない式は, 直す所を後の確認が伝
+        数える所のある式の, 並びの中の番号. 計算できない式は直す所を後の確認が伝
         えるので, 数える所があるとみなす
     """
     generator, found = generator_of("trial"), set()

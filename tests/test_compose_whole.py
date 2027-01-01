@@ -63,7 +63,7 @@ FORMULAS = [
     "sqrt(mean(gap^2))", "relation / (std(y) * std(curve))", "std(gap)",
     "mean(sort(gap, dim=0)[10:20])", "norm(y)", "mean(share)",
     "sum(mean(z, dim=0)^2)", "chamfer(z, z @ mix)", "sum(dist(z))",
-    # 件ごとの点の集まり. cloud と mix は, 件に依らない 1 つの集まり
+    # 件ごとの点の集まり. cloud と mix は件に依らない 1 つの集まり
     "chamfer(tables, 2 * tables)", "chamfer(tables, cloud)",
     "chamfer(cloud, tables @ mix)", "chamfer(tables, mix[:1]) / a",
     "chamfer(reshape(z, -1, 1, 3), tables)", "chamfer(z, cloud)",
@@ -189,7 +189,7 @@ def tensors_of(rows: int = ROWS) -> dict:
     """
     torch.manual_seed(1)
     kind = torch.randint(0, 3, (rows,))
-    # 始めの 20 件は, 正解の番号が無い
+    # 始めの 20 件は正解の番号が無い
     partly = torch.where(torch.arange(rows) < 20, -100, kind)
     tensors = {
         "x": torch.randn(rows, 1), "y": torch.randn(rows, 1) + 0.3,
@@ -342,7 +342,7 @@ def test_values_outside_loop_are_held_when_place_moves() -> None:
 
 def test_random_numbers_are_same_in_every_batch() -> None:
     """
-    件に依らない乱数は, 分けて計算する部分でも, 全件が揃ってから計算する部分
+    件に依らない乱数は分けて計算する部分でも, 全件が揃ってから計算する部分
     でも同じ値になり, 測り直しても値が変わらないことを確かめる関数
 
     Parameters
@@ -507,7 +507,7 @@ def test_filters_are_measured_row_by_row(
     formula: str, size: int, apart: bool
 ) -> None:
     """
-    畳み込み, 音に戻す式, 決めた場所の値を取り出す式, ぼかす式は, 件ごとに決まる
+    畳み込み, 音に戻す式, 決めた場所の値を取り出す式, ぼかす式は件ごとに決まる
     ときだけ 1 回の件数ずつ計算し, どの書き方でも全件を 1 回で渡したときと同じ値
     になることを確かめる関数
 
@@ -613,7 +613,7 @@ def test_clouds_are_measured_item_by_item(formula: str, most: int) -> None:
 def test_rows_of_graph_are_gathered_in_each_batch() -> None:
     """
     1 回に渡した中での番号で選ぶ式は, 1 回ごとに選ぶことを確かめる関数 (頂点
-    の番号は, 渡したグラフの中の番号なので)
+    の番号は渡したグラフの中の番号なので)
 
     Parameters
     ----------
@@ -800,7 +800,7 @@ def test_measures_do_not_stop_learning_of_shared_values(order: tuple) -> None:
         **{name: rows[name] for name in order}
     }, {"u": network}, tensors) == []
 
-    # 測る式は, 学習の形で計算した途中の量を使い回し, 計算し直さない
+    # 測る式は学習の形で計算した途中の量を使い回し, 計算し直さない
     assert (False, False) not in network.seen[8]
 
 
@@ -886,7 +886,7 @@ def test_values_too_large_to_join_are_told(
         }, networks, tensors, cfg=config)
         assert part in errors[0] and "件数を減らして" in errors[0]
 
-    # つなげる値は, 1 つずつではなく合計で比べる
+    # つなげる値は 1 つずつではなく合計で比べる
     definition["measures"]["中央"] = {"formula": "mean(sort(z, dim=0)[33])"}
     assert definition_errors(definition, networks, tensors, cfg=config) == []
     monkeypatch.setattr(whole, "SIZE_LIMIT", 5 * 16 * 3 * 4 * 1.5)

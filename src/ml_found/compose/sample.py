@@ -45,7 +45,7 @@ def sample_value(
     Returns
     ----------
     value: torch.Tensor
-        式の値 (求める値は, 範囲から引いた値で計算)
+        式の値 (求める値は範囲から引いた値で計算)
 
     Raises
     ----------

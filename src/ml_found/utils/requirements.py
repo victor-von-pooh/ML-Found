@@ -245,15 +245,15 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
     },
     # 下限は ML-EDA の追加の依存 audio と同じ
     "audio": {
-        "description": "音声 (ML-EDA で WAVE の他の音声を読み込む)",
+        "description": "音声の読み込み (ML-EDA で WAVE 以外の音声を読む)",
         "checks": [
-            {"kind": "module", "name": "soundfile"},
-            {"kind": "module", "name": "av"}
+            {"kind": "module", "name": "soundfile", "min_version": "0.12"},
+            {"kind": "module", "name": "av", "min_version": "14"}
         ],
         "match": "all",
         "install": {
             "kind": "pip",
-            "extra": None,
+            "extra": "audio",
             "packages": ["soundfile>=0.12", "av>=14"],
             "url": f"{GITHUB}/ML-EDA"
         },

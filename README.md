@@ -63,7 +63,7 @@ python examples/minibatch/train.py   # fullbatch, anomaly, demand, cartpole, pen
 python examples/minibatch/train.py --experiment configs/experiment/examples/ema.yaml   # EMA の重みで検証する例
 ```
 
-任意の機能 (強化学習, MuJoCo, ROS 2, CUDA, 生成した画像の FID, 学習済みのモデル (transformers), 他の段階のライブラリ) には, 追加の依存が要る. 機能ごとの入れ方は `describe_requirements()` が返す.
+任意の機能 (強化学習, MuJoCo, ROS 2, CUDA, 生成した画像の FID, 学習済みのモデル (transformers), 音声の読み込み, 他の段階のライブラリ) には, 追加の依存が要る. 機能ごとの入れ方は `describe_requirements()` が返す.
 
 ## 使い方
 

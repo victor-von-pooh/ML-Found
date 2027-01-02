@@ -19,7 +19,7 @@ if TYPE_CHECKING:
         average_precision, frechet_distance, ndcg_at_k, order_cost,
         pinball_loss,
         precision_at_k, price_elasticity, profit_lift, qini_coefficient,
-        qini_curve, recall_at_k, uplift_at_k
+        qini_curve, recall_at_k, track_run, uplift_at_k
     )
     from ml_found.utils.requirements import (
         MissingRequirementError, describe_requirements, environment_packages,
@@ -64,6 +64,7 @@ SOURCES = {
     "qini_coefficient": "ml_found.training",
     "qini_curve": "ml_found.training",
     "recall_at_k": "ml_found.training",
+    "track_run": "ml_found.training",
     "uplift_at_k": "ml_found.training",
     "MissingRequirementError": "ml_found.utils.requirements",
     "describe_requirements": "ml_found.utils.requirements",
@@ -88,7 +89,8 @@ __all__ = [
     "price_elasticity", "profit_lift", "qini_coefficient", "qini_curve",
     "read_experiment_name", "recall_at_k", "register_rng", "require",
     "save_evaluation", "save_sample", "start_experiment", "task_from_dataset",
-    "unregister_rng", "uplift_at_k", "write_experiment_name", "write_task"
+    "track_run", "unregister_rng", "uplift_at_k", "write_experiment_name",
+    "write_task"
 ]
 
 __getattr__, __dir__ = lazy_attributes("ml_found", SOURCES)

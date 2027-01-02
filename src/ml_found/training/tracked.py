@@ -23,7 +23,8 @@ def track_run(
     学習のループを使わない処理の, 進み具合と終わった状態を記録する関数
 
     公開モデルの特徴をそのまま使う実験のように, Trainer を使わない処理を with で囲
-    む. 外からは 1 エポックの学習と同じように読める
+    む. 外からは 1 エポックの学習と同じように読める. 見分けるための目印として,
+    run.json の progress_unit に items を書く
 
     - 普通に終われば completed
     - エラーと 0 でない終了コードは train.log に残し, failed にして再送出する
@@ -47,7 +48,8 @@ def track_run(
     status.start(
         planned_epochs=1, start_epoch=1, monitor=cfg.trainer.monitor,
         mode=cfg.trainer.mode, seed=cfg.experiment.seed,
-        device=str(experiment.device), select_best=False
+        device=str(experiment.device), select_best=False,
+        progress_unit="items"
     )
     try:
         yield ProgressTeller(status, experiment.logger)

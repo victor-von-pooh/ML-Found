@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from ml_found.training.status import (
         RUN_STATUS_NAMES, UNKNOWN_RUN_STATUS_NAME
     )
+    from ml_found.training.tracked import track_run
     from ml_found.training.trainer import Trainer
     from ml_found.training.uplift import (
         qini_coefficient, qini_curve, uplift_at_k
@@ -74,6 +75,7 @@ SOURCES = {
     "unregister_optimizer": "ml_found.training.registry",
     "RUN_STATUS_NAMES": "ml_found.training.status",
     "UNKNOWN_RUN_STATUS_NAME": "ml_found.training.status",
+    "track_run": "ml_found.training.tracked",
     "Trainer": "ml_found.training.trainer",
     "qini_coefficient": "ml_found.training.uplift",
     "qini_curve": "ml_found.training.uplift",
@@ -92,7 +94,8 @@ __all__ = [
     "pinball_loss", "precision_at_k", "price_elasticity", "profit_lift",
     "qini_coefficient", "qini_curve", "recall_at_k", "register_optimizer",
     "resolve_optimizer_class", "resolve_scheduler_class", "try_build_optim",
-    "unregister_optimizer", "uplift_at_k", "uses_named_optimizers"
+    "track_run", "unregister_optimizer", "uplift_at_k",
+    "uses_named_optimizers"
 ]
 
 __getattr__, __dir__ = lazy_attributes("ml_found.training", SOURCES)

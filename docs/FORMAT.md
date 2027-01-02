@@ -173,6 +173,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
 
 - `monitor`, `mode`, `select_best` は, 学習で使った値. 式を config に書いた課題 (`compose`) では, 書いていなければ ML-Found が課題を見て決めることがあり, 決めた値は `config.yaml` には書かない. 選び方を知りたいときは `run.json` を読む
     - 更新のたびに乱数を引き直し, 検証用のデータを分けない課題では, 学習の間は `select_best` が true で, 最後の時点を答えにすると決めた学習の終わりに false に変わる (`best_epoch` と `best_value` も null に戻る)
+- 学習のループを使わない処理 (`track_run`) は 1 エポックの学習と同じ形で書く. `planned_epochs` は 1, `select_best` は false で, ベストモデルと Optimizer の項目は null. `progress.json` の `batch` と `total_batches` は, 終えた件数と全体の件数
 - **Scheduler の引数** (`scheduler_params`): config から作った Scheduler も, 自分で作って `Trainer` に渡した Scheduler も, 同じ形で書く. 値は学習を始めるときのもの
     - **元にする値**: Scheduler の状態 (`state_dict()`) を, 状態の名前のまま書く. 学習の進捗で変わる値 (`last_epoch`, `CyclicLR` 以外の `base_lrs`, ReduceLROnPlateau の `best` など), 内部の値, 他の引数から決まる値 (ReduceLROnPlateau の `mode_worse`, `default_min_lr`) は除く
     - **名前を変えて持つ引数**: 状態での名前で書く (`OneCycleLR` の `epochs` と `steps_per_epoch` は `total_steps`, `pct_start` は `_schedule_phases` の区切りのステップ, `anneal_strategy` は `_anneal_func_type`, `CyclicLR` の `max_lr` は `max_lrs`, `base_lr` は `base_lrs`)
@@ -180,7 +181,7 @@ ML-Found が他のシステムと受け渡すファイルの形を定める.
     - **渡した関数**: `LambdaLR` と `MultiplicativeLR` の関数はリスト `lr_lambdas` に, `CyclicLR` の自分の `scale_fn` は `scale_fn` に書く. 関数は名前の文字列で書く (無名の関数は `<lambda>`, 名前が無いオブジェクトはクラスの名前). `functools.partial` は `{"function": 元の関数, "args": 固定した位置の引数のリスト, "keywords": 固定した名前付きの引数の辞書}` (transformers の `get_linear_schedule_with_warmup` の `num_warmup_steps` と `num_training_steps` は `keywords` に入る)
     - **中に Scheduler があるもの** (`SequentialLR`, `ChainedScheduler`): `schedulers` に, 中の Scheduler ごとに `{"scheduler": クラスの名前, "params": 同じ形の辞書}` を並べる. `SequentialLR` は区切り `milestones` も書く
     - **JSON に書けない値**: 回数の辞書 (`MultiStepLR` の `milestones`) は小さい順の並び (同じ値は回数だけ並べる). 無限大と非数は `"inf"`, `"-inf"`, `"nan"` と書く. 数でも文字列でもない値は, その文字列表現で書く
-- `running` のまま残った実験の多くは, プロセスが強制終了されたもの (`fit` を使わずに学習した場合も `running` のまま残る). 同じホストなら `pid` で, 別のホストからは `progress.json` の `updated_at` で見分ける
+- `running` のまま残った実験の多くは, プロセスが強制終了されたもの (`fit` も `track_run` も使わずに学習した場合も `running` のまま残る). 同じホストなら `pid` で, 別のホストからは `progress.json` の `updated_at` で見分ける
 
 ### progress.json
 

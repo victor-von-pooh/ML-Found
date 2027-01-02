@@ -59,7 +59,7 @@ class Eyes(nn.Module):
 
 def pictures(count: int, seed: int) -> dict[str, torch.Tensor]:
     """
-    同じ模様に違う雑音を足した, 2 枚ずつの画像を作る関数
+    同じ模様に違うノイズを足した, 2 枚ずつの画像を作る関数
 
     Parameters
     ----------

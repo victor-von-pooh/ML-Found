@@ -20,7 +20,7 @@ SEEN = "cat(one_hot(列, 3), one_hot({place}, 3), dim=1)"
 CHANCE = ("log_softmax(P(" + SEEN + ") - 100 * stack({place} == 0, "
           "0 * {place}, {place} == 2, dim=1))")
 
-# 雑音を 1 に移すだけの, 早く終わる課題
+# ノイズを 1 に移すだけの, 早く終わる課題
 SHIFT = {"models": {"G": {}}, "values": {"z": "normal(32, 2)"},
          "terms": {"ずれ": {"formula": "mean((G(z) - 1)^2)"}},
          "measures": {"大きさ": {"formula": "mean(G(z)^2)"}}, "steps": 2}

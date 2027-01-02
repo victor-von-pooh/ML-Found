@@ -60,7 +60,7 @@ def make_rows(
     anomalies: int
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    正常の行 (隠れた要因の線形の和と小さな雑音) と異常の行を作る関数
+    正常の行 (隠れた要因の線形の和と小さなノイズ) と異常の行を作る関数
 
     Parameters
     ----------

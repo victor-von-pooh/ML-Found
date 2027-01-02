@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from ml_found.compose.definition import Composition
     from ml_found.compose.parts import Joint
 
-# 雑音から作る式で使う, 作る件の数の名前. 例: G(normal(件数, 4))
+# ノイズから作る式で使う, 作る件の数の名前. 例: G(normal(件数, 4))
 COUNT = "件数"
 
 # 乱数と長さの違う列の値を表に残す件の数と, 式の形を確かめるときに計算する件数
@@ -501,7 +501,7 @@ class Viewer:
             else DRAWN if used & {*DRAWS} else FIXED
         )
         if self.handed is not None and used & {*DRAWS}:
-            # 雑音から作る式に混ぜる並びは, 件ごとの値ではない
+            # ノイズから作る式に混ぜる並びは, 件ごとの値ではない
             kind = DRAWN
 
         return kind
@@ -1067,7 +1067,7 @@ class Viewer:
         Returns
         ----------
         beside: bool
-            そろうなら True (毎回渡す表の行は, 雑音から作った値の件とは別)
+            そろうなら True (毎回渡す表の行は, ノイズから作った値の件とは別)
         """
         apart = self.handed is not None and {kind, other} == {DATA, DRAWN}
         beside = is_paired(kind, other) and not apart

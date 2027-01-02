@@ -503,7 +503,7 @@ def test_unknown_sounds(tmp_path: Path, shape: list, formula: str) -> None:
 
 
 @pytest.mark.parametrize("definition, nets, starts", [
-    # 雑音から作る音は作った件とデータの件を分けて書く
+    # ノイズから作る音は作った件とデータの件を分けて書く
     ({"models": {"S": {}}, "terms": {"差": {
         "formula": "(mean(S(normal(16, 1, 400))^2) - mean(mix^2))^2"
     }}, "uses": {"音": {
@@ -604,7 +604,7 @@ def test_sound_errors(item: dict, words: str) -> None:
     # 音とみなさない値
     ({"formula": "S(mix)[:, 0:1, 0:100]"}, rates("mix"), None, rates("mix")),
     ({"formula": "S(mix)[:, 0:1]"}, {}, None, None),
-    # 雑音から作る音はデータの音を使わない
+    # ノイズから作る音はデータの音を使わない
     ({"formula": f"S(normal(件数, 1, {SAMPLES}))[:, 0:1]"}, rates("mix"),
      {"rate": RATE, "axis": 1, "apart": False}, None)
 ])

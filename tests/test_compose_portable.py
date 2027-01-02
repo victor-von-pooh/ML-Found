@@ -114,7 +114,7 @@ def left(run_dir: Path) -> tuple[dict, dict]:
 
 def test_joined_models_are_left(tmp_path: Path) -> None:
     """
-    つないだモデルの式と, 雑音から作る式を, 学習の後の重みと一緒に残すことを確
+    つないだモデルの式と, ノイズから作る式を, 学習の後の重みと一緒に残すことを確
     かめる関数
 
     Parameters
@@ -555,7 +555,7 @@ def test_data_only_for_shapes_is_left_out(tmp_path: Path) -> None:
 
 def test_given_rows_are_left(tmp_path: Path) -> None:
     """
-    件に依らず毎回渡す表は 1 行を 1 件とみなす式では受け取るデータに, 雑音から
+    件に依らず毎回渡す表は 1 行を 1 件とみなす式では受け取るデータに, ノイズから
     作る式では決まった値にして残すことを確かめる関数
 
     Parameters

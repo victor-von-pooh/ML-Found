@@ -408,7 +408,7 @@ def test_equation_is_solved_from_config(tmp_path: Path) -> None:
 
 def test_unknown_constant_is_found_with_model(tmp_path: Path) -> None:
     """
-    雑音のある観測から, 方程式の値の分からない定数を求められることを確かめる
+    ノイズのある観測から, 方程式の値の分からない定数を求められることを確かめる
     関数
 
     観測は決まっている値の式で 1 回だけ作る

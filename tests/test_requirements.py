@@ -1137,3 +1137,40 @@ def test_require_diffusers(monkeypatch: pytest.MonkeyPatch) -> None:
         requirements, "module_version", FixedVersion("0.30.0")
     )
     require("diffusers")
+
+
+def test_require_audio(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    音声を読む依存が無いか古い場合に, 入れ方を添えて止まることを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        音声を読むライブラリを隠すのと, バージョンが古いことにするのに使う
+
+    Returns
+    ----------
+    None
+    """
+    # 環境を作るときは, m4a を読む av も一緒に入る
+    packages = environment_packages(["eda", "audio"], include_found=False)
+    assert packages[1:] == ["soundfile>=0.12", "av>=14"]
+
+    hide_modules(monkeypatch, {"soundfile", "av"})
+    with pytest.raises(MissingRequirementError) as info:
+        require("audio")
+    assert info.value.missing == ["soundfile", "av"]
+    assert 'pip install -e "./ML-Found[audio]"' in str(info.value)
+
+    # 古いバージョンの場合と, どちらの下限も満たす場合
+    monkeypatch.setattr(requirements, "module_found", FoundAll())
+    monkeypatch.setattr(
+        requirements, "module_version", FixedVersion("0.1")
+    )
+    with pytest.raises(MissingRequirementError) as info:
+        require("audio")
+    assert "soundfile" in str(info.value) and "av" in str(info.value)
+    monkeypatch.setattr(
+        requirements, "module_version", FixedVersion("14")
+    )
+    require("audio")

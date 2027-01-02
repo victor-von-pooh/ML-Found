@@ -49,6 +49,11 @@ peft = [
 diffusers = [
     "diffusers>=0.30"
 ]
+# 下限は ML-EDA の audio と同じ
+audio = [
+    "soundfile>=0.12",
+    "av>=14"
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

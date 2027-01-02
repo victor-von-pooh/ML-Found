@@ -44,10 +44,10 @@ GUESS = {
 
 
 class Shaken(nn.Module):
-    # 渡した値に, モデルの中で引いた雑音を足して返すモデル
+    # 渡した値に, モデルの中で引いたノイズを足して返すモデル
     def forward(self, value: torch.Tensor) -> torch.Tensor:
         """
-        雑音を足して返す関数
+        ノイズを足して返す関数
 
         Parameters
         ----------
@@ -57,7 +57,7 @@ class Shaken(nn.Module):
         Returns
         ----------
         output: torch.Tensor
-            雑音を足した値
+            ノイズを足した値
         """
         output = value + torch.randn_like(value)
 
@@ -310,7 +310,7 @@ def test_progress_and_solve_uses(tmp_path: Path) -> None:
 
 def test_drawn_and_loop_uses(tmp_path: Path) -> None:
     """
-    雑音から作る値と, 繰り返しで進む値の見本を確かめる関数
+    ノイズから作る値と, 繰り返しで進む値の見本を確かめる関数
 
     Parameters
     ----------
@@ -1069,7 +1069,7 @@ def test_other_handed_values(
 
 def test_handed_values_in_drawn_uses(tmp_path: Path) -> None:
     """
-    雑音から作る式に毎回渡す並びを混ぜても, 並びの長さを作る件の数と取り違えない
+    ノイズから作る式に毎回渡す並びを混ぜても, 並びの長さを作る件の数と取り違えない
     ことを確かめる関数
 
     Parameters
@@ -1271,9 +1271,9 @@ def test_same_draws_beside(tmp_path: Path) -> None:
         "values": {"t": "sigmoid(noise(x[:, :1]))", "e": "noise(x)",
                    "xt": "sqrt(1 - t) * x + sqrt(t) * e"},
         "terms": {"差": {"formula": "mse(G(xt, t), e)"}},
-        "uses": {"雑音": {"formula": "G(xt, t)",
+        "uses": {"ノイズ": {"formula": "G(xt, t)",
                         "beside": ["x", "e", "xt", "t"]},
-                 "同じ雑音": {"formula": "G(xt, t)"}}
+                 "同じノイズ": {"formula": "G(xt, t)"}}
     }
 
     class Guess(nn.Module):
@@ -1284,19 +1284,19 @@ def test_same_draws_beside(tmp_path: Path) -> None:
         def forward(self, value: torch.Tensor, time: torch.Tensor
                     ) -> torch.Tensor:
             """
-            雑音を加えた点と時刻から, 雑音を当てる関数
+            ノイズを加えた点と時刻から, ノイズを当てる関数
 
             Parameters
             ----------
             value: torch.Tensor
-                雑音を加えた点
+                ノイズを加えた点
             time: torch.Tensor
                 時刻
 
             Returns
             ----------
             guess: torch.Tensor
-                当てた雑音
+                当てたノイズ
             """
             return self.line(torch.cat([value, time], dim=1))
 
@@ -1306,7 +1306,7 @@ def test_same_draws_beside(tmp_path: Path) -> None:
     )
     head, rows = table(run_dir, "use_1")
     assert head == ["件", "x 1", "x 2", "e 1", "e 2", "xt 1", "xt 2", "t",
-                    "雑音 1", "雑音 2"]
+                    "ノイズ 1", "ノイズ 2"]
     x, e, xt, t, guess = np.split(rows[:, 1:], [2, 4, 6, 7], axis=1)
     np.testing.assert_allclose(x, points[:7].numpy(), rtol=1e-5)
     np.testing.assert_allclose(np.sqrt(1 - t) * x + np.sqrt(t) * e, xt,
@@ -1322,7 +1322,7 @@ def test_same_draws_beside(tmp_path: Path) -> None:
 
     # beside を省いても同じ
     head, rows = table(run_dir, "use_2")
-    assert head == ["件", "xt 1", "xt 2", "同じ雑音 1", "同じ雑音 2"]
+    assert head == ["件", "xt 1", "xt 2", "同じノイズ 1", "同じノイズ 2"]
     np.testing.assert_allclose(rows[:, 1:3], xt, atol=1e-5)
     np.testing.assert_allclose(rows[:, 3:], guess, atol=1e-5)
 
@@ -1878,7 +1878,7 @@ def test_model_with_draws() -> None:
 
         def forward(self, value: torch.Tensor) -> torch.Tensor:
             """
-            平均に雑音を足して返す関数
+            平均にノイズを足して返す関数
 
             Parameters
             ----------
@@ -1888,7 +1888,7 @@ def test_model_with_draws() -> None:
             Returns
             ----------
             value: torch.Tensor
-                雑音を足した値
+                ノイズを足した値
             """
             value = self.line(value)
             return value + torch.randn_like(value)

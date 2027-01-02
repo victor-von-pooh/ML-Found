@@ -35,7 +35,7 @@ def made_data(
     Parameters
     ----------
     noise: float = 0.0
-        y に足す雑音の, 標準偏差に対する割合
+        y に足すノイズの, 標準偏差に対する割合
     counts: tuple[int, ...] = (100, 40, 40)
         学習, 検証, テストの件数
     double: bool = False
@@ -131,7 +131,7 @@ def test_law_is_found_from_table(tmp_path: Path, double: bool) -> None:
 
 def test_noisy_table_is_told(tmp_path: Path) -> None:
     """
-    雑音のある表では, 長さごとの式を残し, ずれがあることを伝えるかのテスト
+    ノイズのある表では, 長さごとの式を残し, ずれがあることを伝えるかのテスト
 
     Parameters
     ----------

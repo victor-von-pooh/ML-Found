@@ -47,7 +47,7 @@ def made_table(
     law: str
         LAWS の式
     noise: float = 0.0
-        合わせる値に足す雑音の, 標準偏差に対する割合
+        合わせる値に足すノイズの, 標準偏差に対する割合
     seed: int = 0
         乱数の種
     beyond: float = 0.0
@@ -300,7 +300,7 @@ def test_rounding_of_table_is_not_a_change() -> None:
 
 def test_noisy_values_are_reported() -> None:
     """
-    雑音のある値では, 元の式の形を見つけ, 合わない分を誤差で返すかのテスト
+    ノイズのある値では, 元の式の形を見つけ, 合わない分を誤差で返すかのテスト
 
     Parameters
     ----------
@@ -314,7 +314,7 @@ def test_noisy_values_are_reported() -> None:
     result = find_formula(columns, target, budget=2000)
     assert not result.exact and 0.005 < result.error < 0.015
 
-    # 雑音を足す前の値との差は足した雑音よりずっと小さい
+    # ノイズを足す前の値との差は足したノイズよりずっと小さい
     clean = made_table("2.1 * x^2 / z")[1]
     gap = computed(result.formula, columns) - clean
     assert gap.std() < 0.003 * clean.std()

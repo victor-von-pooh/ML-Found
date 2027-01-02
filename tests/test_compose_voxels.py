@@ -312,7 +312,7 @@ def test_items_keep_their_range(tmp_path: Path) -> None:
 
 def test_drawn_and_solved_inputs(tmp_path: Path) -> None:
     """
-    雑音から作る立体と, 求めた潜在変数から作る立体が残ることを確認する関数
+    ノイズから作る立体と, 求めた潜在変数から作る立体が残ることを確認する関数
 
     Parameters
     ----------

@@ -157,9 +157,9 @@ def noisy_step(model: nn.Module, batch: tuple, phase: str) -> dict:
     Returns
     ----------
     outputs: dict
-        入力に雑音を加えた平均二乗誤差と, 加えた雑音の平均
+        入力にノイズを加えた平均二乗誤差と, 加えたノイズの平均
     """
-    # 入力に乱数の雑音を加えて誤差を計算
+    # 入力に乱数のノイズを加えて誤差を計算
     x, y = batch
     noise = torch.randn_like(x)
     mse = nn.MSELoss()
@@ -183,7 +183,7 @@ def test_valid_seed(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 検証の乱数を固定すると, 毎エポック同じ雑音
+    # 検証の乱数を固定すると, 毎エポック同じノイズ
     fixed = make_experiment(
         tmp_path / "fixed", "trainer:\n  epochs: 3\n  valid_seed: 7\n"
     )

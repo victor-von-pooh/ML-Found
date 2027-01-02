@@ -40,7 +40,7 @@ SOUNDS = {
 
 def heard(angles: torch.Tensor) -> torch.Tensor:
     """
-    向きから, 雑音の無い電波を作る関数
+    向きから, ノイズの無い電波を作る関数
 
     Parameters
     ----------

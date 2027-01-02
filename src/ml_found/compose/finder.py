@@ -268,7 +268,7 @@ class Finder(Composer):
             search.is_exact(error)
         ) else (
             "見つけた式の値は取るべき値から、その標準偏差の "
-            f"{percent_text(error)} ほどずれています。測った値に雑音や差分の誤差が"
+            f"{percent_text(error)} ほどずれています。測った値にノイズや差分の誤差が"
             "入っているか、元の式が見つかっていないかのどちらかです。測るときの"
             "誤差の大きさと比べて判断してください。"
         )

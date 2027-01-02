@@ -19,12 +19,12 @@ from test_compose import evaluation, learn
 
 
 class Album(nn.Module):
-    # 覚えた画像の 1 つに, 雑音を足して返すモデル
+    # 覚えた画像の 1 つに, ノイズを足して返すモデル
     def __init__(self, pictures: torch.Tensor, noise: float):
         # 親クラスのコンストラクタを呼び出す
         super(Album, self).__init__()
 
-        # 画像と, 足す雑音の大きさ, 学習するパラメータを保存
+        # 画像と, 足すノイズの大きさ, 学習するパラメータを保存
         self.register_buffer("pictures", pictures)
         self.noise = noise
         self.weight = nn.Parameter(torch.ones(1))
@@ -36,7 +36,7 @@ class Album(nn.Module):
         Parameters
         ----------
         code: torch.Tensor
-            乱数 (件数, 画像の数 + 1). 最後の列は雑音の種
+            乱数 (件数, 画像の数 + 1). 最後の列はノイズの種
 
         Returns
         ----------

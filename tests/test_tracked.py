@@ -45,7 +45,8 @@ def test_finished_work_is_completed(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("error, status", [
-    (ValueError("読めません。"), "failed"), (KeyboardInterrupt(), "stopped")
+    (ValueError("読めません。"), "failed"), (KeyboardInterrupt(), "stopped"),
+    (SystemExit(1), "failed"), (SystemExit("データがありません。"), "failed")
 ])
 def test_error_is_recorded(tmp_path: Path, error, status) -> None:
     """
@@ -99,3 +100,53 @@ def test_stop_file_ends_script(tmp_path: Path, text) -> None:
     assert stopped.value.code == 0
     found = read_json(experiment.run_dir / "run.json")
     assert found["status"] == "stopped" and found["error"] is None
+
+
+def test_early_exit_is_stopped(tmp_path: Path) -> None:
+    """
+    途中で普通に終えたスクリプトを, 中断として記録することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    experiment = make_experiment(tmp_path)
+    with pytest.raises(SystemExit):
+        with track_run(experiment):
+            raise SystemExit(0)
+    found = read_json(experiment.run_dir / "run.json")
+    assert found["status"] == "stopped" and found["error"] is None
+
+
+def test_stop_is_not_skipped(tmp_path: Path) -> None:
+    """
+    読めない件を飛ばす処理の中でも, 止める要求が効くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    experiment = make_experiment(tmp_path)
+    (experiment.run_dir / "STOP").touch()
+    ended = []
+    with pytest.raises(SystemExit):
+        with track_run(experiment) as tell:
+            for done in range(1, 4):
+                try:
+                    tell(done, 3)
+                except Exception:
+                    continue
+                ended.append(done)
+    assert ended == []
+    found = read_json(experiment.run_dir / "run.json")
+    assert found["status"] == "stopped"

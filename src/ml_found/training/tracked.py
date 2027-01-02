@@ -9,8 +9,9 @@ if TYPE_CHECKING:
     from ml_found.experiment.setup import Experiment
 
 
-# 処理の途中で, 止める要求 (STOP のファイル) を見つけたことの印
-class StopRequested(Exception):
+# 止める要求 (STOP のファイル) があったときに, 処理を抜けるための例外. 読めない件を飛
+# ばす except Exception で消えないように, BaseException を継ぐ
+class StopRequested(BaseException):
     pass
 
 
@@ -25,9 +26,11 @@ def track_run(
     む. 外からは 1 エポックの学習と同じように読める
 
     - 普通に終われば completed
-    - エラーは train.log に残し, failed にして再送出する
-    - 止める要求があれば, エポックの区切りを待たずに stopped にし, スクリプトも終
-      える (途中の結果では後の処理を続けられないため)
+    - エラーと 0 でない終了コードは train.log に残し, failed にして再送出する
+    - 止める要求があれば, 次に tell を呼んだ所で stopped にし, スクリプトも終える
+      (途中の結果では後の処理を続けられないため)
+
+    件数を数え終えた後の処理でも止められるように, 処理の区切りでも tell を呼ぶ
 
     Parameters
     ----------
@@ -55,6 +58,16 @@ def track_run(
     except KeyboardInterrupt as error:
         experiment.logger.warning("キーボードの割り込みで処理が止まりました")
         status.finish("stopped", error=error_text(error))
+        raise
+    except SystemExit as error:
+        failed = error.code not in (None, 0)
+        experiment.logger.warning(
+            f"処理の途中でスクリプトが終わりました (終了コード {error.code})"
+        )
+        status.finish(
+            "failed" if failed else "stopped",
+            error=error_text(error) if failed else None
+        )
         raise
     except Exception as error:
         experiment.logger.exception("エラーで処理が止まりました")

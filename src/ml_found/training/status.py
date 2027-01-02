@@ -140,7 +140,8 @@ class RunStatus:
     def start(
         self, planned_epochs: int, start_epoch: int, monitor: str,
         mode: str, seed: Optional[int], device: str, select_best: bool = True,
-        continue_run: bool = False, optimizers: Optional[list] = None
+        continue_run: bool = False, optimizers: Optional[list] = None,
+        progress_unit: str = "epochs"
     ) -> None:
         """
         学習を始めたことを run.json に書く関数
@@ -166,6 +167,8 @@ class RunStatus:
         optimizers: Optional[list] = None
             Optimizer ごとの name, optimizer, modules, scheduler,
             scheduler_params の辞書のリスト, 作れなかった場合は None
+        progress_unit: str = "epochs"
+            進み具合を数える単位, 学習のループを使わない処理は items (件数)
 
         Returns
         ----------
@@ -187,6 +190,7 @@ class RunStatus:
             "updated_at": now_iso(),
             "finished_at": None,
             "duration_sec": None,
+            "progress_unit": progress_unit,
             "planned_epochs": planned_epochs,
             "start_epoch": start_epoch,
             "completed_epochs": previous.get("completed_epochs", 0),

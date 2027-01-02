@@ -51,6 +51,7 @@ def test_completed_status(tmp_path: Path) -> None:
     status = read_json(experiment.run_dir / "run.json")
     assert status["status"] == "completed"
     assert status["planned_epochs"] == 3
+    assert status["progress_unit"] == "epochs"
     assert status["completed_epochs"] == 3
     assert status["monitor"] == "valid/loss"
     assert status["best_epoch"] == trainer.checkpoint.best_epoch

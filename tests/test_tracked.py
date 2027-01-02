@@ -35,6 +35,7 @@ def test_finished_work_is_completed(tmp_path: Path) -> None:
 
     status = read_json(place / "run.json")
     assert status["status"] == "completed"
+    assert status["progress_unit"] == "items"
     assert status["planned_epochs"] == status["completed_epochs"] == 1
     assert status["select_best"] is False and status["best_epoch"] is None
     assert not (place / "progress.json").exists()

@@ -1137,3 +1137,27 @@ def test_require_diffusers(monkeypatch: pytest.MonkeyPatch) -> None:
         requirements, "module_version", FixedVersion("0.30.0")
     )
     require("diffusers")
+
+
+def test_require_audio(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    音声を読む依存が無い場合に, 2 つとも入れ方を添えて止まることを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        音声を読むライブラリを隠すのに使う
+
+    Returns
+    ----------
+    None
+    """
+    # 環境を作るときは, m4a を読む av も一緒に入る
+    packages = environment_packages(["eda", "audio"], include_found=False)
+    assert packages[1:] == ["soundfile>=0.12", "av>=14"]
+
+    hide_modules(monkeypatch, {"soundfile", "av"})
+    with pytest.raises(MissingRequirementError) as info:
+        require("audio")
+    assert info.value.missing == ["soundfile", "av"]
+    assert 'pip install "soundfile>=0.12" "av>=14"' in str(info.value)

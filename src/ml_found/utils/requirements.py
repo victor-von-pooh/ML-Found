@@ -243,6 +243,25 @@ REQUIREMENTS: dict[str, dict[str, Any]] = {
             "読むための pyarrow (追加の依存 parquet) も入れる"
         )
     },
+    # 下限は ML-EDA の追加の依存 audio と同じ
+    "audio": {
+        "description": "音声 (ML-EDA で WAVE の他の音声を読み込む)",
+        "checks": [
+            {"kind": "module", "name": "soundfile"},
+            {"kind": "module", "name": "av"}
+        ],
+        "match": "all",
+        "install": {
+            "kind": "pip",
+            "extra": None,
+            "packages": ["soundfile>=0.12", "av>=14"],
+            "url": f"{GITHUB}/ML-EDA"
+        },
+        "note": (
+            "soundfile は FLAC、MP3、Ogg、AIFF を、av は m4a などを読むのに使う。"
+            "WAVE だけなら要らない"
+        )
+    },
     "modelcontrol": {
         "description": "モデルの組み立て (ML-ModelControl でモデルの定義から作る)",
         "checks": [{"kind": "module", "name": "ml_modelcontrol"}],
